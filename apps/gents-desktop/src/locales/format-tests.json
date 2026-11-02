@@ -1,0 +1,322 @@
+[
+  {
+    "name": "plain text",
+    "message": "No files",
+    "values": {},
+    "language": "en",
+    "text": "No files"
+  },
+  {
+    "name": "a value",
+    "message": "Show {name}",
+    "values": {
+      "name": "Juno"
+    },
+    "language": "en",
+    "text": "Show Juno"
+  },
+  {
+    "name": "spaces in an argument",
+    "message": "Show { name }",
+    "values": {
+      "name": "Juno"
+    },
+    "language": "en",
+    "text": "Show Juno"
+  },
+  {
+    "name": "a word with digits is left as given",
+    "message": "Show {name}",
+    "values": {
+      "name": "Juno 2000"
+    },
+    "language": "en",
+    "text": "Show Juno 2000"
+  },
+  {
+    "name": "one",
+    "message": "{n, plural, one {# file} other {# files}}",
+    "values": {
+      "n": 1
+    },
+    "language": "en",
+    "text": "1 file"
+  },
+  {
+    "name": "a count, grouped as in German",
+    "message": "{n, plural, one {# Datei} other {# Dateien}}",
+    "values": {
+      "n": 12345
+    },
+    "language": "de",
+    "text": "12.345 Dateien"
+  },
+  {
+    "name": "a count left as a placeholder",
+    "message": "{n} files",
+    "values": {
+      "n": 12345
+    },
+    "language": "en",
+    "text": "12,345 files"
+  },
+  {
+    "name": "other",
+    "message": "{n, plural, one {# file} other {# files}}",
+    "values": {
+      "n": 1200
+    },
+    "language": "en",
+    "text": "1,200 files"
+  },
+  {
+    "name": "an exact count first",
+    "message": "{n, plural, =0 {No files} =1 {A file} one {# file} other {# files}}",
+    "values": {
+      "n": 1
+    },
+    "language": "en",
+    "text": "A file"
+  },
+  {
+    "name": "zero is singular in French",
+    "message": "{n, plural, one {# fichier} many {# de fichiers} other {# fichiers}}",
+    "values": {
+      "n": 0
+    },
+    "language": "fr",
+    "text": "0 fichier"
+  },
+  {
+    "name": "a million in French",
+    "message": "{n, plural, one {# fichier} many {de fichiers} other {# fichiers}}",
+    "values": {
+      "n": 1000000
+    },
+    "language": "fr",
+    "text": "de fichiers"
+  },
+  {
+    "name": "few in Polish",
+    "message": "{n, plural, one {# plik} few {# pliki} many {# plików} other {# pliku}}",
+    "values": {
+      "n": 3
+    },
+    "language": "pl",
+    "text": "3 pliki"
+  },
+  {
+    "name": "many in Polish",
+    "message": "{n, plural, one {# plik} few {# pliki} many {# plików} other {# pliku}}",
+    "values": {
+      "n": 12
+    },
+    "language": "pl",
+    "text": "12 plików"
+  },
+  {
+    "name": "two in Arabic",
+    "message": "{n, plural, zero {0} one {1} two {2} few {3} many {4} other {5}}",
+    "values": {
+      "n": 2
+    },
+    "language": "ar",
+    "text": "2"
+  },
+  {
+    "name": "a choice",
+    "message": "{key, select, mod {Enter} other {Shift+Enter}}",
+    "values": {
+      "key": "mod"
+    },
+    "language": "en",
+    "text": "Enter"
+  },
+  {
+    "name": "any other choice",
+    "message": "{key, select, mod {Enter} other {Shift+Enter}}",
+    "values": {
+      "key": "enter"
+    },
+    "language": "en",
+    "text": "Shift+Enter"
+  },
+  {
+    "name": "a value within a plural",
+    "message": "{n, plural, one {# file in {folder}} other {# files in {folder}}}",
+    "values": {
+      "n": 2,
+      "folder": "src"
+    },
+    "language": "en",
+    "text": "2 files in src"
+  },
+  {
+    "name": "# is text in a choice within a plural",
+    "message": "{n, plural, other {{who, select, me {# yours} other {#}} of #}}",
+    "values": {
+      "n": 3,
+      "who": "me"
+    },
+    "language": "en",
+    "text": "# yours of 3"
+  },
+  {
+    "name": "# is text outside a plural",
+    "message": "Issue #{id}",
+    "values": {
+      "id": "12"
+    },
+    "language": "en",
+    "text": "Issue #12"
+  },
+  {
+    "name": "an apostrophe",
+    "message": "It isn't here",
+    "values": {},
+    "language": "en",
+    "text": "It isn't here"
+  },
+  {
+    "name": "an apostrophe before a value",
+    "message": "l'agent d'{name}",
+    "values": {
+      "name": "Ada"
+    },
+    "language": "fr",
+    "text": "l'agent d{name}"
+  },
+  {
+    "name": "a doubled apostrophe before a value",
+    "message": "l'agent d''{name}",
+    "values": {
+      "name": "Ada"
+    },
+    "language": "fr",
+    "text": "l'agent d'Ada"
+  },
+  {
+    "name": "two apostrophes are one",
+    "message": "a '' b",
+    "values": {},
+    "language": "en",
+    "text": "a ' b"
+  },
+  {
+    "name": "quoted braces",
+    "message": "Type '{name}'",
+    "values": {},
+    "language": "en",
+    "text": "Type {name}"
+  },
+  {
+    "name": "an apostrophe in quoted text",
+    "message": "'{it''s}'",
+    "values": {},
+    "language": "en",
+    "text": "{it's}"
+  },
+  {
+    "name": "a quote left open runs to the end",
+    "message": "a '{b",
+    "values": {},
+    "language": "en",
+    "text": "a {b"
+  },
+  {
+    "name": "a quoted # in a plural",
+    "message": "{n, plural, other {'#' is #}}",
+    "values": {
+      "n": 2
+    },
+    "language": "en",
+    "text": "# is 2"
+  },
+  {
+    "name": "# needs no quoting outside a plural",
+    "message": "'#' is text",
+    "values": {},
+    "language": "en",
+    "text": "'#' is text"
+  },
+  {
+    "name": "a quoted element",
+    "message": "'<b>'bold",
+    "values": {},
+    "language": "en",
+    "text": "<b>bold"
+  },
+  {
+    "name": "a less-than sign",
+    "message": "a < b",
+    "values": {},
+    "language": "en",
+    "text": "a < b"
+  },
+  {
+    "name": "a value named like an object's own property",
+    "message": "{key, select, mod {Enter} other {Shift+Enter}}",
+    "values": {
+      "key": "constructor"
+    },
+    "language": "en",
+    "text": "Shift+Enter"
+  },
+  {
+    "name": "refused: no other option",
+    "message": "{n, plural, one {x}}",
+    "values": {
+      "n": 1
+    },
+    "language": "en",
+    "text": null
+  },
+  {
+    "name": "refused: a second option by one name",
+    "message": "{key, select, a {x} a {y} other {z}}",
+    "values": {
+      "key": "a"
+    },
+    "language": "en",
+    "text": null
+  },
+  {
+    "name": "refused: an argument left open",
+    "message": "{n",
+    "values": {
+      "n": 1
+    },
+    "language": "en",
+    "text": null
+  },
+  {
+    "name": "refused: an unknown kind of argument",
+    "message": "{when, date}",
+    "values": {
+      "when": "today"
+    },
+    "language": "en",
+    "text": null
+  },
+  {
+    "name": "refused: an element",
+    "message": "a <b>bold</b> word",
+    "values": {},
+    "language": "en",
+    "text": null
+  },
+  {
+    "name": "refused: the end of an element",
+    "message": "a word</b>",
+    "values": {},
+    "language": "en",
+    "text": null
+  },
+  {
+    "name": "refused: a value not given",
+    "message": "Show {name}",
+    "values": {},
+    "language": "en",
+    "text": null
+  }
+]
