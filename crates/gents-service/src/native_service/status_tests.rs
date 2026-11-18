@@ -1,0 +1,251 @@
+use super::*;
+
+const RUNNING: &str = "state = running\n\tpid = 4242\n";
+const WAITING: &str = "state = waiting\n";
+
+struct Fake {
+    print: Option<&'static str>,
+    active: &'static str,
+}
+
+impl CommandRunner for Fake {
+    fn run(&self, program: &OsStr, args: &[OsString]) -> Result<CommandOutput> {
+        let has = |verb: &str| args.iter().any(|arg| arg == verb);
+        let answer = |success: bool, stdout: &str| CommandOutput {
+            success,
+            stdout: stdout.into(),
+            stderr: String::new(),
+        };
+        if program == OsStr::new("/usr/bin/id") {
+            return Ok(answer(true, "501"));
+        }
+        if program == OsStr::new("launchctl") {
+            if has("print-disabled") {
+                return Ok(answer(true, ""));
+            }
+            return Ok(match self.print {
+                Some(stdout) => answer(true, stdout),
+                None => CommandOutput {
+                    success: false,
+                    stdout: String::new(),
+                    stderr: "Could not find service".into(),
+                },
+            });
+        }
+        if program == OsStr::new("systemctl") {
+            if has("is-active") {
+                return Ok(answer(self.active == "active", self.active));
+            }
+            if has("is-enabled") {
+                return Ok(answer(true, "enabled"));
+            }
+        }
+        Ok(answer(true, ""))
+    }
+}
+
+fn config(root: &Path) -> NativeServiceConfig {
+    NativeServiceConfig {
+        home: root.join("node"),
+        executable: root.join("gents"),
+        user_home: root.into(),
+        service_config_dir: root.into(),
+        search_path: Some("/bin".into()),
+        associated_bundle_id: None,
+        stderr_path: Some(root.join("stderr.log")),
+    }
+}
+
+fn assert_running_implies_loaded(status: &NativeServiceStatus) {
+    assert!(
+        !status.running || status.job_loaded,
+        "the supervisor reports a running job that is not loaded: {status:?}"
+    );
+}
+
+fn supervised_status(
+    config: NativeServiceConfig,
+    platform: NativeServicePlatform,
+    fake: Fake,
+) -> NativeServiceStatus {
+    let status = NativeServiceManager::with_runner(config, platform, fake)
+        .status()
+        .expect("status reads the fake supervisor");
+    assert_running_implies_loaded(&status);
+    status
+}
+
+struct Case {
+    name: &'static str,
+    platform: NativeServicePlatform,
+    installed: bool,
+    print: Option<&'static str>,
+    active: &'static str,
+    job_loaded: bool,
+    running: bool,
+}
+
+fn cases() -> Vec<Case> {
+    use NativeServicePlatform::{Linux, Macos};
+    vec![
+        Case {
+            name: "macos loaded and running, definition not installed",
+            platform: Macos,
+            installed: false,
+            print: Some(RUNNING),
+            active: "",
+            job_loaded: true,
+            running: true,
+        },
+        Case {
+            name: "macos loaded and waiting, definition not installed",
+            platform: Macos,
+            installed: false,
+            print: Some(WAITING),
+            active: "",
+            job_loaded: true,
+            running: false,
+        },
+        Case {
+            name: "macos not loaded, definition not installed",
+            platform: Macos,
+            installed: false,
+            print: None,
+            active: "",
+            job_loaded: false,
+            running: false,
+        },
+        Case {
+            name: "linux active, definition not installed",
+            platform: Linux,
+            installed: false,
+            print: None,
+            active: "active",
+            job_loaded: false,
+            running: false,
+        },
+        Case {
+            name: "macos installed and running",
+            platform: Macos,
+            installed: true,
+            print: Some(RUNNING),
+            active: "",
+            job_loaded: true,
+            running: true,
+        },
+        Case {
+            name: "macos installed and waiting",
+            platform: Macos,
+            installed: true,
+            print: Some(WAITING),
+            active: "",
+            job_loaded: true,
+            running: false,
+        },
+        Case {
+            name: "macos installed and not loaded",
+            platform: Macos,
+            installed: true,
+            print: None,
+            active: "",
+            job_loaded: false,
+            running: false,
+        },
+        Case {
+            name: "linux installed and active",
+            platform: Linux,
+            installed: true,
+            print: None,
+            active: "active",
+            job_loaded: true,
+            running: true,
+        },
+        Case {
+            name: "linux installed and activating",
+            platform: Linux,
+            installed: true,
+            print: None,
+            active: "activating",
+            job_loaded: true,
+            running: false,
+        },
+        Case {
+            name: "linux installed and inactive",
+            platform: Linux,
+            installed: true,
+            print: None,
+            active: "inactive",
+            job_loaded: false,
+            running: false,
+        },
+        Case {
+            name: "linux installed and failed",
+            platform: Linux,
+            installed: true,
+            print: None,
+            active: "failed",
+            job_loaded: false,
+            running: false,
+        },
+    ]
+}
+
+#[test]
+fn running_implies_job_loaded_in_every_status_constructor() {
+    for case in cases() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = config(dir.path());
+        if case.installed {
+            fs::write(
+                config.definition_path(case.platform),
+                render(case.platform, &config).unwrap(),
+            )
+            .unwrap();
+        }
+        let status = supervised_status(
+            config,
+            case.platform,
+            Fake {
+                print: case.print,
+                active: case.active,
+            },
+        );
+        assert_eq!(
+            (status.installed, status.job_loaded, status.running),
+            (case.installed, case.job_loaded, case.running),
+            "{}",
+            case.name
+        );
+    }
+}
+
+#[test]
+fn a_macos_job_loaded_without_its_definition_is_reported_as_loaded() {
+    let dir = tempfile::tempdir().unwrap();
+    let status = supervised_status(
+        config(dir.path()),
+        NativeServicePlatform::Macos,
+        Fake {
+            print: Some(RUNNING),
+            active: "",
+        },
+    );
+    assert!(!status.installed);
+    assert!(status.job_loaded);
+    assert!(status.running);
+}
+
+#[test]
+#[should_panic(expected = "a running job that is not loaded")]
+fn the_fake_supervisor_rejects_a_running_job_that_is_not_loaded() {
+    assert_running_implies_loaded(&NativeServiceStatus {
+        installed: true,
+        running: true,
+        job_loaded: false,
+        enabled: true,
+        requires_approval: false,
+        background_item: BackgroundItemStatus::Unavailable,
+        failed: false,
+        detail: None,
+    });
+}

@@ -13,6 +13,8 @@ mod holder;
     not(all(feature = "native-e2e", debug_assertions))
 ))]
 mod isolation;
+#[cfg(test)]
+mod status_tests;
 mod systemd_status;
 pub mod update;
 pub use environment::read_environment_file;
