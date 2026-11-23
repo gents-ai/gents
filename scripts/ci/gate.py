@@ -219,6 +219,10 @@ TS_PATHS = (
     "apps/", "packages/", "package.json", "package-lock.json", "scripts/check-desktop-package-boundaries.mjs",
     "scripts/clean-desktop-package-dist.mjs", "scripts/pack-desktop-packages.sh",
     "scripts/packed-desktop-consumer/", ".github/scripts/install-browser-deps.sh",
+    "core-packs/pack_builder/manifest.json", "core-packs/web/manifest.json",
+    "core-packs/dynamic_workflows/manifest.json", "core-packs/charts/manifest.json",
+    "core-packs/data_tables/manifest.json", "core-packs/script/manifest.json",
+    "scripts/bump-version.sh", "scripts/version-lockstep/",
 )
 CORE_PACK_PATHS = ("core-packs/", "crates/gents-core-packs/", "crates/gents-pack/")
 NOTARY_PATHS = (
@@ -238,6 +242,7 @@ INERT_PATHS = ("docs/", "release/", "LICENSE", ".gitignore", ".gitattributes", "
 TS_JOBS = {
     "ts-packages": [
         "npm run check:package-boundaries",
+        "npm run test:version-lockstep",
         "npm run build:packages",
         "npm run test --workspace @source-inc/gents-desktop-client",
         "npm run test --workspace @source-inc/gents-desktop-ui",

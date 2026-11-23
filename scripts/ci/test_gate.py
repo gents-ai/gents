@@ -255,6 +255,25 @@ class Selection(unittest.TestCase):
             self.assertTrue((gate.ROOT / path).exists(), path)
             self.assertNotEqual(gate.classify(path, MEMBERS), {"inert"}, path)
 
+    def test_version_lockstep_inputs_select_the_frontend_gate(self):
+        manifests = sorted(
+            path.relative_to(gate.ROOT).as_posix() for path in (gate.ROOT / "core-packs").glob("*/manifest.json")
+        )
+        self.assertTrue(manifests)
+        # The two tauri.conf.json files sit inside a workspace crate's directory,
+        # and classify() checks crate ownership before TS_PATHS, so they select
+        # their crate rather than ts-packages. The bump changes Cargo.toml and
+        # Cargo.lock too, which select everything.
+        crate_owned = ["apps/gents-desktop/src-tauri/tauri.conf.json", "apps/fixture-host/src-tauri/tauri.conf.json"]
+        paths = [
+            "Cargo.toml", "Cargo.lock", "package-lock.json", "apps/review-demo/package.json",
+            "scripts/bump-version.sh", "scripts/version-lockstep/carriers.mjs",
+        ] + manifests
+        for path in paths:
+            self.assertTrue({"ts", "all"} & gate.classify(path, MEMBERS), path)
+        for path in crate_owned:
+            self.assertTrue(any(tag.startswith("crate:") for tag in gate.classify(path, MEMBERS)), path)
+
     def test_overrides_must_be_label_lists(self):
         os.environ["GATE_RUNNER_OVERRIDES"] = '{"portable": ["self-hosted", "Linux", "X64", "ci-other"]}'
         try:
