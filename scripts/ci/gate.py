@@ -235,6 +235,10 @@ NOTARY_PATHS = (
     ".github/scripts/test-release-signing-mode.py",
     ".github/workflows/release-macos.yml",
 )
+VERSION_CARRIER_FILES = (
+    "apps/gents-desktop/src-tauri/tauri.conf.json",
+    "apps/fixture-host/src-tauri/tauri.conf.json",
+)
 # Checked by the hosted control jobs, which run on every pull request.
 CONTROL_PATHS = (".github/", "scripts/")
 INERT_PATHS = ("docs/", "release/", "LICENSE", ".gitignore", ".gitattributes", ".gate/")
@@ -404,6 +408,10 @@ def classify(path, members):
         return tags | {"contract"}
     owner = crate_of(path, members)
     if owner:
+        # Q271 A: these carry the product version, which the lockstep check
+        # reads in ts-packages, so they also select it.
+        if path in VERSION_CARRIER_FILES:
+            return tags | {f"crate:{owner}", "ts"}
         return tags | {f"crate:{owner}"}
     if under(path, TS_PATHS):
         return tags | {"ts"}
