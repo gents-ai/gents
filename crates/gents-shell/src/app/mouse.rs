@@ -126,9 +126,14 @@ impl App {
         }
     }
 
-    /// Follows `sessions::draw`: the Sessions box's rows scroll with its selection.
+    /// Follows `sessions::draw`: each box's rows scroll with its selection.
     fn click_sessions(&mut self, rect: Rect, at: Position) {
-        let (sessions, _) = left_boxes(rect, self.mailbox.len());
+        let (sessions, mailbox) = left_boxes(rect, self.mailbox.len());
+        let rows = mailbox.inner(Margin::new(1, 1));
+        if rows.contains(at) {
+            let first = list_start(self.mailbox_sel.unwrap_or(0), usize::from(rows.height));
+            return self.show_item(first + usize::from(at.y - rows.y));
+        }
         let rows = sessions.inner(Margin::new(1, 1));
         if !rows.contains(at) {
             return;

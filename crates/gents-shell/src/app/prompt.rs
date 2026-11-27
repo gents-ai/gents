@@ -15,7 +15,7 @@ const NO_AGENT: &str = "No agent can answer yet. Press enter to connect a model.
 
 /// How `prompt` is answered with `set`'s keys, or in a Sidebar layer, which takes enter and `d`
 /// and no typed text.
-fn key_row(prompt: &Prompt, set: KeySet, layer: bool) -> String {
+pub(super) fn key_row(prompt: &Prompt, set: KeySet, layer: bool) -> String {
     if layer && typed(prompt) {
         return "  too narrow to answer here".to_string();
     }
@@ -62,8 +62,32 @@ fn key_row(prompt: &Prompt, set: KeySet, layer: bool) -> String {
     row
 }
 
+/// `key_row`, then the Mailbox view's own keys: opening the item's session where it `opens`, and
+/// in vim's docked view stepping to the next or previous item where there are `more`.
+pub(super) fn item_key_row(
+    prompt: &Prompt,
+    set: KeySet,
+    layer: bool,
+    opens: bool,
+    more: bool,
+) -> String {
+    let vim = set == KeySet::Vim && !layer;
+    let mut row = key_row(prompt, set, layer);
+    if opens {
+        row.push_str(if vim || layer {
+            "   o open session"
+        } else {
+            "   /open"
+        });
+    }
+    if more && vim {
+        row.push_str("   ]/[ next/previous");
+    }
+    row
+}
+
 /// The prompt, its `keys`, and how many more wait behind it.
-fn prompt_rows(prompt: &Prompt, waiting: usize, keys: String) -> Vec<(String, Tone)> {
+pub(super) fn prompt_rows(prompt: &Prompt, waiting: usize, keys: String) -> Vec<(String, Tone)> {
     let mut rows = vec![(format!("! {}", prompt.title), Tone::Warn)];
     let summary = prompt.summary.iter().flat_map(|summary| summary.lines());
     rows.extend(summary.map(|line| (format!("  {line}"), Tone::Label)));
@@ -87,9 +111,15 @@ where
     let Some(prompt) = tab.prompts.first() else {
         return Vec::new();
     };
-    let shown = prompt_rows(prompt, tab.prompts.len() - 1, keys(prompt));
-    shown
-        .into_iter()
+    wrapped(
+        prompt_rows(prompt, tab.prompts.len() - 1, keys(prompt)),
+        width,
+    )
+}
+
+/// Each row wrapped to `width`, keeping its tone.
+pub(super) fn wrapped(rows: Vec<(String, Tone)>, width: u16) -> Vec<(String, Tone)> {
+    rows.into_iter()
         .flat_map(|(text, tone)| {
             let wrapped = joined_rows(&text, usize::from(width));
             wrapped

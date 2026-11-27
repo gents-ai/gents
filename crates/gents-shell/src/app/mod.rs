@@ -135,7 +135,7 @@ pub struct App {
     /// The selected row of the left pane's Mailbox box, while the selection is there and not on
     /// a session.
     pub mailbox_sel: Option<usize>,
-    pub view_sel: [usize; 4],
+    pub view_sel: [usize; 5],
     pub notice: Option<String>,
     pub tabs: Vec<Tab>,
     pub active: usize,
@@ -163,6 +163,12 @@ pub struct App {
     pub background_as_of: String,
     /// The open mailbox items asked of this node, as last told.
     pub mailbox: Vec<MailboxEntry>,
+    /// The doc id of the item the Mailbox view shows.
+    pub shown_item: Option<String>,
+    /// The Mailbox view's first row.
+    pub item_scroll: usize,
+    /// The view the first shown item replaced, which an emptied mailbox goes back to.
+    before_item: View,
     /// Every tab's tools share one root, so its working tree is the app's. `None` until read.
     pub working_tree: Option<Result<Vec<Change>, String>>,
     /// Each menu's rows as last read; a menu not read yet has none.
@@ -264,7 +270,7 @@ impl App {
             scope: Scope::Session,
             sessions_sel: START_SESSION,
             mailbox_sel: None,
-            view_sel: [0; 4],
+            view_sel: [0; 5],
             notice: None,
             tabs: Vec::new(),
             active: 0,
@@ -284,6 +290,9 @@ impl App {
             background: crate::sample::background(),
             background_as_of: String::new(),
             mailbox: Vec::new(),
+            shown_item: None,
+            item_scroll: 0,
+            before_item: View::Diff,
             working_tree: None,
             menus: RapidHashMap::new(),
             more: None,
@@ -323,8 +332,14 @@ impl App {
     }
 
     fn start_view_rows(&mut self) {
-        self.view_sel = [View::Diff, View::Workflows, View::Agents, View::Subagent]
-            .map(|view| first_selectable(&self.view_rows(view)));
+        self.view_sel = [
+            View::Diff,
+            View::Workflows,
+            View::Agents,
+            View::Subagent,
+            View::Mailbox,
+        ]
+        .map(|view| first_selectable(&self.view_rows(view)));
     }
 
     /// A tab with no picked agent starts on the default one, once the agents are known.
@@ -981,9 +996,9 @@ impl App {
             Action::ToggleSidebar => self.toggle_sidebar(),
             Action::PageUp if self.focus == Pane::Agent => self.scroll_agent(true, By::Page),
             Action::PageDown if self.focus == Pane::Agent => self.scroll_agent(false, By::Page),
-            Action::PageUp if self.focus == Pane::Sidebar => self.scroll_subagent(true, By::Page),
+            Action::PageUp if self.focus == Pane::Sidebar => self.scroll_sidebar(true, By::Page),
             Action::PageDown if self.focus == Pane::Sidebar => {
-                self.scroll_subagent(false, By::Page);
+                self.scroll_sidebar(false, By::Page);
             }
             Action::Top => self.jump_to_edge(true),
             Action::Bottom => self.jump_to_edge(false),
@@ -1193,6 +1208,8 @@ impl App {
             self.diff = None;
         } else if self.focus == Pane::Sidebar && self.subagent.is_some() {
             self.close_subagent();
+        } else if self.focus == Pane::Sidebar && self.view == View::Mailbox {
+            self.back_to_mailbox();
         } else {
             self.mode = Mode::Normal;
         }
@@ -1626,8 +1643,8 @@ impl App {
     }
 
     fn step_sidebar(&mut self, forward: bool) {
-        if self.view == View::Subagent {
-            return self.scroll_subagent(!forward, By::Row);
+        if matches!(self.view, View::Subagent | View::Mailbox) {
+            return self.scroll_sidebar(!forward, By::Row);
         }
         let Some(file) = self.diff else {
             let rows = self.view_rows(self.view);
@@ -1673,7 +1690,9 @@ impl App {
                     }
                 }
             },
-            Pane::Sidebar if self.view == View::Subagent => self.scroll_subagent(top, By::End),
+            Pane::Sidebar if matches!(self.view, View::Subagent | View::Mailbox) => {
+                self.scroll_sidebar(top, By::End);
+            }
             Pane::Sidebar if self.diff.is_some() => {
                 self.diff_scroll = if top { 0 } else { usize::MAX };
             }
@@ -1710,6 +1729,9 @@ impl App {
     }
 
     fn activate_session_row(&mut self) {
+        if let Some(index) = self.mailbox_sel {
+            return self.show_item(index);
+        }
         match self.session_rows()[self.sessions_sel].action {
             RowAction::NewSession => self.push_layer(LayerKind::Picker),
             RowAction::OpenSession(_) => self.open_session(self.sessions_sel),

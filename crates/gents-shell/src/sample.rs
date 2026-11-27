@@ -68,6 +68,8 @@ pub enum View {
     Agents,
     /// The conversation of a subagent opened from the tab's running rows.
     Subagent,
+    /// The mailbox item the left pane's list opened.
+    Mailbox,
 }
 
 /// What the Diff view lists: this tab's session, or the folder its tools work in.
