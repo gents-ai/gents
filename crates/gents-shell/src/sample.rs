@@ -5,9 +5,9 @@ use crate::app::NOT_WIRED;
 use crate::keys::KeySet;
 use crate::source::{
     Agent, Answer, BackgroundCall, Change, ChangeKind, Day, Discovered, Doc, FieldKind, Form,
-    FormAct, FormAction, FormField, FormRef, Intent, Job, MenuAct, MenuRow, Prompt, PromptKind,
-    SavedAccount, Session, SessionState, SettingKey, SetupAuth, SetupMethod, SetupModel,
-    SetupProvider, SetupSetting, Update,
+    FormAct, FormAction, FormField, FormRef, Intent, Job, MenuAct, MenuRow, Prompt, SavedAccount,
+    Session, SessionState, SettingKey, SetupAuth, SetupMethod, SetupModel, SetupProvider,
+    SetupSetting, Update,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -457,7 +457,7 @@ const SAMPLE_REPLY: &str = " sample reply: nothing is wired to an agent yet.";
 pub(crate) fn approval(agent: &str) -> Prompt {
     Prompt {
         item: "sample:approval".to_string(),
-        kind: PromptKind::Gate,
+        kind: "gate".to_string(),
         title: format!("Allow {agent} to run `cargo test -p gents-cli`?"),
         summary: None,
         answer: Answer::Ack,
@@ -486,7 +486,13 @@ pub fn answer(intent: &Intent) -> Vec<Update> {
                 .find(|(name, ..)| session.strip_prefix("child:") == Some(name));
             let (lines, rows, prompts) = match child {
                 Some(&(.., chat)) => (chat_lines(chat), Vec::new(), Vec::new()),
-                None => (sample_chat(), running(), vec![approval(agent)]),
+                None => {
+                    let approval = Prompt {
+                        item: format!("sample:approval:{session}"),
+                        ..approval(agent)
+                    };
+                    (sample_chat(), running(), vec![approval])
+                }
             };
             vec![
                 Update::Opened {
@@ -542,26 +548,36 @@ pub fn answer(intent: &Intent) -> Vec<Update> {
             }
             updates
         }
-        Intent::Dismiss { session, .. } => vec![Update::Prompts {
-            session: session.clone(),
-            prompts: Vec::new(),
-        }],
-        Intent::Reply { session, text, .. } => vec![
-            Update::Prompts {
-                session: session.clone(),
+        Intent::Dismiss { item } => {
+            let Some(session) = item.strip_prefix("sample:approval:") else {
+                return Vec::new();
+            };
+            vec![Update::Prompts {
+                session: session.to_string(),
                 prompts: Vec::new(),
-            },
-            Update::Item {
-                session: session.clone(),
-                line: ChatLine {
-                    text: text.clone(),
-                    tone: Tone::You,
-                    item: None,
-                    change: None,
-                    under: None,
+            }]
+        }
+        Intent::Reply { item, text } => {
+            let Some(session) = item.strip_prefix("sample:approval:") else {
+                return Vec::new();
+            };
+            vec![
+                Update::Prompts {
+                    session: session.to_string(),
+                    prompts: Vec::new(),
                 },
-            },
-        ],
+                Update::Item {
+                    session: session.to_string(),
+                    line: ChatLine {
+                        text: text.clone(),
+                        tone: Tone::You,
+                        item: None,
+                        change: None,
+                        under: None,
+                    },
+                },
+            ]
+        }
         Intent::WorkingTree { .. } => vec![Update::WorkingTree(Ok(Vec::new()))],
         Intent::ReadMenu(id) => vec![Update::Menu {
             menu: *id,

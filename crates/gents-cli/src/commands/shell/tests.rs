@@ -15,9 +15,9 @@ use gents_shell::app::App;
 use gents_shell::keys::KeySet;
 use gents_shell::sample::{MenuId, Opens, RunState, Running, Tone, View};
 use gents_shell::source::{
-    Answer as PromptAnswer, Change, ChangeKind, Connection, Doc, EditedChoice, FormError, FormRef,
-    FormValues, Input, Intent, Job, JobEnd, MenuAct, MenuRow, PackAct, Prompt, PromptKind, Session,
-    Skill, Update,
+    Answer as PromptAnswer, Change, ChangeKind, Connection, Day, Doc, EditedChoice, FormError,
+    FormRef, FormValues, Input, Intent, ItemSession, Job, JobEnd, MailboxEntry, MenuAct, MenuRow,
+    PackAct, Prompt, Session, Skill, Update,
 };
 use gents_store::config_client::{ConfigAccess, GraphqlEndpoint};
 use gents_store::graphql::escape_graphql_string;
@@ -889,8 +889,8 @@ impl Shell {
         })
     }
 
-    /// Reads `Agents`, `Ready`, the first session list, then the first jobs and background
-    /// calls.
+    /// Reads `Agents`, `Ready`, the first session list and mailbox, then the first jobs and
+    /// background calls.
     async fn ready(&self) -> Vec<Session> {
         let sessions = self.opened().await;
         let update = self.next().await;
@@ -900,7 +900,7 @@ impl Shell {
         sessions
     }
 
-    /// Reads `Agents`, `Ready` and the first session list.
+    /// Reads `Agents`, `Ready`, the first session list and the first mailbox.
     async fn opened(&self) -> Vec<Session> {
         self.opened_as(&[&did("a"), &did("b")]).await
     }
@@ -918,6 +918,8 @@ impl Shell {
         let Update::Sessions(sessions) = update else {
             panic!("{update:?}");
         };
+        let update = self.next().await;
+        assert!(matches!(update, Update::Mailbox(_)), "{update:?}");
         sessions
     }
 
@@ -1378,7 +1380,7 @@ async fn with_no_agent_or_prompt_the_shell_opens_as_before() {
         })
         .await;
 
-    assert_eq!(applied.len(), 5, "{applied:?}");
+    assert_eq!(applied.len(), 6, "{applied:?}");
     assert_eq!(shell.quiet().await, None, "nothing else was queued");
     assert_eq!(app.tabs[0].agent_id, did("a"));
     assert_eq!(app.notice, None);
@@ -2840,7 +2842,7 @@ async fn an_ended_subscription_goes_stale_until_the_next_turn() {
     assert_eq!(shell.quiet().await, None, "a live view needs no reread");
     assert_eq!(work_reads(&fake), read);
 
-    fake.end_streams(is_work);
+    fake.end_streams(|query| query == source::WATCHED);
     for _ in 0..2 {
         let update = shell.next().await;
         let (Update::Jobs { as_of, .. } | Update::Background { as_of, .. }) = &update else {
@@ -3068,10 +3070,10 @@ fn mailbox_answer(query: &str, items: &[Value]) -> Option<Value> {
     Some(json!({ "data": { "MailboxItem": rows } }))
 }
 
-fn asked(id: &str, kind: PromptKind, answer: PromptAnswer) -> Prompt {
+fn asked(id: &str, kind: &str, answer: PromptAnswer) -> Prompt {
     Prompt {
         item: id.to_string(),
-        kind,
+        kind: kind.to_string(),
         title: format!("{id} title"),
         summary: None,
         answer,
@@ -3100,6 +3102,128 @@ where
     FakeGraphql::start(ChatNode::new().await, graphql).await
 }
 
+fn is_mailbox(update: &Update) -> bool {
+    matches!(update, Update::Mailbox(_))
+}
+
+/// `prompt` as the list shows it: asked of agent `a`, filed long before today.
+fn listed(prompt: Prompt, opens: Option<ItemSession>) -> MailboxEntry {
+    MailboxEntry {
+        prompt,
+        agent: "a".to_string(),
+        day: Day::Older,
+        opens,
+    }
+}
+
+#[tokio::test]
+async fn the_mailbox_lists_this_nodes_open_items_with_no_session_open() {
+    let node = ChatNode::new().await;
+    spawned(&node, &[("c1", "completed")]).await;
+    let mut notice = mailbox_item("i3", "s1", "finished", "ack", OWNER, 3);
+    notice["session_id"] = Value::Null;
+    let items = [
+        mailbox_item("i4", "s1", "ask", "ack", "did:key:zOther", 4),
+        notice,
+        mailbox_item("i2", "c1", "ask", "start_request", OWNER, 2),
+        mailbox_item("i1", "s1", "gate", "ack", OWNER, 1),
+    ];
+    let fake = FakeGraphql::start(node, move |query| mailbox_answer(query, &items)).await;
+    let shell = open_shell(fake.work());
+
+    let read = shell.until(is_mailbox).await;
+
+    let s1 = ItemSession {
+        root: "s1".to_string(),
+        agent: did("a"),
+        child: None,
+    };
+    let c1 = ItemSession {
+        child: Some("c1".to_string()),
+        ..s1.clone()
+    };
+    let gate = asked("i1", "gate", PromptAnswer::Ack);
+    let list = vec![
+        listed(gate.clone(), Some(s1)),
+        listed(asked("i2", "ask", PromptAnswer::Reply), Some(c1)),
+        listed(asked("i3", "finished", PromptAnswer::Ack), None),
+    ];
+    assert_eq!(read.last(), Some(&Update::Mailbox(list)));
+    open(&shell, "s1");
+    let read = shell.until(is_prompts).await;
+    assert_eq!(
+        read.last(),
+        Some(&prompts("s1", vec![gate])),
+        "the list and the prompts agree"
+    );
+}
+
+#[tokio::test]
+async fn an_item_of_any_kind_lists_and_dismisses_with_no_session_open() {
+    use gents_documents::mailbox_write_decl::{MailboxAction, MailboxKind};
+    let (node, work, _home) = served_settings().await;
+    let shell = shell_on_served(&node, work.clone()).await;
+
+    let item = filed(
+        &node,
+        &work,
+        "i1 title",
+        MailboxKind::Finished,
+        MailboxAction::Ack,
+    )
+    .await;
+
+    let read = shell.until(is_mailbox).await;
+    let Some(Update::Mailbox(list)) = read.last() else {
+        unreachable!()
+    };
+    let shown: Vec<_> = list
+        .iter()
+        .map(|entry| {
+            let prompt = &entry.prompt;
+            (prompt.item.as_str(), prompt.kind.as_str(), &prompt.answer)
+        })
+        .collect();
+    assert_eq!(shown, [(item.as_str(), "finished", &PromptAnswer::Ack)]);
+    shell.intend(Intent::Dismiss { item: item.clone() });
+    let read = shell.until(is_mailbox).await;
+    assert_eq!(read.last(), Some(&Update::Mailbox(Vec::new())));
+    shell.close().await;
+    node.shutdown().await.expect("node shutdown");
+}
+
+#[tokio::test]
+async fn a_subagents_item_opens_its_parent_once_its_session_is_known() {
+    let node = ChatNode::new().await;
+    let request = spawned(&node, &[]).await;
+    let fake = FakeGraphql::start(node, |query| {
+        mailbox_answer(
+            query,
+            &[mailbox_item("i1", "c1", "ask", "start_request", OWNER, 1)],
+        )
+    })
+    .await;
+    let shell = open_shell(fake.work());
+    let unplaced = listed(asked("i1", "ask", PromptAnswer::Reply), None);
+    let read = shell.until(is_mailbox).await;
+    assert_eq!(read.last(), Some(&Update::Mailbox(vec![unplaced.clone()])));
+
+    fake.node.child(&request, "c1", "researcher").await;
+    fake.chat_changed("AgentSession");
+
+    let placed = ItemSession {
+        root: "s1".to_string(),
+        agent: did("a"),
+        child: Some("c1".to_string()),
+    };
+    let read = shell.until(is_mailbox).await;
+    let entry = MailboxEntry {
+        opens: Some(placed),
+        ..unplaced
+    };
+    assert_eq!(read.last(), Some(&Update::Mailbox(vec![entry])));
+}
+
 #[tokio::test]
 async fn an_open_session_shows_its_ask_and_gate_items_oldest_first() {
     let items = [
@@ -3117,8 +3241,8 @@ async fn an_open_session_shows_its_ask_and_gate_items_oldest_first() {
 
     let read = shell.until(is_prompts).await;
     let shown = vec![
-        asked("i1", PromptKind::Ask, PromptAnswer::Reply),
-        asked("i2", PromptKind::Gate, PromptAnswer::Ack),
+        asked("i1", "ask", PromptAnswer::Reply),
+        asked("i2", "gate", PromptAnswer::Ack),
     ];
     assert_eq!(read.last(), Some(&prompts("s1", shown)));
 }
@@ -3155,7 +3279,7 @@ async fn reopening_an_open_tab_clears_a_prompt_answered_elsewhere() {
     let opened_rows =
         |update: &Update| matches!(update, Update::Running { session, .. } if session == "s1");
     shell.apply_through(&mut app, opened_rows).await;
-    fake.posted(MAILBOX_LIST, 2).await;
+    fake.posted(MAILBOX_LIST, 3).await;
 
     assert!(app.tabs[0].prompts.is_empty(), "{:?}", app.tabs[0].prompts);
 }
@@ -3209,20 +3333,13 @@ async fn dismissing_sends_the_mailbox_dismiss_and_shows_the_rest() {
         title: title.to_string(),
         ..prompt
     };
-    let gated = titled(
-        asked("i1", PromptKind::Gate, PromptAnswer::Ack),
-        &gate,
-        "i1 title",
-    );
-    let asking = asked("i2", PromptKind::Ask, PromptAnswer::Reply);
+    let gated = titled(asked("i1", "gate", PromptAnswer::Ack), &gate, "i1 title");
+    let asking = asked("i2", "ask", PromptAnswer::Reply);
     let asking = titled(asking, &question, "i2 title");
     let shown: Vec<_> = read.iter().filter(|update| is_prompts(update)).collect();
     assert_eq!(shown, [&prompts("s1", vec![gated, asking.clone()])]);
 
-    shell.intend(Intent::Dismiss {
-        session: "s1".to_string(),
-        item: gate.clone(),
-    });
+    shell.intend(Intent::Dismiss { item: gate.clone() });
 
     let read = shell.until(is_prompts).await;
     assert_eq!(read, [prompts("s1", vec![asking])], "no notice: {read:?}");
@@ -3252,14 +3369,12 @@ async fn a_reply_to_a_closed_item_is_a_notice_in_the_owners_words() {
     open(&shell, "s1");
     opening(&shell, "s1").await;
     let read = reread_and(&shell, is_prompts).await;
-    let question = vec![asked("i1", PromptKind::Ask, PromptAnswer::Reply)];
+    let question = vec![asked("i1", "ask", PromptAnswer::Reply)];
     let shown: Vec<_> = read.iter().filter(|update| is_prompts(update)).collect();
     assert_eq!(shown, [&prompts("s1", question)]);
     closed.store(true, std::sync::atomic::Ordering::SeqCst);
 
     shell.intend(Intent::Reply {
-        session: "s1".to_string(),
-        agent: "a".to_string(),
         item: "i1".to_string(),
         text: "ship it".to_string(),
     });
@@ -3287,8 +3402,6 @@ async fn a_reply_is_a_request_caused_by_its_item() {
     shell.until(is_prompts).await;
 
     shell.intend(Intent::Reply {
-        session: "s1".to_string(),
-        agent: did("engineer"),
         item: question.clone(),
         text: "ship it".to_string(),
     });
@@ -3323,14 +3436,14 @@ async fn an_ended_mailbox_subscription_is_told_and_the_next_turn_subscribes_agai
     let shell = open_shell(fake.work());
     shell.ready().await;
     open(&shell, "s1");
-    fake.posted(MAILBOX_LIST, 1).await;
+    fake.posted(MAILBOX_LIST, 2).await;
 
     fake.end_streams(is_work);
 
     let not_live = |update: &Update| matches!(update, Update::Notice(notice) if notice.starts_with("prompts are not live"));
     shell.until(not_live).await;
     turn_changed(&fake);
-    fake.posted(MAILBOX_LIST, 2).await;
+    fake.posted(MAILBOX_LIST, 3).await;
     let watched = fake
         .queries()
         .iter()
@@ -3491,10 +3604,13 @@ async fn an_act_notices_and_rereads_its_menu() {
         menu: MenuId::Mailbox,
         rows: Ok(Vec::new()),
     };
-    assert_eq!(
-        shell.until(is_menu).await,
-        [Update::Notice("dismissed".to_string()), reread]
-    );
+    // The mailbox list rereads on its own feed, before or after the menu does.
+    let told = shell.until(is_menu).await;
+    let told: Vec<_> = told
+        .into_iter()
+        .filter(|update| !is_mailbox(update))
+        .collect();
+    assert_eq!(told, [Update::Notice("dismissed".to_string()), reread]);
     let stored = gents_session::operations::mailbox::get(&access, &item).await;
     assert_eq!(stored.unwrap().status, "dismissed");
     shell.close().await;

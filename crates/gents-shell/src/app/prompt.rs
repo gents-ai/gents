@@ -289,25 +289,19 @@ impl App {
     }
 
     fn send_dismiss(&mut self, item: String) {
-        let Some(session) = self.prompted().and_then(|asking| asking.session.clone()) else {
-            return;
-        };
         if !self.says_lost() {
-            self.emit(Intent::Dismiss { session, item });
+            self.emit(Intent::Dismiss { item });
         }
     }
 
     /// The box's text answers a first prompt that takes typed text, unless it is a command.
     pub(super) fn prompt_reply(&self) -> Option<Intent> {
-        let asking = self.prompted()?;
-        let prompt = asking.prompts.first()?;
+        let prompt = self.prompted()?.prompts.first()?;
         let input = &self.tabs[self.active].input;
         if !typed(prompt) || input.text().starts_with('/') {
             return None;
         }
         Some(Intent::Reply {
-            session: asking.session.clone()?,
-            agent: asking.agent_id.clone(),
             item: prompt.item.clone(),
             text: input.sent(),
         })
@@ -324,7 +318,7 @@ mod tests {
     use crate::app::{App, Mode, Pane};
     use crate::keys::KeySet::{self, Emacs, Regular, Vim};
     use crate::sample::{Opens, RunState, Running, Tone};
-    use crate::source::{Answer, Intent, Prompt, PromptKind, Update};
+    use crate::source::{Answer, Intent, Prompt, Update};
     use crate::testing::{
         click_text, connected, drain, find, kinds, numbered, press, right_pane, screen, sent,
         type_text,
@@ -335,7 +329,7 @@ mod tests {
     fn prompt(item: &str, answer: Answer, dismissable: bool) -> Prompt {
         Prompt {
             item: item.to_string(),
-            kind: PromptKind::Ask,
+            kind: "ask".to_string(),
             title: format!("{item} title"),
             summary: None,
             answer,
@@ -373,7 +367,6 @@ mod tests {
 
     fn dismissed(item: &str) -> Intent {
         Intent::Dismiss {
-            session: "s1".to_string(),
             item: item.to_string(),
         }
     }
@@ -547,8 +540,6 @@ mod tests {
             type_text(&mut app, "1");
             press(&mut app, "enter");
             let reply = Intent::Reply {
-                session: "s1".to_string(),
-                agent: app.tabs[0].agent_id.clone(),
                 item: "q1".to_string(),
                 text: "1".to_string(),
             };
@@ -589,19 +580,10 @@ mod tests {
         }
     }
 
-    fn reply(app: &App, session: &str, item: &str) -> Intent {
+    fn reply(item: &str) -> Intent {
         Intent::Reply {
-            session: session.to_string(),
-            agent: app.tabs[0].agent_id.clone(),
             item: item.to_string(),
             text: "ok".to_string(),
-        }
-    }
-
-    fn dismissed_in(session: &str, item: &str) -> Intent {
-        Intent::Dismiss {
-            session: session.to_string(),
-            item: item.to_string(),
         }
     }
 
@@ -633,11 +615,11 @@ mod tests {
             press(&mut app, typing);
             type_text(&mut app, "ok");
             press(&mut app, "enter");
-            assert_eq!(sent(&intended), [reply(&app, "c1", "q1")], "{set:?}");
+            assert_eq!(sent(&intended), [reply("q1")], "{set:?}");
 
             app.apply(asked("c1", vec![prompt("a1", Answer::Ack, true)]));
             press(&mut app, ack);
-            assert_eq!(sent(&intended), [dismissed_in("c1", "a1")], "{set:?}");
+            assert_eq!(sent(&intended), [dismissed("a1")], "{set:?}");
         }
     }
 
@@ -649,7 +631,7 @@ mod tests {
             app.apply(asked("c1", vec![prompt("a1", Answer::Ack, true)]));
             assert_eq!(app.focus, Pane::Sidebar, "{set:?}");
             press(&mut app, keys);
-            assert_eq!(sent(&intended), [dismissed_in("c1", "a1")], "{set:?}");
+            assert_eq!(sent(&intended), [dismissed("a1")], "{set:?}");
         }
     }
 
@@ -661,13 +643,13 @@ mod tests {
         press(&mut app, "i");
         type_text(&mut app, "ok");
         press(&mut app, "enter");
-        assert_eq!(sent(&intended), [reply(&app, "s1", "q0")]);
+        assert_eq!(sent(&intended), [reply("q0")]);
 
         app.apply(asked("s1", Vec::new()));
         assert!(find(&screen(&app), "answer researcher's question").is_some());
         type_text(&mut app, "ok");
         press(&mut app, "enter");
-        assert_eq!(sent(&intended), [reply(&app, "c1", "q1")]);
+        assert_eq!(sent(&intended), [reply("q1")]);
     }
 
     /// The turn `text` starts on the tab's own session.
@@ -758,9 +740,9 @@ mod tests {
                 "{set:?}: {s:#?}"
             );
             press(&mut app, "enter");
-            assert_eq!(sent(&intended), [dismissed_in("c1", "g1")], "{set:?}");
+            assert_eq!(sent(&intended), [dismissed("g1")], "{set:?}");
             press(&mut app, "d");
-            assert_eq!(sent(&intended), [dismissed_in("c1", "g1")], "{set:?}");
+            assert_eq!(sent(&intended), [dismissed("g1")], "{set:?}");
 
             app.apply(asked("c1", vec![prompt("d1", document(), true)]));
             press(&mut app, "enter");

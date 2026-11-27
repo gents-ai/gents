@@ -32,8 +32,8 @@ use crate::sample::{
     answer, note, row, MenuId, Opens, RowAction, Scope, SidebarRow, Tone, View, START_SESSION,
 };
 use crate::source::{
-    Agent, BackgroundCall, Change, Connection, Day, Intent, Job, MenuRow, Session, SessionState,
-    Skill, Update,
+    Agent, BackgroundCall, Change, Connection, Day, Intent, Job, MailboxEntry, MenuRow, Session,
+    SessionState, Skill, Update,
 };
 use fields::Field;
 use form::FormState;
@@ -157,6 +157,8 @@ pub struct App {
     pub job_open: Option<String>,
     pub background: Vec<BackgroundCall>,
     pub background_as_of: String,
+    /// The open mailbox items asked of this node, as last told.
+    pub mailbox: Vec<MailboxEntry>,
     /// Every tab's tools share one root, so its working tree is the app's. `None` until read.
     pub working_tree: Option<Result<Vec<Change>, String>>,
     /// Each menu's rows as last read; a menu not read yet has none.
@@ -276,6 +278,7 @@ impl App {
             job_open: None,
             background: crate::sample::background(),
             background_as_of: String::new(),
+            mailbox: Vec::new(),
             working_tree: None,
             menus: RapidHashMap::new(),
             more: None,
@@ -422,6 +425,7 @@ impl App {
                     tab.prompts = prompts;
                 }
             }
+            Update::Mailbox(entries) => self.mailbox = entries,
             Update::Jobs { jobs, as_of } => self.set_jobs(jobs, as_of),
             Update::Background { calls, as_of } => self.set_background(calls, as_of),
             Update::Begin { agent, prompt } => self.begin(agent, prompt),

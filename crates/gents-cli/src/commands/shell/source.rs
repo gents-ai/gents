@@ -26,8 +26,8 @@ use gents_shell::app::transcript::ChatLine;
 use gents_shell::keys::KeySet;
 use gents_shell::sample::{MenuId, Opens, RunState, Running, Tone};
 use gents_shell::source::{
-    BackgroundCall, Change, Connection, Doc, FormRef, FormValues, Input, Intent, Job, MenuAct,
-    PackAct, Prompt, SavedAccount, Session, Skill, Update,
+    BackgroundCall, Change, Connection, Doc, FormRef, FormValues, Input, Intent, Job, MailboxEntry,
+    MenuAct, PackAct, Prompt, SavedAccount, Session, Skill, Update,
 };
 use gents_store::config_client::{ConfigAccess, GraphqlSubscription, SubscriptionEnd};
 use gents_store::graphql::escape_graphql_string;
@@ -139,6 +139,8 @@ pub(super) async fn run(
     }
     source.listed = items::sessions(&source.store, &source.principal, today());
     source.tell(Update::Sessions(source.listed.clone()));
+    let asked = read_mailbox(work.clone(), true).await;
+    source.asked(asked);
     source.reread_work();
     loop {
         tokio::select! {
@@ -253,10 +255,8 @@ fn today() -> chrono::NaiveDate {
 /// update.
 pub(super) const WATCHED: &str = r#"subscription { AgentToolCall(filter: { _or: [{ job_pin: { _ne: null } }, { await_mode: { _eq: "background" } }] }) { _docID } }"#;
 
-/// Any change to an item a prompt shows: an item's kind never changes, so one leaving the open
-/// prompts still fires. Each event is only a hint to reread them.
-pub(super) const MAILBOX_WATCHED: &str =
-    r#"subscription { MailboxItem(filter: { kind: { _in: ["ask", "gate"] } }) { _docID } }"#;
+/// Any change to a mailbox item. Each event is only a hint to reread.
+pub(super) const MAILBOX_WATCHED: &str = r#"subscription { MailboxItem { _docID } }"#;
 
 /// The node's documents the open sessions show, each watched as the desktop watches them: an
 /// event is only a hint to reread.
@@ -709,6 +709,10 @@ struct Source {
     tree_again: bool,
     /// The prompts each open session was last told.
     told: RapidHashMap<String, Vec<Prompt>>,
+    /// The node's open mailbox items as last read.
+    mailbox: Vec<MailboxItem>,
+    /// The mailbox list the shell was last told; none before the first.
+    told_mailbox: Option<Vec<MailboxEntry>>,
     /// Listed subagents with an open question or approval, which their parent's row names.
     waiting: RapidHashSet<String>,
     /// The waiting sign-in's token, which `CancelSignIn` takes and cancels. Its answer clears it.
@@ -771,6 +775,8 @@ impl Source {
             reading_tree: false,
             tree_again: false,
             told: RapidHashMap::new(),
+            mailbox: Vec::new(),
+            told_mailbox: None,
             waiting: RapidHashSet::new(),
             signing_in: None,
             new_ids: RapidHashMap::new(),
@@ -910,8 +916,8 @@ impl Source {
             } => self.goal(tab, session, &agent, objective).await,
             Intent::Interrupt { session, turn, .. } => self.interrupt(session, turn).await,
             Intent::Refresh => self.reread_work(),
-            Intent::Dismiss { item, .. } => self.dismiss(&item).await,
-            Intent::Reply { item, text, .. } => self.reply(&item, &text).await,
+            Intent::Dismiss { item } => self.dismiss(&item).await,
+            Intent::Reply { item, text } => self.reply(&item, &text).await,
             Intent::WorkingTree { .. } => self.read_tree(),
             Intent::ReadMenu(menu) => self.read_menu(menu),
             Intent::ReadProfiles { agent } => self.read_profiles(agent),
@@ -1414,9 +1420,10 @@ impl Source {
         });
     }
 
-    /// The open sessions' prompts, read as `reread_work` reads the views.
+    /// The node's open mailbox items, the list and each open session's prompts, read as
+    /// `reread_work` reads the views.
     fn reread_prompts(&mut self) {
-        let Some(work) = self.work.clone().ok().filter(|_| !self.open.is_empty()) else {
+        let Ok(work) = self.work.clone() else {
             return;
         };
         if self.asking {
@@ -1510,7 +1517,8 @@ impl Source {
         }
     }
 
-    /// A session is told its prompts when they differ from what it was last told.
+    /// A session is told its prompts, and then the shell its list, when they differ from what
+    /// was last told.
     fn asked(&mut self, asked: Asked) {
         self.asking = false;
         match asked.changes {
@@ -1552,6 +1560,8 @@ impl Source {
                         });
                     }
                 }
+                self.mailbox = items;
+                self.tell_mailbox();
             }
             Err(error) => self.tell(Update::Notice(format!("mailbox: {error}"))),
         }
@@ -1698,6 +1708,7 @@ impl Source {
             Some(Ok(store)) => {
                 self.store = Arc::new(store);
                 self.tell_sessions();
+                self.tell_mailbox();
                 self.tell_turns();
             }
             Some(Err(error)) => self.tell(Update::Notice(error)),
@@ -1754,6 +1765,15 @@ impl Source {
         if listed != self.listed {
             self.listed = listed.clone();
             self.tell(Update::Sessions(listed));
+        }
+    }
+
+    /// The mailbox list, when it differs from what the shell was last told.
+    fn tell_mailbox(&mut self) {
+        let list = work::mailbox(&self.mailbox, &self.principal, &self.store, today());
+        if self.told_mailbox.as_ref() != Some(&list) {
+            self.told_mailbox = Some(list.clone());
+            self.tell(Update::Mailbox(list));
         }
     }
 
