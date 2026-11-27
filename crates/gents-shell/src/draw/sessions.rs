@@ -3,7 +3,7 @@ use ratatui::layout::{Margin, Rect};
 
 use super::layers::list_start;
 use super::{draw_rows, pane_box, theme};
-use crate::app::App;
+use crate::app::{App, Pane};
 use crate::layout::left_boxes;
 use crate::sample::Tone;
 
@@ -15,7 +15,7 @@ pub fn draw(app: &App, area: Rect, focused: bool, buf: &mut Buffer) {
     let in_mailbox = app.mailbox_sel.is_some();
 
     pane_box(buf, sessions, "Sessions", focused && !in_mailbox);
-    let rows = sessions.inner(Margin::new(1, 1));
+    let rows = app.visible_rows(Pane::Sessions, sessions.inner(Margin::new(1, 1)));
     let first = list_start(app.sessions_sel, usize::from(rows.height));
     let selected = (!in_mailbox).then(|| app.sessions_sel - first);
     draw_rows(buf, rows, &app.session_rows()[first..], selected);

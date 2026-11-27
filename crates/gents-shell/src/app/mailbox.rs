@@ -64,9 +64,11 @@ impl App {
             return;
         };
         let shown = entry.prompt.item.clone();
-        if self.view != View::Mailbox {
-            self.before_item = self.view;
-        }
+        self.before_item = match self.view {
+            View::Mailbox => self.before_item,
+            View::Subagent => self.before_subagent.1,
+            view => view,
+        };
         self.shown_item = Some(shown);
         self.item_scroll = 0;
         self.mailbox_sel = Some(index);
@@ -166,9 +168,10 @@ mod tests {
     use crate::app::prompt::item_key_row;
     use crate::app::transcript::Tab;
     use crate::app::{App, Pane};
+    use crate::commands::Effect;
     use crate::jump::Target;
     use crate::keys::KeySet::{Emacs, Regular, Vim};
-    use crate::sample::{Tone, View};
+    use crate::sample::{Opens, RunState, Running, Tone, View};
     use crate::source::{Answer, Day, MailboxEntry, Prompt, Update};
     use crate::testing::{
         click_text, entry, find, kinds, press, right_pane, screen, session_row, type_text,
@@ -495,6 +498,34 @@ mod tests {
             (app.mailbox_sel, app.shown_item.as_deref()),
             (Some(11), Some("i12"))
         );
+    }
+
+    #[test]
+    fn an_emptied_mailbox_puts_back_the_view_a_subagent_replaced() {
+        let (mut app, _intents) = with_mailbox(Vim, (132, 36), vec![entry("i1", "ask")]);
+        app.tabs[0].session = Some("s1".to_string());
+        let researcher = Running {
+            name: "researcher".to_string(),
+            job: "researcher job".to_string(),
+            status: "working".to_string(),
+            state: RunState::Working,
+            opens: Opens::Agent("c1".to_string()),
+        };
+        app.apply(Update::Running {
+            session: "s1".to_string(),
+            rows: vec![researcher],
+        });
+        app.run_effect(Effect::ShowSidebar(View::Workflows));
+        press(&mut app, "up enter");
+        assert_eq!(app.view, View::Subagent);
+        press(&mut app, ":");
+        type_text(&mut app, "mailbox");
+        press(&mut app, "enter enter");
+        assert_eq!(app.view, View::Mailbox);
+
+        app.apply(Update::Mailbox(Vec::new()));
+        assert_eq!(app.view, View::Workflows);
+        assert!(find(&right_pane(&app), " Workflows ").is_some());
     }
 
     #[test]

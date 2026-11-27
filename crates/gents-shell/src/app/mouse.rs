@@ -134,7 +134,7 @@ impl App {
             let first = list_start(self.mailbox_sel.unwrap_or(0), usize::from(rows.height));
             return self.show_item(first + usize::from(at.y - rows.y));
         }
-        let rows = sessions.inner(Margin::new(1, 1));
+        let rows = self.visible_rows(Pane::Sessions, sessions.inner(Margin::new(1, 1)));
         if !rows.contains(at) {
             return;
         }

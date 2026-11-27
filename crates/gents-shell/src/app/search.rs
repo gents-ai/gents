@@ -220,7 +220,7 @@ mod tests {
     use crate::keys::KeySet::{Emacs, Vim};
     use crate::sample::View;
     use crate::testing::{
-        buffer, find, numbered, press, screen, session_row, type_text, with_right_pane,
+        buffer, click_text, find, numbered, press, screen, session_row, type_text, with_right_pane,
         with_sample_session,
     };
     use ratatui::backend::TestBackend;
@@ -625,6 +625,25 @@ mod tests {
         assert_eq!(app.slash, None);
         assert!(app.search.is_some());
         assert!(app.tabs[0].input.is_empty());
+    }
+
+    #[test]
+    fn a_session_found_down_a_scrolled_list_shows_and_clicks_above_the_line() {
+        let mut app = App::new(Vim, 132, 16);
+        press(&mut app, "esc ctrl-w h /");
+        type_text(&mut app, "review notes");
+        let s = screen(&app);
+        assert_eq!(
+            find(&s, "pack review notes").map(|(row, _)| row),
+            Some(9),
+            "{s:#?}"
+        );
+        assert_eq!(cell_bg(&app, "pack review notes", 5), theme::MATCH);
+        click_text(&mut app, "pack review notes");
+        assert_eq!(
+            app.tabs[app.active].session.as_deref(),
+            Some("pack review notes")
+        );
     }
 
     #[test]
