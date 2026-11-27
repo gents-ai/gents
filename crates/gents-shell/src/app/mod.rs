@@ -3,6 +3,7 @@ pub mod fields;
 pub mod form;
 pub mod input;
 pub mod layers;
+mod mailbox;
 pub(crate) mod markdown;
 mod mouse;
 mod prompt;
@@ -131,6 +132,9 @@ pub struct App {
     pub view: View,
     pub scope: Scope,
     pub sessions_sel: usize,
+    /// The selected row of the left pane's Mailbox box, while the selection is there and not on
+    /// a session.
+    pub mailbox_sel: Option<usize>,
     pub view_sel: [usize; 4],
     pub notice: Option<String>,
     pub tabs: Vec<Tab>,
@@ -259,6 +263,7 @@ impl App {
             view: View::Diff,
             scope: Scope::Session,
             sessions_sel: START_SESSION,
+            mailbox_sel: None,
             view_sel: [0; 4],
             notice: None,
             tabs: Vec::new(),
@@ -425,7 +430,7 @@ impl App {
                     tab.prompts = prompts;
                 }
             }
-            Update::Mailbox(entries) => self.mailbox = entries,
+            Update::Mailbox(entries) => self.set_mailbox(entries),
             Update::Jobs { jobs, as_of } => self.set_jobs(jobs, as_of),
             Update::Background { calls, as_of } => self.set_background(calls, as_of),
             Update::Begin { agent, prompt } => self.begin(agent, prompt),
@@ -1603,8 +1608,21 @@ impl App {
         }
     }
 
+    /// The mailbox lists below the sessions: a step on from the last session enters it, and a
+    /// step back from its first row returns to the session left.
     fn step_session(&mut self, forward: bool) {
-        self.sessions_sel = step_row(&self.session_rows(), self.sessions_sel, forward);
+        let last = self.mailbox.len().checked_sub(1);
+        match (self.mailbox_sel, last) {
+            (Some(0), _) if !forward => self.mailbox_sel = None,
+            (Some(row), Some(last)) => self.mailbox_sel = Some(stepped(row, forward, last)),
+            _ => {
+                let next = step_row(&self.session_rows(), self.sessions_sel, forward);
+                if forward && next == self.sessions_sel && last.is_some() {
+                    self.mailbox_sel = Some(0);
+                }
+                self.sessions_sel = next;
+            }
+        }
     }
 
     fn step_sidebar(&mut self, forward: bool) {
@@ -1646,11 +1664,15 @@ impl App {
         };
         match self.focus {
             Pane::Agent => self.scroll_agent(top, By::End),
-            Pane::Sessions => {
-                if let Some(row) = edge(&self.session_rows()) {
-                    self.sessions_sel = row;
+            Pane::Sessions => match self.mailbox.len().checked_sub(1) {
+                Some(last) if !top => self.mailbox_sel = Some(last),
+                _ => {
+                    self.mailbox_sel = None;
+                    if let Some(row) = edge(&self.session_rows()) {
+                        self.sessions_sel = row;
+                    }
                 }
-            }
+            },
             Pane::Sidebar if self.view == View::Subagent => self.scroll_subagent(top, By::End),
             Pane::Sidebar if self.diff.is_some() => {
                 self.diff_scroll = if top { 0 } else { usize::MAX };

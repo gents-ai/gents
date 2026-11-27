@@ -37,6 +37,8 @@ pub enum Target {
     /// A position in the Workflows menu's rows.
     Workflow(usize),
     Menu(MenuId),
+    /// The left pane's Mailbox list.
+    Mailbox,
     Command(usize),
 }
 
@@ -133,6 +135,13 @@ pub fn items(app: &App, query: &str) -> Vec<JumpItem> {
             matched,
         );
     }
+    add(
+        Group::Menus,
+        "Mailbox".to_string(),
+        "",
+        Target::Mailbox,
+        rank(query, "Mailbox", &[]),
+    );
     let (pack, tools) = TOOLS_PACK;
     add(
         Group::Menus,

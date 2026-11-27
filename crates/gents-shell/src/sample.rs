@@ -33,6 +33,8 @@ pub enum RowAction {
     NewSession,
     /// A position in `App.sessions`.
     OpenSession(usize),
+    /// A position in `App.mailbox`.
+    ShowItem(usize),
     OpenDiff(usize),
     /// A position in `App.jobs`.
     OpenJob(usize),
@@ -81,7 +83,6 @@ pub enum MenuId {
     Agents,
     Tools,
     Tasks,
-    Mailbox,
     Status,
     NodeSettings,
     AppSettings,
@@ -115,7 +116,6 @@ impl MenuId {
             MenuId::Agents => "Agents",
             MenuId::Tools => "Tools",
             MenuId::Tasks => "Tasks",
-            MenuId::Mailbox => "Mailbox",
             MenuId::Status => "Status",
             MenuId::NodeSettings => "Node settings",
             MenuId::AppSettings => "App settings",
@@ -1022,12 +1022,11 @@ fn menu_rows(id: MenuId) -> Vec<MenuRow> {
 
 pub const PICKER_FOOTER: &str = " enter open in a new tab · esc back";
 
-pub const MENUS: [MenuId; 6] = [
+pub const MENUS: [MenuId; 5] = [
     MenuId::Accounts,
     MenuId::Agents,
     MenuId::Tools,
     MenuId::Tasks,
-    MenuId::Mailbox,
     MenuId::Status,
 ];
 
@@ -1095,11 +1094,6 @@ const TASKS: &[SidebarRow] = &[
     item(" pack sync         idle", Tone::Label),
 ];
 
-const MAILBOX: &[SidebarRow] = &[
-    item(" ! approve: cargo test", Tone::Warn),
-    item(" ! pack registry sign-in", Tone::Warn),
-];
-
 const STATUS: &[SidebarRow] = &[
     item(" ○ runtime    not connected", Tone::Label),
     item(" ○ DefraDB    not connected", Tone::Label),
@@ -1111,7 +1105,6 @@ pub fn menu(id: MenuId) -> (&'static [SidebarRow], &'static str) {
         MenuId::Agents => (AGENTS_MENU, " enter make default · . more · esc back"),
         MenuId::Tools => (TOOLS, " esc back"),
         MenuId::Tasks => (TASKS, " enter run now · d on/off · esc back"),
-        MenuId::Mailbox => (MAILBOX, " enter open its session · d dismiss · esc back"),
         MenuId::Status => (STATUS, " esc back"),
         MenuId::NodeSettings => (NODE_SETTINGS, " enter open · esc back"),
         MenuId::AppSettings => (APP_SETTINGS, " enter open · esc back"),

@@ -3456,61 +3456,17 @@ fn is_menu(update: &Update) -> bool {
     matches!(update, Update::Menu { .. })
 }
 
-#[tokio::test]
-async fn reading_the_mailbox_menu_lists_every_open_item() {
-    let items = [
-        mailbox_item("i2", "s1", "ask", "ack", OWNER, 2),
-        mailbox_item("i1", "s1", "finished", "ack", OWNER, 1),
-    ];
-    let fake = with_mailbox(move |query| mailbox_answer(query, &items)).await;
-    let shell = open_shell(fake.work());
-    shell.ready().await;
-
-    shell.intend(Intent::ReadMenu(MenuId::Mailbox));
-
-    let read = shell.until(is_menu).await;
-    let row = |text: &str, tone, item: &str| MenuRow {
-        text: text.to_string(),
-        tone,
-        enter: Some(MenuAct::OpenSession {
-            session: "s1".to_string(),
-        }),
-        d: Some(MenuAct::Dismiss {
-            item: item.to_string(),
-        }),
-        more: Vec::new(),
-    };
-    let rows = vec![
-        row(" ! ask: i2 title", Tone::Warn, "i2"),
-        row(" · finished: i1 title", Tone::Plain, "i1"),
-    ];
-    let listed = Update::Menu {
-        menu: MenuId::Mailbox,
-        rows: Ok(rows),
-    };
-    assert_eq!(read.last(), Some(&listed));
-}
-
 /// The installed workflows are read from the home alone.
 #[tokio::test]
 async fn a_menu_without_work_says_why() {
     let off: Result<Work, String> = Err("no runtime recorded".to_string());
     let home = tempfile::tempdir().unwrap();
 
-    let mailbox = super::menus::read_menu(&off, home.path(), OWNER, MenuId::Mailbox).await;
+    let tasks = super::menus::read_menu(&off, home.path(), OWNER, MenuId::Tasks).await;
     let installed = super::menus::read_menu(&off, home.path(), OWNER, MenuId::Workflows).await;
 
-    assert_eq!(mailbox, Err("no runtime recorded".to_string()));
+    assert_eq!(tasks, Err("no runtime recorded".to_string()));
     assert_eq!(installed, Ok(Vec::new()));
-}
-
-fn dismiss_from_the_mailbox(item: &str) -> Intent {
-    Intent::Act {
-        menu: MenuId::Mailbox,
-        act: MenuAct::Dismiss {
-            item: item.to_string(),
-        },
-    }
 }
 
 /// One open item of `kind` and `action` in session `s1` of the served node, titled `title`,
@@ -3585,40 +3541,43 @@ async fn shell_on_served(node: &Arc<defra_node::Node>, work: Work) -> Shell {
 
 #[tokio::test]
 async fn an_act_notices_and_rereads_its_menu() {
-    use gents_documents::mailbox_write_decl::{MailboxAction, MailboxKind};
     let (node, work, _home) = served_settings().await;
-    let item = filed(
-        &node,
-        &work,
-        "i1 title",
-        MailboxKind::Finished,
-        MailboxAction::Ack,
-    )
-    .await;
-    let access = work.access();
     let shell = shell_on_served(&node, work).await;
 
-    shell.intend(dismiss_from_the_mailbox(&item));
+    shell.intend(Intent::Act {
+        menu: MenuId::Skills,
+        act: MenuAct::SetEnabled {
+            doc: Doc::Skill,
+            id: "review".into(),
+            label: "Review".into(),
+            enabled: false,
+        },
+    });
 
-    let reread = Update::Menu {
-        menu: MenuId::Mailbox,
-        rows: Ok(Vec::new()),
-    };
-    // The mailbox list rereads on its own feed, before or after the menu does.
     let told = shell.until(is_menu).await;
-    let told: Vec<_> = told
-        .into_iter()
-        .filter(|update| !is_mailbox(update))
-        .collect();
-    assert_eq!(told, [Update::Notice("dismissed".to_string()), reread]);
-    let stored = gents_session::operations::mailbox::get(&access, &item).await;
-    assert_eq!(stored.unwrap().status, "dismissed");
+    let [Update::Notice(notice), Update::Menu {
+        menu: MenuId::Skills,
+        rows: Ok(rows),
+    }] = &told[..]
+    else {
+        panic!("{told:?}");
+    };
+    assert_eq!(notice, "Review is off");
+    let texts: Vec<_> = rows.iter().map(|row| row.text.as_str()).collect();
+    assert_eq!(
+        texts,
+        [
+            " + New skill",
+            " ● lint   0 tools",
+            " ○ Review   2 tools · disabled"
+        ]
+    );
     shell.close().await;
     node.shutdown().await.expect("node shutdown");
 }
 
 #[tokio::test]
-async fn a_refused_act_notices_why_and_rereads() {
+async fn a_refused_dismiss_notices_the_owners_words_and_writes_nothing() {
     let fake = with_mailbox(|query| {
         let mut question = mailbox_item("i1", "s1", "ask", "start_request", OWNER, 1);
         question["payload"] = json!(r#"{"version":2}"#);
@@ -3628,29 +3587,15 @@ async fn a_refused_act_notices_why_and_rereads() {
     let shell = open_shell(fake.work());
     shell.ready().await;
 
-    shell.intend(dismiss_from_the_mailbox("i1"));
+    shell.intend(Intent::Dismiss { item: "i1".into() });
 
-    let read = shell.until(is_menu).await;
-    let [Update::Notice(why), reread] = &read[..] else {
-        panic!("{read:?}");
+    let is_notice = |update: &Update| matches!(update, Update::Notice(_));
+    let told = shell.until(is_notice).await;
+    let Some(Update::Notice(why)) = told.last() else {
+        unreachable!()
     };
-    assert!(why.starts_with("could not dismiss it: "), "{why}");
-    let still_open = MenuRow {
-        text: " ! ask: i1 title".to_string(),
-        tone: Tone::Warn,
-        enter: Some(MenuAct::OpenSession {
-            session: "s1".to_string(),
-        }),
-        d: Some(MenuAct::Dismiss {
-            item: "i1".to_string(),
-        }),
-        more: Vec::new(),
-    };
-    let listed = Update::Menu {
-        menu: MenuId::Mailbox,
-        rows: Ok(vec![still_open]),
-    };
-    assert_eq!(reread, &listed);
+    let owners = "reply to this question through its original item";
+    assert!(why.starts_with(owners), "{why}");
     let wrote = fake
         .queries()
         .iter()

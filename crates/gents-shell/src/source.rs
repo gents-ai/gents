@@ -304,9 +304,6 @@ pub enum MenuAct {
         profile: String,
         label: String,
     },
-    Dismiss {
-        item: String,
-    },
     /// Handled by the shell.
     Open(FormRef),
     /// Handled by the shell: asks for `name` typed before it deletes.
@@ -320,10 +317,6 @@ pub enum MenuAct {
     ChooseProfile {
         agent: String,
         name: String,
-    },
-    /// Handled by the shell.
-    OpenSession {
-        session: String,
     },
     /// Handled by the shell: the active tab's message box gets `text`.
     Insert {

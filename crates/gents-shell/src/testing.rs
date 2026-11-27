@@ -15,7 +15,7 @@ use crate::draw;
 use crate::keys::KeySet;
 use crate::layout::{layout, Right, Screen};
 use crate::sample::{self, Tone};
-use crate::source::Intent;
+use crate::source::{Answer, Day, Intent, ItemSession, MailboxEntry, Prompt, Update};
 
 /// One token of the `press` grammar. SHIFT follows uppercase as crossterm reports it
 /// (`crossterm-0.29.0/src/event/sys/unix/parse.rs:129-135`).
@@ -86,6 +86,42 @@ pub fn type_text(app: &mut App, text: &str) {
 pub fn connected(set: KeySet, width: u16, height: u16) -> (App, Receiver<Intent>) {
     let (intents, intended) = channel();
     (App::connected(set, width, height, intents), intended)
+}
+
+/// A connected app of `size` that lists the sample's sessions and agents, with `entries` in its
+/// mailbox.
+pub fn with_mailbox(
+    set: KeySet,
+    size: (u16, u16),
+    entries: Vec<MailboxEntry>,
+) -> (App, Receiver<Intent>) {
+    let (mut app, intended) = connected(set, size.0, size.1);
+    app.apply(Update::Sessions(sample::sessions()));
+    app.apply(Update::Agents(sample::agents()));
+    app.apply(Update::Mailbox(entries));
+    (app, intended)
+}
+
+/// An open `kind` item `id`, titled `<id> title`, asked by Engineer today in the sample session
+/// `flaky recovery test`, answered with an ack.
+pub fn entry(id: &str, kind: &str) -> MailboxEntry {
+    MailboxEntry {
+        prompt: Prompt {
+            item: id.to_string(),
+            kind: kind.to_string(),
+            title: format!("{id} title"),
+            summary: None,
+            answer: Answer::Ack,
+            dismissable: true,
+        },
+        agent: "Engineer".to_string(),
+        day: Day::Today,
+        opens: Some(ItemSession {
+            root: "flaky recovery test".to_string(),
+            agent: "Reviewer".to_string(),
+            child: None,
+        }),
+    }
 }
 
 /// Everything the app sent.

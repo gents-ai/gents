@@ -8,7 +8,7 @@ use crate::draw::agent::{chip_at, first_line, message_box_area, slash_area, slas
 use crate::draw::layers::{list_area, list_start};
 use crate::draw::sidebar::{first_diff_row, scope_at};
 use crate::keys::Action;
-use crate::layout::{running_area, sidebar_rows_area, Right};
+use crate::layout::{left_boxes, running_area, sidebar_rows_area, Right};
 use crate::sample::{MenuId, SidebarRow, Tone, View};
 
 impl App {
@@ -126,14 +126,21 @@ impl App {
         }
     }
 
+    /// Follows `sessions::draw`: the Sessions box's rows scroll with its selection.
     fn click_sessions(&mut self, rect: Rect, at: Position) {
-        let rows = rect.inner(Margin::new(1, 1));
-        let row = usize::from(at.y.saturating_sub(rows.y));
-        let selectable = self
+        let (sessions, _) = left_boxes(rect, self.mailbox.len());
+        let rows = sessions.inner(Margin::new(1, 1));
+        if !rows.contains(at) {
+            return;
+        }
+        let first = list_start(self.sessions_sel, usize::from(rows.height));
+        let row = first + usize::from(at.y - rows.y);
+        if self
             .session_rows()
             .get(row)
-            .is_some_and(SidebarRow::selectable);
-        if rows.contains(at) && selectable {
+            .is_some_and(SidebarRow::selectable)
+        {
+            self.mailbox_sel = None;
             self.sessions_sel = row;
             self.activate_session_row();
         }
