@@ -129,7 +129,7 @@ pub(super) fn wrapped(rows: Vec<(String, Tone)>, width: u16) -> Vec<(String, Ton
 }
 
 /// Whether the box's text answers `prompt`.
-fn typed(prompt: &Prompt) -> bool {
+pub(super) fn typed(prompt: &Prompt) -> bool {
     matches!(prompt.answer, Answer::Reply | Answer::Choose { .. })
 }
 
@@ -256,15 +256,12 @@ impl App {
     /// item's or first prompt's, while the agent pane has them; or the subagent's, while the view
     /// that shows it has them and the tab asks nothing first.
     pub(super) fn shown_prompt(&self) -> Option<&Prompt> {
-        let typing = self.layers.is_empty() && self.focus == Pane::Agent;
-        let shown = self.shown_entry().filter(|_| self.item_has_keys());
-        let item = shown.or_else(|| self.bound_entry().filter(|_| typing));
-        if let Some(entry) = item {
+        if let Some(entry) = self.keyed_entry() {
             return Some(&entry.prompt);
         }
         let keys = match self.subagent_has_keys() {
             true => self.tabs[self.active].prompts.is_empty(),
-            false => typing,
+            false => self.box_has_keys(),
         };
         self.prompted()?.prompts.first().filter(|_| keys)
     }
@@ -280,17 +277,15 @@ impl App {
             && match self.keymap.set() {
                 KeySet::Vim => self.ctx() == KeyCtx::Normal,
                 KeySet::Regular | KeySet::Emacs => {
-                    self.ctx() == KeyCtx::Input && self.tabs[self.active].input.is_empty()
+                    self.item_has_keys()
+                        || (self.ctx() == KeyCtx::Input && self.tabs[self.active].input.is_empty())
                 }
             }
     }
 
-    /// The prompt an answer goes to: the shown mailbox item's while its view has the keys, else
-    /// the box's item's, else the first prompt.
+    /// The prompt an answer goes to: the mailbox item the keys answer, else the first prompt.
     pub(super) fn answered(&self) -> Option<&Prompt> {
-        let shown = self.shown_entry().filter(|_| self.item_has_keys());
-        let item = shown.or_else(|| self.bound_entry());
-        let item = item.map(|entry| &entry.prompt);
+        let item = self.keyed_entry().map(|entry| &entry.prompt);
         item.or_else(|| self.prompted()?.prompts.first())
     }
 
@@ -322,8 +317,11 @@ impl App {
         }
     }
 
+    /// Dismisses what `answered` names, else the shown mailbox item, which `/dismiss` reaches
+    /// from the box.
     pub(super) fn dismiss(&mut self) {
-        let Some(prompt) = self.answered() else {
+        let shown = || self.shown_entry().map(|entry| &entry.prompt);
+        let Some(prompt) = self.answered().or_else(shown) else {
             self.notice = Some("nothing to dismiss".to_string());
             return;
         };

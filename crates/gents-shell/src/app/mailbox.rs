@@ -1,5 +1,5 @@
 use super::layers::LayerKind;
-use super::prompt::{item_key_row, prompt_rows, wrapped};
+use super::prompt::{item_key_row, prompt_rows, typed, wrapped};
 use super::work::item;
 use super::{scrolled, stepped, App, By, Pane};
 use crate::layout::{sessions_can_dock, sidebar_can_dock, sidebar_rows_area};
@@ -157,6 +157,18 @@ impl App {
         self.sidebar_has_keys() && self.shown_entry().is_some()
     }
 
+    /// Whether the keys start an answer: the shown item's view has them, and it takes typed text.
+    pub(super) fn item_takes_text(&self) -> bool {
+        self.item_has_keys() && self.shown_entry().is_some_and(|entry| typed(&entry.prompt))
+    }
+
+    /// The item the keys answer: the shown one while its view has them, else the one the box
+    /// answers while the box has them.
+    pub(super) fn keyed_entry(&self) -> Option<&MailboxEntry> {
+        let shown = self.shown_entry().filter(|_| self.item_has_keys());
+        shown.or_else(|| self.bound_entry().filter(|_| self.box_has_keys()))
+    }
+
     /// The item the active tab's box answers, while it is listed.
     pub(super) fn bound_entry(&self) -> Option<&MailboxEntry> {
         let at = position(&self.mailbox, self.tabs[self.active].answering.as_ref())?;
@@ -176,12 +188,9 @@ impl App {
     }
 
     /// The session an item was asked in, as the session list opens it, and the subagent that
-    /// asked it beside: the shown item while its view has the keys, else the box's, else the
-    /// shown one.
+    /// asked it beside: the item the keys answer, else the shown one.
     pub(super) fn open_item_session(&mut self) {
-        let shown = self.shown_entry().filter(|_| self.item_has_keys());
-        let aimed = shown.or_else(|| self.bound_entry());
-        let Some(entry) = aimed.or_else(|| self.shown_entry()) else {
+        let Some(entry) = self.keyed_entry().or_else(|| self.shown_entry()) else {
             self.notice = Some("nothing to open".to_string());
             return;
         };
@@ -234,7 +243,7 @@ mod tests {
     use crate::app::layers::LayerKind;
     use crate::app::prompt::item_key_row;
     use crate::app::transcript::Tab;
-    use crate::app::{App, Pane};
+    use crate::app::{App, Mode, Pane};
     use crate::commands::Effect;
     use crate::jump::Target;
     use crate::keys::KeySet::{self, Emacs, Regular, Vim};
@@ -903,20 +912,15 @@ mod tests {
 
     #[test]
     fn a_bound_box_never_sends_a_turn() {
-        let (mut app, intended) = shown(Regular, vec![entry("a1", "finished")]);
-        type_text(&mut app, "hello");
-        press(&mut app, "enter");
-        assert!(sent(&intended).is_empty());
-        assert_eq!(
-            app.notice.as_deref(),
-            Some("the box answers \"a1 title\": esc to message the agent")
-        );
-        assert_eq!(app.tabs[0].input.text(), "hello");
-
         let (mut app, intended) = shown(Regular, vec![asking("q1")]);
         type_text(&mut app, "/goal ship");
         press(&mut app, "enter");
         assert!(sent(&intended).is_empty());
+        assert_eq!(
+            app.notice.as_deref(),
+            Some("the box answers \"q1 title\": esc to message the agent")
+        );
+        assert_eq!(app.tabs[0].input.text(), "/goal ship");
     }
 
     #[test]
@@ -1027,5 +1031,101 @@ mod tests {
                 text: "draft".to_string()
             }]
         );
+    }
+
+    #[test]
+    fn the_keys_on_a_subagent_answer_its_prompt_while_the_box_is_bound() {
+        for (set, bind, answer) in [(Regular, "enter", "enter"), (Vim, "i", "y")] {
+            let (mut app, intended) = shown(set, vec![asking("q1")]);
+            app.tabs[0].session = Some("s1".to_string());
+            let researcher = Running {
+                name: "researcher".to_string(),
+                job: "researcher job".to_string(),
+                status: "working".to_string(),
+                state: RunState::Working,
+                opens: Opens::Agent("c1".to_string()),
+            };
+            app.apply(Update::Running {
+                session: "s1".to_string(),
+                rows: vec![researcher],
+            });
+            press(&mut app, bind);
+            assert_eq!(app.tabs[0].answering.as_deref(), Some("q1"), "{set:?}");
+            press(&mut app, "up enter");
+            assert_eq!(app.view, View::Subagent, "{set:?}");
+            app.apply(Update::Prompts {
+                session: "c1".to_string(),
+                prompts: vec![entry("p1", "ask").prompt],
+            });
+            drain(&intended);
+            press(&mut app, answer);
+            assert_eq!(
+                sent(&intended),
+                [Intent::Dismiss {
+                    item: "p1".to_string()
+                }],
+                "{set:?}: the subagent's prompt, not the box's item"
+            );
+        }
+    }
+
+    #[test]
+    fn enter_on_the_item_answers_it_over_a_draft() {
+        for set in [Regular, Emacs] {
+            let (mut app, intended) = with_mailbox(set, (132, 36), vec![entry("a1", "finished")]);
+            type_text(&mut app, "draft");
+            app.show_item(0);
+            press(&mut app, "enter");
+            assert_eq!(
+                sent(&intended),
+                [Intent::Dismiss {
+                    item: "a1".to_string()
+                }],
+                "{set:?}"
+            );
+            assert_eq!(app.tabs[0].input.text(), "draft", "{set:?}");
+        }
+    }
+
+    #[test]
+    fn keys_on_an_item_that_takes_no_text_bind_nothing() {
+        let (mut app, _intended) = shown(Vim, vec![entry("a1", "finished")]);
+        press(&mut app, "x");
+        assert_eq!(
+            (app.tabs[0].answering.as_deref(), app.mode, app.focus),
+            (None, Mode::Normal, Pane::Sidebar),
+            "a stray key"
+        );
+        assert!(app.tabs[0].input.is_empty());
+        press(&mut app, "i");
+        assert_eq!(app.tabs[0].answering, None, "i");
+
+        let (mut app, intended) = shown(Regular, vec![entry("a1", "finished")]);
+        type_text(&mut app, "hello");
+        press(&mut app, "enter");
+        let hello = Intent::Send {
+            tab: app.tabs[0].id,
+            session: None,
+            agent: "Engineer".to_string(),
+            text: "hello".to_string(),
+        };
+        assert_eq!(sent(&intended), [hello]);
+    }
+
+    #[test]
+    fn a_paste_on_the_item_is_its_answer() {
+        for set in [Regular, Emacs] {
+            let (mut app, intended) = shown(set, vec![choice()]);
+            app.handle(Event::Paste("2".to_string()));
+            press(&mut app, "enter");
+            assert_eq!(
+                sent(&intended),
+                [Intent::Reply {
+                    item: "q1".to_string(),
+                    text: "2".to_string()
+                }],
+                "{set:?}"
+            );
+        }
     }
 }

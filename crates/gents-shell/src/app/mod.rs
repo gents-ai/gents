@@ -882,7 +882,7 @@ impl App {
             }
             KeyCtx::Menu if !self.layers.is_empty() => {}
             KeyCtx::Menu | KeyCtx::Normal | KeyCtx::Input => {
-                if self.ctx() != KeyCtx::Input {
+                if self.ctx() != KeyCtx::Input || self.item_takes_text() {
                     self.act(Action::EnterInput);
                 }
                 self.focus = Pane::Agent;
@@ -930,11 +930,11 @@ impl App {
     fn act(&mut self, action: Action) {
         match action {
             Action::Insert('?') if self.question_opens_keys() => self.push_layer(LayerKind::Keys),
-            Action::Insert(_) if self.item_has_keys() => {
+            Action::Insert(_) if self.item_takes_text() => {
                 self.start_answer();
                 self.edit(action);
             }
-            Action::Typed(c) if self.item_has_keys() => {
+            Action::Typed(c) if self.item_takes_text() => {
                 self.start_answer();
                 self.edit(Action::Insert(c));
             }
@@ -980,7 +980,7 @@ impl App {
                     self.notice = Some(NOTHING_RUNNING.to_string());
                 }
             }
-            Action::EnterInput if self.item_has_keys() => self.start_answer(),
+            Action::EnterInput if self.item_takes_text() => self.start_answer(),
             Action::EnterInput => self.enter_input(),
             Action::MoveFocus(dir) => self.move_focus(dir),
             Action::NextPane => self.next_pane(),
@@ -1639,6 +1639,11 @@ impl App {
             Some(top) => top.kind == LayerKind::Sidebar,
             None => self.focus == Pane::Sidebar,
         }
+    }
+
+    /// Whether the message box has the keys: no layer is open and the agent pane is focused.
+    pub(super) fn box_has_keys(&self) -> bool {
+        self.layers.is_empty() && self.focus == Pane::Agent
     }
 
     /// Whether the shown subagent's view has the keys.
