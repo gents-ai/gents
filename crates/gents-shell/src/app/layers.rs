@@ -290,6 +290,7 @@ impl App {
         }
         let width = self.size.0;
         let answers = self.layer_answers();
+        let item_keys = self.item_has_keys();
         let Some(top) = self.layers.last_mut() else {
             return;
         };
@@ -317,6 +318,7 @@ impl App {
                 self.scroll_sidebar(action == Action::PageUp, super::By::Page);
             }
             Action::SecondAct if answers => self.dismiss(),
+            Action::OpenSession if item_keys => self.open_item_session(),
             Action::Stop if top.kind == LayerKind::Sidebar => self.act(action),
             Action::SecondAct | Action::More => {
                 if let LayerKind::Menu(id) = top.kind {

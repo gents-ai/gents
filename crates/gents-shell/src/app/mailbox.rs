@@ -229,6 +229,8 @@ impl App {
 mod tests {
     use std::sync::mpsc::Receiver;
 
+    use ratatui::crossterm::event::Event;
+
     use crate::app::layers::LayerKind;
     use crate::app::prompt::item_key_row;
     use crate::app::transcript::Tab;
@@ -948,5 +950,82 @@ mod tests {
             text: "hi".to_string(),
         };
         assert_eq!(sent(&intended), [hi]);
+    }
+
+    #[test]
+    fn a_layer_answers_with_the_keys_its_row_draws() {
+        for (set, down) in [(Regular, "down"), (Vim, "j"), (Emacs, "ctrl-n")] {
+            let (mut app, intended) =
+                with_mailbox(set, (104, 30), vec![entry("a1", "finished"), asking("q1")]);
+            app.focus_mailbox();
+            press(&mut app, "enter");
+            assert_eq!(
+                (kinds(&app), app.focus),
+                (vec![LayerKind::Sidebar], Pane::Sessions),
+                "{set:?}"
+            );
+            assert!(
+                find(&screen(&app), "enter ok   d dismiss").is_some(),
+                "{set:?}"
+            );
+            press(&mut app, "d");
+            assert_eq!(
+                sent(&intended),
+                [Intent::Dismiss {
+                    item: "a1".to_string()
+                }],
+                "{set:?}"
+            );
+            press(&mut app, "esc");
+            assert!(app.layers.is_empty(), "{set:?}");
+            assert_eq!(app.mailbox_sel, Some(0), "{set:?}");
+
+            press(&mut app, &format!("{down} enter"));
+            let s = screen(&app);
+            assert!(find(&s, "too narrow to answer here").is_some(), "{set:?}");
+            assert_eq!(find(&s, "type a reply"), None, "{set:?}");
+            press(&mut app, "enter d y 2");
+            assert!(
+                sent(&intended).is_empty() && app.tabs[0].input.is_empty(),
+                "{set:?}"
+            );
+            press(&mut app, "o");
+            assert!(app.layers.is_empty(), "{set:?}");
+            assert_eq!(
+                app.tabs[app.active].session.as_deref(),
+                Some("flaky recovery test"),
+                "{set:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn below_ninety_columns_the_view_opens_over_the_sessions_layer() {
+        let (mut app, _) = with_mailbox(Vim, (70, 24), vec![entry("i1", "ask")]);
+        app.focus_mailbox();
+        press(&mut app, "enter");
+        assert_eq!(kinds(&app), [LayerKind::Sessions, LayerKind::Sidebar]);
+        assert!(find(&screen(&app), "esc close · j/k scroll").is_some());
+        press(&mut app, "esc");
+        assert_eq!(kinds(&app), [LayerKind::Sessions]);
+        assert_eq!(app.mailbox_sel, Some(0));
+    }
+
+    #[test]
+    fn a_resize_keeps_the_binding_and_opens_no_layer() {
+        let (mut app, intended) = with_mailbox(Regular, (132, 36), vec![asking("q1")]);
+        app.show_item(0);
+        type_text(&mut app, "draft");
+        app.handle(Event::Resize(104, 30));
+        assert!(app.layers.is_empty());
+        assert_eq!(app.tabs[0].answering.as_deref(), Some("q1"));
+        press(&mut app, "enter");
+        assert_eq!(
+            sent(&intended),
+            [Intent::Reply {
+                item: "q1".to_string(),
+                text: "draft".to_string()
+            }]
+        );
     }
 }
