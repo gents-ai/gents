@@ -1,7 +1,7 @@
 use super::layers::LayerKind;
 use super::prompt::{item_key_row, prompt_rows, wrapped};
 use super::work::item;
-use super::{scrolled, App, By, Pane};
+use super::{scrolled, stepped, App, By, Pane};
 use crate::layout::{sessions_can_dock, sidebar_can_dock, sidebar_rows_area};
 use crate::sample::{note, RowAction, SidebarRow, Tone, View};
 use crate::source::MailboxEntry;
@@ -36,11 +36,17 @@ impl App {
 
     /// The selection and the shown item each stay on their item while it is listed, else move to
     /// the item now at its place. An emptied mailbox puts back the view the first item replaced.
+    /// A box whose item is no longer listed answers nothing.
     pub(super) fn set_mailbox(&mut self, entries: Vec<MailboxEntry>) {
         let selected = self.mailbox_sel.and_then(|row| self.mailbox.get(row));
         let selected = selected.map(|entry| entry.prompt.item.clone());
         let shown_at = position(&self.mailbox, self.shown_item.as_ref());
         self.mailbox = entries;
+        let mailbox = &self.mailbox;
+        for tab in &mut self.tabs {
+            tab.answering
+                .take_if(|item| position(mailbox, Some(item)).is_none());
+        }
         let last = self.mailbox.len().checked_sub(1);
         let kept = position(&self.mailbox, selected.as_ref());
         self.mailbox_sel =
@@ -64,11 +70,13 @@ impl App {
             return;
         };
         let shown = entry.prompt.item.clone();
-        self.before_item = match self.view {
-            View::Mailbox => self.before_item,
+        let replaced = match self.view {
             View::Subagent => self.before_subagent.1,
             view => view,
         };
+        if replaced != View::Mailbox {
+            self.before_item = replaced;
+        }
         self.shown_item = Some(shown);
         self.item_scroll = 0;
         self.mailbox_sel = Some(index);
@@ -104,19 +112,16 @@ impl App {
             (format!("{} · {asker}", entry.prompt.kind), Tone::Label),
             (session.unwrap_or_else(|| day.to_string()), Tone::Label),
         ];
-        let layer = self
-            .layers
-            .iter()
-            .any(|layer| layer.kind == LayerKind::Sidebar);
         let keys = item_key_row(
             &entry.prompt,
             self.keymap.set(),
-            layer,
+            self.sidebar_layer_open(),
             entry.opens.is_some(),
             self.mailbox.len() > 1,
         );
         rows.extend(prompt_rows(&entry.prompt, 0, keys));
-        wrapped(rows, width)
+        let shown = wrapped(rows, width).into_iter();
+        shown.map(|(row, tone, _)| (row, tone)).collect()
     }
 
     /// The shown item moves `by` within the right pane's rows; `By::End` goes to either end.
@@ -137,6 +142,64 @@ impl App {
         match self.view {
             View::Mailbox => self.scroll_item(!up, by),
             _ => self.scroll_subagent(up, by),
+        }
+    }
+
+    /// The next or previous item shows, stopping at either end.
+    pub(super) fn step_item(&mut self, forward: bool) {
+        if let Some(at) = position(&self.mailbox, self.shown_item.as_ref()) {
+            self.show_item(stepped(at, forward, self.mailbox.len() - 1));
+        }
+    }
+
+    /// Whether the shown item's view has the keys.
+    pub(super) fn item_has_keys(&self) -> bool {
+        self.sidebar_has_keys() && self.shown_entry().is_some()
+    }
+
+    /// The item the active tab's box answers, while it is listed.
+    pub(super) fn bound_entry(&self) -> Option<&MailboxEntry> {
+        let at = position(&self.mailbox, self.tabs[self.active].answering.as_ref())?;
+        self.mailbox.get(at)
+    }
+
+    /// What the box says while it answers an item.
+    pub fn answering(&self) -> Option<String> {
+        let entry = self.bound_entry()?;
+        Some(format!("answering \"{}\"", entry.prompt.title))
+    }
+
+    /// The box answers the shown item, and takes the keys.
+    pub(super) fn start_answer(&mut self) {
+        self.tabs[self.active].answering = self.shown_item.clone();
+        self.enter_input();
+    }
+
+    /// The session an item was asked in, as the session list opens it, and the subagent that
+    /// asked it beside: the shown item while its view has the keys, else the box's, else the
+    /// shown one.
+    pub(super) fn open_item_session(&mut self) {
+        let shown = self.shown_entry().filter(|_| self.item_has_keys());
+        let aimed = shown.or_else(|| self.bound_entry());
+        let Some(entry) = aimed.or_else(|| self.shown_entry()) else {
+            self.notice = Some("nothing to open".to_string());
+            return;
+        };
+        let Some(opens) = entry.opens.clone() else {
+            self.notice = Some("this item has no session to open".to_string());
+            return;
+        };
+        let asker = self.agent_name(&entry.agent);
+        let listed = self
+            .sessions
+            .iter()
+            .find(|session| session.id == opens.root);
+        let (name, agent) = listed.map_or((None, opens.agent), |session| {
+            (Some(session.tab.clone()), session.agent.clone())
+        });
+        self.open_tab_on(opens.root, name, agent);
+        if let Some(child) = opens.child {
+            self.open_subagent(child, asker);
         }
     }
 
@@ -164,18 +227,20 @@ impl App {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::mpsc::Receiver;
+
     use crate::app::layers::LayerKind;
     use crate::app::prompt::item_key_row;
     use crate::app::transcript::Tab;
     use crate::app::{App, Pane};
     use crate::commands::Effect;
     use crate::jump::Target;
-    use crate::keys::KeySet::{Emacs, Regular, Vim};
+    use crate::keys::KeySet::{self, Emacs, Regular, Vim};
     use crate::sample::{Opens, RunState, Running, Tone, View};
-    use crate::source::{Answer, Day, MailboxEntry, Prompt, Update};
+    use crate::source::{Answer, Day, Intent, ItemSession, MailboxEntry, Prompt, Update};
     use crate::testing::{
-        click_text, entry, find, kinds, press, right_pane, screen, session_row, type_text,
-        with_mailbox,
+        click_text, drain, entry, find, kinds, press, right_pane, screen, sent, session_row,
+        type_text, with_mailbox,
     };
 
     /// Vim's jump bar onto the Mailbox entry.
@@ -538,5 +603,350 @@ mod tests {
         app.push_tab(other);
         press(&mut app, "g t");
         assert!(find(&right_pane(&app), "! i1 title").is_some());
+    }
+
+    /// `with_mailbox` with the first entry shown and nothing sent yet.
+    fn shown(set: KeySet, entries: Vec<MailboxEntry>) -> (App, Receiver<Intent>) {
+        let (mut app, intended) = with_mailbox(set, (132, 36), entries);
+        app.show_item(0);
+        drain(&intended);
+        (app, intended)
+    }
+
+    /// `id`, a question answered in words, which may be dismissed.
+    fn asking(id: &str) -> MailboxEntry {
+        let asked = entry(id, "ask");
+        MailboxEntry {
+            prompt: Prompt {
+                answer: Answer::Reply,
+                ..asked.prompt.clone()
+            },
+            ..asked
+        }
+    }
+
+    fn open(session: &str, agent: &str) -> Intent {
+        Intent::Open {
+            session: session.to_string(),
+            agent: agent.to_string(),
+        }
+    }
+
+    #[test]
+    fn the_view_acknowledges_copies_and_dismisses_per_key_set() {
+        let dismissed = || {
+            vec![Intent::Dismiss {
+                item: "a1".to_string(),
+            }]
+        };
+        for (set, keys) in [
+            (Vim, "y"),
+            (Vim, "enter"),
+            (Vim, "n"),
+            (Vim, "d"),
+            (Regular, "enter"),
+            (Emacs, "enter"),
+        ] {
+            let (mut app, intended) = shown(set, vec![entry("a1", "finished")]);
+            press(&mut app, keys);
+            assert_eq!(sent(&intended), dismissed(), "{set:?} {keys}");
+        }
+        for set in [Regular, Emacs] {
+            let (mut app, intended) = shown(set, vec![entry("a1", "finished")]);
+            type_text(&mut app, "/dismiss");
+            press(&mut app, "enter");
+            assert_eq!(sent(&intended), dismissed(), "{set:?}");
+        }
+        let asked = entry("d1", "ask");
+        let document = MailboxEntry {
+            prompt: Prompt {
+                answer: Answer::Document {
+                    collection: "Review".to_string(),
+                    key: "key:1".to_string(),
+                },
+                ..asked.prompt.clone()
+            },
+            ..asked
+        };
+        for (set, keys) in [(Vim, "y"), (Regular, "enter")] {
+            let (mut app, intended) = shown(set, vec![document.clone()]);
+            press(&mut app, keys);
+            assert_eq!(app.take_clipboard().as_deref(), Some("key:1"), "{set:?}");
+            assert!(sent(&intended).is_empty());
+        }
+        let (mut app, intended) = shown(Vim, vec![choice()]);
+        press(&mut app, "d");
+        assert_eq!(
+            app.notice.as_deref(),
+            Some("this question needs an answer; it cannot be dismissed")
+        );
+        assert!(sent(&intended).is_empty());
+    }
+
+    #[test]
+    fn o_and_open_open_the_items_session() {
+        let (mut app, intended) = shown(Vim, vec![entry("i1", "ask")]);
+        press(&mut app, "o");
+        assert_eq!(
+            app.tabs[app.active].session.as_deref(),
+            Some("flaky recovery test")
+        );
+        assert_eq!(sent(&intended), [open("flaky recovery test", "Reviewer")]);
+
+        let (mut app, intended) = shown(Regular, vec![entry("i1", "ask")]);
+        type_text(&mut app, "/open");
+        press(&mut app, "enter");
+        assert_eq!(sent(&intended), [open("flaky recovery test", "Reviewer")]);
+
+        let unlisted = ItemSession {
+            root: "gone".to_string(),
+            agent: "Engineer".to_string(),
+            child: None,
+        };
+        let (mut app, intended) = shown(
+            Vim,
+            vec![MailboxEntry {
+                opens: Some(unlisted),
+                ..entry("i1", "ask")
+            }],
+        );
+        press(&mut app, "o");
+        let tab = &app.tabs[app.active];
+        assert_eq!(
+            (tab.session.as_deref(), tab.agent_id.as_str()),
+            (Some("gone"), "Engineer")
+        );
+        assert_eq!(sent(&intended), [open("gone", "Engineer")]);
+
+        let asked = entry("i1", "ask");
+        let child = ItemSession {
+            child: Some("c1".to_string()),
+            ..asked.opens.clone().unwrap()
+        };
+        let (mut app, intended) = shown(
+            Vim,
+            vec![MailboxEntry {
+                agent: "Researcher".to_string(),
+                opens: Some(child),
+                ..asked
+            }],
+        );
+        press(&mut app, "o");
+        assert_eq!(
+            app.tabs[app.active].session.as_deref(),
+            Some("flaky recovery test")
+        );
+        assert_eq!(app.view, View::Subagent);
+        assert_eq!(
+            app.subagent
+                .as_ref()
+                .and_then(|shown| shown.session.as_deref()),
+            Some("c1")
+        );
+        assert_eq!(
+            sent(&intended),
+            [
+                open("flaky recovery test", "Reviewer"),
+                open("c1", "Reviewer")
+            ]
+        );
+
+        let (mut app, intended) = shown(
+            Vim,
+            vec![MailboxEntry {
+                opens: None,
+                ..entry("i1", "finished")
+            }],
+        );
+        press(&mut app, "o");
+        assert_eq!(
+            app.notice.as_deref(),
+            Some("this item has no session to open")
+        );
+        assert!(sent(&intended).is_empty());
+    }
+
+    #[test]
+    fn back_from_a_subagent_shows_the_mailbox_as_it_is_now() {
+        let asked = entry("i1", "ask");
+        let child = ItemSession {
+            child: Some("c1".to_string()),
+            ..asked.opens.clone().unwrap()
+        };
+        let child = MailboxEntry {
+            opens: Some(child),
+            ..asked
+        };
+        let (mut app, _intended) = shown(Vim, vec![child.clone(), entry("i2", "ask")]);
+        press(&mut app, "o");
+        app.apply(Update::Mailbox(vec![entry("i2", "ask")]));
+        press(&mut app, "esc");
+        assert_eq!(
+            (app.view, app.shown_item.as_deref()),
+            (View::Mailbox, Some("i2"))
+        );
+
+        let (mut app, _intended) = shown(Vim, vec![child]);
+        press(&mut app, "o");
+        app.apply(Update::Mailbox(Vec::new()));
+        press(&mut app, "esc");
+        assert_eq!(app.view, View::Diff, "never an empty Mailbox view");
+    }
+
+    #[test]
+    fn an_item_shown_over_its_own_subagent_falls_back_past_the_mailbox() {
+        let asked = entry("i1", "ask");
+        let child = ItemSession {
+            child: Some("c1".to_string()),
+            ..asked.opens.clone().unwrap()
+        };
+        let child = MailboxEntry {
+            opens: Some(child),
+            ..asked
+        };
+        let (mut app, _intended) = shown(Vim, vec![child, entry("i2", "ask")]);
+        press(&mut app, "o");
+        assert_eq!(app.view, View::Subagent);
+        app.show_item(1);
+        app.apply(Update::Mailbox(Vec::new()));
+        assert_eq!(app.view, View::Diff, "never an empty Mailbox view");
+    }
+
+    #[test]
+    fn brackets_step_through_the_items_in_vim() {
+        let (mut app, _) = shown(
+            Vim,
+            vec![entry("i1", "ask"), entry("i2", "ask"), entry("i3", "ask")],
+        );
+        press(&mut app, "]");
+        assert_eq!(app.shown_item.as_deref(), Some("i2"));
+        press(&mut app, "] ]");
+        assert_eq!(app.shown_item.as_deref(), Some("i3"));
+        press(&mut app, "[");
+        assert_eq!(app.shown_item.as_deref(), Some("i2"));
+        assert!(
+            app.tabs[0].sidebar && app.sessions_wanted,
+            "the brackets step instead of toggling the panes"
+        );
+        let (mut app, _) = shown(Regular, vec![entry("i1", "ask"), entry("i2", "ask")]);
+        press(&mut app, "ctrl-r");
+        assert!(!app.tabs[0].sidebar, "ctrl-r still hides the pane");
+    }
+
+    #[test]
+    fn starting_an_answer_binds_the_box_to_the_item() {
+        let reply = |text: &str| Intent::Reply {
+            item: "q1".to_string(),
+            text: text.to_string(),
+        };
+        for (set, start) in [
+            (Vim, "i"),
+            (Vim, "enter"),
+            (Vim, "y"),
+            (Regular, "enter"),
+            (Emacs, ""),
+        ] {
+            let (mut app, intended) = shown(set, vec![asking("q1")]);
+            press(&mut app, start);
+            type_text(&mut app, "ship it");
+            assert!(
+                find(&screen(&app), "answering \"q1 title\"").is_some(),
+                "{set:?} {start}: over the text"
+            );
+            press(&mut app, "enter");
+            assert_eq!(sent(&intended), [reply("ship it")], "{set:?} {start}");
+            assert_eq!(app.tabs[0].answering, None, "{set:?}: sending ends it");
+        }
+        let (mut app, intended) = shown(Vim, vec![choice()]);
+        press(&mut app, "2");
+        assert!(find(&screen(&app), "answering \"q1 title\"").is_some());
+        press(&mut app, "enter");
+        assert_eq!(
+            sent(&intended),
+            [reply("2")],
+            "a typed character starts the answer"
+        );
+    }
+
+    #[test]
+    fn esc_or_the_item_leaving_ends_the_binding_and_keeps_the_text() {
+        let send = |app: &App, text: &str| Intent::Send {
+            tab: app.tabs[0].id,
+            session: None,
+            agent: "Engineer".to_string(),
+            text: text.to_string(),
+        };
+        let (mut app, intended) = shown(Regular, vec![asking("q1")]);
+        type_text(&mut app, "draft");
+        press(&mut app, "esc");
+        assert_eq!(
+            (
+                app.tabs[0].answering.as_deref(),
+                app.tabs[0].input.text().as_str()
+            ),
+            (None, "draft")
+        );
+        assert!(find(&screen(&app), "answering").is_none());
+        press(&mut app, "enter");
+        assert_eq!(sent(&intended), [send(&app, "draft")]);
+
+        let (mut app, intended) = shown(Vim, vec![asking("q1")]);
+        press(&mut app, "i");
+        type_text(&mut app, "later");
+        app.apply(Update::Mailbox(Vec::new()));
+        assert_eq!(app.tabs[0].answering, None, "the item left");
+        press(&mut app, "enter");
+        assert_eq!(sent(&intended), [send(&app, "later")]);
+    }
+
+    #[test]
+    fn a_bound_box_never_sends_a_turn() {
+        let (mut app, intended) = shown(Regular, vec![entry("a1", "finished")]);
+        type_text(&mut app, "hello");
+        press(&mut app, "enter");
+        assert!(sent(&intended).is_empty());
+        assert_eq!(
+            app.notice.as_deref(),
+            Some("the box answers \"a1 title\": esc to message the agent")
+        );
+        assert_eq!(app.tabs[0].input.text(), "hello");
+
+        let (mut app, intended) = shown(Regular, vec![asking("q1")]);
+        type_text(&mut app, "/goal ship");
+        press(&mut app, "enter");
+        assert!(sent(&intended).is_empty());
+    }
+
+    #[test]
+    fn text_already_in_the_box_is_part_of_the_answer() {
+        let (mut app, intended) = with_mailbox(Vim, (132, 36), vec![asking("q1")]);
+        type_text(&mut app, "draft");
+        press(&mut app, "esc");
+        app.show_item(0);
+        press(&mut app, "i");
+        type_text(&mut app, " more");
+        press(&mut app, "enter");
+        assert_eq!(
+            sent(&intended),
+            [Intent::Reply {
+                item: "q1".to_string(),
+                text: "draft more".to_string()
+            }]
+        );
+    }
+
+    #[test]
+    fn an_unbound_box_messages_the_agent_while_an_item_shows() {
+        let (mut app, intended) = shown(Vim, vec![asking("q1")]);
+        press(&mut app, "h i");
+        type_text(&mut app, "hi");
+        press(&mut app, "enter");
+        let hi = Intent::Send {
+            tab: app.tabs[0].id,
+            session: None,
+            agent: "Engineer".to_string(),
+            text: "hi".to_string(),
+        };
+        assert_eq!(sent(&intended), [hi]);
     }
 }

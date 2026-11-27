@@ -2,7 +2,6 @@ use std::time::Instant;
 
 use ratatui::layout::Rect;
 
-use super::layers::LayerKind;
 use super::transcript::{elapsed, joined_rows, Tab};
 use super::{App, Mode, Pane};
 use crate::keys::{KeyCtx, KeySet};
@@ -117,8 +116,8 @@ where
     )
 }
 
-/// Each row wrapped to `width`, keeping its tone.
-pub(super) fn wrapped(rows: Vec<(String, Tone)>, width: u16) -> Vec<(String, Tone)> {
+/// Each row wrapped to `width`, keeping its tone, with what joins it to the row before in a copy.
+pub(super) fn wrapped(rows: Vec<(String, Tone)>, width: u16) -> Vec<(String, Tone, &'static str)> {
     rows.into_iter()
         .flat_map(|(text, tone)| {
             let wrapped = joined_rows(&text, usize::from(width));
@@ -174,10 +173,7 @@ impl App {
     /// meanwhile it draws no keys.
     pub fn subagent_rows(&self, rows: Rect) -> (Vec<(String, Tone)>, Rect) {
         let tab = &self.tabs[self.active];
-        let layer = self
-            .layers
-            .iter()
-            .any(|layer| layer.kind == LayerKind::Sidebar);
+        let layer = self.sidebar_layer_open();
         let keys = |prompt: &Prompt| match tab.prompts.is_empty() {
             true => key_row(prompt, self.keymap.set(), layer),
             false => format!("  answer {}'s prompt first", tab.agent),
@@ -213,8 +209,12 @@ impl App {
             .find(|asking| !asking.prompts.is_empty())
     }
 
-    /// What the empty box sends: an answer to a prompt that takes typed text, else a message.
+    /// What the empty box sends: an answer to its item or to a prompt that takes typed text, else
+    /// a message.
     pub fn placeholder(&self) -> String {
+        if let Some(answering) = self.answering() {
+            return answering;
+        }
         let tab = &self.tabs[self.active];
         let answers = self
             .prompted()
@@ -252,12 +252,19 @@ impl App {
         self.clipboard.take()
     }
 
-    /// The prompt the keys answer: the box's, while the agent pane has them, or the subagent's,
-    /// while the view that shows it has them and the tab asks nothing first.
+    /// The prompt the keys answer: the shown mailbox item's, while its view has them; the box's
+    /// item's or first prompt's, while the agent pane has them; or the subagent's, while the view
+    /// that shows it has them and the tab asks nothing first.
     pub(super) fn shown_prompt(&self) -> Option<&Prompt> {
+        let typing = self.layers.is_empty() && self.focus == Pane::Agent;
+        let shown = self.shown_entry().filter(|_| self.item_has_keys());
+        let item = shown.or_else(|| self.bound_entry().filter(|_| typing));
+        if let Some(entry) = item {
+            return Some(&entry.prompt);
+        }
         let keys = match self.subagent_has_keys() {
             true => self.tabs[self.active].prompts.is_empty(),
-            false => self.layers.is_empty() && self.focus == Pane::Agent,
+            false => typing,
         };
         self.prompted()?.prompts.first().filter(|_| keys)
     }
@@ -278,9 +285,18 @@ impl App {
             }
     }
 
+    /// The prompt an answer goes to: the shown mailbox item's while its view has the keys, else
+    /// the box's item's, else the first prompt.
+    pub(super) fn answered(&self) -> Option<&Prompt> {
+        let shown = self.shown_entry().filter(|_| self.item_has_keys());
+        let item = shown.or_else(|| self.bound_entry());
+        let item = item.map(|entry| &entry.prompt);
+        item.or_else(|| self.prompted()?.prompts.first())
+    }
+
     /// The prompt's main answer. There is no "always".
     pub(super) fn accept(&mut self) {
-        let Some(prompt) = self.prompted().and_then(|asking| asking.prompts.first()) else {
+        let Some(prompt) = self.answered() else {
             return;
         };
         match prompt.answer.clone() {
@@ -293,6 +309,7 @@ impl App {
                 self.notice = Some(format!("copied the item key {key}"));
                 self.clipboard = Some(key);
             }
+            Answer::Reply | Answer::Choose { .. } if self.item_has_keys() => self.start_answer(),
             Answer::Reply | Answer::Choose { .. } => match self.keymap.set() {
                 KeySet::Vim => {
                     self.focus_pane(Pane::Agent);
@@ -306,7 +323,7 @@ impl App {
     }
 
     pub(super) fn dismiss(&mut self) {
-        let Some(prompt) = self.prompted().and_then(|asking| asking.prompts.first()) else {
+        let Some(prompt) = self.answered() else {
             self.notice = Some("nothing to dismiss".to_string());
             return;
         };
@@ -324,9 +341,10 @@ impl App {
         }
     }
 
-    /// The box's text answers a first prompt that takes typed text, unless it is a command.
+    /// The box's text answers what `answered` names, where that takes typed text, unless the text
+    /// is a command.
     pub(super) fn prompt_reply(&self) -> Option<Intent> {
-        let prompt = self.prompted()?.prompts.first()?;
+        let prompt = self.answered()?;
         let input = &self.tabs[self.active].input;
         if !typed(prompt) || input.text().starts_with('/') {
             return None;

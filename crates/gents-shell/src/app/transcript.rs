@@ -68,6 +68,8 @@ pub struct Tab {
     pub since: Option<Instant>,
     /// The items whose lines are open, showing the lines under them. Not saved across runs.
     pub open: RapidHashSet<String>,
+    /// The mailbox item the box's text answers, from when an answer started in its view.
+    pub answering: Option<String>,
     pub(super) wrapped: Wrapped,
 }
 
@@ -120,6 +122,7 @@ impl Tab {
             following: false,
             since: None,
             open: RapidHashSet::new(),
+            answering: None,
             wrapped: Wrapped::default(),
         }
     }

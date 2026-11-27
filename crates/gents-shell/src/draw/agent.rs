@@ -333,6 +333,11 @@ fn message_box(app: &App, area: Rect, focused: bool, buf: &mut Buffer) {
                 }
             }
         }
+        if let Some(answering) = app.answering() {
+            let room = usize::from(area.width.saturating_sub(3));
+            let style = theme::tone(Tone::Warn);
+            buf.set_stringn(area.x + 2, area.y, format!(" {answering} "), room, style);
+        }
         return;
     }
     buf.set_stringn(text_x, y, app.placeholder(), room as usize, label);
