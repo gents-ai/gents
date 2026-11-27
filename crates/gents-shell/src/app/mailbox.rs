@@ -36,17 +36,12 @@ impl App {
 
     /// The selection and the shown item each stay on their item while it is listed, else move to
     /// the item now at its place. An emptied mailbox puts back the view the first item replaced.
-    /// A box whose item is no longer listed answers nothing.
     pub(super) fn set_mailbox(&mut self, entries: Vec<MailboxEntry>) {
         let selected = self.mailbox_sel.and_then(|row| self.mailbox.get(row));
         let selected = selected.map(|entry| entry.prompt.item.clone());
         let shown_at = position(&self.mailbox, self.shown_item.as_ref());
         self.mailbox = entries;
-        let mailbox = &self.mailbox;
-        for tab in &mut self.tabs {
-            tab.answering
-                .take_if(|item| position(mailbox, Some(item)).is_none());
-        }
+        self.release_emptied_boxes();
         let last = self.mailbox.len().checked_sub(1);
         let kept = position(&self.mailbox, selected.as_ref());
         self.mailbox_sel =
@@ -81,11 +76,9 @@ impl App {
         self.item_scroll = 0;
         self.mailbox_sel = Some(index);
         self.set_view(View::Mailbox);
+        self.open_sidebar();
         if sidebar_can_dock(self.size.0) {
-            self.tabs[self.active].sidebar = true;
             self.focus_pane(Pane::Sidebar);
-        } else {
-            self.push_layer(LayerKind::Sidebar);
         }
     }
 
@@ -100,12 +93,13 @@ impl App {
     /// `width`. An agent or session the shell does not list shows as what the item names.
     pub fn item_rows(&self, entry: &MailboxEntry, width: u16) -> Vec<(String, Tone)> {
         let day = entry.day.label();
-        let session = entry.opens.as_ref().and_then(|opens| {
+        let session = entry.opens.as_ref().map(|opens| {
             let listed = self
                 .sessions
                 .iter()
                 .find(|session| session.id == opens.root);
-            listed.map(|session| format!("{} · {day}", session.name))
+            let name = listed.map_or(&opens.root, |session| &session.name);
+            format!("{name} · {day}")
         });
         let asker = self.agent_name(&entry.agent);
         let mut rows = vec![
@@ -171,19 +165,39 @@ impl App {
 
     /// The item the active tab's box answers, while it is listed.
     pub(super) fn bound_entry(&self) -> Option<&MailboxEntry> {
-        let at = position(&self.mailbox, self.tabs[self.active].answering.as_ref())?;
+        let (item, _) = self.tabs[self.active].answering.as_ref()?;
+        let at = position(&self.mailbox, Some(item))?;
         self.mailbox.get(at)
     }
 
-    /// What the box says while it answers an item.
+    /// A box whose item is no longer listed holds its text until esc, or until it is emptied.
+    pub(super) fn release_emptied_boxes(&mut self) {
+        let mailbox = &self.mailbox;
+        let gone = |(item, _): &mut (String, String)| position(mailbox, Some(item)).is_none();
+        for tab in self.tabs.iter_mut().filter(|tab| tab.input.is_empty()) {
+            tab.answering.take_if(gone);
+        }
+    }
+
+    /// Whether the box has the keys and answers an item, listed or no longer.
+    pub(super) fn box_is_held(&self) -> bool {
+        self.box_has_keys() && self.tabs[self.active].answering.is_some()
+    }
+
+    /// What the box says while it answers an item, or holds text for one no longer listed.
     pub fn answering(&self) -> Option<String> {
-        let entry = self.bound_entry()?;
-        Some(format!("answering \"{}\"", entry.prompt.title))
+        let (_, title) = self.tabs[self.active].answering.as_ref()?;
+        Some(match self.bound_entry() {
+            Some(_) => format!("answering \"{title}\""),
+            None => format!("\"{title}\" is no longer waiting · esc to message the agent"),
+        })
     }
 
     /// The box answers the shown item, and takes the keys.
     pub(super) fn start_answer(&mut self) {
-        self.tabs[self.active].answering = self.shown_item.clone();
+        let shown = self.shown_entry().map(|entry| &entry.prompt);
+        self.tabs[self.active].answering =
+            shown.map(|prompt| (prompt.item.clone(), prompt.title.clone()));
         self.enter_input();
     }
 
@@ -433,7 +447,7 @@ mod tests {
                 row("  1 stable", Tone::Plain),
                 row("  2 beta", Tone::Plain),
                 row(
-                    "  type 1-2, or your own words, or skip, enter sends   o open session   ]/[ next/previous",
+                    "  type 1-2, or i to type a reply or skip, enter sends   o open session   ]/[ next/previous",
                     Tone::Label
                 ),
             ]
@@ -449,6 +463,20 @@ mod tests {
                 row("finished · did:key:zR", Tone::Label),
                 row("today", Tone::Label)
             ]
+        );
+        let unlisted = ItemSession {
+            root: "gone".to_string(),
+            agent: "Engineer".to_string(),
+            child: None,
+        };
+        let unlisted = MailboxEntry {
+            opens: Some(unlisted),
+            ..entry("i4", "finished")
+        };
+        assert_eq!(
+            app.item_rows(&unlisted, 120)[1],
+            row("gone · today", Tone::Label),
+            "a session the shell does not list shows as the item names it"
         );
     }
 
@@ -482,6 +510,10 @@ mod tests {
         assert_eq!(
             item_key_row(&reply, Regular, true, true, false),
             "  too narrow to answer here   o open session"
+        );
+        assert_eq!(
+            item_key_row(&reply, Vim, false, true, false),
+            "  i to type a reply, enter sends   n dismiss   o open session"
         );
     }
 
@@ -634,6 +666,12 @@ mod tests {
             },
             ..asked
         }
+    }
+
+    /// The doc id of the item the first tab's box answers.
+    fn bound(app: &App) -> Option<&str> {
+        let answering = app.tabs[0].answering.as_ref();
+        answering.map(|(item, _)| item.as_str())
     }
 
     fn open(session: &str, agent: &str) -> Intent {
@@ -880,7 +918,7 @@ mod tests {
     }
 
     #[test]
-    fn esc_or_the_item_leaving_ends_the_binding_and_keeps_the_text() {
+    fn esc_ends_the_binding_and_keeps_the_text() {
         let send = |app: &App, text: &str| Intent::Send {
             tab: app.tabs[0].id,
             session: None,
@@ -891,10 +929,7 @@ mod tests {
         type_text(&mut app, "draft");
         press(&mut app, "esc");
         assert_eq!(
-            (
-                app.tabs[0].answering.as_deref(),
-                app.tabs[0].input.text().as_str()
-            ),
+            (bound(&app), app.tabs[0].input.text().as_str()),
             (None, "draft")
         );
         assert!(find(&screen(&app), "answering").is_none());
@@ -905,9 +940,42 @@ mod tests {
         press(&mut app, "i");
         type_text(&mut app, "later");
         app.apply(Update::Mailbox(Vec::new()));
-        assert_eq!(app.tabs[0].answering, None, "the item left");
-        press(&mut app, "enter");
+        assert_eq!(
+            bound(&app),
+            Some("q1"),
+            "the item left, the box holds its text"
+        );
+        press(&mut app, "esc");
+        assert_eq!(bound(&app), None);
+        press(&mut app, "i enter");
         assert_eq!(sent(&intended), [send(&app, "later")]);
+    }
+
+    #[test]
+    fn a_gone_item_holds_the_box_until_esc_or_it_is_emptied() {
+        let (mut app, intended) = shown(Regular, vec![asking("q1")]);
+        app.tabs[0].session = Some("s1".to_string());
+        app.apply(Update::Prompts {
+            session: "s1".to_string(),
+            prompts: vec![asking("p1").prompt],
+        });
+        type_text(&mut app, "yes, delete the old branches");
+        app.apply(Update::Mailbox(Vec::new()));
+        let gone = "\"q1 title\" is no longer waiting · esc to message the agent";
+        assert!(
+            find(&screen(&app), "\"q1 title\" is no longer waiting").is_some(),
+            "{:#?}",
+            screen(&app)
+        );
+        press(&mut app, "enter");
+        assert!(
+            sent(&intended).is_empty(),
+            "neither a turn nor the tab's own question"
+        );
+        assert_eq!(app.notice.as_deref(), Some(gone));
+        assert_eq!(app.tabs[0].input.text(), "yes, delete the old branches");
+        press(&mut app, "ctrl-u");
+        assert_eq!(bound(&app), None, "an emptied box lets go");
     }
 
     #[test]
@@ -1022,7 +1090,7 @@ mod tests {
         type_text(&mut app, "draft");
         app.handle(Event::Resize(104, 30));
         assert!(app.layers.is_empty());
-        assert_eq!(app.tabs[0].answering.as_deref(), Some("q1"));
+        assert_eq!(bound(&app), Some("q1"));
         press(&mut app, "enter");
         assert_eq!(
             sent(&intended),
@@ -1050,7 +1118,7 @@ mod tests {
                 rows: vec![researcher],
             });
             press(&mut app, bind);
-            assert_eq!(app.tabs[0].answering.as_deref(), Some("q1"), "{set:?}");
+            assert_eq!(bound(&app), Some("q1"), "{set:?}");
             press(&mut app, "up enter");
             assert_eq!(app.view, View::Subagent, "{set:?}");
             app.apply(Update::Prompts {
@@ -1092,7 +1160,7 @@ mod tests {
         let (mut app, _intended) = shown(Vim, vec![entry("a1", "finished")]);
         press(&mut app, "x");
         assert_eq!(
-            (app.tabs[0].answering.as_deref(), app.mode, app.focus),
+            (bound(&app), app.mode, app.focus),
             (None, Mode::Normal, Pane::Sidebar),
             "a stray key"
         );
@@ -1127,5 +1195,49 @@ mod tests {
                 "{set:?}"
             );
         }
+    }
+
+    #[test]
+    fn a_slash_command_from_the_item_view_addresses_the_item() {
+        for set in [Regular, Emacs] {
+            let (mut app, intended) = with_mailbox(set, (132, 36), vec![entry("a1", "finished")]);
+            app.tabs[0].session = Some("s1".to_string());
+            app.apply(Update::Prompts {
+                session: "s1".to_string(),
+                prompts: vec![entry("g1", "gate").prompt],
+            });
+            app.focus_mailbox();
+            press(&mut app, "enter");
+            assert_eq!(app.shown_item.as_deref(), Some("a1"), "{set:?}");
+            type_text(&mut app, "/dismiss");
+            press(&mut app, "enter");
+            assert_eq!(
+                sent(&intended),
+                [Intent::Dismiss {
+                    item: "a1".to_string()
+                }],
+                "{set:?}: the notice, not the tab's gate"
+            );
+        }
+    }
+
+    #[test]
+    fn vim_letters_stay_commands_on_the_item_and_digits_answer() {
+        let (mut app, _intended) = shown(Vim, vec![asking("q1")]);
+        assert!(
+            find(&right_pane(&app), "i to type a reply").is_some(),
+            "{:#?}",
+            right_pane(&app)
+        );
+        press(&mut app, "x");
+        assert_eq!(
+            (bound(&app), app.mode),
+            (None, Mode::Normal),
+            "a letter bound to nothing"
+        );
+        assert!(app.tabs[0].input.is_empty());
+        press(&mut app, "2");
+        assert_eq!(bound(&app), Some("q1"));
+        assert_eq!(app.tabs[0].input.text(), "2");
     }
 }

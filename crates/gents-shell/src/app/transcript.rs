@@ -68,8 +68,9 @@ pub struct Tab {
     pub since: Option<Instant>,
     /// The items whose lines are open, showing the lines under them. Not saved across runs.
     pub open: RapidHashSet<String>,
-    /// The mailbox item the box's text answers, from when an answer started in its view.
-    pub answering: Option<String>,
+    /// The mailbox item the box's text answers, by doc id and title, from when an answer started
+    /// in its view.
+    pub answering: Option<(String, String)>,
     pub(super) wrapped: Wrapped,
 }
 

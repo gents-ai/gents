@@ -918,6 +918,7 @@ impl App {
         } else {
             self.act_on_layer(action);
         }
+        self.release_emptied_boxes();
     }
 
     /// Regular has no key for the keys overlay but `?` before anything is typed, as chat apps do.
@@ -930,11 +931,11 @@ impl App {
     fn act(&mut self, action: Action) {
         match action {
             Action::Insert('?') if self.question_opens_keys() => self.push_layer(LayerKind::Keys),
-            Action::Insert(_) if self.item_takes_text() => {
+            Action::Insert(c) if self.item_takes_text() || (c == '/' && self.item_has_keys()) => {
                 self.start_answer();
                 self.edit(action);
             }
-            Action::Typed(c) if self.item_takes_text() => {
+            Action::Typed(c) if c.is_ascii_digit() && self.item_takes_text() => {
                 self.start_answer();
                 self.edit(Action::Insert(c));
             }
@@ -1272,12 +1273,15 @@ impl App {
             tab.answering = None;
             return self.emit(reply);
         }
-        if let Some(entry) = self.bound_entry() {
+        if self.tabs[self.active].answering.is_some() {
             if !message || typed {
-                let title = &entry.prompt.title;
-                self.notice = Some(format!(
-                    "the box answers \"{title}\": esc to message the agent"
-                ));
+                self.notice = match self.bound_entry() {
+                    Some(entry) => Some(format!(
+                        "the box answers \"{}\": esc to message the agent",
+                        entry.prompt.title
+                    )),
+                    None => self.answering(),
+                };
             }
             return;
         }

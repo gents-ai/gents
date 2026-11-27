@@ -13,8 +13,9 @@ const MUST_ANSWER: &str = "this question needs an answer; it cannot be dismissed
 const NO_AGENT: &str = "No agent can answer yet. Press enter to connect a model.";
 
 /// How `prompt` is answered with `set`'s keys, or in a Sidebar layer, which takes enter and `d`
-/// and no typed text.
-pub(super) fn key_row(prompt: &Prompt, set: KeySet, layer: bool) -> String {
+/// and no typed text. Where `i_first`, as in vim's Mailbox view, letters stay commands and only
+/// option numbers type until `i`.
+pub(super) fn key_row(prompt: &Prompt, set: KeySet, layer: bool, i_first: bool) -> String {
     if layer && typed(prompt) {
         return "  too narrow to answer here".to_string();
     }
@@ -22,7 +23,26 @@ pub(super) fn key_row(prompt: &Prompt, set: KeySet, layer: bool) -> String {
     let mut row = match &prompt.answer {
         Answer::Ack if vim => "  y ok".to_string(),
         Answer::Ack => "  enter ok".to_string(),
+        Answer::Reply if i_first => "  i to type a reply, enter sends".to_string(),
         Answer::Reply => "  type a reply, enter sends".to_string(),
+        Answer::Choose {
+            options,
+            free_text,
+            skip,
+        } if i_first => {
+            let words = match (*free_text || options.is_empty(), *skip) {
+                (true, true) => Some("i to type a reply or skip"),
+                (true, false) => Some("i to type a reply"),
+                (false, true) => Some("i to type skip"),
+                (false, false) => None,
+            };
+            let row = match (options.len(), words) {
+                (0, words) => format!("  {}", words.unwrap_or_default()),
+                (n, Some(words)) => format!("  type 1-{n}, or {words}"),
+                (n, None) => format!("  type 1-{n}"),
+            };
+            row + ", enter sends"
+        }
         Answer::Choose {
             options,
             free_text,
@@ -71,7 +91,7 @@ pub(super) fn item_key_row(
     more: bool,
 ) -> String {
     let vim = set == KeySet::Vim && !layer;
-    let mut row = key_row(prompt, set, layer);
+    let mut row = key_row(prompt, set, layer, vim);
     if opens {
         row.push_str(if vim || layer {
             "   o open session"
@@ -145,7 +165,7 @@ impl App {
     fn first_prompt(&self, width: u16) -> Vec<(String, Tone, &'static str)> {
         let set = self.keymap.set();
         let tab = &self.tabs[self.active];
-        wrapped_prompt(tab, width, |prompt| key_row(prompt, set, false))
+        wrapped_prompt(tab, width, |prompt| key_row(prompt, set, false, false))
     }
 
     /// The active tab's conversation, with its first prompt under it, or `working…` and how long
@@ -175,7 +195,7 @@ impl App {
         let tab = &self.tabs[self.active];
         let layer = self.sidebar_layer_open();
         let keys = |prompt: &Prompt| match tab.prompts.is_empty() {
-            true => key_row(prompt, self.keymap.set(), layer),
+            true => key_row(prompt, self.keymap.set(), layer, false),
             false => format!("  answer {}'s prompt first", tab.agent),
         };
         let prompt = self
@@ -263,7 +283,8 @@ impl App {
             true => self.tabs[self.active].prompts.is_empty(),
             false => self.box_has_keys(),
         };
-        self.prompted()?.prompts.first().filter(|_| keys)
+        let first = self.prompted()?.prompts.first();
+        first.filter(|_| keys && !self.box_is_held())
     }
 
     /// Whether a Sidebar layer's keys answer the shown prompt: one that takes no typed text.
@@ -283,10 +304,12 @@ impl App {
             }
     }
 
-    /// The prompt an answer goes to: the mailbox item the keys answer, else the first prompt.
+    /// The prompt an answer goes to: the mailbox item the keys answer, else the first prompt
+    /// unless the box holds text for an item.
     pub(super) fn answered(&self) -> Option<&Prompt> {
         let item = self.keyed_entry().map(|entry| &entry.prompt);
-        item.or_else(|| self.prompted()?.prompts.first())
+        let first = || self.prompted()?.prompts.first();
+        item.or_else(|| first().filter(|_| !self.box_is_held()))
     }
 
     /// The prompt's main answer. There is no "always".
@@ -317,11 +340,8 @@ impl App {
         }
     }
 
-    /// Dismisses what `answered` names, else the shown mailbox item, which `/dismiss` reaches
-    /// from the box.
     pub(super) fn dismiss(&mut self) {
-        let shown = || self.shown_entry().map(|entry| &entry.prompt);
-        let Some(prompt) = self.answered().or_else(shown) else {
+        let Some(prompt) = self.answered() else {
             self.notice = Some("nothing to dismiss".to_string());
             return;
         };
