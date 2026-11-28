@@ -917,7 +917,7 @@ impl Source {
             Intent::Interrupt { session, turn, .. } => self.interrupt(session, turn).await,
             Intent::Refresh => self.reread_work(),
             Intent::Dismiss { item } => self.dismiss(&item).await,
-            Intent::Reply { item, text } => self.reply(&item, &text).await,
+            Intent::Reply { item, text, picks } => self.reply(&item, &text, &picks).await,
             Intent::WorkingTree { .. } => self.read_tree(),
             Intent::ReadMenu(menu) => self.read_menu(menu),
             Intent::ReadProfiles { agent } => self.read_profiles(agent),
@@ -1968,7 +1968,7 @@ impl Source {
     }
 
     /// The reply is a request caused by the item, which the session's feed then shows.
-    async fn reply(&mut self, item: &str, text: &str) {
+    async fn reply(&mut self, item: &str, text: &str, picks: &[usize]) {
         let Ok(work) = self.work.clone() else {
             return;
         };
@@ -1978,7 +1978,7 @@ impl Source {
             let item = operations::get(&work.access(), item)
                 .await
                 .map_err(mailbox::failure)?;
-            let reply = match work::reply_from_text(text, &item).map_err(anyhow::Error::msg)? {
+            let reply = match work::reply_from(text, picks, &item).map_err(anyhow::Error::msg)? {
                 MailboxReply::Answer(answer) => MailboxReply::Answer(
                     operations::answer_observing((&item).into(), answer)
                         .map_err(mailbox::failure)?,

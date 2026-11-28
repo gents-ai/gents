@@ -422,6 +422,7 @@ mod tests {
                 summary: Some("Which channel ships?\nstable ships today".to_string()),
                 answer: Answer::Choose {
                     options: vec!["stable".to_string(), "beta".to_string()],
+                    multi_select: false,
                     free_text: true,
                     skip: true,
                 },
@@ -887,6 +888,7 @@ mod tests {
         let reply = |text: &str| Intent::Reply {
             item: "q1".to_string(),
             text: text.to_string(),
+            picks: Vec::new(),
         };
         for (set, start) in [
             (Vim, "i"),
@@ -1004,7 +1006,8 @@ mod tests {
             sent(&intended),
             [Intent::Reply {
                 item: "q1".to_string(),
-                text: "draft more".to_string()
+                text: "draft more".to_string(),
+                picks: Vec::new(),
             }]
         );
     }
@@ -1096,7 +1099,8 @@ mod tests {
             sent(&intended),
             [Intent::Reply {
                 item: "q1".to_string(),
-                text: "draft".to_string()
+                text: "draft".to_string(),
+                picks: Vec::new(),
             }]
         );
     }
@@ -1190,7 +1194,8 @@ mod tests {
                 sent(&intended),
                 [Intent::Reply {
                     item: "q1".to_string(),
-                    text: "2".to_string()
+                    text: "2".to_string(),
+                    picks: Vec::new(),
                 }],
                 "{set:?}"
             );

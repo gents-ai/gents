@@ -3377,6 +3377,7 @@ async fn a_reply_to_a_closed_item_is_a_notice_in_the_owners_words() {
     shell.intend(Intent::Reply {
         item: "i1".to_string(),
         text: "ship it".to_string(),
+        picks: Vec::new(),
     });
 
     let closed = Update::Notice(
@@ -3404,6 +3405,7 @@ async fn a_reply_is_a_request_caused_by_its_item() {
     shell.intend(Intent::Reply {
         item: question.clone(),
         text: "ship it".to_string(),
+        picks: Vec::new(),
     });
 
     // Intents are answered in order, so the reply is in once the next is answered.

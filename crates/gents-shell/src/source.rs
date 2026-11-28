@@ -56,6 +56,8 @@ pub enum Intent {
     Reply {
         item: String,
         text: String,
+        /// The ticked options' 0-based positions; empty when the text alone answers.
+        picks: Vec<usize>,
     },
     /// The Diff view shows the working tree: `agent`'s connection reads its tool root's.
     WorkingTree {
@@ -614,6 +616,8 @@ pub enum Answer {
     Reply,
     Choose {
         options: Vec<String>,
+        /// Several options may be ticked.
+        multi_select: bool,
         free_text: bool,
         skip: bool,
     },

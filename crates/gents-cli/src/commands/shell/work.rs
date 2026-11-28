@@ -228,6 +228,7 @@ pub(super) fn prompt(item: &MailboxItem) -> Option<Prompt> {
                     .iter()
                     .map(|option| option.label.clone())
                     .collect(),
+                multi_select: question.multi_select,
                 free_text: question.allow_free_text,
                 skip: skippable(&question),
             },
@@ -287,6 +288,29 @@ pub(super) fn mailbox(
             })
         })
         .collect()
+}
+
+/// The options ticked at `picks`, with the trimmed text as their note, or without ticks the
+/// text alone as [`reply_from_text`] takes it.
+pub(super) fn reply_from(
+    text: &str,
+    picks: &[usize],
+    item: &MailboxItem,
+) -> Result<MailboxReply, String> {
+    let Some(question) = question(item).filter(|_| !picks.is_empty()) else {
+        return reply_from_text(text, item);
+    };
+    let option_ids = picks
+        .iter()
+        .map(|at| question.options.get(*at).map(|option| option.id.clone()))
+        .collect::<Option<Vec<_>>>()
+        .ok_or("the options changed; pick again")?;
+    let note = text.trim();
+    Ok(MailboxReply::Answer(MailboxQuestionAnswer {
+        option_ids,
+        free_text: (!note.is_empty()).then(|| note.to_string()),
+        ..Default::default()
+    }))
 }
 
 /// What the user typed, as the item takes it: a question by option numbers, by `skip` where it
@@ -659,6 +683,7 @@ mod tests {
     fn choose(free_text: bool, skip: bool) -> Answer {
         Answer::Choose {
             options: vec!["Stable".to_string(), "Beta".to_string()],
+            multi_select: false,
             free_text,
             skip,
         }
@@ -821,6 +846,36 @@ mod tests {
         assert_eq!(
             reply_from_text("looks good", &plain),
             Ok(MailboxReply::Text("looks good".to_string()))
+        );
+    }
+
+    #[test]
+    fn ticked_options_answer_with_the_text_as_a_note() {
+        let mut several = question(2, false, true);
+        several["multi_select"] = json!(true);
+        let several = item("q", "ask", "start_request", Some(several));
+        assert!(matches!(
+            prompt(&several).map(|prompt| prompt.answer),
+            Some(Answer::Choose {
+                multi_select: true,
+                ..
+            })
+        ));
+        assert_eq!(
+            reply_from("after a day", &[0, 1], &several),
+            Ok(answer(&["stable", "beta"], Some("after a day"), None))
+        );
+        assert_eq!(
+            reply_from("  ", &[1], &several),
+            Ok(answer(&["beta"], None, None))
+        );
+        assert_eq!(
+            reply_from("2", &[], &several),
+            reply_from_text("2", &several)
+        );
+        assert_eq!(
+            reply_from("", &[2], &several),
+            Err("the options changed; pick again".to_string())
         );
     }
 }

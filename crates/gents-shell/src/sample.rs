@@ -559,7 +559,7 @@ pub fn answer(intent: &Intent) -> Vec<Update> {
                 prompts: Vec::new(),
             }]
         }
-        Intent::Reply { item, text } => {
+        Intent::Reply { item, text, .. } => {
             let Some(session) = item.strip_prefix("sample:approval:") else {
                 return Vec::new();
             };

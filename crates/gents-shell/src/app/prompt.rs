@@ -29,6 +29,7 @@ pub(super) fn key_row(prompt: &Prompt, set: KeySet, layer: bool, i_first: bool) 
             options,
             free_text,
             skip,
+            ..
         } if i_first => {
             let words = match (*free_text || options.is_empty(), *skip) {
                 (true, true) => Some("i to type a reply or skip"),
@@ -47,6 +48,7 @@ pub(super) fn key_row(prompt: &Prompt, set: KeySet, layer: bool, i_first: bool) 
             options,
             free_text,
             skip,
+            ..
         } => {
             let mut row = match options.len() {
                 0 => "  type your answer".to_string(),
@@ -370,6 +372,7 @@ impl App {
         Some(Intent::Reply {
             item: prompt.item.clone(),
             text: input.sent(),
+            picks: Vec::new(),
         })
     }
 }
@@ -406,6 +409,7 @@ mod tests {
     fn choose(options: &[&str], free_text: bool, skip: bool) -> Answer {
         Answer::Choose {
             options: options.iter().map(|option| option.to_string()).collect(),
+            multi_select: false,
             free_text,
             skip,
         }
@@ -608,6 +612,7 @@ mod tests {
             let reply = Intent::Reply {
                 item: "q1".to_string(),
                 text: "1".to_string(),
+                picks: Vec::new(),
             };
             assert_eq!(sent(&intended), [reply], "{set:?}");
             assert!(app.tabs[0].input.is_empty());
@@ -650,6 +655,7 @@ mod tests {
         Intent::Reply {
             item: item.to_string(),
             text: "ok".to_string(),
+            picks: Vec::new(),
         }
     }
 
