@@ -20,6 +20,7 @@ use gents_protocol::operations::request::{
 };
 use gents_protocol::request_input::RequestInput;
 use gents_protocol::request_lifecycle::RequestLifecycleState;
+use gents_protocol::row::AgentRequestRow;
 use gents_protocol::session::SessionScope;
 use gents_session::session::mailbox::MailboxItem;
 use gents_shell::app::transcript::ChatLine;
@@ -327,6 +328,8 @@ enum Watched {
     Renew(Feed),
     Read(Box<Read>),
     Asked(Box<Asked>),
+    /// The sent replies' requests as read again.
+    Replied(Vec<AgentRequestRow>),
     Chatted(Box<ChatRead>),
     Tree(Result<Vec<Change>, String>),
     /// A sign-in's answer, with the token `CancelSignIn` cancels for it.
@@ -382,6 +385,30 @@ async fn read_work(work: Work, subscribe: bool, sessions: Vec<String>) -> Read {
         background,
         at,
     }
+}
+
+/// The requests `docs` names, with their state and why each failed.
+async fn read_requests(
+    access: &ConfigAccess,
+    docs: &[String],
+) -> anyhow::Result<Vec<AgentRequestRow>> {
+    use gents_protocol::document_query::{
+        fields::agent_request as fields, Filter, Query, Selection,
+    };
+    let selection = Selection::doc_id()
+        .field(fields::REQUEST_ID)
+        .field(fields::LIFECYCLE_STATE)
+        .field(fields::FAILURE_REASON);
+    let query = Query::select(selection)
+        .filter(Filter::any_of(
+            fields::DOC_ID,
+            docs.iter().map(String::as_str),
+        ))
+        .render();
+    let response = access.read(&query).await?;
+    Ok(serde_json::from_value(
+        response["data"]["AgentRequest"].clone(),
+    )?)
 }
 
 async fn read_mailbox(work: Work, subscribe: bool) -> Asked {
@@ -715,6 +742,8 @@ struct Source {
     told_mailbox: Option<Vec<MailboxEntry>>,
     /// Listed subagents with an open question or approval, which their parent's row names.
     waiting: RapidHashSet<String>,
+    /// The replies this shell sent, by request document and their item's title, until each ends.
+    replies: Vec<(String, String)>,
     /// The waiting sign-in's token, which `CancelSignIn` takes and cancels. Its answer clears it.
     signing_in: Option<CancellationToken>,
     /// The id each kind's new form last opened with.
@@ -778,6 +807,7 @@ impl Source {
             mailbox: Vec::new(),
             told_mailbox: None,
             waiting: RapidHashSet::new(),
+            replies: Vec::new(),
             signing_in: None,
             new_ids: RapidHashMap::new(),
             pack_query: String::new(),
@@ -1439,6 +1469,48 @@ impl Source {
         });
     }
 
+    /// The sent replies' requests, read again off the chat loop. A failed read waits for the
+    /// next change.
+    fn reread_replies(&mut self) {
+        let Ok(work) = self.work.clone() else {
+            return;
+        };
+        if self.replies.is_empty() {
+            return;
+        }
+        let docs: Vec<String> = self.replies.iter().map(|(doc, _)| doc.clone()).collect();
+        let done = self.watching.clone();
+        self.spawn(async move {
+            if let Ok(rows) = read_requests(&work.access(), &docs).await {
+                let _ = done.send(Watched::Replied(rows));
+            }
+        });
+    }
+
+    /// A sent reply that ended is no longer followed, and one the runtime failed is told with
+    /// its reason.
+    fn replied(&mut self, rows: Vec<AgentRequestRow>) {
+        for row in rows {
+            let Some(state) = row.lifecycle_state.filter(|state| state.is_terminal()) else {
+                continue;
+            };
+            let sent = self
+                .replies
+                .iter()
+                .position(|(doc, _)| row.doc_id.as_ref() == Some(doc));
+            let Some(at) = sent else {
+                continue;
+            };
+            let (_, title) = self.replies.remove(at);
+            if state == RequestLifecycleState::Failed {
+                let why = row.failure_reason.unwrap_or_default();
+                self.tell(Update::Notice(format!(
+                    "your answer to \"{title}\" failed: {why}"
+                )));
+            }
+        }
+    }
+
     fn watched(&mut self, event: Watched) {
         match event {
             Watched::Changed(Feed::Work) => self.reread_work(),
@@ -1453,6 +1525,9 @@ impl Source {
                     if !self.mailbox_live {
                         self.reread_prompts();
                     }
+                }
+                if collection == "AgentRequest" {
+                    self.reread_replies();
                 }
                 self.reread_chat(stale(collection));
             }
@@ -1494,6 +1569,7 @@ impl Source {
             }
             Watched::Read(read) => self.landed(*read),
             Watched::Asked(asked) => self.asked(*asked),
+            Watched::Replied(read) => self.replied(read),
             Watched::Chatted(read) => self.chatted(*read),
             Watched::Tree(tree) => {
                 self.reading_tree = false;
@@ -1987,10 +2063,12 @@ impl Source {
             };
             let prepared = operations::prepare_reply((&item).into(), reply, &Default::default())
                 .map_err(mailbox::failure)?;
-            mailbox::send_reply(&work.access(), prepared).await
+            let receipt = mailbox::send_reply(&work.access(), prepared).await?;
+            anyhow::Ok((receipt.request_doc_id, item.title))
         };
-        if let Err(error) = replied.await {
-            self.tell(Update::Notice(format!("{error:#}")));
+        match replied.await {
+            Ok(sent) => self.replies.push(sent),
+            Err(error) => self.tell(Update::Notice(format!("{error:#}"))),
         }
         self.reread_prompts();
     }

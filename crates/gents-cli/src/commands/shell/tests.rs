@@ -3430,6 +3430,60 @@ async fn a_reply_is_a_request_caused_by_its_item() {
     node.shutdown().await.expect("node shutdown");
 }
 
+/// A reply the runtime refuses after it was sent is told in the runtime's words.
+#[tokio::test]
+async fn a_refused_reply_is_a_notice_in_the_runtimes_words() {
+    use gents_documents::mailbox_write_decl::{MailboxAction, MailboxKind};
+    let (node, work, _home) = served_settings().await;
+    let ask = MailboxAction::StartRequest;
+    let question = filed(&node, &work, "i1 title", MailboxKind::Ask, ask).await;
+    let access = work.access();
+    let shell = shell_on_served(&node, work).await;
+    open(&shell, "s1");
+    shell.until(is_prompts).await;
+
+    shell.intend(Intent::Reply {
+        item: question.clone(),
+        text: "ship it".to_string(),
+        picks: Vec::new(),
+    });
+    // Intents are answered in order, so the reply is in once the next is answered.
+    shell.intend(Intent::Refresh);
+    shell
+        .until(|update| matches!(update, Update::Background { .. }))
+        .await;
+    let sent = format!(
+        r#"{{ AgentRequest(filter: {{ caused_by_source_doc_id: {{ _eq: "{question}" }} }}) {{ _docID lifecycle_state }} }}"#
+    );
+    let read = access.execute(&sent).await.unwrap();
+    let doc = read["data"]["AgentRequest"][0]["_docID"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let reason =
+        format!("mailbox reply {question} rejected: mailbox reply recipient permission denied");
+    let refused = format!(
+        r#"mutation {{ update_AgentRequest(docID: "{doc}", input: {{ lifecycle_state: "failed", failure_reason: "{reason}" }}) {{ _docID }} }}"#
+    );
+    // Standing in for the runtime's lifecycle, which writes as the request's agent.
+    let runtime = engineer(&node);
+    let refused = refused.as_str();
+    let written = runtime.transact_write("test.reject_admission", |txn| {
+        Box::pin(async move { txn.execute(refused).await })
+    });
+    written.await.unwrap();
+    let read = access.execute(&sent).await.unwrap();
+    assert_eq!(read["data"]["AgentRequest"][0]["lifecycle_state"], "failed");
+
+    let told = shell
+        .until(|update| matches!(update, Update::Notice(_)))
+        .await;
+    let refused = format!("your answer to \"i1 title\" failed: {reason}");
+    assert_eq!(told.last(), Some(&Update::Notice(refused)));
+    shell.close().await;
+    node.shutdown().await.expect("node shutdown");
+}
+
 /// The node replays nothing, so an ended subscription is told, and the next turn subscribes
 /// again and rereads.
 #[tokio::test]
@@ -3504,27 +3558,27 @@ async fn filed(
         parent_item_id: None,
         deadline_at: None,
     };
-    let root = gents_session::test_support::lineage_fixtures::fixture_signer();
-    let binding = gents_host::test_support::fixture_agent_named("engineer");
-    let agent = gents_store::identity::resolve_agent_identity(&root, &binding).unwrap();
-    let actor = ::identity::Did::new(agent.did()).unwrap();
-    let access = gents_store::config_client::ConfigAccess::local_managed_agent(
-        node.clone(),
-        actor,
-        agent.as_ref(),
-    );
-    let access = access.unwrap();
+    let access = engineer(node);
     // The runtime projects an Agent's baseline from its live document; no runtime runs here.
     let runtime = ::identity::Did::new(OWNER).unwrap();
     let runtime = gents_store::config_client::ConfigAccess::local_as(node.clone(), runtime);
     let baseline = gents_store::identity::GrantSet::AgentBaseline;
-    let agent_did = ::identity::Did::new(agent.did()).unwrap();
+    let agent_did = ::identity::Did::new(access.actor_did().unwrap()).unwrap();
     baseline.grant(&runtime, &agent_did).await.unwrap();
     let close = gents_session::session::mailbox::MAILBOX_CLOSE_COLLECTIONS;
     let item = gents_session::session::mailbox::stamp_create_with_access(
         node, &access, &context, args, close,
     );
     item.await.unwrap().doc_id
+}
+
+/// The served node's agent `engineer`, writing as the runtime writes for it.
+fn engineer(node: &Arc<defra_node::Node>) -> ConfigAccess {
+    let root = gents_session::test_support::lineage_fixtures::fixture_signer();
+    let binding = gents_host::test_support::fixture_agent_named("engineer");
+    let agent = gents_store::identity::resolve_agent_identity(&root, &binding).unwrap();
+    let actor = ::identity::Did::new(agent.did()).unwrap();
+    ConfigAccess::local_managed_agent(node.clone(), actor, agent.as_ref()).unwrap()
 }
 
 /// The shell on `node`, served as `served` serves one, once its runtime says its agent
