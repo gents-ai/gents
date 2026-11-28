@@ -140,8 +140,9 @@ impl App {
         }
     }
 
-    /// The wrapped rows the cursor's row starts and ends at, and the pane's height.
-    fn cursor_span(&self) -> Option<(usize, usize, usize)> {
+    /// The wrapped rows the cursor's row starts and ends at, the pane's height, and the first row
+    /// the pane draws, which stays where the last row still fills it.
+    fn cursor_span(&self) -> Option<(usize, usize, usize, usize)> {
         let pane = self.sidebar_pane()?;
         let rows = self.visible_rows(Pane::Sidebar, sidebar_rows_area(pane, self.view));
         let lines = self.item_lines(self.shown_entry()?);
@@ -150,20 +151,33 @@ impl App {
             .position(|(text, _)| text.starts_with(CURSOR))?;
         let top = wrapped(lines[..at].to_vec(), rows.width).len();
         let span = wrapped(vec![lines[at].clone()], rows.width).len();
-        Some((top, top + span, usize::from(rows.height)))
+        let height = usize::from(rows.height);
+        let total = wrapped(lines, rows.width).len();
+        let first = self.item_scroll.min(total.saturating_sub(height));
+        Some((top, top + span, height, first))
     }
 
     /// The view scrolls as little as keeps the cursor's row, wrapped, inside the pane.
     fn follow_cursor(&mut self) {
-        let Some((top, bottom, height)) = self.cursor_span() else {
+        let Some((top, bottom, height, first)) = self.cursor_span() else {
             return;
         };
-        self.item_scroll = self.item_scroll.max(bottom.saturating_sub(height)).min(top);
+        self.item_scroll = first.max(bottom.saturating_sub(height)).min(top);
+    }
+
+    /// Whether the cursor's row is scrolled out of the pane.
+    fn cursor_unseen(&self) -> bool {
+        let span = self.cursor_span();
+        span.is_some_and(|(top, bottom, height, first)| top < first || bottom > first + height)
     }
 
     /// Enter on the list: ticks or unticks an option where several may be, else sends it; on
-    /// Send sends the ticked ones; on the note row the box answers the item.
+    /// Send sends the ticked ones; on the note row the box answers the item. A cursor scrolled
+    /// out of sight is first brought back, so nothing unseen is sent.
     pub(super) fn pick(&mut self) {
+        if self.cursor_unseen() {
+            return self.follow_cursor();
+        }
         let Some(Answer::Choose {
             options,
             multi_select,
@@ -222,9 +236,20 @@ impl App {
         shown.is_some_and(|shown| bound.is_some_and(|(item, _)| item == shown))
     }
 
-    /// The options the box's answer carries: the shown item's ticks, while it answers that item.
+    /// Whether esc leaves the box's text as the shown item's note: the box holds text for it
+    /// and it takes words.
+    pub(super) fn note_held(&self) -> bool {
+        let takes_words = self.shown_entry().and_then(|entry| note_row(&entry.prompt));
+        takes_words.is_some()
+            && self.box_answers_shown()
+            && !self.tabs[self.active].input.is_empty()
+    }
+
+    /// The options the box's answer carries: the ticks of the item the view shows, or last
+    /// showed, while the box answers it and it is listed.
     pub(super) fn bound_ticks(&self) -> &[usize] {
-        match self.box_answers_shown() {
+        let bound = self.bound_entry().map(|entry| &entry.prompt.item);
+        match bound.is_some() && bound == self.shown_item.as_ref() {
             true => &self.item_ticks,
             false => &[],
         }
@@ -261,6 +286,8 @@ fn last_row(prompt: &Prompt) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use std::sync::mpsc::Receiver;
+
+    use ratatui::crossterm::event::Event;
 
     use super::pick_key_row;
     use crate::app::App;
@@ -666,5 +693,89 @@ mod tests {
         assert_eq!(bound(&app), None);
         press(&mut app, "j enter");
         assert_eq!(sent(&intended), [reply(vec![0])]);
+    }
+
+    #[test]
+    fn ticks_go_with_the_note_when_the_pane_narrows() {
+        let (mut app, intended) = shown(Vim, vec![several()]);
+        press(&mut app, "enter i");
+        type_text(&mut app, "after a day");
+        app.handle(Event::Resize(104, 36));
+        assert!(find(&screen(&app), "answering \"q1 title\" · Stable").is_some());
+        press(&mut app, "enter");
+        assert_eq!(sent(&intended), [noted("after a day", vec![0])]);
+    }
+
+    #[test]
+    fn esc_from_an_empty_box_lets_go_of_the_item() {
+        for (set, start) in [(Vim, "i"), (Regular, "x bs")] {
+            let (mut app, _) = shown(set, vec![several()]);
+            press(&mut app, "enter");
+            press(&mut app, start);
+            press(&mut app, "esc");
+            assert_eq!((bound(&app), app.focus), (None, Pane::Agent), "{set:?}");
+            assert!(
+                find(&right_pane(&app), "[x] Stable").is_some(),
+                "{set:?}: the ticks stay in the list"
+            );
+        }
+    }
+
+    #[test]
+    fn a_refused_command_says_how_to_message_the_agent() {
+        let (mut app, _) = shown(Vim, vec![several()]);
+        press(&mut app, "i");
+        type_text(&mut app, "/goal ship");
+        press(&mut app, "enter");
+        assert_eq!(
+            app.notice.as_deref(),
+            Some("the box answers \"q1 title\": empty it and esc to message the agent")
+        );
+    }
+
+    #[test]
+    fn a_question_without_words_lets_go_of_the_box_on_esc() {
+        let picked = MailboxEntry {
+            prompt: Prompt {
+                answer: Answer::Choose {
+                    options: CHANNELS.iter().map(|option| option.to_string()).collect(),
+                    multi_select: false,
+                    free_text: false,
+                    skip: false,
+                },
+                ..one().prompt
+            },
+            ..one()
+        };
+        let (mut app, _) = shown(Regular, vec![picked]);
+        type_text(&mut app, "2");
+        press(&mut app, "esc");
+        assert_eq!((bound(&app), app.focus), (None, Pane::Agent));
+        assert_eq!(app.tabs[0].input.text(), "2");
+    }
+
+    #[test]
+    fn enter_first_brings_an_unseen_cursor_into_sight() {
+        let summary = (1..=14).map(|n| format!("line {n}")).collect::<Vec<_>>();
+        let tall = asked("q1", false, &summary.join("\n"), &CHANNELS);
+        let (mut app, intended) = shown_at(Vim, (132, 20), vec![tall]);
+        press(&mut app, "j g g");
+        assert_eq!(
+            find(&right_pane(&app), "▸ "),
+            None,
+            "the cursor is out of sight"
+        );
+        press(&mut app, "enter");
+        assert!(sent(&intended).is_empty());
+        assert!(find(&right_pane(&app), "▸ Beta").is_some());
+        press(&mut app, "enter");
+        assert_eq!(sent(&intended), [reply(vec![1])]);
+    }
+
+    #[test]
+    fn showing_the_same_item_again_keeps_its_ticks() {
+        let (mut app, _) = shown(Vim, vec![several()]);
+        press(&mut app, "enter esc enter");
+        assert!(find(&right_pane(&app), "▸ [x] Stable").is_some());
     }
 }

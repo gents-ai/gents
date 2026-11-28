@@ -77,9 +77,11 @@ impl App {
         if replaced != View::Mailbox {
             self.before_item = replaced;
         }
+        if self.shown_item.as_ref() != Some(&shown) {
+            self.clear_picks();
+        }
         self.shown_item = Some(shown);
         self.item_scroll = 0;
-        self.clear_picks();
         self.mailbox_sel = Some(index);
         self.set_view(View::Mailbox);
         self.open_sidebar();

@@ -1242,7 +1242,7 @@ impl App {
             self.close_subagent();
         } else if self.focus == Pane::Sidebar && self.view == View::Mailbox {
             self.back_to_mailbox();
-        } else if self.focus == Pane::Agent && self.box_answers_shown() && self.picks_shown() {
+        } else if self.focus == Pane::Agent && self.note_held() {
             self.focus_pane(Pane::Sidebar);
         } else {
             self.mode = Mode::Normal;
@@ -1277,7 +1277,7 @@ impl App {
             if self.says_lost() {
                 return;
             }
-            if self.box_answers_shown() {
+            if !self.bound_ticks().is_empty() {
                 self.clear_picks();
             }
             let tab = &mut self.tabs[self.active];
@@ -1290,8 +1290,13 @@ impl App {
             if !message || typed {
                 self.notice = match self.bound_entry() {
                     Some(entry) => Some(format!(
-                        "the box answers \"{}\": esc to message the agent",
-                        entry.prompt.title
+                        "the box answers \"{}\": {} to message the agent",
+                        entry.prompt.title,
+                        if self.note_held() {
+                            "empty it and esc"
+                        } else {
+                            "esc"
+                        }
                     )),
                     None => self.answering(usize::MAX),
                 };
