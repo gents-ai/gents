@@ -5,6 +5,9 @@ use crate::layout::sidebar_rows_area;
 use crate::sample::Tone;
 use crate::source::{Answer, Intent, Prompt};
 
+/// Why the note row in a Sidebar layer binds no box.
+const NARROW: &str = "too narrow to write here: widen the pane or open its session";
+
 /// The row under the cursor starts with this.
 pub(super) const CURSOR: &str = "▸ ";
 
@@ -172,6 +175,7 @@ impl App {
         };
         let at = self.item_cursor;
         let note = options.len() + usize::from(free_text);
+        let narrow = self.sidebar_layer_open();
         match at {
             at if at < options.len() && multi_select => match self.item_ticks.binary_search(&at) {
                 Ok(ticked) => {
@@ -180,6 +184,9 @@ impl App {
                 Err(place) => self.item_ticks.insert(place, at),
             },
             at if at < options.len() => self.send_picks(vec![at]),
+            at if at < note && narrow => {
+                self.notice = Some(NARROW.to_string());
+            }
             at if at < note => self.start_answer(),
             _ if self.item_ticks.is_empty() => {
                 self.notice = Some("pick at least one option".to_string());
@@ -188,7 +195,8 @@ impl App {
         }
     }
 
-    /// The shown item is answered with the options at `picks`.
+    /// The shown item is answered with the options at `picks`, and the box's text where the box
+    /// answers it.
     pub(super) fn send_picks(&mut self, picks: Vec<usize>) {
         let Some(item) = self.shown_entry().map(|entry| entry.prompt.item.clone()) else {
             return;
@@ -196,12 +204,42 @@ impl App {
         if self.says_lost() {
             return;
         }
+        let mut text = String::new();
+        if self.box_answers_shown() {
+            let tab = &mut self.tabs[self.active];
+            text = tab.input.sent();
+            tab.input.clear();
+            tab.answering = None;
+        }
         self.clear_picks();
-        self.emit(Intent::Reply {
-            item,
-            text: String::new(),
-            picks,
-        });
+        self.emit(Intent::Reply { item, text, picks });
+    }
+
+    /// Whether the box answers the item the Mailbox view shows.
+    pub(super) fn box_answers_shown(&self) -> bool {
+        let bound = self.tabs[self.active].answering.as_ref();
+        let shown = self.shown_entry().map(|entry| &entry.prompt.item);
+        shown.is_some_and(|shown| bound.is_some_and(|(item, _)| item == shown))
+    }
+
+    /// The options the box's answer carries: the shown item's ticks, while it answers that item.
+    pub(super) fn bound_ticks(&self) -> &[usize] {
+        match self.box_answers_shown() {
+            true => &self.item_ticks,
+            false => &[],
+        }
+    }
+}
+
+/// The note row of `prompt`'s list, where it takes words.
+pub(super) fn note_row(prompt: &Prompt) -> Option<usize> {
+    match &prompt.answer {
+        Answer::Choose {
+            options,
+            free_text: true,
+            ..
+        } if !options.is_empty() => Some(options.len()),
+        _ => None,
     }
 }
 
@@ -226,9 +264,12 @@ mod tests {
 
     use super::pick_key_row;
     use crate::app::App;
+    use crate::app::Pane;
     use crate::keys::KeySet::{self, Emacs, Regular, Vim};
     use crate::source::{Answer, Intent, MailboxEntry, Prompt, Update};
-    use crate::testing::{drain, entry, find, press, right_pane, sent, type_text, with_mailbox};
+    use crate::testing::{
+        drain, entry, find, press, right_pane, screen, sent, type_text, with_mailbox,
+    };
 
     /// `id`, asking which of three channels ship, several at once, with a note; it must be
     /// answered.
@@ -458,5 +499,172 @@ mod tests {
             pick_key_row(&plain, Vim, false),
             "  j/k move · enter sends   n dismiss"
         );
+    }
+
+    fn noted(text: &str, picks: Vec<usize>) -> Intent {
+        Intent::Reply {
+            item: "q1".to_string(),
+            text: text.to_string(),
+            picks,
+        }
+    }
+
+    /// The doc id of the item the first tab's box answers.
+    fn bound(app: &App) -> Option<&str> {
+        app.tabs[0]
+            .answering
+            .as_ref()
+            .map(|(item, _)| item.as_str())
+    }
+
+    #[test]
+    fn a_note_goes_with_the_ticks() {
+        for (set, start) in [(Vim, "i"), (Regular, ""), (Emacs, "")] {
+            let (mut app, intended) = shown(set, vec![several()]);
+            press(&mut app, "enter");
+            if !start.is_empty() {
+                press(&mut app, start);
+            }
+            type_text(&mut app, "after a day");
+            assert!(
+                find(&screen(&app), "answering \"q1 title\" · Stable").is_some(),
+                "{set:?}"
+            );
+            assert!(
+                find(&right_pane(&app), "▸ ✎ Note: in the box below").is_some(),
+                "{set:?}"
+            );
+            press(&mut app, "enter");
+            assert_eq!(sent(&intended), [noted("after a day", vec![0])], "{set:?}");
+            assert_eq!(bound(&app), None, "{set:?}");
+            assert!(
+                find(&right_pane(&app), "▸ [ ] Stable").is_some(),
+                "{set:?}: a sent answer clears the ticks"
+            );
+        }
+    }
+
+    #[test]
+    fn enter_in_an_empty_box_sends_the_ticks() {
+        let (mut app, intended) = shown(Vim, vec![several()]);
+        press(&mut app, "enter i enter");
+        assert_eq!(sent(&intended), [noted("", vec![0])]);
+    }
+
+    #[test]
+    fn enter_on_the_note_row_binds_the_box() {
+        let (mut app, _) = shown(Vim, vec![several()]);
+        press(&mut app, "j j j enter");
+        assert_eq!(bound(&app), Some("q1"));
+        assert_eq!(
+            (app.focus, app.mode),
+            (Pane::Agent, crate::app::Mode::Input)
+        );
+    }
+
+    #[test]
+    fn esc_in_the_box_returns_to_the_picks() {
+        for (set, start, back) in [
+            (Vim, "i", "esc"),
+            (Regular, "", "esc"),
+            (Emacs, "", "esc"),
+            (Emacs, "", "ctrl-g"),
+        ] {
+            let (mut app, intended) = shown(set, vec![several()]);
+            press(&mut app, "enter");
+            if !start.is_empty() {
+                press(&mut app, start);
+            }
+            type_text(&mut app, "note");
+            press(&mut app, back);
+            assert_eq!(app.focus, Pane::Sidebar, "{set:?} {back}");
+            assert_eq!(bound(&app), Some("q1"), "{set:?} {back}");
+            assert_eq!(app.tabs[0].input.text(), "note", "{set:?} {back}");
+            assert!(
+                find(&right_pane(&app), "[x] Stable").is_some(),
+                "{set:?} {back}"
+            );
+            let down = if set == Regular { "down" } else { "ctrl-n" };
+            press(&mut app, if set == Vim { "j" } else { down });
+            press(&mut app, "enter");
+            assert_eq!(sent(&intended), [noted("note", vec![0])], "{set:?} {back}");
+            assert_eq!(
+                (bound(&app), app.tabs[0].input.text()),
+                (None, String::new())
+            );
+        }
+    }
+
+    #[test]
+    fn esc_away_from_the_shown_item_ends_the_binding() {
+        let (mut app, _) = shown(Vim, vec![several(), entry("q2", "ask")]);
+        press(&mut app, "i");
+        type_text(&mut app, "draft");
+        app.show_item(1);
+        press(&mut app, "i esc");
+        assert_eq!(bound(&app), None);
+        assert_eq!(app.tabs[0].input.text(), "draft");
+    }
+
+    #[test]
+    fn an_item_answered_elsewhere_drops_its_ticks_and_holds_the_note() {
+        let next = asked("q2", true, "Which channels ship next?", &CHANNELS);
+        let (mut app, _) = shown(Vim, vec![several(), next.clone()]);
+        press(&mut app, "enter i");
+        type_text(&mut app, "after a day");
+        app.apply(Update::Mailbox(vec![next]));
+        assert!(find(&screen(&app), "\"q1 title\" is no longer waiting").is_some());
+        let pane = right_pane(&app);
+        assert!(find(&pane, "! q2 title").is_some() && find(&pane, "▸ [ ] Stable").is_some());
+        assert_eq!(find(&pane, "[x]"), None);
+    }
+
+    #[test]
+    fn the_title_shortens_before_the_ticks() {
+        let long = MailboxEntry {
+            prompt: Prompt {
+                title: "a question whose title runs on well past the box's edge".to_string(),
+                ..several().prompt
+            },
+            ..several()
+        };
+        let (mut app, _) = shown(Vim, vec![long]);
+        press(&mut app, "enter j j enter i");
+        assert!(
+            find(&screen(&app), "\" · Stable, Nightly").is_some(),
+            "the empty box's placeholder keeps the ticks too"
+        );
+        let answering = app.answering(40).expect("the box answers the item");
+        assert!(answering.ends_with("\" · Stable, Nightly"), "{answering}");
+        assert!(answering.contains('…'), "{answering}");
+        assert!(answering.chars().count() <= 40, "{answering}");
+        assert_eq!(
+            app.answering(200).as_deref(),
+            Some("answering \"a question whose title runs on well past the box's edge\" · Stable, Nightly")
+        );
+    }
+
+    #[test]
+    fn the_narrow_layer_picks_but_takes_no_note() {
+        let (mut app, intended) = with_mailbox(Vim, (100, 36), vec![one()]);
+        app.focus_mailbox();
+        press(&mut app, "enter");
+        drain(&intended);
+        let s = screen(&app);
+        assert!(find(&s, "j/k move · enter sends   o open").is_some());
+        assert_eq!(find(&s, "your own words"), None, "a layer takes no words");
+        press(&mut app, "j enter");
+        assert_eq!(sent(&intended), [reply(vec![1])]);
+
+        let (mut app, intended) = with_mailbox(Vim, (100, 36), vec![several()]);
+        app.focus_mailbox();
+        press(&mut app, "enter enter j j j enter");
+        assert_eq!(
+            app.notice.as_deref(),
+            Some("too narrow to write here: widen the pane or open its session")
+        );
+        assert_eq!(bound(&app), None);
+        press(&mut app, "j enter");
+        assert_eq!(sent(&intended), [reply(vec![0])]);
     }
 }

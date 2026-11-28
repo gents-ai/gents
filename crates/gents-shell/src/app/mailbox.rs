@@ -1,11 +1,14 @@
 use super::layers::LayerKind;
-use super::picks::{pick_rows, pickable};
+use ratatui::text::Span;
+
+use super::picks::{note_row, pick_rows, pickable};
 use super::prompt::{asked_rows, item_key_row, prompt_rows, typed, wrapped};
+use super::transcript::clip;
 use super::work::item;
 use super::{scrolled, stepped, App, By, Pane};
 use crate::layout::{sessions_can_dock, sidebar_can_dock, sidebar_rows_area};
 use crate::sample::{note, RowAction, SidebarRow, Tone, View};
-use crate::source::MailboxEntry;
+use crate::source::{Answer, MailboxEntry};
 
 /// Where `item` is in `entries`.
 fn position(entries: &[MailboxEntry], item: Option<&String>) -> Option<usize> {
@@ -126,7 +129,8 @@ impl App {
         if pickable(&entry.prompt) {
             rows.extend(asked_rows(&entry.prompt));
             let ticks = &self.item_ticks;
-            rows.extend(pick_rows(&entry.prompt, self.item_cursor, ticks, false));
+            let bound = self.box_answers_shown();
+            rows.extend(pick_rows(&entry.prompt, self.item_cursor, ticks, bound));
             rows.push((keys, Tone::Label));
         } else {
             rows.extend(prompt_rows(&entry.prompt, 0, keys));
@@ -200,20 +204,40 @@ impl App {
         self.box_has_keys() && self.tabs[self.active].answering.is_some()
     }
 
-    /// What the box says while it answers an item, or holds text for one no longer listed.
-    pub fn answering(&self) -> Option<String> {
+    /// What the box says while it answers an item, with the options its answer carries and the
+    /// title shortened to fit `room`, or while it holds text for an item no longer listed.
+    pub fn answering(&self, room: usize) -> Option<String> {
         let (_, title) = self.tabs[self.active].answering.as_ref()?;
-        Some(match self.bound_entry() {
-            Some(_) => format!("answering \"{title}\""),
-            None => format!("\"{title}\" is no longer waiting · esc to message the agent"),
-        })
+        let Some(entry) = self.bound_entry() else {
+            return Some(format!(
+                "\"{title}\" is no longer waiting · esc to message the agent"
+            ));
+        };
+        let options = match &entry.prompt.answer {
+            Answer::Choose { options, .. } => options.as_slice(),
+            _ => &[],
+        };
+        let ticks = self.bound_ticks().iter();
+        let ticked: Vec<&str> = ticks
+            .filter_map(|at| options.get(*at))
+            .map(String::as_str)
+            .collect();
+        let ticked = match ticked.is_empty() {
+            true => String::new(),
+            false => format!(" · {}", ticked.join(", ")),
+        };
+        let fixed = Span::raw(ticked.as_str()).width() + "answering \"\"".len();
+        let title = clip(title, room.saturating_sub(fixed));
+        Some(format!("answering \"{title}\"{ticked}"))
     }
 
     /// The box answers the shown item, and takes the keys.
     pub(super) fn start_answer(&mut self) {
         let shown = self.shown_entry().map(|entry| &entry.prompt);
+        let note = shown.and_then(note_row);
         self.tabs[self.active].answering =
             shown.map(|prompt| (prompt.item.clone(), prompt.title.clone()));
+        self.item_cursor = note.unwrap_or(self.item_cursor);
         self.enter_input();
     }
 

@@ -9,7 +9,7 @@ use super::{draw_footer, draw_no_matches, draw_row, logo, pane_box, theme};
 use crate::app::input::TAB;
 use crate::app::markdown::Marks;
 use crate::app::selection::Selection;
-use crate::app::transcript::Tab;
+use crate::app::transcript::{clip, Tab};
 use crate::app::{App, Mode, Pane};
 use crate::keys::KeySet;
 use crate::layout::running_area;
@@ -242,25 +242,6 @@ fn running_head(running: &Running) -> (String, Tone) {
     (format!(" {mark} {} · {}", running.name, running.job), tone)
 }
 
-/// `text` within `room` columns, ending in `…` where it is cut.
-fn clip(text: &str, room: usize) -> String {
-    if Span::raw(text).width() <= room {
-        return text.to_string();
-    }
-    let mut kept = String::new();
-    let mut used = 0;
-    for grapheme in Span::raw(text).styled_graphemes(Style::new()) {
-        let cell = Span::raw(grapheme.symbol).width();
-        if used + cell + 1 > room {
-            break;
-        }
-        kept.push_str(grapheme.symbol);
-        used += cell;
-    }
-    kept.push('…');
-    kept
-}
-
 fn running_rows(app: &App, tab: &Tab, pane: Rect, buf: &mut Buffer) {
     if tab.running.is_empty() {
         return;
@@ -333,14 +314,20 @@ fn message_box(app: &App, area: Rect, focused: bool, buf: &mut Buffer) {
                 }
             }
         }
-        if let Some(answering) = app.answering() {
-            let room = usize::from(area.width.saturating_sub(3));
+        let room = usize::from(area.width.saturating_sub(3));
+        if let Some(answering) = app.answering(room.saturating_sub(2)) {
             let style = theme::tone(Tone::Warn);
             buf.set_stringn(area.x + 2, area.y, format!(" {answering} "), room, style);
         }
         return;
     }
-    buf.set_stringn(text_x, y, app.placeholder(), room as usize, label);
+    let hint = if area.width > 40 {
+        "enter send".len() + 2
+    } else {
+        0
+    };
+    let placeholder = app.placeholder(usize::from(room).saturating_sub(hint));
+    buf.set_stringn(text_x, y, placeholder, room as usize, label);
     if app.no_agent().is_some() {
         return;
     }

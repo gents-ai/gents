@@ -1242,6 +1242,8 @@ impl App {
             self.close_subagent();
         } else if self.focus == Pane::Sidebar && self.view == View::Mailbox {
             self.back_to_mailbox();
+        } else if self.focus == Pane::Agent && self.box_answers_shown() && self.picks_shown() {
+            self.focus_pane(Pane::Sidebar);
         } else {
             self.mode = Mode::Normal;
             if self.focus == Pane::Agent {
@@ -1268,11 +1270,15 @@ impl App {
     fn send_as(&mut self, sending: Sending, text: String) {
         let message = matches!(sending, Sending::Text);
         let typed = !self.tabs[self.active].input.text().trim().is_empty();
+        let typed = typed || !self.bound_ticks().is_empty();
         // A reply to a prompt is a mailbox request, not a turn, so it may answer a subagent's,
         // whose thread the runtime refuses turns on.
         if let Some(reply) = self.prompt_reply().filter(|_| message && typed) {
             if self.says_lost() {
                 return;
+            }
+            if self.box_answers_shown() {
+                self.clear_picks();
             }
             let tab = &mut self.tabs[self.active];
             tab.input.clear();
@@ -1287,7 +1293,7 @@ impl App {
                         "the box answers \"{}\": esc to message the agent",
                         entry.prompt.title
                     )),
-                    None => self.answering(),
+                    None => self.answering(usize::MAX),
                 };
             }
             return;

@@ -390,6 +390,25 @@ pub(super) fn wrap_lines(text: &str, width: usize) -> Vec<String> {
     rows.map(|(row, _)| row).collect()
 }
 
+/// `text` within `room` columns, ending in `…` where it is cut.
+pub fn clip(text: &str, room: usize) -> String {
+    if Span::raw(text).width() <= room {
+        return text.to_string();
+    }
+    let mut kept = String::new();
+    let mut used = 0;
+    for grapheme in Span::raw(text).styled_graphemes(Style::new()) {
+        let cell = Span::raw(grapheme.symbol).width();
+        if used + cell + 1 > room {
+            break;
+        }
+        kept.push_str(grapheme.symbol);
+        used += cell;
+    }
+    kept.push('…');
+    kept
+}
+
 /// Breaks at the last space that fits, dropping the spaces there, and inside a word only when the row holds no
 /// space past its indent. Breaks fall between grapheme clusters, the units `Buffer` draws.
 pub(super) fn wrap(text: &str, width: usize) -> Vec<String> {

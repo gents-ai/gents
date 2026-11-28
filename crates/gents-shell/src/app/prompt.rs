@@ -246,10 +246,10 @@ impl App {
             .find(|asking| !asking.prompts.is_empty())
     }
 
-    /// What the empty box sends: an answer to its item or to a prompt that takes typed text, else
-    /// a message.
-    pub fn placeholder(&self) -> String {
-        if let Some(answering) = self.answering() {
+    /// What the empty box sends, within `room`: an answer to its item or to a prompt that takes
+    /// typed text, else a message.
+    pub fn placeholder(&self, room: usize) -> String {
+        if let Some(answering) = self.answering(room) {
             return answering;
         }
         let tab = &self.tabs[self.active];
@@ -390,7 +390,7 @@ impl App {
         Some(Intent::Reply {
             item: prompt.item.clone(),
             text: input.sent(),
-            picks: Vec::new(),
+            picks: self.bound_ticks().to_vec(),
         })
     }
 }

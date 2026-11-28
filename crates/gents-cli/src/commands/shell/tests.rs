@@ -1182,7 +1182,7 @@ async fn a_shell_with_no_ready_agent_opens_on_setup_and_wakes_after_an_action() 
     assert_eq!(app.connection, Connection::Ready);
     assert_eq!(app.picker_matches("").len(), 1);
     assert_eq!(app.tabs[0].agent_id, did("a"));
-    assert_eq!(app.placeholder(), "Message a");
+    assert_eq!(app.placeholder(usize::MAX), "Message a");
 
     shell.intend(send(0, None, &did("a"), "hello"));
     let started = shell
