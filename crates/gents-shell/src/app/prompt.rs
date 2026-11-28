@@ -2,6 +2,7 @@ use std::time::Instant;
 
 use ratatui::layout::Rect;
 
+use super::picks::{pick_key_row, pickable};
 use super::transcript::{elapsed, joined_rows, Tab};
 use super::{App, Mode, Pane};
 use crate::keys::{KeyCtx, KeySet};
@@ -74,13 +75,18 @@ pub(super) fn key_row(prompt: &Prompt, set: KeySet, layer: bool, i_first: bool) 
         }
     };
     if prompt.dismissable {
-        row.push_str(match (layer, vim) {
-            (true, _) => "   d dismiss",
-            (false, true) => "   n dismiss",
-            (false, false) => "   /dismiss",
-        });
+        row.push_str(dismiss_keys(layer, vim));
     }
     row
+}
+
+/// How a key row says the item is dismissed, in a layer or with vim's keys.
+pub(super) fn dismiss_keys(layer: bool, vim: bool) -> &'static str {
+    match (layer, vim) {
+        (true, _) => "   d dismiss",
+        (false, true) => "   n dismiss",
+        (false, false) => "   /dismiss",
+    }
 }
 
 /// `key_row`, then the Mailbox view's own keys: opening the item's session where it `opens`, and
@@ -93,7 +99,10 @@ pub(super) fn item_key_row(
     more: bool,
 ) -> String {
     let vim = set == KeySet::Vim && !layer;
-    let mut row = key_row(prompt, set, layer, vim);
+    let mut row = match pickable(prompt) {
+        true => pick_key_row(prompt, set, layer),
+        false => key_row(prompt, set, layer, vim),
+    };
     if opens {
         row.push_str(if vim || layer {
             "   o open session"
@@ -107,11 +116,17 @@ pub(super) fn item_key_row(
     row
 }
 
-/// The prompt, its `keys`, and how many more wait behind it.
-pub(super) fn prompt_rows(prompt: &Prompt, waiting: usize, keys: String) -> Vec<(String, Tone)> {
+/// The prompt's title and summary.
+pub(super) fn asked_rows(prompt: &Prompt) -> Vec<(String, Tone)> {
     let mut rows = vec![(format!("! {}", prompt.title), Tone::Warn)];
     let summary = prompt.summary.iter().flat_map(|summary| summary.lines());
     rows.extend(summary.map(|line| (format!("  {line}"), Tone::Label)));
+    rows
+}
+
+/// The prompt, its `keys`, and how many more wait behind it.
+pub(super) fn prompt_rows(prompt: &Prompt, waiting: usize, keys: String) -> Vec<(String, Tone)> {
+    let mut rows = asked_rows(prompt);
     if let Answer::Choose { options, .. } = &prompt.answer {
         let numbered = options.iter().zip(1..);
         rows.extend(numbered.map(|(option, n)| (format!("  {n} {option}"), Tone::Plain)));
@@ -289,9 +304,11 @@ impl App {
         first.filter(|_| keys && !self.box_is_held())
     }
 
-    /// Whether a Sidebar layer's keys answer the shown prompt: one that takes no typed text.
+    /// Whether a Sidebar layer's keys answer the shown prompt: one that takes no typed text, or
+    /// the shown item's list.
     pub(super) fn layer_answers(&self) -> bool {
-        self.shown_prompt().is_some_and(|prompt| !typed(prompt))
+        let picks = self.item_has_keys() && self.picks_shown();
+        picks || self.shown_prompt().is_some_and(|prompt| !typed(prompt))
     }
 
     /// `enter` accepts in vim's normal mode, and elsewhere from an empty box.
@@ -329,6 +346,7 @@ impl App {
                 self.notice = Some(format!("copied the item key {key}"));
                 self.clipboard = Some(key);
             }
+            Answer::Choose { .. } if self.item_has_keys() && self.picks_shown() => self.pick(),
             Answer::Reply | Answer::Choose { .. } if self.item_has_keys() => self.start_answer(),
             Answer::Reply | Answer::Choose { .. } => match self.keymap.set() {
                 KeySet::Vim => {

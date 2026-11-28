@@ -6,6 +6,7 @@ pub mod layers;
 mod mailbox;
 pub(crate) mod markdown;
 mod mouse;
+mod picks;
 mod prompt;
 pub mod search;
 pub(crate) mod selection;
@@ -167,6 +168,10 @@ pub struct App {
     pub shown_item: Option<String>,
     /// The Mailbox view's first row.
     pub item_scroll: usize,
+    /// The row of the shown item's list under the cursor.
+    item_cursor: usize,
+    /// The shown item's ticked options, in order.
+    item_ticks: Vec<usize>,
     /// The view the first shown item replaced, which an emptied mailbox goes back to.
     before_item: View,
     /// Every tab's tools share one root, so its working tree is the app's. `None` until read.
@@ -292,6 +297,8 @@ impl App {
             mailbox: Vec::new(),
             shown_item: None,
             item_scroll: 0,
+            item_cursor: 0,
+            item_ticks: Vec::new(),
             before_item: View::Diff,
             working_tree: None,
             menus: RapidHashMap::new(),
@@ -1703,6 +1710,9 @@ impl App {
     }
 
     fn step_sidebar(&mut self, forward: bool) {
+        if self.view == View::Mailbox && self.picks_shown() {
+            return self.step_pick(forward);
+        }
         if matches!(self.view, View::Subagent | View::Mailbox) {
             return self.scroll_sidebar(!forward, By::Row);
         }

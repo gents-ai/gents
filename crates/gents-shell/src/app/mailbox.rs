@@ -1,5 +1,6 @@
 use super::layers::LayerKind;
-use super::prompt::{item_key_row, prompt_rows, typed, wrapped};
+use super::picks::{pick_rows, pickable};
+use super::prompt::{asked_rows, item_key_row, prompt_rows, typed, wrapped};
 use super::work::item;
 use super::{scrolled, stepped, App, By, Pane};
 use crate::layout::{sessions_can_dock, sidebar_can_dock, sidebar_rows_area};
@@ -53,6 +54,7 @@ impl App {
         let at = last.map(|last| shown_at.unwrap_or(0).min(last));
         self.shown_item = at.map(|at| self.mailbox[at].prompt.item.clone());
         self.item_scroll = 0;
+        self.clear_picks();
         if self.shown_item.is_none() && self.view == View::Mailbox {
             self.set_view(self.before_item);
         }
@@ -74,6 +76,7 @@ impl App {
         }
         self.shown_item = Some(shown);
         self.item_scroll = 0;
+        self.clear_picks();
         self.mailbox_sel = Some(index);
         self.set_view(View::Mailbox);
         self.open_sidebar();
@@ -89,9 +92,16 @@ impl App {
         self.mailbox.get(at)
     }
 
-    /// Who asked and where, then the item as a prompt shows it with the view's keys, wrapped to
-    /// `width`. An agent or session the shell does not list shows as what the item names.
+    /// `item_lines` wrapped to `width`.
     pub fn item_rows(&self, entry: &MailboxEntry, width: u16) -> Vec<(String, Tone)> {
+        let shown = wrapped(self.item_lines(entry), width).into_iter();
+        shown.map(|(row, tone, _)| (row, tone)).collect()
+    }
+
+    /// Who asked and where, then the item as a prompt shows it, a question's options as the
+    /// list, with the view's keys. An agent or session the shell does not list shows as what
+    /// the item names.
+    pub(super) fn item_lines(&self, entry: &MailboxEntry) -> Vec<(String, Tone)> {
         let day = entry.day.label();
         let session = entry.opens.as_ref().map(|opens| {
             let listed = self
@@ -113,9 +123,15 @@ impl App {
             entry.opens.is_some(),
             self.mailbox.len() > 1,
         );
-        rows.extend(prompt_rows(&entry.prompt, 0, keys));
-        let shown = wrapped(rows, width).into_iter();
-        shown.map(|(row, tone, _)| (row, tone)).collect()
+        if pickable(&entry.prompt) {
+            rows.extend(asked_rows(&entry.prompt));
+            let ticks = &self.item_ticks;
+            rows.extend(pick_rows(&entry.prompt, self.item_cursor, ticks, false));
+            rows.push((keys, Tone::Label));
+        } else {
+            rows.extend(prompt_rows(&entry.prompt, 0, keys));
+        }
+        rows
     }
 
     /// The shown item moves `by` within the right pane's rows; `By::End` goes to either end.
@@ -445,10 +461,13 @@ mod tests {
                 row("! q1 title", Tone::Warn),
                 row("  Which channel ships?", Tone::Label),
                 row("  stable ships today", Tone::Label),
-                row("  1 stable", Tone::Plain),
-                row("  2 beta", Tone::Plain),
+                row("", Tone::Plain),
+                row("▸ stable", Tone::Accent),
+                row("  beta", Tone::Plain),
+                row("  ✎ Something else", Tone::Plain),
+                row("", Tone::Plain),
                 row(
-                    "  type 1-2, or i to type a reply or skip, enter sends   o open session   ]/[ next/previous",
+                    "  j/k move · enter sends   i to type your own words or skip   o open session   ]/[ next/previous",
                     Tone::Label
                 ),
             ]
