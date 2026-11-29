@@ -8,7 +8,7 @@ type CallbackResult
     owner_node_did: String @index @immutable
     agent_did: String @index @immutable
     agent_doc_id: String @immutable
-    parent_linked: Boolean
+    parent_linked: Boolean @index
     workspace_id: String @index
     work_unit_id: String @index
     caused_by_correlation: String @index @immutable

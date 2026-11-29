@@ -23,6 +23,8 @@ use super::{FireIntent, TriggerSource};
 use gents_documents::task_delivery::TriggerKind;
 
 mod durable;
+#[cfg(test)]
+pub(in crate::triggers::engine) use durable::ensure_trigger_arrival_cursor;
 
 const SEEN_DOCS_SEED_MAX_ATTEMPTS: usize = 20;
 const SEEN_DOCS_SEED_RETRY_DELAY: Duration = Duration::from_millis(100);
@@ -118,7 +120,9 @@ pub struct EventSource {
     snapshot_rx: watch::Receiver<Arc<ActiveRuntimeSnapshot>>,
     node: Arc<EmbeddedNode>,
     subscription_source: Arc<dyn UpdateSubscriptionSource>,
-    subscription: Option<events::Subscription>,
+    subscription: Option<gents_store::subscription_source::ChangeSubscription>,
+    subscribed_collections: RapidHashSet<String>,
+    dirty_collections: RapidHashSet<String>,
     desired_collections: RapidHashSet<String>,
     subscription_seed_failures: BTreeMap<String, String>,
     reconciled_generation: u64,
@@ -255,6 +259,8 @@ impl EventSource {
             node,
             subscription_source: subs,
             subscription: None,
+            subscribed_collections: RapidHashSet::new(),
+            dirty_collections: RapidHashSet::new(),
             desired_collections: RapidHashSet::new(),
             subscription_seed_failures: BTreeMap::new(),
             reconciled_generation: 0,
@@ -334,6 +340,62 @@ impl EventSource {
     #[cfg(test)]
     pub(crate) fn drop_subscription(&mut self) {
         self.subscription = None;
+        self.subscribed_collections.clear();
+    }
+
+    #[cfg(test)]
+    pub(super) fn is_durable_ready(&self) -> bool {
+        self.durable_ready
+    }
+
+    #[cfg(test)]
+    pub(super) fn dirty_collection_names(&self) -> Vec<String> {
+        let mut names = self.dirty_collections.iter().cloned().collect::<Vec<_>>();
+        names.sort();
+        names
+    }
+
+    fn ready_collections(&self) -> RapidHashSet<String> {
+        self.desired_collections
+            .iter()
+            .filter(|collection| !self.subscription_seed_failures.contains_key(*collection))
+            .cloned()
+            .collect()
+    }
+
+    fn mark_all_ready_dirty(&mut self) {
+        let ready = self.ready_collections();
+        self.dirty_collections.extend(ready);
+    }
+
+    fn open_subscription(&mut self) -> bool {
+        let ready = self.ready_collections();
+        if ready.is_empty() {
+            self.subscription = None;
+            self.subscribed_collections.clear();
+            return false;
+        }
+        let mut sorted_ready = ready.iter().map(String::as_str).collect::<Vec<_>>();
+        sorted_ready.sort_unstable();
+        match gents_store::subscription_source::collection_ids(
+            &self.node,
+            sorted_ready.iter().copied(),
+        ) {
+            Ok(ids) => {
+                self.subscription = Some(self.subscription_source.subscribe_changes(ids));
+                self.subscribed_collections = ready;
+                true
+            }
+            Err(error) => {
+                tracing::warn!(
+                    %error,
+                    "event source failed to resolve collection IDs for change subscription; retrying on tick"
+                );
+                self.subscription = None;
+                self.subscribed_collections.clear();
+                false
+            }
+        }
     }
 
     #[cfg(test)]
@@ -402,25 +464,35 @@ impl EventSource {
             let Ok(delivery) = Self::delivery(snapshot, trigger) else {
                 continue;
             };
-            let owner = delivery.owner();
-            let consumer = delivery.consumer();
-            if let Err(error) = gents_store::config_client::ConfigAccess::transact_local_write(
-                &self.node,
-                None,
-                "trigger.seed_arrival_cursor",
-                |txn| {
-                    let consumer = &consumer;
-                    Box::pin(async move {
-                        gents_documents::event_consumer::load_or_seed_for_source(
-                            txn,
-                            owner,
-                            consumer,
-                            &trigger.source_collection,
-                        )
-                        .await
-                        .map(|_| ())
-                    })
-                },
+            let Some(selected) = snapshot.agent(&trigger.task.agent_did) else {
+                tracing::warn!(
+                    trigger_id = %trigger.trigger_id,
+                    agent_did = %trigger.task.agent_did,
+                    "arrival registration remains pending: selected event Task agent is unavailable"
+                );
+                continue;
+            };
+            let access = match identity::Did::new(&trigger.task.agent_did) {
+                Ok(agent_did) => gents_store::config_client::ConfigAccess::local_managed_agent(
+                    self.node.clone(),
+                    agent_did,
+                    selected.agent_identity.as_ref(),
+                )
+                .map_err(anyhow::Error::from),
+                Err(error) => Err(error.into()),
+            };
+            let access = match access {
+                Ok(access) => access,
+                Err(error) => {
+                    tracing::warn!(%error, trigger_id = %trigger.trigger_id, "arrival registration remains pending");
+                    continue;
+                }
+            };
+            if let Err(error) = durable::ensure_trigger_arrival_cursor(
+                &access,
+                delivery.owner(),
+                &trigger.trigger_id,
+                &trigger.source_collection,
             )
             .await
             {
@@ -525,17 +597,22 @@ impl EventSource {
                 .extend(intents);
         }
 
-        if self.subscription.is_none()
-            && !self.desired_collections.is_empty()
-            && self.subscription_seed_failures.is_empty()
+        let ready = self.ready_collections();
+        self.dirty_collections
+            .retain(|collection| ready.contains(collection));
+        self.dirty_collections.extend(ready.iter().cloned());
+
+        if ready.is_empty() {
+            self.subscription = None;
+            self.subscribed_collections.clear();
+        } else if (self.subscription.is_none() || self.subscribed_collections != ready)
+            && self.open_subscription()
         {
-            let subscription = self.subscription_source.subscribe_updates();
             tracing::info!(
-                collections = self.desired_collections.len(),
+                collections = ready.len(),
                 generation = snapshot.generation,
-                "event source opened global Update subscription",
+                "event source opened collection-scoped ChangeSubscription",
             );
-            self.subscription = Some(subscription);
         }
 
         self.reconciled_generation = snapshot.generation;
@@ -1931,6 +2008,7 @@ impl EventSource {
                 return Some(intent);
             }
         }
+        self.mark_all_ready_dirty();
         self.durable_ready = true;
         self.next_durable_fire().await
     }
@@ -2027,8 +2105,9 @@ impl TriggerSource for EventSource {
                         biased;
                         _ = self.cancel.cancelled() => return None,
                         _ = self.rescan_tick.tick(), if !self.desired_collections.is_empty() => {
+                            self.mark_all_ready_dirty();
                             self.durable_ready = true;
-                            self.subscription = Some(self.subscription_source.subscribe_updates());
+                            self.open_subscription();
                             continue;
                         }
                         res = self.snapshot_rx.changed() => {
@@ -2040,8 +2119,7 @@ impl TriggerSource for EventSource {
                     }
                 }
 
-                let mut message = None;
-                let mut dropped = 0;
+                let mut batch = None;
                 let mut subscription_closed = false;
                 let rescan_due = {
                     #[cfg(test)]
@@ -2052,7 +2130,7 @@ impl TriggerSource for EventSource {
                         .subscription
                         .as_mut()
                         .expect("subscription is Some when desired_collections is non-empty");
-                    let rescan_due = tokio::select! {
+                    tokio::select! {
                         biased;
                         _ = self.cancel.cancelled() => return None,
                         res = self.snapshot_rx.changed() => {
@@ -2062,10 +2140,10 @@ impl TriggerSource for EventSource {
                             continue;
                         }
                         _ = self.rescan_tick.tick() => true,
-                        msg = subscription.recv() => {
-                            match msg {
-                                Some(m) => {
-                                    message = Some(m);
+                        received = subscription.recv() => {
+                            match received {
+                                Some(b) => {
+                                    batch = Some(b);
                                     false
                                 }
                                 None => {
@@ -2075,14 +2153,11 @@ impl TriggerSource for EventSource {
                                 }
                             }
                         }
-                    };
-                    if !rescan_due {
-                        dropped = subscription.check_and_reset_dropped();
                     }
-                    rescan_due
                 };
                 if subscription_closed {
                     self.subscription = None;
+                    self.subscribed_collections.clear();
                 }
                 if rescan_due {
                     if let Some(intent) = self.rescan_created_docs().await {
@@ -2090,8 +2165,8 @@ impl TriggerSource for EventSource {
                     }
                     continue;
                 }
-                let message = message.expect("subscription recv branch sets message");
-                if let Some(intent) = self.on_notification(message, dropped).await {
+                let batch = batch.expect("subscription recv branch sets batch");
+                if let Some(intent) = self.on_change_batch(batch).await {
                     return Some(intent);
                 }
             }
@@ -2100,96 +2175,102 @@ impl TriggerSource for EventSource {
 }
 
 impl EventSource {
-    /// Serves one change notification. A notification only wakes the
+    /// Serves one coalesced change batch. A matching document update wakes the
     /// durable scan (`EventDelivery.Wake.action`); it delivers a document
     /// directly only to a grouped or startup-deferred consumer.
-    async fn on_notification(
-        &mut self,
-        message: events::Message,
-        dropped: u64,
-    ) -> Option<FireIntent> {
-        self.durable_ready = true;
-
-        if dropped > 0 {
-            tracing::warn!(
-                dropped = dropped,
-                "event source dropped messages; periodic rescan will recover created docs",
-            );
+    async fn on_change_batch(&mut self, batch: events::DocumentChangeBatch) -> Option<FireIntent> {
+        if batch.resync_required {
+            if gents_store::subscription_source::overflowed(&batch) {
+                tracing::warn!(
+                    updates = batch.updates,
+                    "event source document-change capacity exceeded; periodic rescan will recover created docs",
+                );
+            }
+            self.mark_all_ready_dirty();
+            self.durable_ready = true;
+            return self.rescan_created_docs().await;
         }
-
-        let update = message.as_update()?;
-
-        // A `@branchable` collection publishes a second, collection-level
-        // update per write with an empty doc id. The document-level update
-        // of the same write carries the document; this one names none.
-        if update.doc_id.is_empty() {
-            return None;
-        }
-        let collection_id = update.collection_id.clone();
-        let doc_id = update.doc_id.clone();
-        let Some(collection_name) = self.resolve_collection_name(&collection_id).await else {
-            tracing::trace!(
-                collection_id = %collection_id,
-                doc_id = %doc_id,
-                "event source could not resolve collection_id to name; skipping event",
-            );
-            return None;
-        };
-
-        if !self.desired_collections.contains(&collection_name) {
-            return None;
-        }
-        self.release_parked_document(&collection_name, &doc_id)
-            .await;
-        if self
-            .subscription_seed_failures
-            .contains_key(&collection_name)
-        {
-            tracing::debug!(
-                source_collection = %collection_name,
-                doc_id = %doc_id,
-                "event source withholding delivery until forward-only seed succeeds",
-            );
-            return None;
-        }
-
-        if self.has_seen(&collection_name, &doc_id) {
-            tracing::debug!(
-                source_collection = %collection_name,
-                source_doc_id = %doc_id,
-                "event source treating non-first-seen event as update; skipping",
-            );
+        if batch.changes.is_empty() {
             return None;
         }
 
         let snapshot = self.snapshot_rx.borrow().clone();
-        let event_kind = "created";
-        let mut build = self
-            .build_intents_for_all_matching(
-                snapshot.as_ref(),
-                &collection_name,
-                &doc_id,
-                event_kind,
-            )
-            .await;
-        let startup_deferred = self
-            .startup_deferred_documents
-            .contains(&SourceDocumentKey {
-                source_collection: collection_name.clone(),
-                source_doc_id: doc_id.clone(),
-            });
-        build
-            .intents
-            .retain(|intent| startup_deferred || intent.group_vars.is_some());
-        self.commit_delivery_seen_state(&collection_name, &doc_id, &build);
-        self.take_first_and_queue_rest(build.intents)
+        let mut all_intents = Vec::new();
+        for update in batch.changes {
+            // A `@branchable` collection publishes a second, collection-level
+            // update per write with an empty doc id. The document-level update
+            // of the same write carries the document; this one names none.
+            if update.doc_id.is_empty() {
+                continue;
+            }
+            let collection_id = update.collection_id;
+            let doc_id = update.doc_id;
+            let Some(collection_name) = self.resolve_collection_name(&collection_id).await else {
+                tracing::trace!(
+                    collection_id = %collection_id,
+                    doc_id = %doc_id,
+                    "event source could not resolve collection_id to name; skipping event",
+                );
+                continue;
+            };
+
+            if !self.desired_collections.contains(&collection_name) {
+                continue;
+            }
+            if self
+                .subscription_seed_failures
+                .contains_key(&collection_name)
+            {
+                tracing::debug!(
+                    source_collection = %collection_name,
+                    doc_id = %doc_id,
+                    "event source withholding delivery until forward-only seed succeeds",
+                );
+                continue;
+            }
+
+            self.dirty_collections.insert(collection_name.clone());
+            self.durable_ready = true;
+            self.release_parked_document(&collection_name, &doc_id)
+                .await;
+
+            if self.has_seen(&collection_name, &doc_id) {
+                tracing::debug!(
+                    source_collection = %collection_name,
+                    source_doc_id = %doc_id,
+                    "event source treating non-first-seen event as update; skipping",
+                );
+                continue;
+            }
+
+            let mut build = self
+                .build_intents_for_all_matching(
+                    snapshot.as_ref(),
+                    &collection_name,
+                    &doc_id,
+                    "created",
+                )
+                .await;
+            let startup_deferred = self
+                .startup_deferred_documents
+                .contains(&SourceDocumentKey {
+                    source_collection: collection_name.clone(),
+                    source_doc_id: doc_id.clone(),
+                });
+            build
+                .intents
+                .retain(|intent| startup_deferred || intent.group_vars.is_some());
+            self.commit_delivery_seen_state(&collection_name, &doc_id, &build);
+            all_intents.extend(build.intents);
+        }
+        self.take_first_and_queue_rest(all_intents)
     }
 
     #[cfg(test)]
     pub(super) async fn conformance_notification(&mut self) -> Option<FireIntent> {
         self.finish_durable_checkpoint().await;
-        let message = self.subscription.as_mut()?.recv().await?;
-        if let Some(intent) = self.on_notification(message, 0).await {
+        let batch = self.subscription.as_mut()?.recv().await?;
+        if let Some(intent) = self.on_change_batch(batch).await {
             return Some(intent);
         }
         if self.durable_ready {

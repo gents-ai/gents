@@ -315,31 +315,55 @@ impl GoalSource {
         actor: &identity::Did,
         status_filter: &str,
     ) -> Result<Vec<GoalDocument>> {
+        const GOAL_PAGE_LIMIT: usize = 64;
+        let limit = GOAL_PAGE_LIMIT + 1;
         let node_did = escape_graphql_string(node_did);
-        let query = format!(
-            r#"{{
-                Goal(
-                    filter: {{
-                        node_did: {{ _eq: "{node_did}" }},
-                        {status_filter}
-                    }},
-                    order: [{{ created_at: ASC }}, {{ goal_id: ASC }}]
-                ) {{
-                    {goal_fields}
-                }}
-            }}"#,
-            goal_fields = gents_protocol::goal::GOAL_FIELDS,
-        );
-        let response = ConfigAccess::local_as(self.node.clone(), actor.clone())
-            .execute(&query)
-            .await?;
-        serde_json::from_value(
-            response
-                .pointer("/data/Goal")
-                .cloned()
-                .unwrap_or_else(|| serde_json::Value::Array(Vec::new())),
-        )
-        .context("decoding Goal rows")
+        let goal_fields = gents_protocol::goal::GOAL_FIELDS;
+        let access = ConfigAccess::local_as(self.node.clone(), actor.clone());
+        let mut seen_doc_ids: Vec<String> = Vec::new();
+        let mut goals = Vec::new();
+        loop {
+            let seek = if seen_doc_ids.is_empty() {
+                String::new()
+            } else {
+                let quoted = seen_doc_ids
+                    .iter()
+                    .map(|id| format!(r#""{}""#, escape_graphql_string(id)))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                format!(r#", _docID: {{ _nin: [{quoted}] }}"#)
+            };
+            let query = format!(
+                "{{ Goal(filter: {{ node_did: {{ _eq: \"{node_did}\" }}, {status_filter}{seek} }}, order: [{{ _docID: ASC }}], limit: {limit}) {{ {goal_fields} }} }}"
+            );
+            let response = access.execute(&query).await?;
+            let mut page: Vec<GoalDocument> = serde_json::from_value(
+                response
+                    .pointer("/data/Goal")
+                    .cloned()
+                    .unwrap_or_else(|| serde_json::Value::Array(Vec::new())),
+            )
+            .context("decoding Goal rows")?;
+            let more = page.len() > GOAL_PAGE_LIMIT;
+            page.truncate(GOAL_PAGE_LIMIT);
+            let mut advanced = false;
+            for row in &page {
+                if !row.doc_id.is_empty() {
+                    seen_doc_ids.push(row.doc_id.clone());
+                    advanced = true;
+                }
+            }
+            goals.extend(page);
+            if !more || !advanced {
+                break;
+            }
+        }
+        goals.sort_by(|left, right| {
+            left.created_at
+                .cmp(&right.created_at)
+                .then_with(|| left.goal_id.cmp(&right.goal_id))
+        });
+        Ok(goals)
     }
 
     pub async fn build_intent(
@@ -818,44 +842,283 @@ impl GoalSource {
         actor: &identity::Did,
         goal: &GoalDocument,
     ) -> Result<Option<AgentRequestRow>> {
+        const REQUEST_WINDOW_LIMIT: usize = 64;
+        const MAX_ANCESTOR_HOPS: usize = 512;
+        let limit = REQUEST_WINDOW_LIMIT + 1;
         let node_did = escape_graphql_string(&goal.node_did);
         let session_id = escape_graphql_string(&goal.session_id);
-        let query = format!(
-            r#"{{
-                AgentRequest(
-                    filter: {{ node_did: {{ _eq: "{node_did}" }}, session_id: {{ _eq: "{session_id}" }} }},
-                    order: [{{ created_at: DESC }}, {{ request_id: DESC }}]
-                ) {{
-                    {signed_fields}
-                }}
-            }}"#,
-            signed_fields = format_args!(
-                "{} terminalized_at",
-                crate::goal::request_selection_fields()
-            ),
+        let goal_id = escape_graphql_string(&goal.goal_id);
+        let signed_fields = format!(
+            "{} terminalized_at",
+            crate::goal::request_selection_fields()
         );
-        let response = ConfigAccess::local_as(self.node.clone(), actor.clone())
-            .execute(&query)
+        let access = ConfigAccess::local_as(self.node.clone(), actor.clone());
+        let initial_query = format!(
+            r#"{{
+                active: AgentRequest(
+                    filter: {{
+                        node_did: {{ _eq: "{node_did}" }},
+                        session_id: {{ _eq: "{session_id}" }},
+                        purpose: {{ _eq: "normal" }},
+                        lifecycle_state: {{ _in: ["workspaceBindingPending", "pending", "claimed", "processing", "waitingForBackend", "resumingBackend"] }}
+                    }},
+                    limit: 1
+                ) {{ _docID }}
+                window: AgentRequest(
+                    filter: {{ node_did: {{ _eq: "{node_did}" }}, session_id: {{ _eq: "{session_id}" }} }},
+                    order: [{{ created_at: DESC }}, {{ request_id: DESC }}],
+                    limit: {limit}
+                ) {{ {signed_fields} }}
+            }}"#
+        );
+        let response = access
+            .execute(&initial_query)
             .await
             .with_context(|| format!("query goal session requests for {}", goal.session_id))?;
-        let rows: Vec<AgentRequestRow> = serde_json::from_value(
+        let active_rows = response
+            .pointer("/data/active")
+            .and_then(serde_json::Value::as_array)
+            .context("goal session active check omitted rows")?;
+        if !active_rows.is_empty() {
+            return Ok(None);
+        }
+        let mut window: Vec<AgentRequestRow> = serde_json::from_value(
             response
-                .pointer("/data/AgentRequest")
+                .pointer("/data/window")
                 .cloned()
                 .unwrap_or_else(|| serde_json::Value::Array(Vec::new())),
         )
         .context("decoding goal session requests")?;
-        if !crate::goal::goal_session_is_idle(&rows) {
+        let mut window_exhausted = window.len() <= REQUEST_WINDOW_LIMIT;
+        window.truncate(REQUEST_WINDOW_LIMIT);
+        if !crate::goal::goal_session_is_idle(&window) {
             return Ok(None);
         }
-        let latest = crate::goal::latest_goal_request(goal, &rows).cloned();
-        Ok(latest.filter(|row| {
-            goal_candidate_in_scope(
-                actor.as_str(),
-                actor.as_str(),
-                row.agent_did.as_deref().unwrap_or_default(),
+        if window_exhausted {
+            let latest = crate::goal::latest_goal_request(goal, &window).cloned();
+            return Ok(latest.filter(|row| {
+                goal_candidate_in_scope(
+                    actor.as_str(),
+                    actor.as_str(),
+                    row.agent_did.as_deref().unwrap_or_default(),
+                )
+            }));
+        }
+
+        let mut rows = window;
+        let mut paged_docs = rapidhash::RapidHashSet::default();
+        let mut oldest_paged_key: Option<(Option<String>, String)> = None;
+        for row in &rows {
+            if let Some(doc_id) = row.doc_id.as_ref() {
+                paged_docs.insert(doc_id.clone());
+            }
+            let is_older = oldest_paged_key
+                .as_ref()
+                .is_none_or(|(oldest_ts, oldest_req_id)| {
+                    (row.created_at.as_deref(), row.request_id.as_str())
+                        < (oldest_ts.as_deref(), oldest_req_id.as_str())
+                });
+            if is_older {
+                oldest_paged_key = Some((row.created_at.clone(), row.request_id.clone()));
+            }
+        }
+        let mut loaded_docs = paged_docs.clone();
+        let mut ancestors: Vec<AgentRequestRow> = Vec::new();
+
+        loop {
+            if goal.assignment_root_request_doc_id.is_some() {
+                for _ in 0..MAX_ANCESTOR_HOPS {
+                    let missing = rows
+                        .iter()
+                        .chain(ancestors.iter())
+                        .filter_map(|row| row.caused_by_parent_request_doc_id.as_ref())
+                        .filter(|parent_doc| !loaded_docs.contains(parent_doc.as_str()))
+                        .cloned()
+                        .collect::<rapidhash::RapidHashSet<_>>();
+                    if missing.is_empty() {
+                        break;
+                    }
+                    let mut fetched_any = false;
+                    let missing_list = missing.into_iter().collect::<Vec<_>>();
+                    for chunk in missing_list.chunks(REQUEST_WINDOW_LIMIT) {
+                        let quoted = chunk
+                            .iter()
+                            .map(|id| format!(r#""{}""#, escape_graphql_string(id)))
+                            .collect::<Vec<_>>()
+                            .join(", ");
+                        let query = format!(
+                            r#"{{
+                                AgentRequest(
+                                    filter: {{
+                                        _docID: {{ _in: [{quoted}] }},
+                                        node_did: {{ _eq: "{node_did}" }},
+                                        session_id: {{ _eq: "{session_id}" }}
+                                    }}
+                                ) {{ {signed_fields} }}
+                            }}"#
+                        );
+                        let resp = access.execute(&query).await?;
+                        let fetched: Vec<AgentRequestRow> = serde_json::from_value(
+                            resp.pointer("/data/AgentRequest")
+                                .cloned()
+                                .unwrap_or_else(|| serde_json::Value::Array(Vec::new())),
+                        )
+                        .context("decoding goal ancestor requests")?;
+                        for row in fetched {
+                            if let Some(doc_id) = row.doc_id.as_ref() {
+                                if loaded_docs.insert(doc_id.clone()) {
+                                    ancestors.push(row);
+                                    fetched_any = true;
+                                }
+                            }
+                        }
+                    }
+                    if !fetched_any {
+                        break;
+                    }
+                }
+            }
+
+            let mut combined = rows.clone();
+            combined.extend(ancestors.iter().cloned());
+            combined.sort_by(|left, right| {
+                right
+                    .created_at
+                    .cmp(&left.created_at)
+                    .then_with(|| right.request_id.cmp(&left.request_id))
+            });
+            if !crate::goal::goal_session_is_idle(&combined) {
+                return Ok(None);
+            }
+
+            let candidate = crate::goal::latest_goal_request(goal, &combined).cloned();
+            match candidate {
+                Some(parent) => {
+                    let parent_doc_id = parent.doc_id.as_deref().unwrap_or_default();
+                    let candidate_in_paged_frontier = window_exhausted
+                        || (!parent_doc_id.is_empty() && paged_docs.contains(parent_doc_id))
+                        || oldest_paged_key
+                            .as_ref()
+                            .is_some_and(|(oldest_ts, oldest_req_id)| {
+                                (parent.created_at.as_deref(), parent.request_id.as_str())
+                                    > (oldest_ts.as_deref(), oldest_req_id.as_str())
+                            });
+                    if candidate_in_paged_frontier {
+                        if !window_exhausted && !parent_doc_id.is_empty() {
+                            let escaped_parent = escape_graphql_string(parent_doc_id);
+                            let child_query = format!(
+                                r#"{{
+                                    AgentRequest(
+                                        filter: {{
+                                            node_did: {{ _eq: "{node_did}" }},
+                                            session_id: {{ _eq: "{session_id}" }},
+                                            purpose: {{ _eq: "normal" }},
+                                            caused_by_parent_request_doc_id: {{ _eq: "{escaped_parent}" }},
+                                            caused_by_trigger_kind: {{ _eq: "goal" }},
+                                            caused_by_trigger_id: {{ _eq: "{goal_id}" }}
+                                        }}
+                                    ) {{ {signed_fields} }}
+                                }}"#
+                            );
+                            let child_resp = access.execute(&child_query).await?;
+                            let child_rows: Vec<AgentRequestRow> = serde_json::from_value(
+                                child_resp
+                                    .pointer("/data/AgentRequest")
+                                    .cloned()
+                                    .unwrap_or_else(|| serde_json::Value::Array(Vec::new())),
+                            )
+                            .context("decoding out-of-window continuation children")?;
+                            let mut added_child = false;
+                            for child in child_rows {
+                                if let Some(doc_id) = child.doc_id.as_ref() {
+                                    if loaded_docs.insert(doc_id.clone()) {
+                                        rows.push(child);
+                                        added_child = true;
+                                    }
+                                }
+                            }
+                            if added_child {
+                                rows.sort_by(|left, right| {
+                                    right
+                                        .created_at
+                                        .cmp(&left.created_at)
+                                        .then_with(|| right.request_id.cmp(&left.request_id))
+                                });
+                                continue;
+                            }
+                        }
+                        return Ok(Some(parent).filter(|row| {
+                            goal_candidate_in_scope(
+                                actor.as_str(),
+                                actor.as_str(),
+                                row.agent_did.as_deref().unwrap_or_default(),
+                            )
+                        }));
+                    }
+                }
+                None => {
+                    if window_exhausted {
+                        return Ok(None);
+                    }
+                }
+            }
+
+            let quoted = loaded_docs
+                .iter()
+                .map(|id| format!(r#""{}""#, escape_graphql_string(id)))
+                .collect::<Vec<_>>()
+                .join(", ");
+            let next_query = format!(
+                r#"{{
+                    AgentRequest(
+                        filter: {{ node_did: {{ _eq: "{node_did}" }}, session_id: {{ _eq: "{session_id}" }}, _docID: {{ _nin: [{quoted}] }} }},
+                        order: [{{ created_at: DESC }}, {{ request_id: DESC }}],
+                        limit: {limit}
+                    ) {{ {signed_fields} }}
+                }}"#
+            );
+            let next_resp = access.execute(&next_query).await?;
+            let mut next_page: Vec<AgentRequestRow> = serde_json::from_value(
+                next_resp
+                    .pointer("/data/AgentRequest")
+                    .cloned()
+                    .unwrap_or_else(|| serde_json::Value::Array(Vec::new())),
             )
-        }))
+            .context("decoding next goal session request page")?;
+            window_exhausted = next_page.len() <= REQUEST_WINDOW_LIMIT;
+            next_page.truncate(REQUEST_WINDOW_LIMIT);
+            let mut added_page = false;
+            for row in next_page {
+                let is_older =
+                    oldest_paged_key
+                        .as_ref()
+                        .is_none_or(|(oldest_ts, oldest_req_id)| {
+                            (row.created_at.as_deref(), row.request_id.as_str())
+                                < (oldest_ts.as_deref(), oldest_req_id.as_str())
+                        });
+                if is_older {
+                    oldest_paged_key = Some((row.created_at.clone(), row.request_id.clone()));
+                }
+                if let Some(doc_id) = row.doc_id.as_ref() {
+                    paged_docs.insert(doc_id.clone());
+                    if loaded_docs.insert(doc_id.clone()) {
+                        rows.push(row);
+                        added_page = true;
+                    }
+                }
+            }
+            if !added_page {
+                window_exhausted = true;
+            }
+            if added_page {
+                rows.sort_by(|left, right| {
+                    right
+                        .created_at
+                        .cmp(&left.created_at)
+                        .then_with(|| right.request_id.cmp(&left.request_id))
+                });
+            }
+        }
     }
 
     pub async fn continuation_child_exists(
@@ -919,28 +1182,27 @@ impl GoalSource {
                 .as_deref()
                 .context("Goal activity session missing")?,
         );
+        let shape_fields = gents_protocol::output::rows::AGENT_OUTPUT_SEGMENT_SHAPE_FIELDS;
         let segment_fields = gents_protocol::output::rows::AGENT_OUTPUT_SEGMENT_FIELDS;
+        let access = ConfigAccess::local_as(self.node.clone(), actor.clone());
         let query = format!(
             r#"{{
                 InferenceCall(
                     filter: {{ request_doc_id: {{ _eq: "{request_doc_id}" }}, call_state: {{ _eq: "completed" }} }},
                     limit: 1
                 ) {{ call_id }}
-                AgentToolCall(filter: {{ request_doc_id: {{ _eq: "{request_doc_id}" }} }}, limit: 1) {{ _docID }}
                 turn_calls: AgentToolCall(filter: {{ request_doc_id: {{ _eq: "{request_doc_id}" }} }}) {{
-                    _docID tool_name tool_call_id lifecycle_state deadline_at terminal_output
+                    _docID tool_name tool_call_id lifecycle_state deadline_at
                 }}
                 unavailable_controls: AgentToolCall(filter: {{ request_doc_id: {{ _eq: "{request_doc_id}" }},
                     node_did: {{ _eq: "{owner}" }}, requester_did: {{ _eq: "{requester}" }}, session_id: {{ _eq: "{session}" }},
                     tool_name: {{ _in: ["create_goal", "get_goal", "update_goal"] }},
                     lifecycle_state: {{ _eq: "failed" }}, tool_failure_class: {{ _eq: "serviceUnavailable" }}
                 }}, limit: 1) {{ _docID }}
-                AgentOutputSegment(filter: {{ request_doc_id: {{ _eq: "{request_doc_id}" }} }}) {{ {segment_fields} }}
+                provider_shapes: AgentOutputSegment(filter: {{ request_doc_id: {{ _eq: "{request_doc_id}" }}, source_key: {{ _like: "provider_turn:%" }} }}) {{ {shape_fields} }}
             }}"#
         );
-        let response = ConfigAccess::local_as(self.node.clone(), actor.clone())
-            .execute(&query)
-            .await?;
+        let response = access.execute(&query).await?;
         let data = response
             .get("data")
             .context("goal activity query omitted data")?;
@@ -951,31 +1213,143 @@ impl GoalSource {
                 .with_context(|| format!("goal activity query omitted {collection}"))?
                 .is_empty())
         };
-        let segments = data
-            .get("AgentOutputSegment")
-            .and_then(|value| value.as_array())
-            .context("goal activity query omitted canonical output records")?
-            .iter()
-            .map(|row| {
-                gents_protocol::output::rows::decode_output_segment_row(row)
-                    .map_err(anyhow::Error::from)
-            })
-            .collect::<Result<Vec<_>>>()?;
-        let provider_output = segments.iter().any(|row| {
-            row.segment.request_doc_id == physical_id
-                && matches!(&row.segment.source,
-                    gents_protocol::output::OutputSource::ProviderTurn { scope, .. }
-                        if scope.kind == gents_protocol::rendered_request::CaptureScopeKind::Inference)
-                && !row.segment.payload.trim().is_empty()
-        });
+        let has_inference_call = has_rows("InferenceCall")?;
         let turn_calls = data
             .get("turn_calls")
             .and_then(|value| value.as_array())
             .context("goal activity query omitted the turn's tool calls")?;
-        let segment_rows: Vec<_> = segments.iter().map(|row| row.segment.clone()).collect();
+        let mut provider_shapes = data
+            .get("provider_shapes")
+            .and_then(|value| value.as_array())
+            .context("goal activity query omitted canonical output records")?
+            .iter()
+            .map(|row| {
+                gents_protocol::output::rows::decode_output_segment_shape_row(row)
+                    .map_err(anyhow::Error::from)
+            })
+            .collect::<Result<Vec<_>>>()?;
+        provider_shapes.sort_by_key(|row| row.shape.ordinal);
+
+        let mut segment_rows = Vec::new();
+        let mut provider_output = false;
+
+        if !turn_calls.is_empty() {
+            let mut tool_arg_streams: rapidhash::RapidHashSet<(
+                gents_protocol::output::OutputSource,
+                u32,
+            )> = rapidhash::RapidHashSet::default();
+            for row in &provider_shapes {
+                for run in &row.shape.runs {
+                    if matches!(
+                        run.declaration.as_ref().map(|d| &d.payload),
+                        Some(gents_protocol::output::StreamPayload::ToolArguments { .. })
+                    ) {
+                        tool_arg_streams.insert((row.shape.source.clone(), run.stream));
+                    }
+                }
+            }
+            let mut tool_arg_doc_ids = Vec::new();
+            for row in &provider_shapes {
+                if row
+                    .shape
+                    .runs
+                    .iter()
+                    .any(|run| tool_arg_streams.contains(&(row.shape.source.clone(), run.stream)))
+                {
+                    tool_arg_doc_ids.push(row.doc_id.clone());
+                }
+            }
+            let tool_call_source_keys = turn_calls
+                .iter()
+                .filter_map(|row| row["_docID"].as_str())
+                .map(|doc_id| {
+                    gents_protocol::output::OutputSource::ToolCall {
+                        tool_call_doc_id: doc_id.to_owned(),
+                    }
+                    .canonical_key()
+                })
+                .collect::<Vec<_>>();
+
+            let mut roots = Vec::new();
+            if !tool_arg_doc_ids.is_empty() {
+                let quoted_ids = tool_arg_doc_ids
+                    .iter()
+                    .map(|id| format!(r#""{}""#, escape_graphql_string(id)))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                roots.push(format!(
+                    "arg_segments: AgentOutputSegment(filter: {{ _docID: {{ _in: [{quoted_ids}] }} }}) {{ {segment_fields} }}"
+                ));
+            }
+            if !tool_call_source_keys.is_empty() {
+                let quoted_keys = tool_call_source_keys
+                    .iter()
+                    .map(|key| format!(r#""{}""#, escape_graphql_string(key)))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                roots.push(format!(
+                    r#"call_segments: AgentOutputSegment(filter: {{ request_doc_id: {{ _eq: "{request_doc_id}" }}, source_key: {{ _in: [{quoted_keys}] }} }}) {{ {segment_fields} }}"#
+                ));
+            }
+            if !roots.is_empty() {
+                let payload_response = access
+                    .execute(&format!("{{ {} }}", roots.join(" ")))
+                    .await?;
+                let payload_data = payload_response
+                    .get("data")
+                    .context("goal activity payload query omitted data")?;
+                for key in ["arg_segments", "call_segments"] {
+                    if let Some(rows) = payload_data.get(key).and_then(|v| v.as_array()) {
+                        for row in rows {
+                            segment_rows.push(
+                                gents_protocol::output::rows::decode_output_segment_row(row)?
+                                    .segment,
+                            );
+                        }
+                    }
+                }
+            }
+        } else if !has_inference_call {
+            let inference_doc_ids = provider_shapes
+                .iter()
+                .filter(|row| {
+                    row.shape.request_doc_id == physical_id
+                        && matches!(
+                            &row.shape.source,
+                            gents_protocol::output::OutputSource::ProviderTurn { scope, .. }
+                                if scope.kind == gents_protocol::rendered_request::CaptureScopeKind::Inference
+                        )
+                        && !row.shape.runs.is_empty()
+                })
+                .map(|row| row.doc_id.as_str())
+                .collect::<Vec<_>>();
+            if !inference_doc_ids.is_empty() {
+                let quoted_ids = inference_doc_ids
+                    .iter()
+                    .map(|id| format!(r#""{}""#, escape_graphql_string(id)))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                let payload_query = format!(
+                    "AgentOutputSegment(filter: {{ _docID: {{ _in: [{quoted_ids}] }} }}) {{ {segment_fields} }}"
+                );
+                let payload_response = access.execute(&format!("{{ {payload_query} }}")).await?;
+                let rows = payload_response
+                    .pointer("/data/AgentOutputSegment")
+                    .and_then(|value| value.as_array())
+                    .context("goal activity inference payload query omitted rows")?;
+                for row in rows {
+                    let decoded = gents_protocol::output::rows::decode_output_segment_row(row)?;
+                    if !decoded.segment.payload.trim().is_empty() {
+                        provider_output = true;
+                        break;
+                    }
+                }
+            }
+        }
+
         let now = u64::try_from(Utc::now().timestamp()).unwrap_or_default();
         Ok((
-            has_rows("InferenceCall")? || has_rows("AgentToolCall")? || provider_output,
+            has_inference_call || !turn_calls.is_empty() || provider_output,
             has_rows("unavailable_controls")?,
             crate::goal::progress::observe_turn(turn_calls, &segment_rows, now),
         ))
@@ -1585,5 +1959,500 @@ mod tests {
                 "GoalSource must continue observing {required}"
             );
         }
+    }
+
+    #[tokio::test]
+    async fn latest_request_when_session_idle_paginates_past_window_and_activity_uses_shapes() {
+        use gents_store::identity::NodeIdentity;
+        let f = crate::goal::operator_resume::support::Fixture::new(&serde_json::json!({
+            "status": "active",
+            "sequence": 0,
+            "last_continued_from": null,
+            "latest_request": 10,
+            "children": [],
+            "wrapup_requested": false,
+            "wrapup_completed": false,
+            "tokens_used": 37,
+            "token_budget": 1000
+        }))
+        .await;
+        let node = f.node.clone();
+        let owner_did = f.identity.did().to_owned();
+        let actor = identity::Did::new(f.agent.did()).unwrap();
+        let agent_access = f.agent_access();
+
+        // Seed 70 newer non-goal title_audit requests so page 1 (limit: 65) has no Goal head
+        // and latest_request_when_session_idle must keyset-paginate to page 2 to find f.parent.
+        let mut req_inputs = Vec::new();
+        for i in 0..70usize {
+            let ts = format!("2026-10-01T00:{:02}:{:02}Z", i / 60, i % 60);
+            req_inputs.push(serde_json::json!({
+                "request_id": format!("req-audit-{i:03}"),
+                "session_id": f.session,
+                "node_did": owner_did,
+                "agent_did": f.agent.did(),
+                "requester_did": f.user.did(),
+                "purpose": "title-audit",
+                "execution_origin": "scheduled",
+                "lifecycle_state": "completed",
+                "created_at": ts,
+            }));
+        }
+        let req_batch =
+            gents_protocol::graphql::graphql_input_literal(&serde_json::Value::Array(req_inputs))
+                .unwrap();
+        agent_access
+            .write(
+                "test.goal_paged_requests",
+                &format!("mutation {{ create_AgentRequest(input: {req_batch}) {{ _docID }} }}"),
+            )
+            .await
+            .unwrap();
+
+        let snapshot = ActiveRuntimeSnapshot {
+            placement_basis: Default::default(),
+            generation: 1,
+            node: None,
+            local_did: owner_did.clone(),
+            default_agent_did: f.agent.did().to_owned(),
+            agents: Default::default(),
+            tool_surfaces: Default::default(),
+            tool_configs: Default::default(),
+            backend_admission_configs: Default::default(),
+            unavailable_agents: Default::default(),
+            active_schedules: Default::default(),
+            unavailable_schedules: Default::default(),
+            active_event_triggers: Default::default(),
+            unavailable_event_triggers: Default::default(),
+            active_tasks: Default::default(),
+            dispatchers: Default::default(),
+            agent_executor_capacities: Default::default(),
+            agent_executor_queue_capacities: Default::default(),
+        };
+        let source = GoalSource::new(
+            watch::channel(Arc::new(snapshot)).1,
+            node.clone(),
+            CancellationToken::new(),
+        );
+        let mut goal_doc = f.goal.clone();
+        goal_doc.assignment_root_request_doc_id = Some(f.parent.doc_id.clone());
+
+        let latest = source
+            .latest_request_when_session_idle(&actor, &goal_doc)
+            .await
+            .expect("idle head lookup")
+            .expect("expected latest completed request across keyset page 2");
+        assert_eq!(latest.request_id, f.parent.request_id);
+        let last_req_doc_id = f.parent.doc_id.clone();
+
+        // Seed a provider_turn AgentOutputSegment with ScopeKind::Inference and check request_activity.
+        let segment = gents_protocol::output::OutputSegment {
+            node_did: owner_did.clone(),
+            requester_did: Some(f.user.did().to_owned()),
+            session_id: f.session.clone(),
+            request_doc_id: last_req_doc_id,
+            source: gents_protocol::output::OutputSource::ProviderTurn {
+                scope: gents_protocol::rendered_request::CaptureScope {
+                    kind: gents_protocol::rendered_request::CaptureScopeKind::Inference,
+                    seq: 0,
+                },
+                turn_index: 0,
+                attempt: 0,
+            },
+            writer: gents_protocol::output::OutputWriter::RequestExecution {
+                execution_generation: "gen-1".into(),
+            },
+            ordinal: Some(0),
+            runs: vec![gents_protocol::output::SegmentRun {
+                stream: 0,
+                bytes: 5,
+                declaration: Some(gents_protocol::output::StreamDeclaration {
+                    block_index: 0,
+                    part_index: 0,
+                    payload: gents_protocol::output::StreamPayload::Text,
+                }),
+            }],
+            stream_bytes_after: Some(vec![5]),
+            payload: "hello".into(),
+            close: None,
+            created_at: "2026-10-01T00:02:00Z".into(),
+        };
+        let seg_vars =
+            gents_protocol::output::rows::output_segment_create_variables(&segment).unwrap();
+        agent_access
+            .transact_write("test.goal_activity_segment", |txn| {
+                let seg_vars = &seg_vars;
+                Box::pin(async move {
+                    txn.execute_with_variables(
+                        gents_protocol::output::rows::CREATE_AGENT_OUTPUT_SEGMENT_MUTATION,
+                        seg_vars,
+                    )
+                    .await?;
+                    Ok::<_, anyhow::Error>(())
+                })
+            })
+            .await
+            .unwrap();
+
+        let (has_activity, unavailable_controls, _turn) = source
+            .request_activity(&actor, &latest)
+            .await
+            .expect("request_activity with shapes");
+        assert!(has_activity);
+        assert!(!unavailable_controls);
+
+        // An active request in the session must short-circuit via limit: 1 active check.
+        agent_access
+            .write(
+                "test.goal_active_request",
+                &format!(
+                    r#"mutation {{ create_AgentRequest(input: {{ request_id: "req-active", session_id: "{}", node_did: "{}", agent_did: "{}", requester_did: "{}", execution_origin: "scheduled", lifecycle_state: "processing", created_at: "2026-10-01T00:03:00Z" }}) {{ _docID }} }}"#,
+                    escape_graphql_string(&f.session),
+                    escape_graphql_string(&owner_did),
+                    escape_graphql_string(f.agent.did()),
+                    escape_graphql_string(f.user.did()),
+                ),
+            )
+            .await
+            .unwrap();
+        assert!(
+            source
+                .latest_request_when_session_idle(&actor, &goal_doc)
+                .await
+                .unwrap()
+                .is_none(),
+            "active request must yield None immediately"
+        );
+
+        node.shutdown().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn latest_request_when_session_idle_does_not_shadow_out_of_window_wake_with_folded_ancestor(
+    ) {
+        use gents_protocol::request_admission::{
+            AgentRequestAdmissionRecord, AgentRequestCreate, RequestPurpose, RequestScope,
+        };
+        use gents_protocol::request_input::{QueuePolicy, QueueSource, RequestQueue};
+        use gents_store::identity::NodeIdentity;
+
+        let f = crate::goal::operator_resume::support::Fixture::new(&serde_json::json!({
+            "status": "active",
+            "sequence": 0,
+            "last_continued_from": null,
+            "latest_request": 10,
+            "children": [],
+            "wrapup_requested": false,
+            "wrapup_completed": false,
+            "tokens_used": 37,
+            "token_budget": 1000
+        }))
+        .await;
+        let node = f.node.clone();
+        let owner_did = f.identity.did().to_owned();
+        let actor = identity::Did::new(f.agent.did()).unwrap();
+        let agent_access = f.agent_access();
+
+        let mut wake_create = AgentRequestCreate::base(
+            RequestPurpose::Normal,
+            "req-wake-real",
+            RequestScope::new(&owner_did, f.user.did(), f.agent.did(), &f.session),
+            "Review background results",
+            "scheduled",
+            "2026-10-01T00:00:10Z",
+            AgentRequestAdmissionRecord::runtime_local_control(f.agent.did(), &f.parent.request_id),
+        );
+        wake_create.session_doc_id = Some(f.session_doc_id.clone());
+        wake_create.agent_doc_id = Some(f.agent_doc_id.clone());
+        wake_create.caused_by_parent_request_id = Some(f.parent.request_id.clone());
+        wake_create.caused_by_parent_request_doc_id = Some(f.parent.doc_id.clone());
+        wake_create.input.queue = Some(RequestQueue {
+            delivery: Default::default(),
+            position: None,
+            source: QueueSource::BackgroundCompletion,
+            policy: QueuePolicy::Coalesce,
+            key: Some(format!("background_completion:{}", f.session)),
+            queued_after_request_id: Some(f.parent.request_id.clone()),
+            interrupted_request_id: None,
+            background_completion_wake_version: Some(1),
+        });
+        gents_session::request::admission::sign_agent_request_create(
+            f.agent.as_ref(),
+            &mut wake_create,
+        )
+        .await
+        .unwrap();
+        let wake_resp = agent_access
+            .write(
+                "test.goal_wake_real",
+                &wake_create.graphql_mutation().unwrap(),
+            )
+            .await
+            .unwrap();
+        let wake_doc = gents_store::graphql::created_doc_id(&wake_resp, "AgentRequest").unwrap();
+        agent_access
+            .write(
+                "test.goal_wake_real.complete",
+                &format!(
+                    r#"mutation {{ update_AgentRequest(docID: "{}", input: {{ lifecycle_state: "completed" }}) {{ _docID }} }}"#,
+                    escape_graphql_string(&wake_doc),
+                ),
+            )
+            .await
+            .unwrap();
+
+        let mut audit_inputs = Vec::new();
+        for i in 0..70usize {
+            let total_secs = 60 + i;
+            let ts = format!(
+                "2026-10-01T00:{:02}:{:02}Z",
+                total_secs / 60,
+                total_secs % 60
+            );
+            audit_inputs.push(serde_json::json!({
+                "request_id": format!("req-audit-{i:03}"),
+                "session_id": f.session,
+                "node_did": owner_did,
+                "agent_did": f.agent.did(),
+                "requester_did": f.user.did(),
+                "purpose": "title-audit",
+                "execution_origin": "scheduled",
+                "lifecycle_state": "completed",
+                "created_at": ts,
+            }));
+        }
+        let audit_batch =
+            gents_protocol::graphql::graphql_input_literal(&serde_json::Value::Array(audit_inputs))
+                .unwrap();
+        agent_access
+            .write(
+                "test.goal_audit_noise",
+                &format!("mutation {{ create_AgentRequest(input: {audit_batch}) {{ _docID }} }}"),
+            )
+            .await
+            .unwrap();
+
+        let snapshot = ActiveRuntimeSnapshot {
+            placement_basis: Default::default(),
+            generation: 1,
+            node: None,
+            local_did: owner_did.clone(),
+            default_agent_did: f.agent.did().to_owned(),
+            agents: Default::default(),
+            tool_surfaces: Default::default(),
+            tool_configs: Default::default(),
+            backend_admission_configs: Default::default(),
+            unavailable_agents: Default::default(),
+            active_schedules: Default::default(),
+            unavailable_schedules: Default::default(),
+            active_event_triggers: Default::default(),
+            unavailable_event_triggers: Default::default(),
+            active_tasks: Default::default(),
+            dispatchers: Default::default(),
+            agent_executor_capacities: Default::default(),
+            agent_executor_queue_capacities: Default::default(),
+        };
+        let source = GoalSource::new(
+            watch::channel(Arc::new(snapshot)).1,
+            node.clone(),
+            CancellationToken::new(),
+        );
+        let mut goal_doc = f.goal.clone();
+        goal_doc.assignment_root_request_doc_id = Some(f.parent.doc_id.clone());
+
+        let control = source
+            .latest_request_when_session_idle(&actor, &goal_doc)
+            .await
+            .expect("control head lookup")
+            .expect("control must select out-of-window wakeup");
+        assert_eq!(control.request_id, "req-wake-real");
+
+        let mut folded_create = AgentRequestCreate::base(
+            RequestPurpose::Normal,
+            "req-wake-folded",
+            RequestScope::new(&owner_did, f.user.did(), f.agent.did(), &f.session),
+            "Folded wake",
+            "scheduled",
+            "2026-10-01T00:03:00Z",
+            AgentRequestAdmissionRecord::runtime_local_control(f.agent.did(), &f.parent.request_id),
+        );
+        folded_create.session_doc_id = Some(f.session_doc_id.clone());
+        folded_create.agent_doc_id = Some(f.agent_doc_id.clone());
+        folded_create.caused_by_parent_request_id = Some(f.parent.request_id.clone());
+        folded_create.caused_by_parent_request_doc_id = Some(f.parent.doc_id.clone());
+        gents_session::request::admission::sign_agent_request_create(
+            f.agent.as_ref(),
+            &mut folded_create,
+        )
+        .await
+        .unwrap();
+        let folded_resp = agent_access
+            .write(
+                "test.goal_wake_folded",
+                &folded_create.graphql_mutation().unwrap(),
+            )
+            .await
+            .unwrap();
+        let folded_doc =
+            gents_store::graphql::created_doc_id(&folded_resp, "AgentRequest").unwrap();
+        agent_access
+            .write(
+                "test.goal_wake_folded.supersede",
+                &format!(
+                    r#"mutation {{ update_AgentRequest(docID: "{}", input: {{ lifecycle_state: "superseded", failure_reason: "{}", superseded_by_request: "{}" }}) {{ _docID }} }}"#,
+                    escape_graphql_string(&folded_doc),
+                    escape_graphql_string(gents_session::request::lifecycle::queue::FOLDED_REASON),
+                    escape_graphql_string(&f.parent.request_id),
+                ),
+            )
+            .await
+            .unwrap();
+
+        let adversarial = source
+            .latest_request_when_session_idle(&actor, &goal_doc)
+            .await
+            .expect("adversarial head lookup")
+            .expect("adversarial must still select out-of-window wakeup");
+        assert_eq!(
+            adversarial.request_id, "req-wake-real",
+            "folded page-1 ancestor reference must not shadow newer out-of-window wakeup"
+        );
+
+        node.shutdown().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn latest_request_when_session_idle_keeps_ancestor_when_final_page_already_loaded() {
+        use gents_protocol::request_admission::{
+            AgentRequestAdmissionRecord, AgentRequestCreate, RequestPurpose, RequestScope,
+        };
+        use gents_store::identity::NodeIdentity;
+
+        let f = crate::goal::operator_resume::support::Fixture::new(&serde_json::json!({
+            "status": "active",
+            "sequence": 0,
+            "last_continued_from": null,
+            "latest_request": 10,
+            "children": [],
+            "wrapup_requested": false,
+            "wrapup_completed": false,
+            "tokens_used": 37,
+            "token_budget": 1000
+        }))
+        .await;
+        let node = f.node.clone();
+        let owner_did = f.identity.did().to_owned();
+        let actor = identity::Did::new(f.agent.did()).unwrap();
+        let agent_access = f.agent_access();
+
+        // Total 65 rows: f.parent (row #65, oldest) + 63 title-audit rows + 1 page-1 folded row.
+        let mut audit_inputs = Vec::new();
+        for i in 0..63usize {
+            let total_secs = 60 + i;
+            let ts = format!(
+                "2026-10-01T00:{:02}:{:02}Z",
+                total_secs / 60,
+                total_secs % 60
+            );
+            audit_inputs.push(serde_json::json!({
+                "request_id": format!("req-boundary-audit-{i:02}"),
+                "session_id": f.session,
+                "node_did": owner_did,
+                "agent_did": f.agent.did(),
+                "requester_did": f.user.did(),
+                "purpose": "title-audit",
+                "execution_origin": "scheduled",
+                "lifecycle_state": "completed",
+                "created_at": ts,
+            }));
+        }
+        let audit_batch =
+            gents_protocol::graphql::graphql_input_literal(&serde_json::Value::Array(audit_inputs))
+                .unwrap();
+        agent_access
+            .write(
+                "test.goal_boundary_audits",
+                &format!("mutation {{ create_AgentRequest(input: {audit_batch}) {{ _docID }} }}"),
+            )
+            .await
+            .unwrap();
+
+        let mut folded_create = AgentRequestCreate::base(
+            RequestPurpose::Normal,
+            "req-boundary-folded",
+            RequestScope::new(&owner_did, f.user.did(), f.agent.did(), &f.session),
+            "Folded boundary wake",
+            "scheduled",
+            "2026-10-01T00:03:00Z",
+            AgentRequestAdmissionRecord::runtime_local_control(f.agent.did(), &f.parent.request_id),
+        );
+        folded_create.session_doc_id = Some(f.session_doc_id.clone());
+        folded_create.agent_doc_id = Some(f.agent_doc_id.clone());
+        folded_create.caused_by_parent_request_id = Some(f.parent.request_id.clone());
+        folded_create.caused_by_parent_request_doc_id = Some(f.parent.doc_id.clone());
+        gents_session::request::admission::sign_agent_request_create(
+            f.agent.as_ref(),
+            &mut folded_create,
+        )
+        .await
+        .unwrap();
+        let folded_resp = agent_access
+            .write(
+                "test.goal_boundary_folded",
+                &folded_create.graphql_mutation().unwrap(),
+            )
+            .await
+            .unwrap();
+        let folded_doc =
+            gents_store::graphql::created_doc_id(&folded_resp, "AgentRequest").unwrap();
+        agent_access
+            .write(
+                "test.goal_boundary_folded.supersede",
+                &format!(
+                    r#"mutation {{ update_AgentRequest(docID: "{}", input: {{ lifecycle_state: "superseded", failure_reason: "{}", superseded_by_request: "{}" }}) {{ _docID }} }}"#,
+                    escape_graphql_string(&folded_doc),
+                    escape_graphql_string(gents_session::request::lifecycle::queue::FOLDED_REASON),
+                    escape_graphql_string(&f.parent.request_id),
+                ),
+            )
+            .await
+            .unwrap();
+
+        let snapshot = ActiveRuntimeSnapshot {
+            placement_basis: Default::default(),
+            generation: 1,
+            node: None,
+            local_did: owner_did.clone(),
+            default_agent_did: f.agent.did().to_owned(),
+            agents: Default::default(),
+            tool_surfaces: Default::default(),
+            tool_configs: Default::default(),
+            backend_admission_configs: Default::default(),
+            unavailable_agents: Default::default(),
+            active_schedules: Default::default(),
+            unavailable_schedules: Default::default(),
+            active_event_triggers: Default::default(),
+            unavailable_event_triggers: Default::default(),
+            active_tasks: Default::default(),
+            dispatchers: Default::default(),
+            agent_executor_capacities: Default::default(),
+            agent_executor_queue_capacities: Default::default(),
+        };
+        let source = GoalSource::new(
+            watch::channel(Arc::new(snapshot)).1,
+            node.clone(),
+            CancellationToken::new(),
+        );
+        let mut goal_doc = f.goal.clone();
+        goal_doc.assignment_root_request_doc_id = Some(f.parent.doc_id.clone());
+
+        let latest = source
+            .latest_request_when_session_idle(&actor, &goal_doc)
+            .await
+            .expect("boundary head lookup")
+            .expect("must keep ancestor loaded from page-1 parent edge when next_page is empty");
+        assert_eq!(latest.request_id, f.parent.request_id);
+
+        node.shutdown().await.unwrap();
     }
 }

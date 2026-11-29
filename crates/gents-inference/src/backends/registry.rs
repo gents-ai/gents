@@ -248,6 +248,63 @@ pub async fn lookup_backend_observation(
     .await
 }
 
+pub(crate) const BACKEND_OBSERVATION_FIELDS: &str =
+    "node_did metadata_doc_id backend_id catalogs catalog_freshness probe_status last_probe";
+
+pub fn backend_observations_query_root(node_did: &str) -> Result<String> {
+    anyhow::ensure!(
+        !node_did.trim().is_empty(),
+        "backend owner DID must not be blank"
+    );
+    Ok(format!(
+        r#"InferenceBackendObservation(filter: {{ node_did: {{ _eq: "{}" }} }}) {{ {BACKEND_OBSERVATION_FIELDS} }}"#,
+        escape_graphql_string(node_did)
+    ))
+}
+
+pub fn decode_backend_observations_from_data(
+    data: Option<&serde_json::Value>,
+    node_did: &str,
+    metadata_docs: &rapidhash::RapidHashMap<String, String>,
+) -> Result<rapidhash::RapidHashMap<String, InferenceBackendObservation>> {
+    let rows = data
+        .and_then(|data| data.get("InferenceBackendObservation"))
+        .and_then(serde_json::Value::as_array)
+        .context("backend observation query did not return rows")?;
+    let mut observations = rapidhash::RapidHashMap::default();
+    for (backend_id, metadata_doc) in metadata_docs {
+        if let Some(row) = gents_documents::inference_backend::observation_binding::bind_rows(
+            node_did,
+            backend_id,
+            metadata_doc,
+            rows,
+        )? {
+            observations.insert(
+                backend_id.clone(),
+                decode_backend_observation(row.clone()).context("decoding backend observation")?,
+            );
+        }
+    }
+    Ok(observations)
+}
+
+pub async fn lookup_backend_observations_in_txn(
+    txn: &gents_store::config_client::ConfigApplyTxn<'_>,
+    node_did: &str,
+    metadata_docs: &rapidhash::RapidHashMap<String, String>,
+) -> Result<rapidhash::RapidHashMap<String, InferenceBackendObservation>> {
+    if metadata_docs.is_empty() {
+        anyhow::ensure!(
+            !node_did.trim().is_empty(),
+            "backend owner DID must not be blank"
+        );
+        return Ok(rapidhash::RapidHashMap::default());
+    }
+    let root = backend_observations_query_root(node_did)?;
+    let response = txn.execute(&format!("query {{ {root} }}")).await?;
+    decode_backend_observations_from_data(response.get("data"), node_did, metadata_docs)
+}
+
 pub async fn lookup_backend_observation_in_txn(
     txn: &gents_store::config_client::ConfigApplyTxn<'_>,
     node_did: &str,
@@ -255,7 +312,7 @@ pub async fn lookup_backend_observation_in_txn(
 ) -> Result<Option<InferenceBackendObservation>> {
     let filter = scope_filter(node_did, backend_id)?;
     let response = txn.execute(&format!(
-        "query {{ InferenceBackendMetadata(filter: {filter}, limit: 2) {{ _docID }} InferenceBackendObservation(filter: {filter}) {{ node_did metadata_doc_id backend_id catalogs catalog_freshness probe_status last_probe }} }}"
+        "query {{ InferenceBackendMetadata(filter: {filter}, limit: 2) {{ _docID }} InferenceBackendObservation(filter: {filter}) {{ {BACKEND_OBSERVATION_FIELDS} }} }}"
     )).await?;
     let rows = response
         .get("data")

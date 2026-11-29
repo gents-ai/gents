@@ -3,7 +3,11 @@ mod automation;
 mod load;
 mod snapshot;
 
-pub(crate) use apply::{apply_control_update, control_collection_names};
+#[cfg(test)]
+pub(crate) use apply::apply_control_update;
+pub(crate) use apply::{
+    control_collection_names, is_relevant_control_collection, trigger_config_changed,
+};
 #[cfg(test)]
 pub(crate) use load::load_document_runtime_view;
 pub(crate) use load::load_document_runtime_view_as;
@@ -49,6 +53,7 @@ pub(crate) struct DocumentRuntimeView {
     pub(crate) placement_floors: gents_store::config_client::placement_fence::PlacementFloors,
 }
 
+#[cfg(test)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ControlUpdateOutcome {
     Irrelevant,
