@@ -49,6 +49,10 @@ async fn assert_indexed_query(node: &EmbeddedNode, query: &str, index: &str, max
         executed.errors
     );
     let plan = executed.data.unwrap();
+    assert!(
+        plan.to_string().contains(index),
+        "executed query should use {index}: {plan}"
+    );
     for metric in ["docFetches", "indexFetches"] {
         let count = scan_metric(&plan, metric).expect("executed scan metric");
         assert!(
@@ -1148,6 +1152,258 @@ async fn cluster3_tool_control_claim_job_pin_and_background_status_indexes_are_s
         r#"query { AgentToolCall(filter: { node_did: { _eq: "node-a" }, session_id: { _eq: "sess-a" }, requester_did: { _eq: "req-a" }, await_mode: { _eq: "background" }, lifecycle_state: { _eq: "running" } }) { _docID } }"#,
         "AgentToolCall_node_session_requester_await_state",
         15,
+    )
+    .await;
+
+    node.shutdown().await.expect("shut down test node");
+}
+
+#[tokio::test]
+async fn cluster_one_composite_indexes_bound_hot_path_queries() {
+    use gents_protocol::schemas::{
+        HomePolicyIds, AGENT_MESSAGE, AGENT_MESSAGE_NAME, AGENT_SESSION, AGENT_SESSION_NAME,
+        INFERENCE_CALL, INFERENCE_CALL_NAME,
+    };
+
+    let node = fresh_node().await;
+    let ids = HomePolicyIds::node_store();
+    let baseline_entries = baseline(ids);
+    let indexes_for = |collection: &str| {
+        ORDINARY_INDEXES
+            .iter()
+            .copied()
+            .filter(|i| i.collection == collection)
+            .collect::<Vec<_>>()
+    };
+
+    for (collection, schema) in [
+        (AGENT_REQUEST_NAME, AGENT_REQUEST),
+        (AGENT_MESSAGE_NAME, AGENT_MESSAGE),
+        (AGENT_SESSION_NAME, AGENT_SESSION),
+        (INFERENCE_CALL_NAME, INFERENCE_CALL),
+    ] {
+        node.add_collection(&ids.render(schema)).await.unwrap();
+        let entry = baseline_entries
+            .iter()
+            .find(|c| c.name == collection)
+            .unwrap();
+        let indexes = indexes_for(collection);
+        let full = Catalog {
+            baseline: std::slice::from_ref(entry),
+            ordinary_indexes: &indexes,
+        };
+        ensure(node.as_ref(), &full).await.unwrap();
+    }
+
+    let mut request_inputs = Vec::new();
+    for i in 0..64 {
+        request_inputs.push(serde_json::json!({
+            "request_id": format!("done-{i:03}"),
+            "node_did": "did:key:node-a",
+            "requester_did": "did:key:r",
+            "admission_signer_did": "did:key:r",
+            "admission_kind": "client",
+            "relationships_pending": false,
+            "caused_by_parent_tool_call_doc_id": "tc-old",
+            "caused_by_trigger_id": "trigger-a",
+            "purpose": "normal",
+            "session_id": "session-a",
+            "lifecycle_state": "completed",
+        }));
+    }
+    for i in 0..32 {
+        request_inputs.push(serde_json::json!({
+            "request_id": format!("other-session-{i:03}"),
+            "node_did": "did:key:node-a",
+            "requester_did": "did:key:r",
+            "admission_signer_did": "did:key:r",
+            "admission_kind": "client",
+            "relationships_pending": false,
+            "caused_by_trigger_id": "trigger-b",
+            "purpose": "normal",
+            "session_id": "session-b",
+            "lifecycle_state": "pending",
+        }));
+    }
+    for i in 0..2 {
+        request_inputs.push(serde_json::json!({
+            "request_id": format!("active-{i}"),
+            "node_did": "did:key:node-a",
+            "requester_did": "did:key:r",
+            "admission_signer_did": "did:key:r",
+            "admission_kind": "client",
+            "relationships_pending": true,
+            "caused_by_parent_tool_call_doc_id": "tc-1",
+            "caused_by_trigger_id": "trigger-a",
+            "purpose": "normal",
+            "session_id": "session-a",
+            "lifecycle_state": "pending",
+        }));
+    }
+    let req_batch =
+        gents_protocol::graphql::graphql_input_literal(&Value::Array(request_inputs)).unwrap();
+    let created = node
+        .execute(&format!(
+            "mutation {{ create_AgentRequest(input: {req_batch}) {{ _docID }} }}"
+        ))
+        .await;
+    assert!(!created.has_errors(), "{:?}", created.errors);
+
+    assert_indexed_query(
+        node.as_ref(),
+        r#"query { AgentRequest(filter: { node_did: { _eq: "did:key:node-a" }, requester_did: { _eq: "did:key:r" }, admission_signer_did: { _eq: "did:key:r" }, admission_kind: { _eq: "client" }, relationships_pending: { _eq: true }, caused_by_parent_tool_call_doc_id: { _ne: null } }, order: [{ _docID: ASC }], limit: 65) { _docID } }"#,
+        "AgentRequest_node_did_relationships_pending",
+        3,
+    )
+    .await;
+
+    assert_indexed_query(
+        node.as_ref(),
+        r#"query { AgentRequest(filter: { node_did: { _eq: "did:key:node-a" }, purpose: { _eq: "normal" }, lifecycle_state: { _in: ["pending", "claimed", "processing", "waiting_for_backend", "resuming_backend"] }, session_id: { _eq: "session-a" } }, order: [{ _docID: ASC }], limit: 65) { _docID } }"#,
+        "AgentRequest_node_lifecycle_session",
+        3,
+    )
+    .await;
+
+    assert_indexed_query(
+        node.as_ref(),
+        r#"query { AgentRequest(filter: { node_did: { _eq: "did:key:node-a" }, caused_by_trigger_id: { _eq: "trigger-a" }, purpose: { _eq: "normal" }, lifecycle_state: { _in: ["pending", "claimed", "processing", "waiting_for_backend", "resuming_backend"] } }, order: [{ _docID: ASC }], limit: 65) { _docID } }"#,
+        "AgentRequest_node_trigger_lifecycle",
+        3,
+    )
+    .await;
+
+    let mut msg_inputs = (0..64)
+        .map(|i| {
+            serde_json::json!({
+                "node_did": "n",
+                "session_id": "s",
+                "sequence": i,
+                "request_doc_id": "req-1",
+                "message_key": format!("msg-{i:03}"),
+            })
+        })
+        .collect::<Vec<_>>();
+    msg_inputs.extend([
+        serde_json::json!({
+            "node_did": "n",
+            "session_id": "s",
+            "sequence": 64,
+            "request_doc_id": "req-1",
+            "message_key": "background-completion-notification:a",
+        }),
+        serde_json::json!({
+            "node_did": "n",
+            "session_id": "s",
+            "sequence": 65,
+            "request_doc_id": "req-1",
+            "message_key": "background-completion-notification:b",
+        }),
+    ]);
+    let msg_batch =
+        gents_protocol::graphql::graphql_input_literal(&Value::Array(msg_inputs)).unwrap();
+    let created = node
+        .execute(&format!(
+            "mutation {{ create_AgentMessage(input: {msg_batch}) {{ _docID }} }}"
+        ))
+        .await;
+    assert!(!created.has_errors(), "{:?}", created.errors);
+
+    assert_indexed_query(
+        node.as_ref(),
+        r#"query { AgentMessage(filter: { node_did: { _eq: "n" }, session_id: { _eq: "s" }, request_doc_id: { _ne: null }, message_key: { _ge: "background-completion-notification:", _lt: "background-completion-notification;" } }, order: [{ _docID: ASC }], limit: 65) { message_key } }"#,
+        "AgentMessage_node_session_message_key",
+        3,
+    )
+    .await;
+
+    let session_inputs = (0..64)
+        .map(|i| {
+            serde_json::json!({
+                "node_did": "n",
+                "session_id": format!("sess-{i:03}"),
+                "created_at": format!("2026-10-01T00:00:{i:02}Z"),
+            })
+        })
+        .collect::<Vec<_>>();
+    let session_batch =
+        gents_protocol::graphql::graphql_input_literal(&Value::Array(session_inputs)).unwrap();
+    let created = node
+        .execute(&format!(
+            "mutation {{ create_AgentSession(input: {session_batch}) {{ _docID }} }}"
+        ))
+        .await;
+    assert!(!created.has_errors(), "{:?}", created.errors);
+
+    assert_indexed_query(
+        node.as_ref(),
+        r#"query { AgentSession(filter: { node_did: { _eq: "n" }, created_at: { _ne: null } }, order: [{ created_at: DESC }, { session_id: DESC }], limit: 5) { session_id } }"#,
+        "AgentSession_node_created_session",
+        6,
+    )
+    .await;
+
+    let mut call_inputs = (0..64)
+        .map(|i| {
+            serde_json::json!({
+                "call_id": format!("call-a-{i:03}"),
+                "node_did": "n",
+                "backend_id": "backend-a",
+                "model_name": "model-a",
+                "call_state": "completed",
+                "queued_at": format!("2026-10-01T00:{:02}:00Z", i),
+            })
+        })
+        .collect::<Vec<_>>();
+    call_inputs.extend((0..64).map(|i| {
+        serde_json::json!({
+            "call_id": format!("call-b-{i:03}"),
+            "node_did": "n",
+            "backend_id": "backend-b",
+            "model_name": "model-b",
+            "call_state": "completed",
+            "queued_at": format!("2026-10-02T00:{:02}:00Z", i),
+        })
+    }));
+    call_inputs.push(serde_json::json!({
+        "call_id": "call-limited",
+        "node_did": "n",
+        "backend_id": "backend-a",
+        "model_name": "model-a",
+        "call_state": "failed",
+        "provider_limit": "usage_limited",
+        "queued_at": "2026-10-03T00:00:00Z",
+    }));
+    let call_batch =
+        gents_protocol::graphql::graphql_input_literal(&Value::Array(call_inputs)).unwrap();
+    let created = node
+        .execute(&format!(
+            "mutation {{ create_InferenceCall(input: {call_batch}) {{ _docID }} }}"
+        ))
+        .await;
+    assert!(!created.has_errors(), "{:?}", created.errors);
+
+    assert_indexed_query(
+        node.as_ref(),
+        r#"query { InferenceCall(filter: { node_did: { _eq: "n" }, backend_id: { _eq: "backend-a" }, model_name: { _eq: "model-a" }, queued_at: { _ne: null }, call_state: { _eq: "completed" } }, order: [{ queued_at: DESC }, { call_id: DESC }], limit: 1) { call_id } }"#,
+        "InferenceCall_node_backend_model_state_queued_call",
+        2,
+    )
+    .await;
+
+    assert_indexed_query(
+        node.as_ref(),
+        r#"query { InferenceCall(filter: { node_did: { _eq: "n" }, backend_id: { _eq: "backend-a" }, model_name: { _eq: "model-a" }, queued_at: { _ne: null }, call_state: { _eq: "failed" }, provider_limit: { _eq: "usage_limited" } }, order: [{ queued_at: DESC }, { call_id: DESC }], limit: 1) { call_id } }"#,
+        "InferenceCall_node_backend_model_state_queued_call",
+        2,
+    )
+    .await;
+
+    assert_indexed_query(
+        node.as_ref(),
+        r#"query { InferenceCall(filter: { node_did: { _eq: "n" }, backend_id: { _eq: "backend-a" } }, order: [{ queued_at: DESC }, { call_id: DESC }], limit: 5) { call_id } }"#,
+        "InferenceCall_node_backend_queued_call",
+        6,
     )
     .await;
 

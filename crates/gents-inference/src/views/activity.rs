@@ -123,7 +123,7 @@ impl View for InferenceCalls {
     type Row = InferenceCallRow;
 
     fn query(&self, _reader_did: &str) -> Query<Self::Collection> {
-        let selection = Selection::new()
+        let mut selection = Selection::new()
             .field(inference_call::CALL_ID)
             .field(inference_call::CALL_SEQ)
             .field(inference_call::NODE_DID)
@@ -137,7 +137,6 @@ impl View for InferenceCalls {
             .field(inference_call::FAILURE_REASON)
             .field(inference_call::QUEUED_AT)
             .field(inference_call::QUEUE_DEPTH_AT_ENQUEUE)
-            .field(inference_call::CONTEXT_ACCOUNTING_JSON)
             .field(inference_call::STARTED_AT)
             .field(inference_call::ENDED_AT)
             .field(inference_call::PROMPT_TOKENS)
@@ -147,6 +146,12 @@ impl View for InferenceCalls {
             .field(inference_call::REASONING_OUTPUT_TOKENS)
             .field(inference_call::PROVIDER_TOTAL_TOKENS)
             .field(inference_call::USAGE_COMPLETENESS);
+        if matches!(
+            self.filter,
+            CallFilter::Contexts(_) | CallFilter::ContextCall(_)
+        ) {
+            selection = selection.field(inference_call::CONTEXT_ACCOUNTING_JSON);
+        }
         let mut query =
             Query::select(selection).filter(Filter::eq(inference_call::NODE_DID, &self.node_did));
         query = match &self.filter {
@@ -212,5 +217,40 @@ impl View for InferenceCalls {
             query = query.offset(offset);
         }
         query
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::InferenceCalls;
+    use gents_protocol::views::View;
+
+    #[test]
+    fn context_accounting_json_is_selected_only_for_context_filters() {
+        let non_context = [
+            InferenceCalls::new("node"),
+            InferenceCalls::new("node").active(),
+            InferenceCalls::new("node").completed_since("2026-01-01T00:00:00Z"),
+            InferenceCalls::new("node").recent_backend("backend-a"),
+        ];
+        for view in non_context {
+            let rendered = view.query("reader").render();
+            assert!(
+                !rendered.document.contains("context_accounting_json"),
+                "unexpected context_accounting_json in {}",
+                rendered.document
+            );
+        }
+        for view in [
+            InferenceCalls::new("node").contexts(vec!["req-doc-1".to_owned()]),
+            InferenceCalls::new("node").context_call("req-1"),
+        ] {
+            let rendered = view.query("reader").render();
+            assert!(
+                rendered.document.contains("context_accounting_json"),
+                "missing context_accounting_json in {}",
+                rendered.document
+            );
+        }
     }
 }

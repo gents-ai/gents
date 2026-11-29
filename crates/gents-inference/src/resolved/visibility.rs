@@ -127,30 +127,62 @@ impl SelectedConfiguration {
         documents: Vec<SelectedConfigurationDocument>,
         require_current: bool,
     ) -> Result<bool, ConfigurationVisibilityError> {
+        if documents.is_empty() {
+            return Ok(true);
+        }
         let access = ConfigAccess::local_as(Arc::clone(&self.node), self.actor.clone());
-        access.transact_readonly("provider_input.configuration_visibility", |txn| {
-            let documents = documents.clone();
-            Box::pin(async move {
-                let mut current = true;
-                for document in documents {
-                    let name = document.collection.graphql_type();
-                    let version = if require_current { "_version { cid height fieldName }" } else { "" };
-                    let query = format!("{{ {name}(filter: {{_docID: {{_eq: \"{}\"}}}}, limit: 2) {{_docID {version}}} }}", escape_graphql_string(&document.doc_id));
+        access
+            .transact_readonly("provider_input.configuration_visibility", |txn| {
+                let documents = documents.clone();
+                Box::pin(async move {
+                    let version = if require_current {
+                        "_version { cid height fieldName }"
+                    } else {
+                        ""
+                    };
+                    let roots = documents
+                        .iter()
+                        .enumerate()
+                        .map(|(index, document)| {
+                            let name = document.collection.graphql_type();
+                            let doc_id = escape_graphql_string(&document.doc_id);
+                            format!(
+                                "d{index}: {name}(filter: {{_docID: {{_eq: \"{doc_id}\"}}}}, limit: 2) {{_docID {version}}}"
+                            )
+                        })
+                        .collect::<Vec<_>>()
+                        .join(" ");
+                    let query = format!("{{ {roots} }}");
                     let response = txn.execute(&query).await?;
-                    let rows = response.get("data").and_then(|data| data.get(name))
-                        .and_then(serde_json::Value::as_array)
+                    let data = response
+                        .get("data")
                         .ok_or(ConfigurationVisibilityError::InvalidResponse)?;
-                    if !matches!(rows.as_slice(), [row] if row["_docID"].as_str() == Some(document.doc_id.as_str())) {
-                        return Err(ConfigurationVisibilityError::Unavailable);
-                    }
-                    if require_current {
-                        let observed = gents_store::graphql::document_composite_version(&rows[0], "configuration admission")?
+                    let mut current = true;
+                    for (index, document) in documents.iter().enumerate() {
+                        let alias = format!("d{index}");
+                        let rows = data
+                            .get(&alias)
+                            .and_then(serde_json::Value::as_array)
                             .ok_or(ConfigurationVisibilityError::InvalidResponse)?;
-                        current &= !document.version.is_empty() && observed.cid == document.version;
+                        if !matches!(
+                            rows.as_slice(),
+                            [row] if row["_docID"].as_str() == Some(document.doc_id.as_str())
+                        ) {
+                            return Err(ConfigurationVisibilityError::Unavailable);
+                        }
+                        if require_current {
+                            let observed = gents_store::graphql::document_composite_version(
+                                &rows[0],
+                                "configuration admission",
+                            )?
+                            .ok_or(ConfigurationVisibilityError::InvalidResponse)?;
+                            current &=
+                                !document.version.is_empty() && observed.cid == document.version;
+                        }
                     }
-                }
-                Ok(current)
+                    Ok(current)
+                })
             })
-        }).await
+            .await
     }
 }

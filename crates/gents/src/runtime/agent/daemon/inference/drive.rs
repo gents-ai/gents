@@ -1,5 +1,3 @@
-use std::time::Duration;
-
 use anyhow::{anyhow, Context, Result};
 use futures::{Stream, StreamExt};
 use tokio_util::sync::CancellationToken;
@@ -67,6 +65,7 @@ where
         capture,
         ..
     } = drive;
+    let ownership_lost = lifecycle.ownership_lost();
     let mut processor = crate::runtime::agent::stream_processor::StreamProcessor::new(
         persistence_hook,
         stream_writer,
@@ -75,8 +74,6 @@ where
         provider_profile,
     )
     .with_capture(capture.cloned());
-    let mut lease_poll = tokio::time::interval(Duration::from_secs(1));
-    lease_poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut stream_error = None;
 
     // The drain and flush futures are large. Construct them only
@@ -140,18 +137,18 @@ where
                 })
                 .await;
             }
-            _ = lease_poll.tick() => {
-                if let Err(error) = processor.validate_execution().await.map_err(RuntimeSeamError::into_inner) {
-                    let reason = format!("request execution lease: {error:#}");
-                    admission::set_terminal_failure_reason(
-                        terminal_failure_reason,
-                        reason.clone(),
-                    );
-                    drop(stream);
-                    return Err(error);
-                }
-                lease_poll.reset();
-                continue;
+            _ = ownership_lost.cancelled() => {
+                let error = match processor.validate_execution().await.map_err(RuntimeSeamError::into_inner) {
+                    Ok(()) => anyhow::Error::new(gents_session::request::lifecycle::ExecutionOwnershipLost),
+                    Err(error) => error,
+                };
+                let reason = format!("request execution lease: {error:#}");
+                admission::set_terminal_failure_reason(
+                    terminal_failure_reason,
+                    reason,
+                );
+                drop(stream);
+                return Err(error);
             }
             _ = async {
                 match flush_deadline {

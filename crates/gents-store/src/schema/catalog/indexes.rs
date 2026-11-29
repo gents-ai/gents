@@ -11,6 +11,51 @@ static AGENT_REQUEST_NODE_SESSION_FIELDS: &[OrdinaryIndexField<'static>] = &[
     },
 ];
 
+static AGENT_REQUEST_NODE_RELATIONSHIPS_PENDING_FIELDS: &[OrdinaryIndexField<'static>] = &[
+    OrdinaryIndexField {
+        name: "node_did",
+        descending: false,
+    },
+    OrdinaryIndexField {
+        name: "relationships_pending",
+        descending: false,
+    },
+];
+
+static AGENT_REQUEST_NODE_LIFECYCLE_SESSION_FIELDS: &[OrdinaryIndexField<'static>] = &[
+    OrdinaryIndexField {
+        name: "lifecycle_state",
+        descending: false,
+    },
+    OrdinaryIndexField {
+        name: "node_did",
+        descending: false,
+    },
+    OrdinaryIndexField {
+        name: "session_id",
+        descending: false,
+    },
+];
+
+static AGENT_REQUEST_NODE_TRIGGER_LIFECYCLE_FIELDS: &[OrdinaryIndexField<'static>] = &[
+    OrdinaryIndexField {
+        name: "lifecycle_state",
+        descending: false,
+    },
+    OrdinaryIndexField {
+        name: "node_did",
+        descending: false,
+    },
+    OrdinaryIndexField {
+        name: "caused_by_trigger_id",
+        descending: false,
+    },
+    OrdinaryIndexField {
+        name: "purpose",
+        descending: false,
+    },
+];
+
 static AGENT_REQUEST_TRIGGER_HISTORY_FIELDS: &[OrdinaryIndexField<'static>] = &[
     OrdinaryIndexField {
         name: "node_did",
@@ -155,6 +200,36 @@ static MESSAGE_SESSION_SEQUENCE_FIELDS: &[OrdinaryIndexField<'static>] = &[
     OrdinaryIndexField {
         name: "sequence",
         descending: false,
+    },
+];
+
+static MESSAGE_NODE_SESSION_KEY_FIELDS: &[OrdinaryIndexField<'static>] = &[
+    OrdinaryIndexField {
+        name: "node_did",
+        descending: false,
+    },
+    OrdinaryIndexField {
+        name: "session_id",
+        descending: false,
+    },
+    OrdinaryIndexField {
+        name: "message_key",
+        descending: false,
+    },
+];
+
+static SESSION_NODE_CREATED_SESSION_FIELDS: &[OrdinaryIndexField<'static>] = &[
+    OrdinaryIndexField {
+        name: "node_did",
+        descending: false,
+    },
+    OrdinaryIndexField {
+        name: "created_at",
+        descending: true,
+    },
+    OrdinaryIndexField {
+        name: "session_id",
+        descending: true,
     },
 ];
 
@@ -305,6 +380,54 @@ static INFERENCE_CALL_TERMINAL_WINDOW_FIELDS: &[OrdinaryIndexField<'static>] = &
     },
 ];
 
+static INFERENCE_CALL_NODE_BACKEND_MODEL_STATE_QUEUED_CALL_FIELDS: &[OrdinaryIndexField<
+    'static,
+>] = &[
+    OrdinaryIndexField {
+        name: "node_did",
+        descending: false,
+    },
+    OrdinaryIndexField {
+        name: "backend_id",
+        descending: false,
+    },
+    OrdinaryIndexField {
+        name: "model_name",
+        descending: false,
+    },
+    OrdinaryIndexField {
+        name: "call_state",
+        descending: false,
+    },
+    OrdinaryIndexField {
+        name: "queued_at",
+        descending: true,
+    },
+    OrdinaryIndexField {
+        name: "call_id",
+        descending: true,
+    },
+];
+
+static INFERENCE_CALL_NODE_BACKEND_QUEUED_CALL_FIELDS: &[OrdinaryIndexField<'static>] = &[
+    OrdinaryIndexField {
+        name: "node_did",
+        descending: false,
+    },
+    OrdinaryIndexField {
+        name: "backend_id",
+        descending: false,
+    },
+    OrdinaryIndexField {
+        name: "queued_at",
+        descending: true,
+    },
+    OrdinaryIndexField {
+        name: "call_id",
+        descending: true,
+    },
+];
+
 static RENDERED_REQUEST_CALL_FIELDS: &[OrdinaryIndexField<'static>] = &[
     OrdinaryIndexField {
         name: "request_doc_id",
@@ -375,6 +498,16 @@ pub static ORDINARY_INDEXES: &[OrdinaryIndex<'static>] = &[
         fields: INFERENCE_CALL_TERMINAL_WINDOW_FIELDS,
     },
     OrdinaryIndex {
+        collection: gents_protocol::schemas::INFERENCE_CALL_NAME,
+        name: "InferenceCall_node_backend_queued_call",
+        fields: INFERENCE_CALL_NODE_BACKEND_QUEUED_CALL_FIELDS,
+    },
+    OrdinaryIndex {
+        collection: gents_protocol::schemas::INFERENCE_CALL_NAME,
+        name: "InferenceCall_node_backend_model_state_queued_call",
+        fields: INFERENCE_CALL_NODE_BACKEND_MODEL_STATE_QUEUED_CALL_FIELDS,
+    },
+    OrdinaryIndex {
         collection: gents_protocol::schemas::AGENT_TOOL_CALL_NAME,
         name: "AgentToolCall_session_sequence_key",
         fields: TOOL_CALL_SESSION_ORDER_FIELDS,
@@ -383,6 +516,16 @@ pub static ORDINARY_INDEXES: &[OrdinaryIndex<'static>] = &[
         collection: gents_protocol::schemas::AGENT_MESSAGE_NAME,
         name: "AgentMessage_session_sequence",
         fields: MESSAGE_SESSION_SEQUENCE_FIELDS,
+    },
+    OrdinaryIndex {
+        collection: gents_protocol::schemas::AGENT_MESSAGE_NAME,
+        name: "AgentMessage_node_session_message_key",
+        fields: MESSAGE_NODE_SESSION_KEY_FIELDS,
+    },
+    OrdinaryIndex {
+        collection: gents_protocol::schemas::AGENT_SESSION_NAME,
+        name: "AgentSession_node_created_session",
+        fields: SESSION_NODE_CREATED_SESSION_FIELDS,
     },
     OrdinaryIndex {
         collection: gents_protocol::schemas::AGENT_TOOL_CALL_NAME,
@@ -423,6 +566,21 @@ pub static ORDINARY_INDEXES: &[OrdinaryIndex<'static>] = &[
         collection: gents_protocol::schemas::AGENT_REQUEST_NAME,
         name: "AgentRequest_node_did_session_id",
         fields: AGENT_REQUEST_NODE_SESSION_FIELDS,
+    },
+    OrdinaryIndex {
+        collection: gents_protocol::schemas::AGENT_REQUEST_NAME,
+        name: "AgentRequest_node_did_relationships_pending",
+        fields: AGENT_REQUEST_NODE_RELATIONSHIPS_PENDING_FIELDS,
+    },
+    OrdinaryIndex {
+        collection: gents_protocol::schemas::AGENT_REQUEST_NAME,
+        name: "AgentRequest_node_lifecycle_session",
+        fields: AGENT_REQUEST_NODE_LIFECYCLE_SESSION_FIELDS,
+    },
+    OrdinaryIndex {
+        collection: gents_protocol::schemas::AGENT_REQUEST_NAME,
+        name: "AgentRequest_node_trigger_lifecycle",
+        fields: AGENT_REQUEST_NODE_TRIGGER_LIFECYCLE_FIELDS,
     },
     OrdinaryIndex {
         collection: gents_protocol::schemas::AGENT_REQUEST_NAME,

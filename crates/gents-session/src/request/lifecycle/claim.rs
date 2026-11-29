@@ -37,6 +37,7 @@ pub struct DurableClaimReceipt {
     valid_until_at_claim: Option<chrono::DateTime<chrono::Utc>>,
     pub execution_generation: String,
     pub lease_ms: u64,
+    pub execution_lease_expires_at: chrono::DateTime<chrono::Utc>,
     folded_selection: Vec<super::queue::FoldedInput>,
 }
 
@@ -285,16 +286,9 @@ where
                 order: {{ sequence: DESC }},
                 limit: 1
             ) {{ sequence }}
-            notifications: AgentMessage(
-                filter: {{
-                    {scope},
-                    request_doc_id: {{ _ne: null }},
-                    message_key: {{ _like: "background-completion-notification:%" }}
-                }},
-                order: {{ sequence: ASC }}
-            ) {{ sequence message_key request_doc_id }}
         }}"#
     );
+    let scope = &scope;
     let snapshot_query = &snapshot_query;
     let build_mutation = &build_mutation;
     access.transact_write(
@@ -399,10 +393,55 @@ where
                         .and_then(|row| row.get("sequence"))
                         .and_then(serde_json::Value::as_u64)
                         .and_then(|sequence| u32::try_from(sequence).ok());
-                    let notifications = || response.data.as_ref()
-                        .and_then(|data| data.get("notifications"))
-                        .and_then(serde_json::Value::as_array)
-                        .into_iter().flatten()
+                    const NOTIFICATION_PAGE_SIZE: usize = 64;
+                    let mut notification_rows = Vec::new();
+                    if through_sequence.is_some() {
+                        let mut seen_notification_docs = Vec::new();
+                        loop {
+                            let seek = if seen_notification_docs.is_empty() {
+                                String::new()
+                            } else {
+                                let excluded = gents_store::graphql::graphql_string_list_literal(
+                                    seen_notification_docs.iter().map(String::as_str),
+                                );
+                                format!(", _docID: {{ _nin: {excluded} }}")
+                            };
+                            let page_response = txn
+                                .execute_local_response(&format!(
+                                    r#"{{ AgentMessage(filter: {{ {scope}, request_doc_id: {{ _ne: null }}, message_key: {{ _ge: "background-completion-notification:", _lt: "background-completion-notification;" }}{seek} }}, order: [{{ _docID: ASC }}], limit: {limit}) {{ _docID sequence message_key request_doc_id }} }}"#,
+                                    limit = NOTIFICATION_PAGE_SIZE + 1,
+                                ))
+                                .await?;
+                            let mut page = page_response
+                                .data
+                                .as_ref()
+                                .and_then(|data| data.get("AgentMessage"))
+                                .and_then(serde_json::Value::as_array)
+                                .cloned()
+                                .context("background notification query omitted rows")?;
+                            let more = page.len() > NOTIFICATION_PAGE_SIZE;
+                            page.truncate(NOTIFICATION_PAGE_SIZE);
+                            let mut advanced = false;
+                            for row in page {
+                                let doc_id = row
+                                    .get("_docID")
+                                    .and_then(serde_json::Value::as_str)
+                                    .context("background notification row omitted _docID")?;
+                                seen_notification_docs.push(doc_id.to_owned());
+                                notification_rows.push(row);
+                                advanced = true;
+                            }
+                            if !more || !advanced {
+                                break;
+                            }
+                        }
+                        notification_rows.sort_by_key(|row| {
+                            row.get("sequence")
+                                .and_then(serde_json::Value::as_u64)
+                                .unwrap_or(u64::MAX)
+                        });
+                    }
+                    let notifications = || notification_rows.iter()
                         .filter(|row| row.get("sequence").and_then(serde_json::Value::as_u64)
                             .zip(through_sequence.map(u64::from))
                             .is_some_and(|(sequence, cutoff)| sequence <= cutoff));
@@ -1002,6 +1041,7 @@ impl RequestLifecycle {
             self.request.doc_id.clone(),
             receipt.execution_generation,
             receipt.lease_ms,
+            receipt.execution_lease_expires_at.timestamp_millis(),
         ));
         Ok(ClaimOutcome::Claimed)
     }
@@ -1226,6 +1266,7 @@ impl RequestLifecycle {
             valid_until_at_claim: self.valid_until_at_claim,
             execution_generation,
             lease_ms: lease_ms as u64,
+            execution_lease_expires_at,
             folded_selection,
         }))
     }

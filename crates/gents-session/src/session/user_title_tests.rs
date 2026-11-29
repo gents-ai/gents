@@ -654,6 +654,15 @@ async fn title_observation_uses_selected_agent_session_access() {
         .unwrap(),
         vec!["Prior title"]
     );
+    assert!(super::observations::load_recent_titles_for_agent(
+        &first_access,
+        node_did,
+        "title-target",
+        0,
+    )
+    .await
+    .unwrap()
+    .is_empty());
     owner
         .transact_write("test.title_observation.rename", |txn| {
             let user_did = &user_did;
