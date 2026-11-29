@@ -91,14 +91,17 @@ impl SharedTransportHome {
     }
 }
 
+pub(super) const ADMISSION_COLLECTIONS: [&str; 2] = [
+    gents_protocol::schemas::NODE_NAME,
+    gents_protocol::schemas::ACCOUNT_DEVICE_GROUP_NAME,
+];
+
 /// Install only the collections needed to create signed device registrations
 /// and their group before the account can register transport collections.
 pub(crate) async fn ensure_admission_schema(node: &Node) -> Result<(), SchemaError> {
-    use gents_protocol::schemas::{ACCOUNT_DEVICE_GROUP_NAME, NODE_NAME};
-
     let ids = crate::local::document_acp::node_policy_ids(node);
     let catalog = super::runtime_catalog(ids);
-    let entries = [NODE_NAME, ACCOUNT_DEVICE_GROUP_NAME].map(|name| {
+    let entries = ADMISSION_COLLECTIONS.map(|name| {
         *catalog
             .baseline
             .iter()
@@ -163,7 +166,7 @@ pub(super) async fn verify(
             .id(BuiltInPolicy::Household)
             .into(),
         resource: resource.into(),
-        child: entry.expected_version.ok_or_else(refused)?.into(),
+        child: entry.expected_collection_id.ok_or_else(refused)?.into(),
         parent: scope.host_node.clone(),
         device_node: scope.device_node.clone(),
         group: scope.group.clone(),

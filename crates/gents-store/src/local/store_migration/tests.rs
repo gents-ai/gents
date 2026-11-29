@@ -18,6 +18,7 @@ use crate::local::home;
 use crate::local::storage_backend::{incompatible_store, DEFAULT_BLOCK_CACHE_BYTES};
 use crate::local::store_compat::{self, check_home_store, StoreCompatibility};
 use crate::local::store_key::{persistent_builder, StoreKey};
+use crate::node_scope::ContextCalls;
 use crate::schema::catalog::{
     self, BaselineCollection, Catalog, OrdinaryIndex, OrdinaryIndexField,
 };
@@ -430,6 +431,7 @@ async fn synthetic_boot_addition_registers_new_collection_and_index_in_place() -
         name: NEW_COLLECTION_NAME,
         sdl: NEW_COLLECTION_SDL,
         expected_version: None,
+        expected_collection_id: None,
     });
     let mut indexes = catalog::ORDINARY_INDEXES.to_vec();
     const TAG_FIELDS: &[OrdinaryIndexField<'static>] = &[OrdinaryIndexField {

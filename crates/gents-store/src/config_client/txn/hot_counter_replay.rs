@@ -232,8 +232,8 @@ async fn native_round(store: &TestStore, trace: &Trace, observed: &mut Observati
         let actor = step.actor.as_ref().unwrap();
         match step.action.as_str() {
             "Begin" => {
-                let guard = store.node.begin_transaction_guard(false).await?;
-                assert!(open.insert(call(step, actor), guard).is_none());
+                let txn = store.node.new_txn(false).await?;
+                assert!(open.insert(call(step, actor), txn).is_none());
             }
             "Read" => {
                 let id = call(step, actor);
@@ -263,7 +263,10 @@ async fn native_round(store: &TestStore, trace: &Trace, observed: &mut Observati
                     let id = call(step, writer);
                     let outcome = match open.remove(&id).unwrap().commit().await {
                         Ok(()) => Outcome::Acknowledged,
-                        Err(query::TransactionError::Conflict(_)) => Outcome::Conflict,
+                        Err(
+                            defra_node::Error::TransactionConflict(_)
+                            | defra_node::Error::Transaction(query::TransactionError::Conflict(_)),
+                        ) => Outcome::Conflict,
                         Err(error) => return Err(error.into()),
                     };
                     observed.outcomes.insert(id, (outcome, 1));
