@@ -225,8 +225,6 @@ async fn publish_test_peer(
 #[cfg(feature = "vera")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn paired_home_reopens_against_the_original_vera_deployment() -> Result<()> {
-    use gents_store::config_client::{ConfigClientError, TransactionFailure};
-
     let host = tempfile::tempdir()?;
     let follower = tempfile::tempdir()?;
     let model =
@@ -341,13 +339,13 @@ async fn paired_home_reopens_against_the_original_vera_deployment() -> Result<()
     let refusal = publish_test_peer(&access, &peer_id, follower_did, host_node)
         .await
         .expect_err("publication under another device's Node requires its grant");
-    let Some(ConfigClientError::Database(gate_refusal)) = refusal.config_client_error() else {
-        return Err(refusal.context("expected a Defra create-gate refusal"));
-    };
-    let message = gate_refusal.to_string();
+    let denied_publisher = format!("{follower_did} may not create discovery/");
     anyhow::ensure!(
-        message.contains("not authorized to create document")
-            && message.contains(&format!("{follower_did} may not create discovery/")),
+        refusal.chain().any(|cause| {
+            let message = cause.to_string();
+            message.contains("not authorized to create document")
+                && message.contains(&denied_publisher)
+        }),
         "unexpected cross-device publication error: {refusal:#}"
     );
     let peer = publish_test_peer(&access, &peer_id, follower_did, publisher_node).await?;
