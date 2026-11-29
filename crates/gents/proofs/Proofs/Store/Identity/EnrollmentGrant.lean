@@ -548,7 +548,7 @@ theorem revoke_after_renewal_withdraws_every_generation :
       heldOf (revokeMember s "member") "member" = [] ∧
       heldOf (revokeMember s "member") "owner" = ["node-administrator"] := by decide
 
-/-! ### Who may approve
+/-! ### Who may decide
 
 The approver writes the member's Node `administrator` relation under its own
 identity: a User through its signed client, an Agent through its managed
@@ -556,9 +556,13 @@ identity. Native document ACP admits that write only for the Node owner or a
 holder of a relation that manages `administrator`, which the Household policy
 gives `administrator` alone. So whether an approval proceeds is decided by
 ACP and by nothing else: no surface, tool grant or operator signature widens
-it. The Node key signs the decision only after the grant committed. Open
-(#3681): whether an Agent that administers the Node, such as the Engineer, may
-approve at all. -/
+it. The Node key signs the decision only after the grant committed.
+
+Decision (maintainer, 2026-11-11, #3681):
+1. An Agent that administers the Node (such as the Engineer) may approve an
+   enrollment; a non-administrator Agent is refused by ACP.
+2. Deny and revoke require the same Node-administrator standing as approve,
+   enforced by ACP on every surface (`nonApprovalDecision`). -/
 
 /-- The approver's standing on the Node an enrollment joins. -/
 inductive Standing where
@@ -675,6 +679,45 @@ theorem approval_follows_node_administration :
 
 theorem refused_grant_approves_nothing : afterGrant false = .refuse := rfl
 
+/-- Whether native document ACP admits `standing` as a manager of the Node's
+`administrator` relation (`observeAdministrator`), without mutating any
+relation. -/
+def administrationStandingAdmitted (standing : Standing) : Bool :=
+  (observeAdministrator (standingState standing) "approver" "member").isSome
+
+/-- What a denial or revocation does once ACP has decided whether the decider
+manages the Node's `administrator` relation. Rust owner:
+`gents_store::identity::decide_enrollment` (`DecisionStep::after_standing`). -/
+inductive DecisionStep where
+  | decide
+  | refuse
+  deriving DecidableEq, Repr
+
+/-- A verified Node-administrator standing check is followed by the Node-signed
+denial or revocation; a refused or failed standing check decides nothing. -/
+def afterStanding (standingAdmitted : Bool) : DecisionStep :=
+  if standingAdmitted then .decide else .refuse
+
+def nonApprovalDecision (standing : Standing) : DecisionStep :=
+  afterStanding (administrationStandingAdmitted standing)
+
+/-- The Node owner and a Node administrator (such as the Engineer) may deny or
+revoke; `runtime_reader` and an Agent with no Node relation are refused by ACP,
+whatever its tool grant. -/
+theorem non_approval_decision_follows_node_administration :
+    nonApprovalDecision .owner = .decide ∧
+    nonApprovalDecision .administrator = .decide ∧
+    nonApprovalDecision .runtimeReader = .refuse ∧
+    nonApprovalDecision .unrelated = .refuse := by native_decide
+
+/-- Approval, denial and revocation require the exact same Node-administrator
+standing. -/
+theorem every_decision_requires_same_standing (standing : Standing) :
+    (approval standing == .approve) = (nonApprovalDecision standing == .decide) := by
+  cases standing <;> native_decide
+
+theorem refused_standing_decides_nothing : afterStanding false = .refuse := rfl
+
 /-! ### Who may withdraw
 
 Removing a member's Node `administrator` relation is admitted by native
@@ -720,6 +763,13 @@ theorem withdrawal_follows_node_administration :
     withdrawAdmitted .owner = true ∧ withdrawAdmitted .administrator = true ∧
     withdrawAdmitted .runtimeReader = false ∧ withdrawAdmitted .unrelated = false := by
   native_decide
+
+/-- Observing Node `administrator` standing admits exactly the actors that may
+grant or withdraw Node administration. -/
+theorem standing_matches_grant_and_withdrawal (standing : Standing) :
+    administrationStandingAdmitted standing = grantAdmitted standing ∧
+    administrationStandingAdmitted standing = withdrawAdmitted standing := by
+  cases standing <;> native_decide
 
 /-- The Node acting as itself may neither grant nor withdraw Node
 administration. -/
