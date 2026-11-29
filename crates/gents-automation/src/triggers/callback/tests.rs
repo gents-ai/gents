@@ -3121,6 +3121,7 @@ async fn callback_recovery_skips_disabled_agents_and_caches_non_retryable_failur
     );
     let snapshot = Arc::new(crate::triggers::runtime_snapshot::ActiveRuntimeSnapshot {
         placement_basis: Default::default(),
+        placement_bodies: Default::default(),
         generation: 1,
         node: None,
         local_did: owner.to_owned(),

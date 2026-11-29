@@ -137,10 +137,16 @@ impl ConfigClientError {
     /// Both cases are permanent for this attempted write, not storage failures,
     /// and the adapter does not say which one occurred.
     pub fn is_missing_or_denied_write(&self) -> bool {
-        matches!(self,
-            ConfigClientError::EmbeddedGraphqlErrors { errors }
-            if !errors.is_empty() && errors.iter().all(|item|
-                item.message == "document not found: document not found or not authorized to access"))
+        match self {
+            ConfigClientError::EmbeddedGraphqlErrors { errors } => {
+                !errors.is_empty()
+                    && errors.iter().all(|item| {
+                        item.message == gents_protocol::database_error::DOCUMENT_MISSING_OR_DENIED
+                    })
+            }
+            ConfigClientError::Database(error) => error.is_missing_or_denied_write(),
+            _ => false,
+        }
     }
 
     /// External premise: the pinned DefraDB execution layer reports permanent
