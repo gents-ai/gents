@@ -8,10 +8,11 @@ use gents_store::local::tool_permission_projection::{
 };
 use storage::namespace::Namespace;
 
-async fn projection_node() -> anyhow::Result<(
+async fn projection_node_with_projector() -> anyhow::Result<(
     tempfile::TempDir,
     gents_store::identity::KeyIdentity,
     Arc<defra_node::Node>,
+    Arc<gents_store::local::runtime_document_projection::RuntimeDocumentProjector>,
 )> {
     let directory = tempfile::tempdir()?;
     let path = directory.path().join("runtime");
@@ -31,11 +32,20 @@ async fn projection_node() -> anyhow::Result<(
             .with_node_identity_did(runtime.did())
             .with_signing_key(defra_node::SigningKey::Ed25519(key))
             .with_node_acp_enabled()
-            .with_document_projector(projector)
+            .with_document_projector(projector.clone())
             .build()
             .await?,
     );
     gents_store::schema::ensure_runtime_schemas(&node).await?;
+    Ok((directory, runtime, node, projector))
+}
+
+async fn projection_node() -> anyhow::Result<(
+    tempfile::TempDir,
+    gents_store::identity::KeyIdentity,
+    Arc<defra_node::Node>,
+)> {
+    let (directory, runtime, node, _projector) = projection_node_with_projector().await?;
     Ok((directory, runtime, node))
 }
 
@@ -2741,5 +2751,183 @@ async fn shared_tool_hierarchy_changes_follow_the_modeled_edges() -> anyhow::Res
             },
         );
     }
+    Ok(())
+}
+
+#[tokio::test]
+async fn projection_zanzibar_reads_stay_constant_on_node_and_linear_total() -> anyhow::Result<()> {
+    let (_directory, runtime, node, projector) = projection_node_with_projector().await?;
+    let owner = gents_store::config_client::ConfigAccess::local_as(
+        node.clone(),
+        identity::Did::new(runtime.did())?,
+    );
+    let node_value = escape_graphql_string(runtime.did());
+    let digest = format!("sha256:{}", "c".repeat(64));
+    let plugin = gents_store::local::ProjectedPlugin {
+        coordinate: "team/worker".into(),
+        digest: digest.clone(),
+        deletes: true,
+    };
+    owner
+        .transact_write("test.projection_reads.install_plugin", |txn| {
+            let plugin = &plugin;
+            Box::pin(async move {
+                txn.stage_plugin_delete_roots(&[], std::slice::from_ref(plugin))
+                    .await
+            })
+        })
+        .await?;
+
+    let surfaces = 4usize;
+    let agents_count = 6usize;
+    let entries = gents_protocol::graphql::graphql_input_literal(&serde_json::json!({
+        "entries": [{"kind": "query", "tool_name": "find_probe", "collection": "Probe",
+            "description": "Find a probe", "fields": ["name"]}]
+    }))?;
+    let integration = gents_protocol::graphql::graphql_input_literal(&serde_json::json!({
+        "plugins": [{"plugin": "team/worker", "digest": digest}]
+    }))?;
+    for s in 0..surfaces {
+        let surface_id = format!("surface-{s}");
+        let tools_id = format!("tools-{s}");
+        let context_id = format!("context-{s}");
+        let datastore = gents_protocol::graphql::graphql_input_literal(&serde_json::json!({
+            "datastore_tool_surface_ids": [surface_id]
+        }))?;
+        let enable_schema = s % 2 == 0;
+        for mutation in [
+            format!(
+                r#"mutation {{ create_DatastoreToolSurface(input: {{node_did:"{node_value}",surface_id:"{surface_id}",enabled:true,entries:{entries}}}) {{_docID}} }}"#
+            ),
+            format!(
+                r#"mutation {{ create_Tools(input: {{node_did:"{node_value}",tools_id:"{tools_id}",datastore:{datastore},built_ins:{{enable_schema_tool:{enable_schema}}},integrations:{integration}}}) {{_docID}} }}"#
+            ),
+            format!(
+                r#"mutation {{ create_AgentContext(input: {{node_did:"{node_value}",context_id:"{context_id}",tools_id:"{tools_id}"}}) {{_docID}} }}"#
+            ),
+        ] {
+            owner
+                .write("test.projection_reads.config", &mutation)
+                .await?;
+        }
+    }
+
+    let mut agent_dids = Vec::new();
+    let mut agent_doc_ids = Vec::new();
+    for a in 0..agents_count {
+        let binding = gents_store::identity::provision_agent_identity(&runtime)?;
+        let context_id = format!("context-{}", a % surfaces);
+        let agent_value = escape_graphql_string(&binding.agent_did);
+        let nonce = escape_graphql_string(&binding.creation_nonce);
+        let response = owner
+            .write(
+                "test.projection_reads.agent",
+                &format!(
+                    r#"mutation {{ create_Agent(input: {{node_did:"{node_value}",agent_did:"{agent_value}",creation_nonce:"{nonce}",context_id:"{context_id}",enabled:true}}) {{_docID}} }}"#
+                ),
+            )
+            .await?;
+        agent_doc_ids.push(gents_store::graphql::created_doc_id(&response, "Agent")?);
+        agent_dids.push(identity::Did::new(&binding.agent_did)?);
+    }
+
+    // Re-keying a context triggers an update pass that both adds new sources
+    // and removes superseded sources, plus updates plugin delete memberships.
+    projector.reset_zanzibar_read_counts();
+    owner
+        .write(
+            "test.projection_reads.rekey",
+            &format!(
+                r#"mutation {{ update_AgentContext(filter: {{node_did:{{_eq:"{node_value}"}},context_id:{{_eq:"context-0"}}}}, input: {{tools_id:"tools-1"}}) {{_docID}} }}"#
+            ),
+        )
+        .await?;
+    let (node_reads_rekey, total_reads_rekey) = projector.zanzibar_read_counts();
+    assert!(
+        node_reads_rekey <= 10,
+        "node_reads during rekey must be bounded by PERMISSIONS.len() (10), got {node_reads_rekey}"
+    );
+    assert!(
+        total_reads_rekey <= 160,
+        "total_reads during rekey must scale linearly (not quadratically), got {total_reads_rekey}"
+    );
+
+    // No-op re-projection does one read per permission on NODE_OBJECT_ID, one
+    // per active source/member, one on plugin index, and one per plugin root.
+    projector.reset_zanzibar_read_counts();
+    owner
+        .write(
+            "test.projection_reads.noop_update",
+            &format!(
+                r#"mutation {{ update_Tools(filter: {{node_did:{{_eq:"{node_value}"}},tools_id:{{_eq:"tools-3"}}}}, input: {{display_name:"unchanged"}}) {{_docID}} }}"#
+            ),
+        )
+        .await?;
+    let (node_reads_noop, total_reads_noop) = projector.zanzibar_read_counts();
+    assert!(
+        node_reads_noop <= 10,
+        "node_reads during noop update must be bounded by PERMISSIONS.len() (10), got {node_reads_noop}"
+    );
+    assert!(
+        total_reads_noop <= 160,
+        "total_reads during noop update must stay linear, got {total_reads_noop}"
+    );
+
+    // Disabling an agent removes its permissions while keeping active agents intact.
+    projector.reset_zanzibar_read_counts();
+    owner
+        .write(
+            "test.projection_reads.disable_agent",
+            &format!(
+                r#"mutation {{ update_Agent(docID:"{}", input: {{enabled:false}}) {{_docID}} }}"#,
+                escape_graphql_string(&agent_doc_ids[0])
+            ),
+        )
+        .await?;
+    let (node_reads_disable, total_reads_disable) = projector.zanzibar_read_counts();
+    assert!(
+        node_reads_disable <= 10,
+        "node_reads during agent disable must be bounded by PERMISSIONS.len() (10), got {node_reads_disable}"
+    );
+    assert!(
+        total_reads_disable <= 160,
+        "total_reads during agent disable must stay linear, got {total_reads_disable}"
+    );
+
+    assert!(
+        !node
+            .nac_manager()
+            .check_permission(&agent_dids[0], NodePermission::CollectionGet)
+            .await?
+    );
+    assert!(
+        !node
+            .nac_manager()
+            .check_permission(&agent_dids[0], NodePermission::DocumentDelete)
+            .await?
+    );
+    assert!(
+        node.nac_manager()
+            .check_permission(&agent_dids[1], NodePermission::CollectionGet)
+            .await?
+    );
+    assert!(
+        !node
+            .nac_manager()
+            .check_permission(&agent_dids[1], NodePermission::CollectionPatch)
+            .await?
+    );
+    assert!(
+        node.nac_manager()
+            .check_permission(&agent_dids[2], NodePermission::CollectionPatch)
+            .await?
+    );
+    assert!(
+        node.nac_manager()
+            .check_permission(&agent_dids[1], NodePermission::DocumentDelete)
+            .await?
+    );
+
+    node.shutdown().await?;
     Ok(())
 }

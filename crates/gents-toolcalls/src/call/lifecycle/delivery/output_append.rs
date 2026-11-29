@@ -399,12 +399,16 @@ async fn append_tool_output_with_time(
             },
         )
         .await?;
-    gents_store::config_client::session_children::publish_output_segment_relationships_with_access(
+    gents_store::config_client::session_children::publish_session_children_with_access(
         &access,
         &repair_node_did,
         &repair_actor,
         &repair_session_id,
-        &result.segment_doc_id,
+        std::slice::from_ref(
+            &gents_store::config_client::session_children::SessionChildTarget::output_segment(
+                &result.segment_doc_id,
+            ),
+        ),
     )
     .await?;
     Ok(result)

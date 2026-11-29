@@ -3112,7 +3112,7 @@ async fn owner_reads_job_fields() -> Result<()> {
             tool_call_id: "call-mcp", message_sequence: 1, await_mode: "background",
             status: "completed", lifecycle_state: "completed",
             started_at: "2026-06-01T10:00:00Z", completed_at: "2026-06-01T10:05:00Z",
-            job_pin: $job_pin, job_progress: $job_progress, job_step_state: $job_step_state
+            has_job_pin: true, job_pin: $job_pin, job_progress: $job_progress, job_step_state: $job_step_state
         }}) {{ _docID }} }}"#,
         key = escape_graphql_string("mcp-job:call-mcp"),
         session = escape_graphql_string("mcp-job"),

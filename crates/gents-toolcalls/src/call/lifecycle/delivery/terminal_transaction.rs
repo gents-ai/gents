@@ -106,7 +106,10 @@ pub(super) async fn terminalize_transaction(
     txn: &ConfigApplyTxn<'_>,
     row: TerminalRow<'_>,
     write: TerminalWrite<'_>,
-) -> Result<bool> {
+) -> Result<(
+    bool,
+    Vec<gents_store::config_client::session_children::SessionChildTarget>,
+)> {
     let TerminalRow {
         tool_doc_id,
         request_doc_id,
@@ -188,16 +191,16 @@ pub(super) async fn terminalize_transaction(
         requester_filter: &requester_filter,
     };
     if !replay::competing_terminal_permits(terminalization).await? {
-        return Ok(false);
+        return Ok((false, Vec::new()));
     }
     admission::validate_accepted_invocation(terminalization).await?;
     let Some(plugin_receipt_field) = admission::plugin_receipt_field(terminalization).await? else {
-        return Ok(false);
+        return Ok((false, Vec::new()));
     };
     let publish_native_result =
         admission::resolve_native_publication(terminalization, publish_native_result).await?;
     if !replay::delivery_replay_permits(terminalization, publish_native_result).await? {
-        return Ok(false);
+        return Ok((false, Vec::new()));
     }
 
     let (source, writer) = tool_output_identity(tool_doc_id);
@@ -211,7 +214,7 @@ pub(super) async fn terminalize_transaction(
     )
     .await?;
     if !replay::closed_source_permits(terminalization, &source_rows).await? {
-        return Ok(false);
+        return Ok((false, Vec::new()));
     }
     admission::ensure_open_plugin_effect_has_no_terminal_output(terminalization).await?;
     let (segment, delivered_presentation) =
@@ -221,7 +224,7 @@ pub(super) async fn terminalize_transaction(
         publish::transition_lifecycle(terminalization, &plugin_receipt_field, &completed_at)
             .await?
     else {
-        return Ok(false);
+        return Ok((false, Vec::new()));
     };
 
     gents_session::session::refresh_session_request_observation_in_txn(
@@ -249,16 +252,24 @@ pub(super) async fn terminalize_transaction(
     publish::bind_plugin_terminal_output(terminalization, &close_doc_id, &delivered_presentation)
         .await?;
 
+    let mut children = vec![
+        gents_store::config_client::session_children::SessionChildTarget::output_segment(
+            &close_doc_id,
+        ),
+    ];
     if spawned_by_tool_call_doc_id.is_some() || !publish_native_result {
-        return Ok(true);
+        return Ok((true, children));
     }
 
-    publish::publish_delivery(
+    let message_doc_id = publish::publish_delivery(
         terminalization,
         close_doc_id,
         delivered_presentation,
         completed_at,
     )
     .await?;
-    Ok(true)
+    children.push(
+        gents_store::config_client::session_children::SessionChildTarget::message(message_doc_id),
+    );
+    Ok((true, children))
 }

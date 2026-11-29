@@ -851,7 +851,7 @@ pub async fn seed_served_job_row(
                 pin.chain_root_doc_id = row.clone();
                 txn.execute_with_variables(
                     &format!(
-                        r#"mutation($job_pin: JSON) {{ update_AgentToolCall(filter: {{ _docID: {{ _eq: "{}" }} }}, input: {{ job_pin: $job_pin }}) {{ _docID }} }}"#,
+                        r#"mutation($job_pin: JSON) {{ update_AgentToolCall(filter: {{ _docID: {{ _eq: "{}" }} }}, input: {{ job_pin: $job_pin, has_job_pin: true }}) {{ _docID }} }}"#,
                         escape_graphql_string(&row)
                     ),
                     &serde_json::json!({"job_pin": pin}),

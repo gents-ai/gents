@@ -112,18 +112,20 @@ impl ToolCallLifecycle {
                     "spawned invocation lacks its spawn_process owner"
                 );
             } else {
-                let rows = txn
-                    .cursor_rows(
-                        "AgentOutputSegment",
-                        gents_protocol::output::rows::AGENT_OUTPUT_SEGMENT_FIELDS,
-                        &gents_protocol::output::rows::request_output_segments_filter(
-                            &accepted.request_doc_id,
-                        ),
-                    )
-                    .await?;
+                let source = gents_protocol::output::OutputSource::ToolEffectArguments {
+                    tool_call_doc_id: doc.to_owned(),
+                };
+                let query = gents_protocol::output::rows::source_output_segments_query(
+                    &accepted.request_doc_id,
+                    &source,
+                )?;
+                let response = txn.execute(&query).await?;
+                let rows = response["data"]["AgentOutputSegment"]
+                    .as_array()
+                    .context("plugin effect arguments query omitted segment rows")?;
                 accepted.arguments =
                     gents_session::session::plugin_effect_rows::arguments_from_rows(
-                        &rows,
+                        rows,
                         node_did,
                         session_id,
                         requester_did,

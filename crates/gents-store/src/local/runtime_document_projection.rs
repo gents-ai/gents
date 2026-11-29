@@ -77,6 +77,16 @@ impl RuntimeDocumentProjector {
         self
     }
 
+    #[cfg(any(test, feature = "test-fixtures"))]
+    pub fn zanzibar_read_counts(&self) -> (usize, usize) {
+        self.tools.zanzibar_read_counts()
+    }
+
+    #[cfg(any(test, feature = "test-fixtures"))]
+    pub fn reset_zanzibar_read_counts(&self) {
+        self.tools.reset_zanzibar_read_counts();
+    }
+
     async fn reconcile_runtime(&self, ctx: &db::DocumentMutationContext<'_>) -> Result<()> {
         self.require_node(ctx)?;
         if let Some(installed) = &self.startup_plugins {

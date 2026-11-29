@@ -80,15 +80,17 @@ async fn publication_matches_atomic_session_child_model() {
         } else if name == "complete" {
             let reached = Arc::new(tokio::sync::Notify::new());
             let release = Arc::new(tokio::sync::Notify::new());
+            let target = SessionChildTarget::message(&message);
             let paused = ConfigApplyTxn::with_successful_mutation_pause_at(
                 1,
                 reached.clone(),
                 release.clone(),
-                publish_agent_session_child_relationships_with_access(
+                publish_session_children_with_access(
                     &access,
                     runtime.did(),
                     &actor,
                     "child-test",
+                    std::slice::from_ref(&target),
                 ),
             );
             tokio::pin!(paused);
@@ -104,11 +106,13 @@ async fn publication_matches_atomic_session_child_model() {
             assert!(hit);
             result.unwrap();
         } else {
-            let future = publish_agent_session_child_relationships_with_access(
+            let target = SessionChildTarget::message(&message);
+            let future = publish_session_children_with_access(
                 &access,
                 runtime.did(),
                 &actor,
                 "child-test",
+                std::slice::from_ref(&target),
             );
             if name == "mark_failed" {
                 let (result, count) =
@@ -205,5 +209,162 @@ async fn recovery_links_every_pending_child_across_pages() {
     let rows = rows["data"]["AgentMessage"].as_array().unwrap();
     assert_eq!(rows.len(), CHILDREN);
     assert!(rows.iter().all(|row| row["parent_linked"] == json!(true)));
+    node.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn targeted_publication_links_multiple_collections_and_ignores_untargeted_siblings() {
+    let home = tempfile::tempdir().unwrap();
+    let runtime = KeyIdentity::load_or_create(home.path().join("node"), None).unwrap();
+    let binding = crate::identity::provision_agent_identity(&runtime).unwrap();
+    let agent = crate::identity::resolve_agent_identity(&runtime, &binding).unwrap();
+    let reader = KeyIdentity::load_or_create(home.path().join("reader"), None).unwrap();
+    let node = Arc::new(
+        defra_node::Node::builder()
+            .with_node_identity_did(runtime.did())
+            .build()
+            .await
+            .unwrap(),
+    );
+    crate::schema::ensure_runtime_schemas(&node).await.unwrap();
+    let actor = identity::Did::new(agent.did()).unwrap();
+    let access =
+        ConfigAccess::local_managed_agent(node.clone(), actor.clone(), agent.as_ref()).unwrap();
+    let reader_access =
+        ConfigAccess::local_as(node.clone(), identity::Did::new(reader.did()).unwrap());
+    let session = access
+        .write_with_variables(
+            "test.targeted.session",
+            "mutation($input: AgentSessionMutationInputArg!) { create_AgentSession(input: $input) { _docID } }",
+            &json!({"input": {"node_did": runtime.did(), "session_id": "targeted", "agent_did": agent.did(),
+                "created_at": "2026-11-04T00:00:00Z"}}),
+        )
+        .await
+        .unwrap();
+    let session_doc = crate::graphql::created_doc_id(&session, "AgentSession").unwrap();
+    access
+        .add_actor_relationship(
+            "AgentSession",
+            &session_doc,
+            "reader",
+            &identity::Did::new(reader.did()).unwrap(),
+        )
+        .await
+        .unwrap();
+
+    let (runtime_did, agent_did) = (runtime.did().to_owned(), agent.did().to_owned());
+    let (targeted_msg, sibling_msg, segment, tool_call, goal) = access
+        .transact_write("test.targeted.create_children", |txn| {
+            let (session_doc, runtime_did, agent_did) = (&session_doc, &runtime_did, &agent_did);
+            Box::pin(async move {
+                let m1 = txn.execute_with_variables(
+                    "mutation($input: AgentMessageMutationInputArg!) { create_AgentMessage(input: $input) { _docID } }",
+                    &json!({"input": {"node_did": runtime_did, "session_id": "targeted", "session_doc_id": session_doc,
+                        "agent_did": agent_did, "creator_did": agent_did, "parent_linked": false,
+                        "message_key": "targeted-1", "sequence": 1, "role": "assistant", "created_at": "2026-11-04T00:00:00Z"}}),
+                ).await?;
+                let m2 = txn.execute_with_variables(
+                    "mutation($input: AgentMessageMutationInputArg!) { create_AgentMessage(input: $input) { _docID } }",
+                    &json!({"input": {"node_did": runtime_did, "session_id": "targeted", "session_doc_id": session_doc,
+                        "agent_did": agent_did, "creator_did": agent_did, "parent_linked": false,
+                        "message_key": "untargeted-sibling", "sequence": 2, "role": "assistant", "created_at": "2026-11-04T00:00:00Z"}}),
+                ).await?;
+                let seg = txn.execute_with_variables(
+                    "mutation($input: AgentOutputSegmentMutationInputArg!) { create_AgentOutputSegment(input: $input) { _docID } }",
+                    &json!({"input": {"node_did": runtime_did, "session_id": "targeted", "session_doc_id": session_doc,
+                        "agent_did": agent_did, "creator_did": agent_did, "parent_linked": false,
+                        "request_doc_id": "req-1", "source": {"kind": "authored", "key": "targeted-seg"},
+                        "writer": {"kind": "tool_execution", "tool_call_doc_id": "tool-1"}, "ordinal": 0, "payload": "ok",
+                        "created_at": "2026-11-04T00:00:00Z"}}),
+                ).await?;
+                let tool = txn.execute_with_variables(
+                    "mutation($input: AgentToolCallMutationInputArg!) { create_AgentToolCall(input: $input) { _docID } }",
+                    &json!({"input": {"node_did": runtime_did, "session_id": "targeted", "session_doc_id": session_doc,
+                        "agent_did": agent_did, "creator_did": agent_did, "parent_linked": false,
+                        "tool_call_key": "targeted-tool-1", "request_id": "req-1", "request_doc_id": "req-1",
+                        "tool_name": "echo", "tool_call_id": "call-1", "lifecycle_state": "pending", "await_mode": "foreground"}}),
+                ).await?;
+                let goal = txn.execute_with_variables(
+                    "mutation($input: GoalMutationInputArg!) { create_Goal(input: $input) { _docID } }",
+                    &json!({"input": {"goal_id": "targeted-goal-1", "node_did": runtime_did, "session_id": "targeted",
+                        "session_doc_id": session_doc, "agent_did": agent_did, "creator_did": agent_did, "parent_linked": false,
+                        "objective": "Verify targeted link", "status": "active",
+                        "created_at": "2026-11-04T00:00:00Z", "updated_at": "2026-11-04T00:00:00Z"}}),
+                ).await?;
+                Ok::<_, anyhow::Error>((
+                    crate::graphql::created_doc_id(&m1, "AgentMessage")?,
+                    crate::graphql::created_doc_id(&m2, "AgentMessage")?,
+                    crate::graphql::created_doc_id(&seg, "AgentOutputSegment")?,
+                    crate::graphql::created_doc_id(&tool, "AgentToolCall")?,
+                    crate::graphql::created_doc_id(&goal, "Goal")?,
+                ))
+            })
+        })
+        .await
+        .unwrap();
+
+    assert_eq!(
+        publish_session_children_with_access(&access, runtime.did(), &actor, "targeted", &[])
+            .await
+            .unwrap(),
+        0
+    );
+
+    let targets = vec![
+        SessionChildTarget::message(&targeted_msg),
+        SessionChildTarget::message(&targeted_msg),
+        SessionChildTarget::output_segment(&segment),
+        SessionChildTarget::tool_call(&tool_call),
+        SessionChildTarget::goal(&goal),
+    ];
+    let published =
+        publish_session_children_with_access(&access, runtime.did(), &actor, "targeted", &targets)
+            .await
+            .unwrap();
+    assert_eq!(published, 4);
+
+    assert_eq!(
+        publish_session_children_with_access(&access, runtime.did(), &actor, "targeted", &targets,)
+            .await
+            .unwrap(),
+        0
+    );
+
+    let reader_msgs = reader_access
+        .execute(r#"{ AgentMessage(filter: { session_id: { _eq: "targeted" } }) { _docID } }"#)
+        .await
+        .unwrap()["data"]["AgentMessage"]
+        .as_array()
+        .unwrap()
+        .len();
+    assert_eq!(reader_msgs, 1);
+
+    let sibling_row = access
+        .execute(&format!(
+            r#"{{ AgentMessage(docID: "{}") {{ parent_linked }} }}"#,
+            escape_graphql_string(&sibling_msg)
+        ))
+        .await
+        .unwrap();
+    assert_eq!(
+        sibling_row["data"]["AgentMessage"][0]["parent_linked"],
+        json!(false)
+    );
+
+    assert_eq!(
+        recover_agent_session_child_relationships_with_access(&access, runtime.did(), &actor)
+            .await
+            .unwrap(),
+        1
+    );
+    let reader_msgs_after = reader_access
+        .execute(r#"{ AgentMessage(filter: { session_id: { _eq: "targeted" } }) { _docID } }"#)
+        .await
+        .unwrap()["data"]["AgentMessage"]
+        .as_array()
+        .unwrap()
+        .len();
+    assert_eq!(reader_msgs_after, 2);
+
     node.shutdown().await.unwrap();
 }

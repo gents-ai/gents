@@ -24,6 +24,7 @@ pub struct JobFields {
 
 pub struct JobRow {
     pub doc_id: String,
+    pub started_at: Option<String>,
     pub fields: Result<JobFields, serde_json::Error>,
 }
 
@@ -38,17 +39,21 @@ impl<'de> Deserialize<'de> for JobRow {
             .and_then(Value::as_str)
             .unwrap_or_default()
             .to_owned();
+        let started_at = value
+            .get("started_at")
+            .and_then(Value::as_str)
+            .map(str::to_owned);
         Ok(Self {
             doc_id,
+            started_at,
             fields: serde_json::from_value(value),
         })
     }
 }
 
 pub struct Jobs {
-    pub key: Option<JobKey>,
+    pub key: JobKey,
     pub node_did: Option<String>,
-    pub session_id: Option<String>,
 }
 
 impl View for Jobs {
@@ -71,20 +76,17 @@ impl View for Jobs {
                 .field(fields::JOB_PROGRESS),
         );
         query = match &self.key {
-            Some(JobKey::RowDocId(id)) => query.filter(Filter::eq(fields::DOC_ID, id)),
-            Some(JobKey::Address {
+            JobKey::RowDocId(id) => query.filter(Filter::eq(fields::DOC_ID, id)).limit(2),
+            JobKey::Address {
                 session_id,
                 tool_call_id,
-            }) => query
+            } => query
                 .filter(Filter::eq(fields::SESSION_ID, session_id))
-                .filter(Filter::eq(fields::TOOL_CALL_ID, tool_call_id)),
-            None => query.filter(Filter::not_null(fields::JOB_PIN)),
+                .filter(Filter::eq(fields::TOOL_CALL_ID, tool_call_id))
+                .limit(2),
         };
         if let Some(node) = &self.node_did {
             query = query.filter(Filter::eq(fields::NODE_DID, node));
-        }
-        if let Some(session) = &self.session_id {
-            query = query.filter(Filter::eq(fields::SESSION_ID, session));
         }
         query
     }

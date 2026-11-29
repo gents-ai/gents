@@ -1,8 +1,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
+#[cfg(any(test, feature = "test-fixtures"))]
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use acp::{NodePermission, Subject, ZanzibarStore};
+use rapidhash::{RapidHashMap, RapidHashSet};
 use sha2::{Digest, Sha256};
 use storage::corekv::{Error, Result};
 use storage::namespace::Namespace;
@@ -28,52 +31,125 @@ struct SourceChange<'a> {
     delete: bool,
 }
 
-async fn apply_source_change(
-    ctx: &db::DocumentMutationContext<'_>,
-    store: &acp::zanzibar::store::TransactionZanzibarStore,
-    change: SourceChange<'_>,
-) -> Result<()> {
-    let object = change
-        .parent
-        .map(super::plugin_delete_source::object)
-        .unwrap_or_else(|| acp::NODE_OBJECT_ID.to_owned());
-    let subject = match change.subject_kind {
-        "source" => Subject::entity_set(
-            acp::NODE_RESOURCE_NAME,
-            super::plugin_delete_source::object(change.subject),
-            change.permission.as_str(),
-        ),
-        "actor" => Subject::Entity(identity::Did::new(change.subject).map_err(external)?),
-        _ => return Err(Error::Other("invalid permission source subject".into())),
-    };
-    let present = store
-        .get_relation_subjects(
-            acp::NODE_POLICY_ID,
-            acp::NODE_RESOURCE_NAME,
-            &object,
-            change.permission.as_str(),
-        )
-        .await
-        .map_err(external)?
-        .contains(&subject);
-    if present != change.delete {
-        return Ok(());
+struct SubjectCache<'a> {
+    store: &'a acp::zanzibar::store::TransactionZanzibarStore,
+    subjects: RapidHashMap<(String, &'static str), RapidHashSet<Subject>>,
+    #[cfg(any(test, feature = "test-fixtures"))]
+    node_reads: &'a AtomicUsize,
+    #[cfg(any(test, feature = "test-fixtures"))]
+    total_reads: &'a AtomicUsize,
+}
+
+impl<'a> SubjectCache<'a> {
+    fn new(
+        store: &'a acp::zanzibar::store::TransactionZanzibarStore,
+        #[cfg(any(test, feature = "test-fixtures"))] node_reads: &'a AtomicUsize,
+        #[cfg(any(test, feature = "test-fixtures"))] total_reads: &'a AtomicUsize,
+    ) -> Self {
+        Self {
+            store,
+            subjects: RapidHashMap::default(),
+            #[cfg(any(test, feature = "test-fixtures"))]
+            node_reads,
+            #[cfg(any(test, feature = "test-fixtures"))]
+            total_reads,
+        }
     }
-    ctx.change_source_permission(
-        change.permission,
-        change.parent,
-        change.subject_kind,
-        change.subject,
-        change.delete,
-    )
-    .await?;
-    Ok(())
+
+    async fn subjects(
+        &mut self,
+        object: &str,
+        relation: &'static str,
+    ) -> Result<&RapidHashSet<Subject>> {
+        let key = (object.to_owned(), relation);
+        if !self.subjects.contains_key(&key) {
+            #[cfg(any(test, feature = "test-fixtures"))]
+            {
+                self.total_reads.fetch_add(1, Ordering::Relaxed);
+                if object == acp::NODE_OBJECT_ID {
+                    self.node_reads.fetch_add(1, Ordering::Relaxed);
+                }
+            }
+            let fetched = self
+                .store
+                .get_relation_subjects(
+                    acp::NODE_POLICY_ID,
+                    acp::NODE_RESOURCE_NAME,
+                    object,
+                    relation,
+                )
+                .await
+                .map_err(external)?
+                .into_iter()
+                .collect::<RapidHashSet<_>>();
+            self.subjects.insert(key.clone(), fetched);
+        }
+        Ok(self
+            .subjects
+            .get(&key)
+            .expect("subject cache entry inserted"))
+    }
+
+    fn update_cached_subject(
+        &mut self,
+        object: String,
+        relation: &'static str,
+        subject: Subject,
+        delete: bool,
+    ) {
+        if let Some(cached) = self.subjects.get_mut(&(object, relation)) {
+            if delete {
+                cached.remove(&subject);
+            } else {
+                cached.insert(subject);
+            }
+        }
+    }
+
+    async fn apply_change(
+        &mut self,
+        ctx: &db::DocumentMutationContext<'_>,
+        change: SourceChange<'_>,
+    ) -> Result<()> {
+        let object = change
+            .parent
+            .map(super::plugin_delete_source::object)
+            .unwrap_or_else(|| acp::NODE_OBJECT_ID.to_owned());
+        let relation = change.permission.as_str();
+        let subject = match change.subject_kind {
+            "source" => Subject::entity_set(
+                acp::NODE_RESOURCE_NAME,
+                super::plugin_delete_source::object(change.subject),
+                relation,
+            ),
+            "actor" => Subject::Entity(identity::Did::new(change.subject).map_err(external)?),
+            _ => return Err(Error::Other("invalid permission source subject".into())),
+        };
+        let present = self.subjects(&object, relation).await?.contains(&subject);
+        if present != change.delete {
+            return Ok(());
+        }
+        ctx.change_source_permission(
+            change.permission,
+            change.parent,
+            change.subject_kind,
+            change.subject,
+            change.delete,
+        )
+        .await?;
+        self.update_cached_subject(object, relation, subject, change.delete);
+        Ok(())
+    }
 }
 
 pub struct ToolPermissionProjection {
     node: identity::Did,
     runtime: Arc<dyn crate::identity::NodeIdentity>,
     policy: Arc<dyn super::ToolSourcePolicy>,
+    #[cfg(any(test, feature = "test-fixtures"))]
+    zanzibar_node_reads: AtomicUsize,
+    #[cfg(any(test, feature = "test-fixtures"))]
+    zanzibar_total_reads: AtomicUsize,
 }
 
 impl ToolPermissionProjection {
@@ -85,7 +161,25 @@ impl ToolPermissionProjection {
             node: identity::Did::new(runtime.did())?,
             runtime,
             policy,
+            #[cfg(any(test, feature = "test-fixtures"))]
+            zanzibar_node_reads: AtomicUsize::new(0),
+            #[cfg(any(test, feature = "test-fixtures"))]
+            zanzibar_total_reads: AtomicUsize::new(0),
         })
+    }
+
+    #[cfg(any(test, feature = "test-fixtures"))]
+    pub fn zanzibar_read_counts(&self) -> (usize, usize) {
+        (
+            self.zanzibar_node_reads.load(Ordering::Relaxed),
+            self.zanzibar_total_reads.load(Ordering::Relaxed),
+        )
+    }
+
+    #[cfg(any(test, feature = "test-fixtures"))]
+    pub fn reset_zanzibar_read_counts(&self) {
+        self.zanzibar_node_reads.store(0, Ordering::Relaxed);
+        self.zanzibar_total_reads.store(0, Ordering::Relaxed);
     }
 
     pub(super) fn node(&self) -> &identity::Did {
@@ -113,6 +207,13 @@ impl ToolPermissionProjection {
         let store = Arc::new(acp::zanzibar::store::TransactionZanzibarStore::new(
             ctx.view.sibling(Namespace::Acpstore),
         ));
+        let mut cache = SubjectCache::new(
+            &store,
+            #[cfg(any(test, feature = "test-fixtures"))]
+            &self.zanzibar_node_reads,
+            #[cfg(any(test, feature = "test-fixtures"))]
+            &self.zanzibar_total_reads,
+        );
         let permission = NodePermission::DocumentDelete;
         let node = self.node.as_str();
         let index = super::plugin_delete_source::index(node);
@@ -131,15 +232,13 @@ impl ToolPermissionProjection {
                 ));
             }
         }
-        let indexed = store
-            .get_relation_subjects(
-                acp::NODE_POLICY_ID,
-                acp::NODE_RESOURCE_NAME,
+        let indexed = cache
+            .subjects(
                 &super::plugin_delete_source::object(&index),
                 permission.as_str(),
             )
-            .await
-            .map_err(external)?;
+            .await?
+            .clone();
         for subject in indexed {
             if let Subject::EntitySet {
                 resource,
@@ -152,48 +251,48 @@ impl ToolPermissionProjection {
                         root.starts_with(&super::plugin_delete_source::root_prefix(node))
                     }) {
                         if !wanted.contains(&root) {
-                            apply_source_change(
-                                ctx,
-                                &store,
-                                SourceChange {
-                                    permission,
-                                    parent: None,
-                                    subject_kind: "source",
-                                    subject: &root,
-                                    delete: true,
-                                },
-                            )
-                            .await?;
+                            cache
+                                .apply_change(
+                                    ctx,
+                                    SourceChange {
+                                        permission,
+                                        parent: None,
+                                        subject_kind: "source",
+                                        subject: &root,
+                                        delete: true,
+                                    },
+                                )
+                                .await?;
                         }
                     }
                 }
             }
         }
         for root in wanted {
-            apply_source_change(
-                ctx,
-                &store,
-                SourceChange {
-                    permission,
-                    parent: Some(&index),
-                    subject_kind: "source",
-                    subject: &root,
-                    delete: false,
-                },
-            )
-            .await?;
-            apply_source_change(
-                ctx,
-                &store,
-                SourceChange {
-                    permission,
-                    parent: None,
-                    subject_kind: "source",
-                    subject: &root,
-                    delete: false,
-                },
-            )
-            .await?;
+            cache
+                .apply_change(
+                    ctx,
+                    SourceChange {
+                        permission,
+                        parent: Some(&index),
+                        subject_kind: "source",
+                        subject: &root,
+                        delete: false,
+                    },
+                )
+                .await?;
+            cache
+                .apply_change(
+                    ctx,
+                    SourceChange {
+                        permission,
+                        parent: None,
+                        subject_kind: "source",
+                        subject: &root,
+                        delete: false,
+                    },
+                )
+                .await?;
         }
         Ok(())
     }
@@ -320,18 +419,19 @@ impl ToolPermissionProjection {
         let store = Arc::new(acp::zanzibar::store::TransactionZanzibarStore::new(
             view.sibling(Namespace::Acpstore),
         ));
+        let mut cache = SubjectCache::new(
+            &store,
+            #[cfg(any(test, feature = "test-fixtures"))]
+            &self.zanzibar_node_reads,
+            #[cfg(any(test, feature = "test-fixtures"))]
+            &self.zanzibar_total_reads,
+        );
         let prefix = self.prefix();
         for permission in PERMISSIONS {
             let wanted = desired.remove(permission.as_str()).unwrap_or_default();
-            let existing = store
-                .get_relation_subjects(
-                    acp::NODE_POLICY_ID,
-                    acp::NODE_RESOURCE_NAME,
-                    acp::NODE_OBJECT_ID,
-                    permission.as_str(),
-                )
-                .await
-                .map_err(external)?;
+            let existing = cache
+                .subjects(acp::NODE_OBJECT_ID, permission.as_str())
+                .await?;
             let mut installed = BTreeSet::new();
             for subject in existing {
                 if let Subject::EntitySet {
@@ -342,7 +442,7 @@ impl ToolPermissionProjection {
                 {
                     if resource == acp::NODE_RESOURCE_NAME && relation == permission.as_str() {
                         if let Some(source) =
-                            decode_source(&object_id).filter(|source| source.starts_with(&prefix))
+                            decode_source(object_id).filter(|source| source.starts_with(&prefix))
                         {
                             installed.insert(source);
                         }
@@ -354,78 +454,63 @@ impl ToolPermissionProjection {
             // is admitted through the path it replaces (Lean
             // `Identity.GrantSets.projectBaseline` judges the pre-mutation actor).
             for (source, agent) in &wanted {
-                apply_source_change(
-                    ctx,
-                    &store,
-                    SourceChange {
-                        permission: *permission,
-                        parent: Some(source),
-                        subject_kind: "actor",
-                        subject: agent,
-                        delete: false,
-                    },
-                )
-                .await?;
-                apply_source_change(
-                    ctx,
-                    &store,
-                    SourceChange {
-                        permission: *permission,
-                        parent: None,
-                        subject_kind: "source",
-                        subject: source,
-                        delete: false,
-                    },
-                )
-                .await?;
+                cache
+                    .apply_change(
+                        ctx,
+                        SourceChange {
+                            permission: *permission,
+                            parent: Some(source),
+                            subject_kind: "actor",
+                            subject: agent,
+                            delete: false,
+                        },
+                    )
+                    .await?;
+                cache
+                    .apply_change(
+                        ctx,
+                        SourceChange {
+                            permission: *permission,
+                            parent: None,
+                            subject_kind: "source",
+                            subject: source,
+                            delete: false,
+                        },
+                    )
+                    .await?;
             }
-            for source in installed.difference(&wanted.keys().cloned().collect()) {
-                apply_source_change(
-                    ctx,
-                    &store,
-                    SourceChange {
-                        permission: *permission,
-                        parent: None,
-                        subject_kind: "source",
-                        subject: source,
-                        delete: true,
-                    },
-                )
-                .await?;
+            for source in &installed {
+                if !wanted.contains_key(source) {
+                    cache
+                        .apply_change(
+                            ctx,
+                            SourceChange {
+                                permission: *permission,
+                                parent: None,
+                                subject_kind: "source",
+                                subject: source,
+                                delete: true,
+                            },
+                        )
+                        .await?;
+                }
             }
         }
-        self.update_plugins(ctx, &store, plugin_desired).await?;
+        self.update_plugins(ctx, &mut cache, plugin_desired).await?;
         Ok(())
     }
 
     async fn update_plugins(
         &self,
         ctx: &db::DocumentMutationContext<'_>,
-        store: &acp::zanzibar::store::TransactionZanzibarStore,
+        cache: &mut SubjectCache<'_>,
         mut desired: BTreeMap<String, BTreeMap<String, String>>,
     ) -> Result<()> {
         let node = self.node.as_str();
         let permission = NodePermission::DocumentDelete;
         let relation = permission.as_str();
         let index = super::plugin_delete_source::object(&super::plugin_delete_source::index(node));
-        let roots = store
-            .get_relation_subjects(
-                acp::NODE_POLICY_ID,
-                acp::NODE_RESOURCE_NAME,
-                &index,
-                relation,
-            )
-            .await
-            .map_err(external)?;
-        let active = store
-            .get_relation_subjects(
-                acp::NODE_POLICY_ID,
-                acp::NODE_RESOURCE_NAME,
-                acp::NODE_OBJECT_ID,
-                relation,
-            )
-            .await
-            .map_err(external)?;
+        let roots = cache.subjects(&index, relation).await?.clone();
         for subject in roots {
             let Subject::EntitySet {
                 resource,
@@ -445,46 +530,42 @@ impl ToolPermissionProjection {
             };
             let root_subject =
                 Subject::entity_set(acp::NODE_RESOURCE_NAME, object_id.clone(), relation);
-            let wanted = if active.contains(&root_subject) {
+            let active = cache
+                .subjects(acp::NODE_OBJECT_ID, relation)
+                .await?
+                .contains(&root_subject);
+            let wanted = if active {
                 desired.remove(&root).unwrap_or_default()
             } else {
                 BTreeMap::new()
             };
             for (member, agent) in &wanted {
-                apply_source_change(
-                    ctx,
-                    store,
-                    SourceChange {
-                        permission,
-                        parent: Some(member),
-                        subject_kind: "actor",
-                        subject: agent,
-                        delete: false,
-                    },
-                )
-                .await?;
-                apply_source_change(
-                    ctx,
-                    store,
-                    SourceChange {
-                        permission,
-                        parent: Some(&root),
-                        subject_kind: "source",
-                        subject: member,
-                        delete: false,
-                    },
-                )
-                .await?;
+                cache
+                    .apply_change(
+                        ctx,
+                        SourceChange {
+                            permission,
+                            parent: Some(member),
+                            subject_kind: "actor",
+                            subject: agent,
+                            delete: false,
+                        },
+                    )
+                    .await?;
+                cache
+                    .apply_change(
+                        ctx,
+                        SourceChange {
+                            permission,
+                            parent: Some(&root),
+                            subject_kind: "source",
+                            subject: member,
+                            delete: false,
+                        },
+                    )
+                    .await?;
             }
-            let children = store
-                .get_relation_subjects(
-                    acp::NODE_POLICY_ID,
-                    acp::NODE_RESOURCE_NAME,
-                    &object_id,
-                    relation,
-                )
-                .await
-                .map_err(external)?;
+            let children = cache.subjects(&object_id, relation).await?.clone();
             for child in children {
                 let Subject::EntitySet {
                     resource,
@@ -503,43 +584,35 @@ impl ToolPermissionProjection {
                     continue;
                 };
                 if !wanted.contains_key(&member) {
-                    let actors = store
-                        .get_relation_subjects(
-                            acp::NODE_POLICY_ID,
-                            acp::NODE_RESOURCE_NAME,
-                            &child_object,
-                            relation,
-                        )
-                        .await
-                        .map_err(external)?;
+                    let actors = cache.subjects(&child_object, relation).await?.clone();
                     for actor in actors {
                         if let Subject::Entity(actor) = actor {
-                            apply_source_change(
-                                ctx,
-                                store,
-                                SourceChange {
-                                    permission,
-                                    parent: Some(&member),
-                                    subject_kind: "actor",
-                                    subject: actor.as_str(),
-                                    delete: true,
-                                },
-                            )
-                            .await?;
+                            cache
+                                .apply_change(
+                                    ctx,
+                                    SourceChange {
+                                        permission,
+                                        parent: Some(&member),
+                                        subject_kind: "actor",
+                                        subject: actor.as_str(),
+                                        delete: true,
+                                    },
+                                )
+                                .await?;
                         }
                     }
-                    apply_source_change(
-                        ctx,
-                        store,
-                        SourceChange {
-                            permission,
-                            parent: Some(&root),
-                            subject_kind: "source",
-                            subject: &member,
-                            delete: true,
-                        },
-                    )
-                    .await?;
+                    cache
+                        .apply_change(
+                            ctx,
+                            SourceChange {
+                                permission,
+                                parent: Some(&root),
+                                subject_kind: "source",
+                                subject: &member,
+                                delete: true,
+                            },
+                        )
+                        .await?;
                 }
             }
         }
@@ -626,4 +699,86 @@ pub fn tool_source(node: &str, tools: &str, context: &str, agent: &str, purpose:
         write!(&mut source, "{byte:02x}").expect("writing to a string cannot fail");
     }
     source
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::AtomicUsize;
+    use std::sync::Arc;
+
+    use acp::{NodePermission, Subject};
+    use storage::namespace::Namespace;
+
+    use super::SubjectCache;
+
+    #[tokio::test]
+    async fn subject_cache_caches_reads_and_tracks_add_then_delete() -> anyhow::Result<()> {
+        let store =
+            crate::test_support::TestStore::start("subject_cache_coherence", Default::default())
+                .await;
+        let txn = store.node.database().new_txn(false).await?;
+        let zanzibar = Arc::new(acp::zanzibar::store::TransactionZanzibarStore::new(
+            txn.datastore()?.sibling(Namespace::Acpstore),
+        ));
+        let node_reads = AtomicUsize::new(0);
+        let total_reads = AtomicUsize::new(0);
+        let mut cache = SubjectCache::new(&zanzibar, &node_reads, &total_reads);
+        let relation = NodePermission::CollectionGet.as_str();
+        let subject = Subject::entity_set(
+            acp::NODE_RESOURCE_NAME,
+            crate::local::plugin_delete_source::object("test-source"),
+            relation,
+        );
+
+        assert!(!cache
+            .subjects(acp::NODE_OBJECT_ID, relation)
+            .await?
+            .contains(&subject));
+        assert_eq!(node_reads.load(std::sync::atomic::Ordering::Relaxed), 1);
+        assert_eq!(total_reads.load(std::sync::atomic::Ordering::Relaxed), 1);
+
+        assert!(!cache
+            .subjects(acp::NODE_OBJECT_ID, relation)
+            .await?
+            .contains(&subject));
+        assert_eq!(node_reads.load(std::sync::atomic::Ordering::Relaxed), 1);
+        assert_eq!(total_reads.load(std::sync::atomic::Ordering::Relaxed), 1);
+
+        cache.update_cached_subject(
+            acp::NODE_OBJECT_ID.to_owned(),
+            relation,
+            subject.clone(),
+            false,
+        );
+        assert!(cache
+            .subjects(acp::NODE_OBJECT_ID, relation)
+            .await?
+            .contains(&subject));
+        assert_eq!(node_reads.load(std::sync::atomic::Ordering::Relaxed), 1);
+        assert_eq!(total_reads.load(std::sync::atomic::Ordering::Relaxed), 1);
+
+        cache.update_cached_subject(
+            acp::NODE_OBJECT_ID.to_owned(),
+            relation,
+            subject.clone(),
+            true,
+        );
+        assert!(!cache
+            .subjects(acp::NODE_OBJECT_ID, relation)
+            .await?
+            .contains(&subject));
+        assert_eq!(node_reads.load(std::sync::atomic::Ordering::Relaxed), 1);
+        assert_eq!(total_reads.load(std::sync::atomic::Ordering::Relaxed), 1);
+
+        let other = crate::local::plugin_delete_source::object("other-object");
+        let _ = cache
+            .subjects(&other, NodePermission::DocumentDelete.as_str())
+            .await?;
+        assert_eq!(node_reads.load(std::sync::atomic::Ordering::Relaxed), 1);
+        assert_eq!(total_reads.load(std::sync::atomic::Ordering::Relaxed), 2);
+
+        drop(zanzibar);
+        let _ = txn.discard();
+        Ok(())
+    }
 }

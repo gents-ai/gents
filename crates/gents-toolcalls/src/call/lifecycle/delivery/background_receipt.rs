@@ -25,7 +25,7 @@ impl ToolCallLifecycle {
     pub async fn publish_background_receipt(&mut self, text: &str) -> Result<bool> {
         let binding = self.background_receipt_binding()?;
         let receipt = text.to_owned();
-        let result = self
+        let (result, children) = self
             .access()?
             .transact_idempotent(
                 IdempotentTransactionRetry::Standard,
@@ -39,11 +39,12 @@ impl ToolCallLifecycle {
                 },
             )
             .await?;
-        gents_store::config_client::session_children::publish_agent_session_child_relationships_with_access(
+        gents_store::config_client::session_children::publish_session_children_with_access(
             &self.access()?,
             &self.node_did,
             &self.actor,
             &self.session_id,
+            &children,
         )
         .await?;
         Ok(result)
@@ -174,7 +175,10 @@ pub(crate) async fn publish_background_receipt_in_txn(
     txn: &ConfigApplyTxn<'_>,
     binding: &BackgroundReceiptBinding,
     receipt: &str,
-) -> Result<bool> {
+) -> Result<(
+    bool,
+    Vec<gents_store::config_client::session_children::SessionChildTarget>,
+)> {
     if binding.effect.is_some() {
         return super::super::plugin_effect::publish_receipt_in_txn(txn, binding, receipt).await;
     }
@@ -280,7 +284,18 @@ pub(crate) async fn publish_background_receipt_in_txn(
                 }) if stream_bytes.as_slice() == [receipt.len() as u64]),
             "background receipt replay conflicts with immutable authored delivery"
         );
-        return Ok(false);
+        let close_doc_id = close_doc_id.clone();
+        return Ok((
+            false,
+            vec![
+                gents_store::config_client::session_children::SessionChildTarget::output_segment(
+                    close_doc_id,
+                ),
+                gents_store::config_client::session_children::SessionChildTarget::message(
+                    existing.doc_id,
+                ),
+            ],
+        ));
     }
     let (accepted, _) = gents_session::session::load_canonical_message_in_txn(
         txn,
@@ -426,10 +441,31 @@ pub(crate) async fn publish_background_receipt_in_txn(
         }],
         created_at: now.to_rfc3339_opts(SecondsFormat::Nanos, true),
     };
-    txn.execute_with_variables(
-        CREATE_AGENT_MESSAGE_MUTATION,
-        &transcript_message_bound_variables(txn, &message).await?,
-    )
-    .await?;
-    Ok(true)
+    let created = txn
+        .execute_with_variables(
+            CREATE_AGENT_MESSAGE_MUTATION,
+            &transcript_message_bound_variables(txn, &message).await?,
+        )
+        .await?;
+    let message_doc_id = created_doc_id(&created, "AgentMessage")?;
+    let close_doc_id = match message.blocks.as_slice() {
+        [MessageBlock::ToolResult { parts, .. }] => match parts.as_slice() {
+            [gents_protocol::output::ToolResultPart::Text { text }] => {
+                text.output.close_doc_id.clone()
+            }
+            _ => unreachable!("constructed single text tool result"),
+        },
+        _ => unreachable!("constructed single tool result"),
+    };
+    Ok((
+        true,
+        vec![
+            gents_store::config_client::session_children::SessionChildTarget::output_segment(
+                close_doc_id,
+            ),
+            gents_store::config_client::session_children::SessionChildTarget::message(
+                message_doc_id,
+            ),
+        ],
+    ))
 }

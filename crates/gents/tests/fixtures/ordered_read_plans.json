@@ -644,5 +644,77 @@
         "limit": "65"
       }
     ]
+  },
+  {
+    "read": {
+      "path": "crates/gents-toolcalls/src/background/status.rs",
+      "collection": "AgentToolCall",
+      "arguments": "filter: { $GENTS_scope$, await_mode: { _eq: \"background\" }$GENTS_lifecycle_filter$ }, order: { started_at: ASC }, limit: $GENTS_query_limit$"
+    },
+    "bindings": [
+      {
+        "scope": "@session",
+        "lifecycle_filter": ", lifecycle_state: { _eq: \"running\" }",
+        "query_limit": "21"
+      },
+      {
+        "scope": "@session-absent",
+        "lifecycle_filter": ", lifecycle_state: { _eq: \"running\" }",
+        "query_limit": "21"
+      },
+      {
+        "scope": "@session",
+        "lifecycle_filter": ", lifecycle_state: { _in: [\"completed\", \"failed\", \"timedOut\", \"cancelled\"] }",
+        "query_limit": "21"
+      },
+      {
+        "scope": "@session-absent",
+        "lifecycle_filter": ", lifecycle_state: { _in: [\"completed\", \"failed\", \"timedOut\", \"cancelled\"] }",
+        "query_limit": "21"
+      },
+      {
+        "scope": "@session",
+        "lifecycle_filter": "",
+        "query_limit": "21"
+      },
+      {
+        "scope": "@session-absent",
+        "lifecycle_filter": "",
+        "query_limit": "21"
+      }
+    ]
+  },
+  {
+    "read": {
+      "path": "crates/gents-toolcalls/src/background/job/view.rs",
+      "collection": "AgentToolCall",
+      "arguments": "filter: { has_job_pin: { _eq: true }$GENTS_scope_filter$$GENTS_lifecycle_filter$$GENTS_seek_filter$ }, order: [{ started_at: DESC }, { _docID: DESC }], limit: $GENTS_query_limit$"
+    },
+    "bindings": [
+      {
+        "scope_filter": ", node_did: { _eq: \"probe\" }, session_id: { _eq: \"probe\" }",
+        "lifecycle_filter": ", lifecycle_state: { _in: [\"pending\", \"running\"] }",
+        "seek_filter": "",
+        "query_limit": "201"
+      },
+      {
+        "scope_filter": ", session_id: { _eq: \"probe\" }",
+        "lifecycle_filter": ", lifecycle_state: { _in: [\"pending\", \"running\", \"completed\"] }",
+        "seek_filter": ", started_at: { _lte: \"2026-10-16T00:00:00Z\" }, _docID: { _nin: [\"probe\"] }",
+        "query_limit": "201"
+      },
+      {
+        "scope_filter": ", node_did: { _eq: \"probe\" }",
+        "lifecycle_filter": "",
+        "seek_filter": "",
+        "query_limit": "201"
+      },
+      {
+        "scope_filter": "",
+        "lifecycle_filter": "",
+        "seek_filter": ", _docID: { _nin: [\"probe\"] }",
+        "query_limit": "201"
+      }
+    ]
   }
 ]

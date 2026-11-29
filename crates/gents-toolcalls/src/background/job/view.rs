@@ -12,13 +12,15 @@ use crate::background::job::admit::StepChild;
 use crate::background::job::input::{chain_of, derive_children, derive_children_for_jobs};
 use crate::background::status::ProcessControlScope;
 use crate::plugin::job_calls::job_state;
-use crate::views::jobs::{JobFields, Jobs};
+use crate::views::jobs::{JobFields, JobRow, Jobs};
 use gents_protocol::job::keys::job_spawn_key;
 use gents_protocol::tool_call::ToolCallState;
 use gents_session::session::tool_output_rows::{
     observe_canonical_tool_output_with_access, CanonicalToolOutputObservation,
 };
 use gents_store::config_client::ConfigAccess;
+use gents_store::graphql::escape_graphql_string;
+use rapidhash::RapidHashSet;
 pub mod query;
 
 /// Which job row a view reads: by physical doc id, or by its address.
@@ -201,6 +203,8 @@ pub async fn load_job_view(
     load_scoped_job_view(access, scope, key, None).await
 }
 
+const JOBS_PAGE_SIZE: usize = 200;
+
 async fn load_scoped_job_view(
     access: &ConfigAccess,
     scope: Option<&ProcessControlScope>,
@@ -208,11 +212,7 @@ async fn load_scoped_job_view(
     node_did: Option<String>,
 ) -> Result<JobView, JobReadError> {
     let rows = access
-        .read_view(&Jobs {
-            key: Some(key),
-            node_did,
-            session_id: None,
-        })
+        .read_view(&Jobs { key, node_did })
         .await
         .map_err(unavailable_view)?;
     let row = rows
@@ -263,6 +263,58 @@ impl StateFilter {
     }
 }
 
+enum LifecycleFilter {
+    Empty,
+    All,
+    In(Vec<&'static str>),
+}
+
+fn lifecycle_filter_for(state: &StateFilter) -> LifecycleFilter {
+    let StateFilter::States(states) = state;
+    if states.is_empty() {
+        return LifecycleFilter::Empty;
+    }
+    let has_running = states.contains(&JobState::Running);
+    let has_completed_bucket = states.iter().any(|state| {
+        matches!(
+            state,
+            JobState::Completed | JobState::Paused | JobState::AwaitingUser
+        )
+    });
+    let has_failed = states.contains(&JobState::Failed);
+    let has_timed_out = states.contains(&JobState::TimedOut);
+    let has_cancelled = states.contains(&JobState::Cancelled);
+    if has_running && has_completed_bucket && has_failed && has_timed_out && has_cancelled {
+        return LifecycleFilter::All;
+    }
+    let mut allowed = Vec::new();
+    if has_running {
+        allowed.push("pending");
+        allowed.push("running");
+    }
+    if has_completed_bucket {
+        allowed.push("completed");
+    }
+    if has_failed {
+        allowed.push("failed");
+    }
+    if has_timed_out {
+        allowed.push("timedOut");
+    }
+    if has_cancelled {
+        allowed.push("cancelled");
+    }
+    LifecycleFilter::In(allowed)
+}
+
+fn excluded_doc_ids_filter(doc_ids: &[String]) -> String {
+    doc_ids
+        .iter()
+        .map(|id| format!(r#""{}""#, escape_graphql_string(id)))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 /// The job rows matching `filter`, newest first by `adopted_at`. A row that
 /// does not decode is skipped with a warning; children are derived in one batch.
 pub async fn list_jobs(
@@ -277,34 +329,125 @@ async fn list_scoped_jobs(
     filter: &JobFilter,
     node_did: Option<String>,
 ) -> Result<Vec<JobView>, JobReadError> {
-    let rows = access
-        .read_view(&Jobs {
-            key: None,
-            node_did,
-            session_id: filter.session_id.clone(),
-        })
-        .await
-        .map_err(unavailable_view)?;
+    let lifecycle_filter = match lifecycle_filter_for(&filter.state) {
+        LifecycleFilter::Empty => return Ok(Vec::new()),
+        LifecycleFilter::All => String::new(),
+        LifecycleFilter::In(allowed) => {
+            let quoted = allowed
+                .iter()
+                .map(|state| format!(r#""{state}""#))
+                .collect::<Vec<_>>()
+                .join(", ");
+            format!(r#", lifecycle_state: {{ _in: [{quoted}] }}"#)
+        }
+    };
+    let mut scope_filter = String::new();
+    if let Some(node) = node_did.as_deref() {
+        scope_filter.push_str(&format!(
+            r#", node_did: {{ _eq: "{}" }}"#,
+            escape_graphql_string(node)
+        ));
+    }
+    if let Some(session) = filter.session_id.as_deref() {
+        scope_filter.push_str(&format!(
+            r#", session_id: {{ _eq: "{}" }}"#,
+            escape_graphql_string(session)
+        ));
+    }
+    let query_limit = JOBS_PAGE_SIZE + 1;
+    let mut cursor_started_at: Option<String> = None;
+    let mut seen_at_cursor: Vec<String> = Vec::new();
+    let mut seen_doc_ids: RapidHashSet<String> = RapidHashSet::default();
     let mut jobs = Vec::new();
-    for row in rows {
-        match row
-            .fields
-            .map_err(|error| malformed(format!("job row: {error}")))
-            .and_then(decode_job)
-        {
-            Ok(decoded)
-                if filter
-                    .plugin
-                    .as_ref()
-                    .is_none_or(|plugin| *plugin == decoded.pin.plugin_ref)
-                    && filter.state.keeps(&decoded) =>
+    loop {
+        let seek_filter = match (cursor_started_at.as_deref(), seen_at_cursor.is_empty()) {
+            (Some(stamp), false) => format!(
+                r#", started_at: {{ _lte: "{}" }}, _docID: {{ _nin: [{}] }}"#,
+                escape_graphql_string(stamp),
+                excluded_doc_ids_filter(&seen_at_cursor)
+            ),
+            (Some(stamp), true) => {
+                format!(
+                    r#", started_at: {{ _lte: "{}" }}"#,
+                    escape_graphql_string(stamp)
+                )
+            }
+            (None, false) => format!(
+                r#", _docID: {{ _nin: [{}] }}"#,
+                excluded_doc_ids_filter(&seen_at_cursor)
+            ),
+            (None, true) => String::new(),
+        };
+        let query = format!(
+            r#"{{ AgentToolCall(filter: {{ has_job_pin: {{ _eq: true }}{scope_filter}{lifecycle_filter}{seek_filter} }}, order: [{{ started_at: DESC }}, {{ _docID: DESC }}], limit: {query_limit}) {{ _docID session_id tool_call_id request_id request_doc_id node_did requester_did lifecycle_state started_at completed_at job_pin job_progress }} }}"#
+        );
+        let response = access.execute(&query).await.map_err(unavailable)?;
+        let data = response.get("data").unwrap_or(&response);
+        if !data.is_object() {
+            return Err(unavailable(anyhow::anyhow!(
+                "job list response has no data object"
+            )));
+        }
+        let mut page: Vec<JobRow> = match data.get("AgentToolCall") {
+            None | Some(Value::Null) => Vec::new(),
+            Some(value @ Value::Array(_)) => {
+                serde_json::from_value(value.clone()).map_err(unavailable)?
+            }
+            Some(_) => {
+                return Err(unavailable(anyhow::anyhow!(
+                    "job list response omitted AgentToolCall array"
+                )));
+            }
+        };
+        let has_more = page.len() > JOBS_PAGE_SIZE;
+        page.truncate(JOBS_PAGE_SIZE);
+        let page_last_started = page.last().and_then(|row| row.started_at.clone());
+        let mut advanced = false;
+        let mut cursor_matches = Vec::new();
+        for row in page {
+            let doc_id = row.doc_id.clone();
+            if !seen_doc_ids.insert(doc_id.clone()) {
+                continue;
+            }
+            advanced = true;
+            if has_more && row.started_at == page_last_started {
+                cursor_matches.push(doc_id.clone());
+            }
+            match row
+                .fields
+                .map_err(|error| malformed(format!("job row: {error}")))
+                .and_then(decode_job)
             {
-                jobs.push(decoded)
+                Ok(decoded)
+                    if filter
+                        .plugin
+                        .as_ref()
+                        .is_none_or(|plugin| *plugin == decoded.pin.plugin_ref)
+                        && filter.state.keeps(&decoded) =>
+                {
+                    jobs.push(decoded)
+                }
+                Ok(_) => {}
+                Err(error) => {
+                    tracing::warn!(row_doc_id = %doc_id, %error, "skipping an undecodable plugin job row")
+                }
             }
-            Ok(_) => {}
-            Err(error) => {
-                tracing::warn!(row_doc_id = %row.doc_id, %error, "skipping an undecodable plugin job row")
+        }
+        if !has_more || !advanced {
+            break;
+        }
+        match (cursor_started_at.as_deref(), page_last_started) {
+            (Some(prev), Some(stamp)) if prev == stamp => {
+                seen_at_cursor.extend(cursor_matches);
             }
+            (_, Some(stamp)) => {
+                cursor_started_at = Some(stamp);
+                seen_at_cursor = cursor_matches;
+            }
+            (None, None) => {
+                seen_at_cursor.extend(cursor_matches);
+            }
+            (Some(_), None) => break,
         }
     }
     let mut chains = Vec::new();

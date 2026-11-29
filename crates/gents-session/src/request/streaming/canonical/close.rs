@@ -112,7 +112,7 @@ async fn close_provider_attempt_with_time(
     );
     let access =
         ConfigAccess::local_with_optional_agent_signer(node.clone(), actor.clone(), signer)?;
-    let result = access
+    let (result, targets) = access
         .transact_idempotent(
             IdempotentTransactionRetry::Standard,
             "streaming.close_provider_attempt",
@@ -190,7 +190,7 @@ async fn close_provider_attempt_with_time(
                                 None => unreachable!("closure row selected"),
                             }
                         }
-                        return partial_header_in_txn(
+                        let header = partial_header_in_txn(
                             txn,
                             PartialHeaderInputs {
                                 prepared,
@@ -205,7 +205,20 @@ async fn close_provider_attempt_with_time(
                                 replay: true,
                             },
                         )
-                        .await;
+                        .await?;
+                        let mut targets = vec![
+                            gents_store::config_client::session_children::SessionChildTarget::output_segment(
+                                &existing.doc_id,
+                            ),
+                        ];
+                        if let Some(message_doc_id) = &header {
+                            targets.push(
+                                gents_store::config_client::session_children::SessionChildTarget::message(
+                                    message_doc_id,
+                                ),
+                            );
+                        }
+                        return Ok((header, targets));
                     }
                     if request.purpose.is_some_and(
                         gents_protocol::request_admission::RequestPurpose::is_auxiliary,
@@ -316,7 +329,7 @@ async fn close_provider_attempt_with_time(
                         doc_id: close_doc_id,
                         segment: closure,
                     };
-                    partial_header_in_txn(
+                    let header = partial_header_in_txn(
                         txn,
                         PartialHeaderInputs {
                             prepared,
@@ -331,16 +344,30 @@ async fn close_provider_attempt_with_time(
                             replay: false,
                         },
                     )
-                    .await
+                    .await?;
+                    let mut targets = vec![
+                        gents_store::config_client::session_children::SessionChildTarget::output_segment(
+                            &closing.doc_id,
+                        ),
+                    ];
+                    if let Some(message_doc_id) = &header {
+                        targets.push(
+                            gents_store::config_client::session_children::SessionChildTarget::message(
+                                message_doc_id,
+                            ),
+                        );
+                    }
+                    Ok((header, targets))
                 })
             },
         )
         .await?;
-    gents_store::config_client::session_children::publish_agent_session_child_relationships_with_access(
+    gents_store::config_client::session_children::publish_session_children_with_access(
         &access,
         &prepared.node_did,
         &actor,
         &prepared.session_id,
+        &targets,
     )
     .await?;
     Ok(result)

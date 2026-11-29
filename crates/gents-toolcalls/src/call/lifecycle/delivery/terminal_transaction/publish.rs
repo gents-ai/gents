@@ -254,7 +254,7 @@ pub(super) async fn publish_delivery(
     close_doc_id: String,
     delivered_presentation: PayloadPresentation,
     completed_at: String,
-) -> Result<()> {
+) -> Result<String> {
     let Terminalization {
         txn,
         tool_doc_id,
@@ -297,10 +297,14 @@ pub(super) async fn publish_delivery(
         }],
         created_at: completed_at,
     };
-    txn.execute_with_variables(
-        CREATE_AGENT_MESSAGE_MUTATION,
-        &transcript_message_bound_variables(txn, &message).await?,
-    )
-    .await?;
-    Ok(())
+    let created = txn
+        .execute_with_variables(
+            CREATE_AGENT_MESSAGE_MUTATION,
+            &transcript_message_bound_variables(txn, &message).await?,
+        )
+        .await?;
+    Ok(gents_store::graphql::created_doc_id(
+        &created,
+        "AgentMessage",
+    )?)
 }
