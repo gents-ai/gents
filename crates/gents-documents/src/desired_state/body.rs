@@ -1,60 +1,31 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use gents_store::collection::Collection;
 use gents_store::config_client::body_verification::{
     body_verification, ClosureDocument, MergeCheck, PlacementBodies,
 };
 use gents_store::config_client::ConfigApplyTxn;
-use gents_store::graphql::{document_composite_version, escape_graphql_string};
 use serde_json::Value;
 
-use super::read::read_record;
 use crate::references_of;
 
-struct Selected {
-    doc_id: String,
-    head: String,
-    value: Value,
+pub struct PlacementDocument {
+    pub doc_id: String,
+    pub head: String,
+    pub value: Value,
 }
 
-async fn selected(
-    txn: &ConfigApplyTxn<'_>,
-    collection: Collection,
-    owner: &str,
-    id: &str,
-) -> Result<Option<Selected>> {
-    let Some((doc_id, value)) = read_record(txn, collection, owner, id).await? else {
-        return Ok(None);
-    };
-    let name = collection.graphql_type();
-    let response = txn
-        .execute(&format!(
-            r#"{{ {name}(filter: {{ _docID: {{ _eq: "{}" }} }}) {{ _version {{ cid height fieldName }} }} }}"#,
-            escape_graphql_string(&doc_id)
-        ))
-        .await?;
-    let row = response
-        .pointer(&format!("/data/{name}/0"))
-        .with_context(|| format!("{name} {doc_id} has no version row"))?;
-    let head = document_composite_version(row, "body verification")?
-        .with_context(|| format!("{name} {doc_id} has no composite version"))?
-        .cid;
-    Ok(Some(Selected {
-        doc_id,
-        head,
-        value,
-    }))
-}
+pub type PlacementDocuments = BTreeMap<(Collection, String), PlacementDocument>;
 
 /// The Agent document and every document its configuration selects, the
 /// Agent first. Another Agent a target names is a body of its own and is not
 /// followed.
-async fn closure(
-    txn: &ConfigApplyTxn<'_>,
+fn closure<'a>(
+    documents: &'a PlacementDocuments,
     owner: &str,
     agent_did: &str,
-) -> Result<Vec<(Collection, Option<Selected>)>> {
+) -> Result<Vec<(Collection, Option<&'a PlacementDocument>)>> {
     let mut closure = Vec::new();
     let mut seen = BTreeSet::new();
     let mut queue = VecDeque::from([(Collection::Agent, agent_did.to_owned())]);
@@ -62,8 +33,8 @@ async fn closure(
         if !seen.insert((collection, id.clone())) {
             continue;
         }
-        let document = selected(txn, collection, owner, &id).await?;
-        if let Some(document) = &document {
+        let document = documents.get(&(collection, id));
+        if let Some(document) = document {
             queue.extend(
                 references_of(collection, &document.value, owner)?
                     .into_iter()
@@ -77,13 +48,14 @@ async fn closure(
 }
 
 /// Whether the body of each of `owner`'s Agents is authorized, by Agent
-/// `_docID`, read in `txn`. `agents` names each Agent's DID and `_docID`. A
+/// `_docID`. `snapshot` carries the rows and heads read in `txn`. A
 /// document that cannot be read counts as absent and a registration the
 /// provider does not answer as not registered: the body waits.
 pub async fn placement_bodies(
     txn: &ConfigApplyTxn<'_>,
     owner: &str,
     agents: &[(String, String)],
+    snapshot: &PlacementDocuments,
 ) -> Result<PlacementBodies> {
     let check = txn.merge_check();
     let issuer_home = txn.home_policy().unwrap_or_default();
@@ -93,12 +65,10 @@ pub async fn placement_bodies(
     for (agent_did, agent_doc) in agents {
         let mut documents = Vec::new();
         if reads_closure {
-            let closure = closure(txn, owner, agent_did)
-                .await
-                .unwrap_or_else(|error| {
-                    tracing::warn!(agent_did, %error, "a body document was not read; the body waits");
-                    vec![(Collection::Agent, None)]
-                });
+            let closure = closure(snapshot, owner, agent_did).unwrap_or_else(|error| {
+                tracing::warn!(agent_did, %error, "a body document was not read; the body waits");
+                vec![(Collection::Agent, None)]
+            });
             for (collection, document) in closure {
                 let Some(document) = document else {
                     documents.push(ClosureDocument {
@@ -131,7 +101,7 @@ pub async fn placement_bodies(
                 documents.push(ClosureDocument {
                     present: true,
                     registered: is_registered,
-                    head: document.head,
+                    head: document.head.clone(),
                 });
             }
         }

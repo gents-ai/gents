@@ -1,11 +1,14 @@
 use std::collections::BTreeSet;
 
 use gents_documents::test_support::desired_state_fixtures::{backend, config, document};
-use gents_documents::{apply_desired_state_plan, DesiredStateApplyPlan};
+use gents_documents::{
+    apply_desired_state_plan, config_projection, DesiredStateApplyPlan, InferenceBackendMetadata,
+    PlacementDocument, PlacementDocuments,
+};
 use gents_protocol::agent_identity::AgentIdentityBinding;
 use gents_store::collection::Collection;
 use gents_store::config_client::body_verification::BodyVerification;
-use gents_store::config_client::ConfigAccess;
+use gents_store::config_client::{ConfigAccess, ConfigClientError};
 use gents_store::local::document_acp::DocumentAcp;
 use serde_json::json;
 
@@ -98,38 +101,62 @@ async fn read(household: &Household, agent: &AgentIdentityBinding) -> anyhow::Re
                 let mut agent_head = None;
                 let mut agent_doc = String::new();
                 let mut display_name = None;
-                for (name, key, id) in [
-                    ("Agent", "agent_did", agent_did.as_str()),
-                    ("AgentContext", "context_id", "body-context"),
-                    ("Tools", "tools_id", "body-tools"),
-                    ("InferenceProfile", "profile_id", "fixture"),
-                    ("InferenceBackendMetadata", "backend_id", "backend"),
+                let mut snapshot = PlacementDocuments::new();
+                for (collection, id) in [
+                    (Collection::Agent, agent_did.as_str()),
+                    (Collection::AgentContext, "body-context"),
+                    (Collection::Tools, "body-tools"),
+                    (Collection::InferenceProfile, "fixture"),
+                    (Collection::InferenceBackend, "backend"),
                 ] {
-                    let extra = if name == "Agent" { "display_name" } else { "" };
+                    let name = collection.graphql_type();
+                    let key = collection.unique_field();
+                    let fields = if collection == Collection::InferenceBackend {
+                        gents_documents::backend_metadata_fields()?
+                    } else {
+                        config_projection(collection, None)?.0
+                    };
                     let response = txn
                         .execute_with_variables(
                             &format!(
-                                "query($id: String) {{ {name}(filter: {{ {key}: {{ _eq: $id }} }}) {{ _docID {extra} _version {{ cid height fieldName }} }} }}"
+                                "query($id: String, $owner: String) {{ {name}(filter: {{ {key}: {{ _eq: $id }}, node_did: {{ _eq: $owner }} }}) {{ _docID _version {{ cid height fieldName }} {} }} }}",
+                                fields.join(" ")
                             ),
-                            &json!({ "id": id }),
+                            &json!({ "id": id, "owner": node.as_str() }),
                         )
                         .await?;
-                    let Some(row) = response["data"][name].get(0) else {
+                    let Some(mut row) = response["data"][name].get(0).cloned() else {
                         continue;
                     };
-                    let head = gents_store::graphql::document_composite_version(row, "test.body")?
-                        .map(|version| version.cid);
-                    if name == "Agent" {
-                        agent_doc = row["_docID"].as_str().unwrap_or_default().to_owned();
+                    let head = gents_store::graphql::document_composite_version(&row, "test.body")?
+                        .ok_or_else(|| anyhow::anyhow!("{name} {id} has no composite version"))?
+                        .cid;
+                    let fields = row.as_object_mut().expect("config row is an object");
+                    fields.remove("_version");
+                    let doc_id = fields.remove("_docID")
+                        .and_then(|value| value.as_str().map(str::to_owned))
+                        .ok_or_else(|| anyhow::anyhow!("{name} {id} has no physical ID"))?;
+                    if collection == Collection::Agent {
+                        agent_doc.clone_from(&doc_id);
                         display_name = row["display_name"].as_str().map(str::to_owned);
-                        agent_head.clone_from(&head);
+                        agent_head = Some(head.clone());
                     }
-                    heads.extend(head);
+                    if collection == Collection::InferenceBackend {
+                        let metadata: InferenceBackendMetadata = serde_json::from_value(row)?;
+                        row = serde_json::to_value(metadata.into_backend()?)?;
+                    }
+                    let (_, value) = config_projection(collection, Some(&row))?;
+                    snapshot.insert(
+                        (collection, id.to_owned()),
+                        PlacementDocument { doc_id, head: head.clone(), value: value.expect("canonical projection") },
+                    );
+                    heads.insert(head);
                 }
                 let bodies = gents_documents::placement_bodies(
                     txn,
                     node.as_str(),
                     &[(agent_did, agent_doc.clone())],
+                    &snapshot,
                 )
                 .await?;
                 Ok::<_, anyhow::Error>(Read {
@@ -204,24 +231,42 @@ async fn a_refused_edit_keeps_the_verified_heads_and_an_allowed_edit_moves_them(
     household.create_agent(&stranger).await?;
     let before = read(&household, &agent).await?;
     let agent_doc = before.agent_doc.clone();
-    let stranger_holds_update = household
-        .holds(
-            &identity::Did::new(&stranger.agent_did)?,
-            "update",
-            "agents",
-            &agent_doc,
-        )
+    let stranger_did = identity::Did::new(&stranger.agent_did)?;
+    let owner = household.as_user()?;
+    owner
+        .add_actor_relationship("Agent", &agent_doc, "reader", &stranger_did)
         .await?;
+    household
+        .settled(&household.user_did, "the reader grant")
+        .await?;
+    assert!(
+        household
+            .holds(&stranger_did, "read", "agents", &agent_doc)
+            .await?
+    );
+    assert!(
+        !household
+            .holds(&stranger_did, "update", "agents", &agent_doc)
+            .await?
+    );
 
     let refused = rename(&household.agent_access(&stranger)?, &agent_doc, "taken").await;
     let after_refusal = read(&household, &agent).await?;
 
-    configure(&household, &agent, "second").await?;
+    assert!(rename(&owner, &agent_doc, "second").await?);
+    household
+        .settled(&household.user_did, "the authorized rename")
+        .await?;
     let after_edit = read(&household, &agent).await?;
     household.shutdown().await?;
 
-    assert!(!stranger_holds_update);
-    assert!(!matches!(refused, Ok(true)), "{refused:?}");
+    let refusal = refused.expect_err("a write without the update permission must fail");
+    assert!(
+        refusal.chain().any(|cause| cause
+            .downcast_ref::<ConfigClientError>()
+            .is_some_and(ConfigClientError::is_missing_or_denied_write)),
+        "expected the DefraDB access refusal, got {refusal:#}"
+    );
     assert_eq!(after_refusal, before);
     assert_eq!(before.display_name.as_deref(), Some("first"));
     assert_eq!(after_edit.display_name.as_deref(), Some("second"));
