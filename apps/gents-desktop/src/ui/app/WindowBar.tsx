@@ -215,7 +215,9 @@ function useSwipeToClose() {
       }
       if (start.horizontal) setOffset(Math.min(0, dx));
     },
-    end: (close: () => void) => {
+    /* `close` is null for a touch the browser cancelled: it closes nothing,
+       however far it went */
+    end: (close: (() => void) | null) => {
       const start = from.current;
       from.current = null;
       if (!start?.horizontal || offset === 0) {
@@ -223,7 +225,7 @@ function useSwipeToClose() {
         return;
       }
       setSettling(true);
-      if (offset < -60) {
+      if (close && offset < -60) {
         setOffset(-start.width - 16);
         window.setTimeout(() => {
           close();
@@ -297,7 +299,7 @@ function NavSheet({
         onTouchStart={drag.start}
         onTouchMove={drag.move}
         onTouchEnd={() => drag.end(() => sheet.onOpenChange(false))}
-        onTouchCancel={() => drag.end(() => {})}
+        onTouchCancel={() => drag.end(null)}
         onClickCapture={(e) => {
           /* a link, a step through history and search (which opens over the
              page) each take the menu out of the way */

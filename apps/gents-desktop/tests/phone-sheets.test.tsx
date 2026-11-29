@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { TooltipProvider } from "@gents/ui/components/tooltip";
@@ -159,6 +159,42 @@ describe("on a narrow window", () => {
 
     await user.click(within(menu).getByRole("button", { name: "Back" }));
     expect(back).toHaveBeenCalledOnce();
+  });
+
+  it("returns a cancelled swipe to rest, however far it went, and closes on a finished one", async () => {
+    const app = testApp({
+      snapshot: { bootstrap: {}, client: { deployments: [node()] } },
+    });
+    renderIn(
+      app,
+      <TooltipProvider>
+        <AppShell route={{ name: "mailbox" }}>
+          <p>Content</p>
+        </AppShell>
+      </TooltipProvider>,
+    );
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    await user.click(
+      within(screen.getByTestId("window-bar")).getByRole("button", { name: "Menu" }),
+    );
+    const menu = await screen.findByRole("dialog", { name: "Sidebar" });
+    const drag = (dx: number) => {
+      fireEvent.touchStart(menu, { touches: [{ clientX: 200, clientY: 300 }] });
+      fireEvent.touchMove(menu, { touches: [{ clientX: 200 + dx, clientY: 302 }] });
+    };
+
+    drag(-120);
+    expect(menu.style.transform).toBe("translateX(-120px)");
+    fireEvent.touchCancel(menu);
+    expect(menu.style.transform).toBe("translateX(0px)");
+    await waitFor(() => expect(menu.style.transform).toBe(""));
+    expect(screen.getByRole("dialog", { name: "Sidebar" })).toBeVisible();
+
+    drag(-120);
+    fireEvent.touchEnd(menu);
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "Sidebar" })).toBeNull(),
+    );
   });
 
   it("gathers search with the mark and history in the menu's top row, and has no close button", async () => {
