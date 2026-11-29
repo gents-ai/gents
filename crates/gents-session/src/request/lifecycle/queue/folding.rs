@@ -485,7 +485,7 @@ pub async fn load_consumed_folded_inputs(
     }
     let query = &query;
     access
-        .transact_write("lifecycle.load_folded_inputs", move |txn| {
+        .transact_readonly("lifecycle.load_folded_inputs", move |txn| {
             Box::pin(async move {
                 let response = txn.run(query).await?;
                 let rows: Vec<AgentRequestRow> =

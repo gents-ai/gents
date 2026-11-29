@@ -424,7 +424,8 @@ async fn background_completion_transaction_attempt(
     }
     let queue_scope = format!("{:x}", scope_hasher.finalize());
     let retry_key_prefix = format!("background-completion:{queue_scope}:");
-    let escaped_retry_key_pattern = escape_graphql_string(&format!("{retry_key_prefix}%"));
+    let escaped_retry_key_min = escape_graphql_string(&retry_key_prefix);
+    let escaped_retry_key_max = escape_graphql_string(&format!("{retry_key_prefix};"));
     let response = txn
         .execute(&format!(
             r#"{{
@@ -449,8 +450,10 @@ async fn background_completion_transaction_attempt(
                     filter: {{
                         session_id: {{ _eq: "{escaped_session_id}" }},
                         node_did: {{ _eq: "{escaped_node_did}" }},
-                        retry_key: {{ _like: "{escaped_retry_key_pattern}" }}
-                    }}
+                        retry_key: {{ _ge: "{escaped_retry_key_min}", _lt: "{escaped_retry_key_max}" }}
+                    }},
+                    order: {{ retry_key: DESC }},
+                    limit: 1
                 ) {{
                     retry_key
                 }}

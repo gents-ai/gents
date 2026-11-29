@@ -1,16 +1,19 @@
 use super::*;
 use crate::session::client_requester_scope;
 use gents_protocol::request_admission::AgentRequestAdmissionRecord;
+use gents_protocol::schemas::{AGENT_REQUEST_NAME, AGENT_SESSION_INPUT_EDIT_NAME};
 use gents_protocol::session_input_edit::{
     PendingQueueEdit, SessionInputEdit, SessionInputEditOutcome, SessionInputEditReceipt,
     SESSION_INPUT_EDIT_VERSION,
 };
-use gents_store::config_client::ConfigAccess;
+use gents_store::config_client::{ConfigAccess, ConfigClientError, GraphqlSubscription};
 use gents_store::identity::NodeIdentity;
+use gents_store::subscription_source::{subscribe_collections, ChangeSubscription};
 
 const COMMAND_LIFETIME: chrono::Duration = chrono::Duration::minutes(5);
 const RECEIPT_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
 const RECEIPT_POLL: std::time::Duration = std::time::Duration::from_millis(250);
+const SUBSCRIBED_RECEIPT_FALLBACK: std::time::Duration = std::time::Duration::from_secs(5);
 
 pub async fn submit_pending_user_edit(
     access: &ConfigAccess,
@@ -211,6 +214,147 @@ pub async fn publish_edit_command(
     })
 }
 
+struct AnsweredWake<'a> {
+    access: &'a ConfigAccess,
+    doc_id: &'a str,
+    node_did: &'a str,
+    session_id: &'a str,
+    local_sub: Option<ChangeSubscription>,
+    edit_sub: Option<GraphqlSubscription>,
+    request_sub: Option<GraphqlSubscription>,
+    unsupported: bool,
+}
+
+impl<'a> AnsweredWake<'a> {
+    fn new(access: &'a ConfigAccess, doc_id: &'a str, command: &'a SessionInputEdit) -> Self {
+        Self {
+            access,
+            doc_id,
+            node_did: &command.node_did,
+            session_id: &command.session_id,
+            local_sub: None,
+            edit_sub: None,
+            request_sub: None,
+            unsupported: false,
+        }
+    }
+
+    async fn arm_for_receipt(&mut self) {
+        if self.unsupported {
+            return;
+        }
+        if let Some(node) = self.access.local_node() {
+            if self.local_sub.is_none() {
+                match subscribe_collections(
+                    node,
+                    [AGENT_SESSION_INPUT_EDIT_NAME, AGENT_REQUEST_NAME],
+                ) {
+                    Ok(sub) => self.local_sub = Some(sub),
+                    Err(error) => {
+                        tracing::warn!(doc_id = %self.doc_id, %error, "edit receipt wait falling back to polling");
+                        self.unsupported = true;
+                    }
+                }
+            }
+            return;
+        }
+        if self.edit_sub.is_none() {
+            let escaped_doc = escape_graphql_string(self.doc_id);
+            let query = format!(
+                r#"subscription {{ AgentSessionInputEdit(filter: {{ _docID: {{ _eq: "{escaped_doc}" }} }}) {{ _docID }} }}"#
+            );
+            match self.access.subscribe(&query).await {
+                Ok(sub) => self.edit_sub = Some(sub),
+                Err(
+                    ConfigClientError::RemoteSubscriptionRequired
+                    | ConfigClientError::BearerRequired,
+                ) => self.unsupported = true,
+                Err(error) => {
+                    tracing::warn!(doc_id = %self.doc_id, %error, "edit receipt subscription unavailable; falling back to polling");
+                }
+            }
+        }
+    }
+
+    /// Returns `true` if a new `AgentRequest` remote stream was just armed and
+    /// the caller should re-check `effect_visible` before sleeping.
+    async fn arm_for_effect(&mut self) -> bool {
+        if self.unsupported || self.access.local_node().is_some() || self.request_sub.is_some() {
+            return false;
+        }
+        let escaped_node = escape_graphql_string(self.node_did);
+        let escaped_session = escape_graphql_string(self.session_id);
+        let query = format!(
+            r#"subscription {{ AgentRequest(filter: {{ node_did: {{ _eq: "{escaped_node}" }}, session_id: {{ _eq: "{escaped_session}" }} }}) {{ _docID }} }}"#
+        );
+        match self.access.subscribe(&query).await {
+            Ok(sub) => {
+                self.request_sub = Some(sub);
+                true
+            }
+            Err(
+                ConfigClientError::RemoteSubscriptionRequired | ConfigClientError::BearerRequired,
+            ) => {
+                self.unsupported = true;
+                false
+            }
+            Err(error) => {
+                tracing::warn!(doc_id = %self.doc_id, %error, "edit effect subscription unavailable; falling back to polling");
+                false
+            }
+        }
+    }
+
+    async fn wait_for_change(&mut self) {
+        if let Some(sub) = self.local_sub.as_mut() {
+            tokio::select! {
+                _ = tokio::time::sleep(SUBSCRIBED_RECEIPT_FALLBACK) => {}
+                batch = sub.recv() => {
+                    if batch.is_none() {
+                        self.local_sub = None;
+                    }
+                }
+            }
+            return;
+        }
+        if self.edit_sub.is_some() || self.request_sub.is_some() {
+            let edit_sub = &mut self.edit_sub;
+            let request_sub = &mut self.request_sub;
+            tokio::select! {
+                _ = tokio::time::sleep(SUBSCRIBED_RECEIPT_FALLBACK) => {}
+                event = async {
+                    match edit_sub.as_mut() {
+                        Some(sub) => sub.recv().await,
+                        None => std::future::pending().await,
+                    }
+                } => match event {
+                    Ok(Some(_)) => {}
+                    Ok(None) => *edit_sub = None,
+                    Err(error) => {
+                        tracing::warn!(doc_id = %self.doc_id, %error, "edit receipt subscription ended; re-arming");
+                        *edit_sub = None;
+                    }
+                },
+                event = async {
+                    match request_sub.as_mut() {
+                        Some(sub) => sub.recv().await,
+                        None => std::future::pending().await,
+                    }
+                } => match event {
+                    Ok(Some(_)) => {}
+                    Ok(None) => *request_sub = None,
+                    Err(error) => {
+                        tracing::warn!(doc_id = %self.doc_id, %error, "edit effect subscription ended; re-arming");
+                        *request_sub = None;
+                    }
+                },
+            }
+            return;
+        }
+        tokio::time::sleep(RECEIPT_POLL).await;
+    }
+}
+
 async fn answered(
     access: &ConfigAccess,
     doc_id: &str,
@@ -224,7 +368,9 @@ async fn answered(
             .filter(Filter::eq(fields::DOC_ID, doc_id))
             .render()
     };
+    let mut wake = AnsweredWake::new(access, doc_id, command);
     loop {
+        wake.arm_for_receipt().await;
         let response = access.read(&query).await?;
         let receipt = response["data"]["AgentSessionInputEdit"][0]["receipt_json"]
             .as_str()
@@ -242,10 +388,17 @@ async fn answered(
             Some(receipt) if receipt.outcome == SessionInputEditOutcome::Rejected => {
                 anyhow::bail!("Runtime rejected pending edit: {}", receipt.reason)
             }
-            Some(receipt) if effect_visible(access, command, &receipt).await? => {
-                return Ok(receipt)
+            Some(receipt) => {
+                if wake.arm_for_effect().await {
+                    if effect_visible(access, command, &receipt).await? {
+                        return Ok(receipt);
+                    }
+                } else if effect_visible(access, command, &receipt).await? {
+                    return Ok(receipt);
+                }
+                wake.wait_for_change().await;
             }
-            _ => tokio::time::sleep(RECEIPT_POLL).await,
+            None => wake.wait_for_change().await,
         }
     }
 }

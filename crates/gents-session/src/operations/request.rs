@@ -13,8 +13,13 @@ use gents_protocol::request_admission::{
 };
 use gents_protocol::request_lifecycle::RequestLifecycleState;
 use gents_protocol::row::AgentRequestRow;
-use gents_store::config_client::ConfigAccess;
+use gents_protocol::schemas::{
+    AGENT_MESSAGE_NAME, AGENT_OUTPUT_SEGMENT_NAME, AGENT_REQUEST_NAME, AGENT_TOOL_CALL_NAME,
+};
+use gents_store::config_client::{ConfigAccess, ConfigClientError, GraphqlSubscription};
+use gents_store::graphql::escape_graphql_string;
 use gents_store::identity::NodeIdentity;
+use gents_store::subscription_source::{subscribe_collections, ChangeSubscription};
 
 use crate::request::lifecycle::{
     build_signed_client_request, client_request_key, held_client_request, queue_user_message_input,
@@ -418,6 +423,141 @@ fn fresh_id() -> String {
     uuid::Uuid::new_v4().to_string()
 }
 
+const WAIT_LOCAL_SUBSCRIBED_FALLBACK: Duration = Duration::from_secs(30);
+const WAIT_REMOTE_SUBSCRIBED_FALLBACK: Duration = Duration::from_secs(5);
+
+#[derive(Clone, Copy)]
+enum WaitWakeMode {
+    Local,
+    Remote,
+    Polling,
+}
+
+enum WaitWakeStream {
+    Local(ChangeSubscription),
+    Remote(GraphqlSubscription),
+}
+
+impl WaitWakeStream {
+    fn mode(&self) -> WaitWakeMode {
+        match self {
+            Self::Local(_) => WaitWakeMode::Local,
+            Self::Remote(_) => WaitWakeMode::Remote,
+        }
+    }
+}
+
+fn wait_fallback_delay(
+    mode: WaitWakeMode,
+    fallback_poll: Duration,
+    terminal_loading: bool,
+) -> Duration {
+    match (mode, terminal_loading) {
+        (WaitWakeMode::Local, _) => WAIT_LOCAL_SUBSCRIBED_FALLBACK.max(fallback_poll),
+        (WaitWakeMode::Remote, true) | (WaitWakeMode::Polling, _) => fallback_poll,
+        (WaitWakeMode::Remote, false) => WAIT_REMOTE_SUBSCRIBED_FALLBACK.max(fallback_poll),
+    }
+}
+
+struct WaitWake<'a> {
+    access: &'a ConfigAccess,
+    node_did: &'a str,
+    stream: Option<WaitWakeStream>,
+    unsupported: bool,
+}
+
+impl<'a> WaitWake<'a> {
+    fn new(access: &'a ConfigAccess, node_did: &'a str) -> Self {
+        Self {
+            access,
+            node_did,
+            stream: None,
+            unsupported: false,
+        }
+    }
+
+    async fn ensure_armed(&mut self) {
+        if self.stream.is_some() || self.unsupported {
+            return;
+        }
+        if let Some(node) = self.access.local_node() {
+            match subscribe_collections(
+                node,
+                [
+                    AGENT_REQUEST_NAME,
+                    AGENT_MESSAGE_NAME,
+                    AGENT_OUTPUT_SEGMENT_NAME,
+                    AGENT_TOOL_CALL_NAME,
+                ],
+            ) {
+                Ok(sub) => self.stream = Some(WaitWakeStream::Local(sub)),
+                Err(error) => {
+                    tracing::warn!(%error, "request wait falling back to polling");
+                    self.unsupported = true;
+                }
+            }
+            return;
+        }
+        let escaped_node = escape_graphql_string(self.node_did);
+        let query = format!(
+            r#"subscription {{ AgentRequest(filter: {{ node_did: {{ _eq: "{escaped_node}" }} }}) {{ _docID }} }}"#
+        );
+        match self.access.subscribe(&query).await {
+            Ok(sub) => self.stream = Some(WaitWakeStream::Remote(sub)),
+            Err(
+                ConfigClientError::RemoteSubscriptionRequired | ConfigClientError::BearerRequired,
+            ) => {
+                self.unsupported = true;
+            }
+            Err(error) => {
+                tracing::warn!(%error, "request wait subscription unavailable; falling back to polling");
+            }
+        }
+    }
+
+    async fn wait_for_change(
+        &mut self,
+        remaining: Duration,
+        fallback_poll: Duration,
+        terminal_loading: bool,
+    ) {
+        let mode = self
+            .stream
+            .as_ref()
+            .map_or(WaitWakeMode::Polling, WaitWakeStream::mode);
+        let fallback = wait_fallback_delay(mode, fallback_poll, terminal_loading);
+        let delay = remaining.min(fallback);
+        match self.stream.as_mut() {
+            Some(WaitWakeStream::Local(sub)) => {
+                tokio::select! {
+                    _ = tokio::time::sleep(delay) => {}
+                    batch = sub.recv() => {
+                        if batch.is_none() {
+                            self.stream = None;
+                        }
+                    }
+                }
+            }
+            Some(WaitWakeStream::Remote(sub)) => {
+                tokio::select! {
+                    _ = tokio::time::sleep(delay) => {}
+                    event = sub.recv() => match event {
+                        Ok(Some(_)) => {}
+                        Ok(None) => {
+                            self.stream = None;
+                        }
+                        Err(error) => {
+                            tracing::warn!(%error, "request wait subscription stream ended; re-arming");
+                            self.stream = None;
+                        }
+                    }
+                }
+            }
+            None => tokio::time::sleep(delay).await,
+        }
+    }
+}
+
 pub async fn wait<F, Fut>(
     access: &ConfigAccess,
     input: RequestWaitInput,
@@ -435,9 +575,11 @@ where
     let idle_timeout = Duration::from_secs(timeout_secs);
     let poll = Duration::from_secs(poll_secs);
     let mut follower = follow::Follower::new(&request);
+    let mut wake = WaitWake::new(access, &request.node_did);
     let mut last_progress_at = tokio::time::Instant::now();
     let mut last_marker = None;
     loop {
+        wake.ensure_armed().await;
         if progress()
             .await
             .map_err(RequestOperationError::passthrough)?
@@ -484,10 +626,12 @@ where
             {
                 match output {
                     CanonicalRequestOutput::Loading => {
-                        if last_progress_at.elapsed() >= idle_timeout {
+                        let elapsed = last_progress_at.elapsed();
+                        if elapsed >= idle_timeout {
                             return Err(timed_out(Some(&row)));
                         }
-                        tokio::time::sleep(poll).await;
+                        let remaining = idle_timeout.saturating_sub(elapsed);
+                        wake.wait_for_change(remaining, poll, true).await;
                         continue;
                     }
                     CanonicalRequestOutput::TerminalNoMessage
@@ -500,13 +644,20 @@ where
                     }
                 }
             }
-            if last_progress_at.elapsed() >= idle_timeout {
+            let elapsed = last_progress_at.elapsed();
+            if elapsed >= idle_timeout {
                 return Err(timed_out(Some(&row)));
             }
-        } else if last_progress_at.elapsed() >= idle_timeout {
-            return Err(timed_out(None));
+            let remaining = idle_timeout.saturating_sub(elapsed);
+            wake.wait_for_change(remaining, poll, false).await;
+        } else {
+            let elapsed = last_progress_at.elapsed();
+            if elapsed >= idle_timeout {
+                return Err(timed_out(None));
+            }
+            let remaining = idle_timeout.saturating_sub(elapsed);
+            wake.wait_for_change(remaining, poll, false).await;
         }
-        tokio::time::sleep(poll).await;
     }
 }
 
@@ -561,5 +712,196 @@ pub async fn interrupt(
             })
         }
         Err(SessionInterruptError::Store(error)) => Err(RequestOperationError::passthrough(error)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wait_fallback_delay_respects_remote_loading_and_poll_interval() {
+        let poll = Duration::from_secs(1);
+        assert_eq!(
+            wait_fallback_delay(WaitWakeMode::Remote, poll, true),
+            Duration::from_secs(1)
+        );
+        assert_eq!(
+            wait_fallback_delay(WaitWakeMode::Remote, poll, false),
+            Duration::from_secs(5)
+        );
+        assert_eq!(
+            wait_fallback_delay(WaitWakeMode::Local, poll, true),
+            Duration::from_secs(30)
+        );
+        assert_eq!(
+            wait_fallback_delay(WaitWakeMode::Local, poll, false),
+            Duration::from_secs(30)
+        );
+        assert_eq!(
+            wait_fallback_delay(WaitWakeMode::Polling, poll, true),
+            Duration::from_secs(1)
+        );
+        assert_eq!(
+            wait_fallback_delay(WaitWakeMode::Remote, Duration::from_secs(10), false),
+            Duration::from_secs(10)
+        );
+    }
+
+    #[tokio::test]
+    async fn wait_over_remote_graphql_resolves_terminal_loading_at_poll_interval() {
+        use gents_protocol::output::TerminalOutput;
+        use gents_store::config_client::GraphqlEndpoint;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::Arc;
+
+        let signed_home = gents_documents::test_support::SignedHome::start(
+            "wait-remote-terminal-loading",
+            crate::test_support::no_lifecycle_plugins(),
+        )
+        .await;
+        let binding = gents_inference::test_support::default_agent(&signed_home).await;
+        let mut claimed =
+            crate::test_support::ClaimedRequest::client_signed(&signed_home, &binding)
+                .ids("req-wait-loading", "sess-wait-loading")
+                .drive(crate::test_support::Stage::Executing)
+                .await;
+        claimed
+            .writer()
+            .start_provider_attempt(
+                &claimed.lifecycle.request().doc_id,
+                0,
+                0,
+                "inference.1".parse().unwrap(),
+            )
+            .await;
+        let expected = gents_protocol::message::Message::assistant("resolved after link");
+        let published = claimed
+            .writer()
+            .publish_native_turn(&claimed.lifecycle, 0, 0, &expected)
+            .await
+            .unwrap();
+        assert_eq!(
+            claimed
+                .lifecycle
+                .terminalize_owned(
+                    crate::request::lifecycle::RequestTerminalOutcome::Completed,
+                    TerminalOutput::Message {
+                        message_doc_id: published.message_doc_id.clone(),
+                    },
+                    None,
+                )
+                .await
+                .unwrap(),
+            crate::request::lifecycle::TerminalizeResult::Won,
+        );
+        let session_query = format!(
+            r#"{{ AgentSession(filter: {{ session_id: {{ _eq: "{}" }} }}, limit: 1) {{ _docID }} }}"#,
+            escape_graphql_string(&claimed.lifecycle.request().session_id),
+        );
+        let session_row = claimed.agent_access.execute(&session_query).await.unwrap();
+        let session_doc_id = session_row["data"]["AgentSession"][0]["_docID"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        claimed
+            .agent_access
+            .delete_resource_relationship(
+                AGENT_MESSAGE_NAME,
+                &published.message_doc_id,
+                "parent",
+                "sessions",
+                &session_doc_id,
+            )
+            .await
+            .unwrap();
+
+        let remote_access = ConfigAccess::Graphql(
+            GraphqlEndpoint::as_principal(
+                signed_home.store.graphql_endpoint(),
+                signed_home.user.did(),
+            )
+            .with_client_signing_capability(signed_home.user.client_signing_capability().unwrap())
+            .unwrap()
+            .with_client_signed_agent_creates(),
+        );
+        let row = get(
+            &remote_access,
+            &RequestRef {
+                node_did: signed_home.node_did().to_owned(),
+                request_id: "req-wait-loading".to_owned(),
+                requester_did: Some(signed_home.user.did().to_owned()),
+            },
+        )
+        .await
+        .unwrap();
+        assert!(matches!(
+            crate::session::observe_request_output(&remote_access, &row)
+                .await
+                .unwrap(),
+            CanonicalRequestOutput::Loading
+        ));
+
+        let escaped_node = escape_graphql_string(signed_home.node_did());
+        let probe_sub = remote_access
+            .subscribe(&format!(
+                r#"subscription {{ AgentRequest(filter: {{ node_did: {{ _eq: "{escaped_node}" }} }}) {{ _docID }} }}"#
+            ))
+            .await
+            .unwrap();
+        drop(probe_sub);
+
+        let polls = Arc::new(AtomicUsize::new(0));
+        let polls_in_cb = Arc::clone(&polls);
+        let agent_access = claimed.agent_access.clone();
+        let message_doc_id = published.message_doc_id.clone();
+        let started = std::time::Instant::now();
+        let (_row, output) = wait(
+            &remote_access,
+            RequestWaitInput {
+                request: RequestRef {
+                    node_did: signed_home.node_did().to_owned(),
+                    request_id: "req-wait-loading".to_owned(),
+                    requester_did: Some(signed_home.user.did().to_owned()),
+                },
+                timeout_secs: 15,
+                poll_secs: 1,
+            },
+            move || {
+                let polls = Arc::clone(&polls_in_cb);
+                let agent_access = agent_access.clone();
+                let message_doc_id = message_doc_id.clone();
+                let session_doc_id = session_doc_id.clone();
+                async move {
+                    if polls.fetch_add(1, Ordering::SeqCst) == 1 {
+                        agent_access
+                            .add_resource_relationship(
+                                AGENT_MESSAGE_NAME,
+                                &message_doc_id,
+                                "parent",
+                                "sessions",
+                                &session_doc_id,
+                            )
+                            .await?;
+                    }
+                    Ok(false)
+                }
+            },
+        )
+        .await
+        .unwrap();
+        assert!(
+            started.elapsed() < WAIT_REMOTE_SUBSCRIBED_FALLBACK,
+            "remote wait stalled for {:?} while terminal_loading=true",
+            started.elapsed()
+        );
+        assert_eq!(polls.load(Ordering::SeqCst), 2);
+        match output {
+            CanonicalRequestOutput::TerminalMessage { message, .. } => {
+                assert_eq!(message, expected);
+            }
+            other => panic!("expected TerminalMessage, got {other:?}"),
+        }
+        signed_home.store.node.shutdown().await.unwrap();
     }
 }

@@ -207,6 +207,128 @@
   },
   {
     "read": {
+      "path": "crates/gents-session/src/request/lifecycle/claim.rs",
+      "collection": "AgentMessage",
+      "arguments": "filter: { $GENTS_scope$, request_doc_id: { _ne: null }, message_key: { _ge: \"background-completion-notification:\", _lt: \"background-completion-notification;\" }$GENTS_seek$ }, order: [{ _docID: ASC }], limit: $GENTS_limit$"
+    },
+    "bindings": [
+      {
+        "scope": "@session",
+        "seek": "",
+        "limit": "65"
+      },
+      {
+        "scope": "@session",
+        "seek": ", _docID: { _nin: [\"probe\"] }",
+        "limit": "65"
+      },
+      {
+        "scope": "@session-absent",
+        "seek": "",
+        "limit": "65"
+      },
+      {
+        "scope": "@session-absent",
+        "seek": ", _docID: { _nin: [\"probe\"] }",
+        "limit": "65"
+      }
+    ]
+  },
+  {
+    "read": {
+      "path": "crates/gents-session/src/request/lifecycle/query.rs",
+      "collection": "AgentRequest",
+      "arguments": "filter: { node_did: { _eq: \"$GENTS_owner$\" }, purpose: { _eq: \"normal\" }, lifecycle_state: { _in: $GENTS_nonterminal$ }, $GENTS_session_filter$$GENTS_seek$ }, order: [{ _docID: ASC }], limit: $GENTS_limit$"
+    },
+    "bindings": [
+      {
+        "owner": "probe",
+        "nonterminal": "[\"pending\", \"claimed\", \"processing\", \"waiting_for_backend\", \"resuming_backend\"]",
+        "session_filter": "session_id: { _eq: \"probe\" }",
+        "seek": "",
+        "limit": "65"
+      },
+      {
+        "owner": "probe",
+        "nonterminal": "[\"pending\", \"claimed\", \"processing\", \"waiting_for_backend\", \"resuming_backend\"]",
+        "session_filter": "session_id: { _eq: \"probe\" }",
+        "seek": ", _docID: { _nin: [\"probe\"] }",
+        "limit": "65"
+      },
+      {
+        "owner": "probe",
+        "nonterminal": "[\"pending\", \"claimed\", \"processing\", \"waiting_for_backend\", \"resuming_backend\"]",
+        "session_filter": "_or: [{ session_id: { _eq: null } }, { session_id: { _eq: \"\" } }]",
+        "seek": "",
+        "limit": "65"
+      }
+    ]
+  },
+  {
+    "read": {
+      "path": "crates/gents-session/src/request/lifecycle/query.rs",
+      "collection": "AgentRequest",
+      "arguments": "filter: { node_did: { _eq: \"$GENTS_owner$\" }, caused_by_trigger_id: { _eq: \"$GENTS_trigger$\" }, purpose: { _eq: \"normal\" }, lifecycle_state: { _in: $GENTS_nonterminal$ }$GENTS_seek$ }, order: [{ _docID: ASC }], limit: $GENTS_limit$"
+    },
+    "bindings": [
+      {
+        "owner": "probe",
+        "trigger": "probe",
+        "nonterminal": "[\"pending\", \"claimed\", \"processing\", \"waiting_for_backend\", \"resuming_backend\"]",
+        "seek": "",
+        "limit": "65"
+      },
+      {
+        "owner": "probe",
+        "trigger": "probe",
+        "nonterminal": "[\"pending\", \"claimed\", \"processing\", \"waiting_for_backend\", \"resuming_backend\"]",
+        "seek": ", _docID: { _nin: [\"probe\"] }",
+        "limit": "65"
+      }
+    ]
+  },
+  {
+    "read": {
+      "path": "crates/gents-session/src/request/lifecycle/query.rs",
+      "collection": "TriggerFire",
+      "arguments": "filter: { owner_did: { _eq: \"$GENTS_owner$\" }, request_id: { _in: $GENTS_ids$ }$GENTS_seek$ }, order: [{ _docID: ASC }], limit: $GENTS_limit$"
+    },
+    "bindings": [
+      {
+        "owner": "probe",
+        "ids": "[\"probe\"]",
+        "seek": "",
+        "limit": "65"
+      },
+      {
+        "owner": "probe",
+        "ids": "[\"probe\"]",
+        "seek": ", _docID: { _nin: [\"probe\"] }",
+        "limit": "65"
+      }
+    ]
+  },
+  {
+    "read": {
+      "path": "crates/gents-session/src/request/lifecycle/client.rs",
+      "collection": "AgentRequest",
+      "arguments": "filter: { $GENTS_filter$$GENTS_seek$ }, order: [{ _docID: ASC }], limit: $GENTS_limit$"
+    },
+    "bindings": [
+      {
+        "filter": "node_did: { _eq: \"probe\" }, requester_did: { _eq: \"probe\" }, admission_signer_did: { _eq: \"probe\" }, admission_kind: { _eq: \"client\" }, relationships_pending: { _eq: true }, caused_by_parent_tool_call_doc_id: { _ne: null }",
+        "seek": "",
+        "limit": "65"
+      },
+      {
+        "filter": "node_did: { _eq: \"probe\" }, requester_did: { _eq: \"probe\" }, admission_signer_did: { _eq: \"probe\" }, admission_kind: { _eq: \"client\" }, relationships_pending: { _eq: true }, caused_by_parent_tool_call_doc_id: { _ne: null }",
+        "seek": ", _docID: { _nin: [\"probe\"] }",
+        "limit": "65"
+      }
+    ]
+  },
+  {
+    "read": {
       "path": "crates/gents-session/src/request/lifecycle/queue/atomic_inputs.rs",
       "collection": "AgentMessage",
       "arguments": "filter: { session_id: { _eq: \"$GENTS_escaped_session_id$\" }, node_did: { _eq: \"$GENTS_escaped_node_did$\" } }, order: [{ node_did: DESC }, { session_id: DESC }, { sequence: DESC }], limit: 1"
@@ -215,6 +337,34 @@
       {
         "escaped_session_id": "probe",
         "escaped_node_did": "probe"
+      }
+    ]
+  },
+  {
+    "read": {
+      "path": "crates/gents-session/src/request/lifecycle/queue/atomic_inputs.rs",
+      "collection": "AgentRequest",
+      "arguments": "filter: { session_id: { _eq: \"$GENTS_escaped_session_id$\" }, node_did: { _eq: \"$GENTS_escaped_node_did$\" }, retry_key: { _ge: \"$GENTS_escaped_retry_key_min$\", _lt: \"$GENTS_escaped_retry_key_max$\" } }, order: { retry_key: DESC }, limit: 1"
+    },
+    "bindings": [
+      {
+        "escaped_session_id": "probe",
+        "escaped_node_did": "probe",
+        "escaped_retry_key_min": "background-completion:0:",
+        "escaped_retry_key_max": "background-completion:0;"
+      }
+    ]
+  },
+  {
+    "read": {
+      "path": "crates/gents-session/src/session/observations.rs",
+      "collection": "AgentSession",
+      "arguments": "filter: { node_did: { _eq: \"$GENTS_escaped_node_did$\" }, created_at: { _ne: null } }, order: [{ created_at: DESC }, { session_id: DESC }], limit: $GENTS_fetch_limit$"
+    },
+    "bindings": [
+      {
+        "escaped_node_did": "probe",
+        "fetch_limit": "20"
       }
     ]
   },

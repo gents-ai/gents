@@ -1528,6 +1528,54 @@ async fn recover_delegated_client_request_relationships(
     .await
 }
 
+async fn pending_delegated_client_requests_in_txn(
+    txn: &gents_store::config_client::ConfigApplyTxn<'_>,
+    filter: &str,
+) -> anyhow::Result<Vec<serde_json::Value>> {
+    const PAGE: usize = 64;
+    let mut rows = Vec::new();
+    let mut seen_ids: Vec<String> = Vec::new();
+    loop {
+        let seek = if seen_ids.is_empty() {
+            String::new()
+        } else {
+            let excluded = seen_ids
+                .iter()
+                .map(|id| format!(r#""{}""#, gents_store::graphql::escape_graphql_string(id)))
+                .collect::<Vec<_>>()
+                .join(", ");
+            format!(r#", _docID: {{ _nin: [{excluded}] }}"#)
+        };
+        let response = txn
+            .execute(&format!(
+                r#"{{ AgentRequest(filter: {{ {filter}{seek} }}, order: [{{ _docID: ASC }}], limit: {limit}) {{ {fields} }} }}"#,
+                limit = PAGE + 1,
+                fields = gents_protocol::request_admission::SIGNED_REQUEST_FIELDS,
+            ))
+            .await?;
+        let mut page = response
+            .pointer("/data/AgentRequest")
+            .and_then(serde_json::Value::as_array)
+            .cloned()
+            .context("delegated request recovery page omitted rows")?;
+        let more = page.len() > PAGE;
+        page.truncate(PAGE);
+        let mut advanced = false;
+        for row in page {
+            let doc_id = row["_docID"]
+                .as_str()
+                .context("delegated request recovery row lacks document ID")?
+                .to_owned();
+            seen_ids.push(doc_id);
+            rows.push(row);
+            advanced = true;
+        }
+        if !more || !advanced {
+            return Ok(rows);
+        }
+    }
+}
+
 pub(crate) async fn recover_delegated_client_request_relationships_with_access(
     access: &ConfigAccess,
     node_did: &str,
@@ -1547,14 +1595,7 @@ pub(crate) async fn recover_delegated_client_request_relationships_with_access(
     let pending = access
         .transact_readonly("request.client.recover_delegated_publications", |txn| {
             let filter = &filter;
-            Box::pin(async move {
-                txn.cursor_rows(
-                    "AgentRequest",
-                    gents_protocol::request_admission::SIGNED_REQUEST_FIELDS,
-                    filter,
-                )
-                .await
-            })
+            Box::pin(async move { pending_delegated_client_requests_in_txn(txn, filter).await })
         })
         .await?;
     let mut recovered = 0;
@@ -2753,5 +2794,75 @@ mod tests {
             );
             node.shutdown().await.unwrap();
         }
+    }
+
+    #[tokio::test]
+    async fn pending_delegated_client_requests_paginates_across_pages() {
+        let home = gents_documents::test_support::SignedHome::start(
+            "delegated-pages",
+            gents_store::node_extension::Extensions::none(),
+        )
+        .await;
+        let node_did = home.node_did();
+        let owner = gents_store::graphql::escape_graphql_string(node_did);
+        let requester = gents_store::graphql::escape_graphql_string(home.user.did());
+        let batch = (0..70)
+            .map(|i| {
+                serde_json::json!({
+                    "request_id": format!("req-delegated-{i:03}"),
+                    "node_did": node_did,
+                    "requester_did": home.user.did(),
+                    "admission_signer_did": home.user.did(),
+                    "admission_kind": "client",
+                    "relationships_pending": true,
+                    "caused_by_parent_tool_call_doc_id": format!("tc-{i:03}"),
+                    "session_id": format!("sess-{i:03}"),
+                    "lifecycle_state": "pending",
+                    "content": "work",
+                })
+            })
+            .collect::<Vec<_>>();
+        let expected_ids = home
+            .user_access
+            .transact_write("test.delegated.seed_pages", |txn| {
+                let batch = &batch;
+                Box::pin(async move {
+                    let mut ids = rapidhash::RapidHashSet::default();
+                    for item in batch {
+                        let created = txn
+                            .execute_client_signed_create(
+                                "mutation($input: AgentRequestMutationInputArg!) { create_AgentRequest(input: $input) { _docID } }",
+                                &serde_json::json!({"input": item}),
+                                gents_protocol::schemas::AGENT_REQUEST,
+                            )
+                            .await?;
+                        ids.insert(gents_store::graphql::created_doc_id(&created, "AgentRequest")?);
+                    }
+                    Ok::<_, anyhow::Error>(ids)
+                })
+            })
+            .await
+            .unwrap();
+        assert_eq!(expected_ids.len(), 70);
+
+        let filter = format!(
+            r#"node_did: {{ _eq: "{owner}" }}, requester_did: {{ _eq: "{requester}" }}, admission_signer_did: {{ _eq: "{requester}" }}, admission_kind: {{ _eq: "client" }}, relationships_pending: {{ _eq: true }}, caused_by_parent_tool_call_doc_id: {{ _ne: null }}"#
+        );
+        let rows = home
+            .user_access
+            .transact_readonly("test.delegated.read_pages", |txn| {
+                let filter = &filter;
+                Box::pin(async move {
+                    super::pending_delegated_client_requests_in_txn(txn, filter).await
+                })
+            })
+            .await
+            .unwrap();
+        let observed_ids = rows
+            .iter()
+            .map(|row| row["_docID"].as_str().unwrap().to_owned())
+            .collect::<rapidhash::RapidHashSet<_>>();
+        assert_eq!(observed_ids, expected_ids);
+        home.store.node.shutdown().await.unwrap();
     }
 }

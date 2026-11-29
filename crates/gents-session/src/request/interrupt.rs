@@ -644,6 +644,7 @@ pub struct InterruptIntent {
 }
 
 const OBSERVER_POLL_INTERVAL: Duration = Duration::from_secs(2);
+const OBSERVER_SUBSCRIBED_FALLBACK_INTERVAL: Duration = Duration::from_secs(30);
 
 /// Spawn an observer task that signals the channel once the session's
 /// interrupt marker passes the generation `request`'s claim recorded. The
@@ -766,7 +767,11 @@ async fn observe_request_interrupt<F, R, Fut>(
     R: FnMut() -> Fut,
     Fut: std::future::Future<Output = Option<String>>,
 {
-    let mut ticker = tokio::time::interval(OBSERVER_POLL_INTERVAL);
+    let mut ticker = tokio::time::interval(if changes.is_some() {
+        OBSERVER_SUBSCRIBED_FALLBACK_INTERVAL
+    } else {
+        OBSERVER_POLL_INTERVAL
+    });
     ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
         tokio::select! {
@@ -792,6 +797,11 @@ async fn observe_request_interrupt<F, R, Fut>(
                         "interrupt observer change subscription closed; polling only"
                     );
                     changes = None;
+                    ticker = tokio::time::interval_at(
+                        tokio::time::Instant::now() + OBSERVER_POLL_INTERVAL,
+                        OBSERVER_POLL_INTERVAL,
+                    );
+                    ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
                     continue;
                 }
             },

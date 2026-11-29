@@ -384,7 +384,9 @@ pub async fn queue_scope(
     session_id: &str,
     asked: Vec<String>,
 ) -> anyhow::Result<QueueScopes> {
-    let requests = std::sync::Arc::new(SessionRequests::load(txn, node_did, session_id).await?);
+    let requests = std::sync::Arc::new(
+        SessionRequests::load_for_asked(txn, node_did, session_id, &asked).await?,
+    );
     let event = QueueScopeAsk {
         node_did: node_did.to_owned(),
         session_id: session_id.to_owned(),
