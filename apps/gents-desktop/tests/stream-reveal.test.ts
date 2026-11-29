@@ -634,6 +634,15 @@ describe("holding back messages still loading", () => {
       content: "The ferry left at dawn.",
       reconstruction: { state: "ready" },
     });
+    /* the kept text may lack the reply's end: it is a stand-in, not the message */
+    const standIns = new Set<string>();
+    keepLiveReplies(
+      [saved("loading", "m-1"), saved("loading")],
+      live,
+      undefined,
+      standIns,
+    );
+    expect([...standIns]).toEqual(["m-2"]);
     /* once the saved reply is ready it is drawn as saved, and forgotten */
     keepLiveReplies([saved("ready")], live);
     expect(live.has("req-9")).toBe(false);
@@ -687,6 +696,53 @@ describe("which saved replies arrived while the transcript was drawn", () => {
       "s",
     );
     expect(loading.arrived).toEqual([]);
+  });
+
+  it("is none of the rows a jump to an older page draws", () => {
+    const opened = arrivedReplies(
+      [input("u-9"), reply("a-9")],
+      noSeenReplies("s"),
+      "s",
+    );
+    const jumped = arrivedReplies(
+      [input("u-1"), reply("a-1"), input("u-2"), reply("a-2")],
+      opened.seen,
+      "s",
+      false,
+    );
+    expect(jumped.arrived).toEqual([]);
+    /* nor any row of the pages read from there towards the newest page */
+    const reached = arrivedReplies(
+      [
+        input("u-1"),
+        reply("a-1"),
+        input("u-2"),
+        reply("a-2"),
+        input("u-9"),
+        reply("a-9"),
+      ],
+      jumped.seen,
+      "s",
+      true,
+    );
+    expect(reached.arrived).toEqual([]);
+    /* once the newest page is drawn again, a reply that lands after it is new */
+    const landed = arrivedReplies(
+      [
+        input("u-1"),
+        reply("a-1"),
+        input("u-2"),
+        reply("a-2"),
+        input("u-9"),
+        reply("a-9"),
+        input("u-10"),
+        reply("a-10"),
+      ],
+      reached.seen,
+      "s",
+      true,
+    );
+    expect(landed.arrived).toEqual(["a-10"]);
   });
 
   it("starts over for another session", () => {

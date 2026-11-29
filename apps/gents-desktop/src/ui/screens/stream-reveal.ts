@@ -347,6 +347,9 @@ export function keepLiveReplies(
   items: RenderedTimelineItem[],
   live: Map<string, string>,
   kept = 32,
+  /** filled with the saved replies drawn with their live text: that text
+      may lack the reply's end, so they are not yet the saved message */
+  standIns?: Set<string>,
 ): RenderedTimelineItem[] {
   for (const item of items) {
     if (item.kind !== "liveAssistant" || !item.itemKey.startsWith(LIVE_PREFIX))
@@ -373,6 +376,7 @@ export function keepLiveReplies(
     }
     if (newest.get(item.requestId) !== index) return item;
     changed = true;
+    standIns?.add(item.itemKey);
     return { ...item, content: text, reconstruction: { state: "ready" as const } };
   });
   return changed ? out : items;
@@ -382,12 +386,15 @@ export type SeenReplies = {
   sessionId: string | null;
   keys: Set<string>;
   primed: boolean;
+  /** the last draw reached the session's newest page */
+  joined: boolean;
 };
 
 export const noSeenReplies = (sessionId: string | null): SeenReplies => ({
   sessionId,
   keys: new Set(),
   primed: false,
+  joined: false,
 });
 
 /** The saved replies that arrived while this session's transcript was drawn:
@@ -399,12 +406,22 @@ export function arrivedReplies(
   items: RenderedTimelineItem[],
   seen: SeenReplies,
   sessionId: string | null,
+  /** these rows reach the session's newest page */
+  joined = true,
 ): { seen: SeenReplies; arrived: string[] } {
   if (seen.sessionId !== sessionId) seen = noSeenReplies(sessionId);
-  if (!seen.primed) {
+  /* a draw that is not, or was not, of the newest page (a jump to a place in
+     history, a page read towards the newest) brings rows that are old, not
+     new: they are seen, and none of them arrived */
+  if (!seen.primed || !joined || !seen.joined) {
     if (items.length === 0) return { seen, arrived: [] };
     return {
-      seen: { sessionId, keys: new Set(items.map((i) => i.itemKey)), primed: true },
+      seen: {
+        sessionId,
+        keys: new Set([...seen.keys, ...items.map((i) => i.itemKey)]),
+        primed: true,
+        joined,
+      },
       arrived: [],
     };
   }

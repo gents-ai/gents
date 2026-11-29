@@ -226,8 +226,6 @@ function placeWorkers(members: GroupMember[]): PlacedMember[] {
 
 const SHOWN_MS = 1600;
 
-const POC_LIVE_FAILURES_STAY_FOLDED = true;
-
 export function ActivityGroup({
   entry,
   workers,
@@ -247,20 +245,12 @@ export function ActivityGroup({
     (member) => member.kind === "tool" && stepStatus(member.tool) === "failed",
   );
   const chosenStep = state.openStep[entry.key];
-  /* POC: a group first seen while it still works stays as the reader saw
-     it, folded: opened as each failure happened, it pushed the turn below
-     down. One first seen settled opens its first failure, as before. */
-  const seenLive = POC_LIVE_FAILURES_STAY_FOLDED && state.seenLive[entry.key] === true;
+  const seenLive = state.seenLive[entry.key] === true;
   useEffect(() => {
-    if (
-      POC_LIVE_FAILURES_STAY_FOLDED &&
-      running &&
-      !entry.settled &&
-      state.seenLive[entry.key] === undefined
-    )
+    if (running && !entry.settled && state.seenLive[entry.key] === undefined)
       state.markSeenLive(entry.key);
   }, [running, entry.settled, entry.key, state]);
-  const liveNow = POC_LIVE_FAILURES_STAY_FOLDED && running && !entry.settled;
+  const liveNow = running && !entry.settled;
   const openStep =
     chosenStep === undefined
       ? seenLive || liveNow
