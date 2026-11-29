@@ -104,6 +104,8 @@ struct RunningToolCallRow {
     /// Immutable owner scope; request IDs can overlap across agents.
     #[serde(default)]
     node_did: Option<String>,
+    #[serde(default)]
+    agent_did: Option<String>,
     session_id: String,
     tool_call_id: String,
     #[serde(default)]
@@ -143,6 +145,8 @@ struct TerminalBackgroundToolRow {
     request_doc_id: Option<String>,
     #[serde(default)]
     node_did: Option<String>,
+    #[serde(default)]
+    agent_did: Option<String>,
     #[serde(default)]
     requester_did: Option<String>,
     #[serde(default)]
@@ -703,9 +707,15 @@ impl super::ToolCallLifecycle {
                 session_id,
                 row.requester_did.as_deref(),
             );
-            let Some((access, _parent)) =
-                selected_parent_request(&accesses, node_did, request_id, request_doc_id, &scope)
-                    .await?
+            let Some((access, _parent)) = selected_parent_request(
+                &accesses,
+                node_did,
+                request_id,
+                request_doc_id,
+                &scope,
+                row.agent_did.as_deref(),
+            )
+            .await?
             else {
                 continue;
             };
@@ -927,6 +937,7 @@ mod tests {
             request_id: None,
             request_doc_id: None,
             node_did: None,
+            agent_did: None,
             requester_did: None,
             session_id: None,
             tool_call_id: None,
@@ -1099,6 +1110,7 @@ async fn load_running_tool_call_rows_with_filter(
             request_doc_id
             requester_did
             node_did
+            agent_did
             session_id
             tool_call_id
             tool_name
@@ -1148,6 +1160,7 @@ async fn load_pending_background_completion_rows(
                 .field(fields::REQUEST_ID)
                 .field(fields::REQUEST_DOC_ID)
                 .field(fields::NODE_DID)
+                .field(fields::AGENT_DID)
                 .field(fields::REQUESTER_DID)
                 .field(fields::SESSION_ID)
                 .field(fields::TOOL_CALL_ID)
@@ -1287,7 +1300,15 @@ async fn selected_running_parent<'a>(
         &row.session_id,
         row.requester_did.as_deref(),
     );
-    selected_parent_request(accesses, node_did, request_id, request_doc_id, &scope).await
+    selected_parent_request(
+        accesses,
+        node_did,
+        request_id,
+        request_doc_id,
+        &scope,
+        row.agent_did.as_deref(),
+    )
+    .await
 }
 
 async fn selected_parent_request<'a>(
@@ -1296,12 +1317,28 @@ async fn selected_parent_request<'a>(
     request_id: &str,
     request_doc_id: &str,
     scope: &str,
+    agent_did: Option<&str>,
 ) -> Result<
     Option<(
         &'a gents_store::config_client::ConfigAccess,
         AgentRequestRow,
     )>,
 > {
+    if let Some(did) = non_empty(agent_did) {
+        let Some(access) = accesses.get(did) else {
+            return Ok(None);
+        };
+        let Some(parent) =
+            lookup_parent_request(access, node_did, request_id, Some((request_doc_id, scope)))
+                .await?
+        else {
+            return Ok(None);
+        };
+        if parent.agent_did.as_deref() == Some(did) {
+            return Ok(Some((access, parent)));
+        }
+        return Ok(None);
+    }
     for (agent_did, access) in accesses {
         let Some(parent) =
             lookup_parent_request(access, node_did, request_id, Some((request_doc_id, scope)))
@@ -1338,6 +1375,7 @@ async fn selected_agent_observes_terminal_tool(
                 .field(fields::REQUEST_DOC_ID)
                 .field(fields::REQUESTER_DID)
                 .field(fields::NODE_DID)
+                .field(fields::AGENT_DID)
                 .field(fields::SESSION_ID)
                 .field(fields::TOOL_CALL_ID)
                 .field(fields::TOOL_NAME)
@@ -1741,6 +1779,10 @@ mod actor_read_tests {
             .await
             .unwrap();
         let row = rows.iter().find(|row| row.doc_id == doc_id).unwrap();
+        assert_eq!(
+            row.agent_did.as_deref(),
+            Some(admission.tool.actor().as_str())
+        );
         let (access, selected) = selected_running_parent(&admission.node_did, row, &accesses)
             .await
             .unwrap()
@@ -1750,6 +1792,33 @@ mod actor_read_tests {
             Some(parent.request().doc_id.as_str())
         );
         assert_eq!(access.actor_did().as_deref(), selected.agent_did.as_deref());
+        let scope = gents_protocol::session::session_scope_filter(
+            &admission.node_did,
+            &row.session_id,
+            row.requester_did.as_deref(),
+        );
+        assert!(selected_parent_request(
+            &accesses,
+            &admission.node_did,
+            row.request_id.as_deref().unwrap(),
+            row.request_doc_id.as_deref().unwrap(),
+            &scope,
+            Some("did:key:unmatched"),
+        )
+        .await
+        .unwrap()
+        .is_none());
+        assert!(selected_parent_request(
+            &accesses,
+            &admission.node_did,
+            row.request_id.as_deref().unwrap(),
+            row.request_doc_id.as_deref().unwrap(),
+            &scope,
+            None,
+        )
+        .await
+        .unwrap()
+        .is_some());
         let tool_call_id = admission.tool.tool_call_id().to_owned();
         assert!(!selected_agent_observes_terminal_tool(
             &accesses,

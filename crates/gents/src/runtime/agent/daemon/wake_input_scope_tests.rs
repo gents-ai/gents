@@ -351,7 +351,7 @@ async fn append_through(
             }),
             created_at: now.clone(),
         };
-        fixture
+        let (close_doc_id, message_doc_id) = fixture
             .access
             .transact_write("test.wake_scope_history", |txn| {
                 let segment = &segment;
@@ -381,7 +381,7 @@ async fn append_through(
                         blocks: vec![MessageBlock::Text {
                             text: PresentedPayload {
                                 output: PayloadRef {
-                                    close_doc_id,
+                                    close_doc_id: close_doc_id.clone(),
                                     stream: 0,
                                 },
                                 presentation: PayloadPresentation::Full,
@@ -390,18 +390,29 @@ async fn append_through(
                         created_at: now.clone(),
                     };
                     let vars = transcript_message_bound_variables(txn, &header).await?;
-                    txn.execute_with_variables(CREATE_AGENT_MESSAGE_MUTATION, &vars)
+                    let created = txn
+                        .execute_with_variables(CREATE_AGENT_MESSAGE_MUTATION, &vars)
                         .await?;
-                    Ok::<_, anyhow::Error>(())
+                    let message_doc_id =
+                        gents_store::graphql::created_doc_id(&created, "AgentMessage")?;
+                    Ok::<_, anyhow::Error>((close_doc_id, message_doc_id))
                 })
             })
             .await
             .unwrap();
-        gents_store::config_client::session_children::publish_agent_session_child_relationships_with_access(
+        gents_store::config_client::session_children::publish_session_children_with_access(
             &fixture.access,
             fixture.db.node_identity.did(),
             &identity::Did::new(fixture.agent.did()).unwrap(),
             session,
+            &[
+                gents_store::config_client::session_children::SessionChildTarget::output_segment(
+                    close_doc_id,
+                ),
+                gents_store::config_client::session_children::SessionChildTarget::message(
+                    message_doc_id,
+                ),
+            ],
         )
         .await
         .unwrap();
@@ -549,7 +560,7 @@ async fn generated_goal_wake_receipts_scope_claims_and_exact_acknowledgement() {
                         .all(|notice| notice.scope.kind == "referenced")
                 {
                     let opening = roots.values().next().unwrap().doc_id.as_deref().unwrap();
-                    access.transact_write("test.unrelated_goal_opening", |txn| {
+                    let goal_created = access.transact_write("test.unrelated_goal_opening", |txn| {
                         let input = serde_json::json!({
                             "goal_id": "unrelated-goal", "node_did": fixture.db.node_identity.did(), "session_id": session,
                             "session_doc_id": parent.session_doc_id.as_deref(), "requester_did": fixture.user.did(),
@@ -565,11 +576,18 @@ async fn generated_goal_wake_receipts_scope_claims_and_exact_acknowledgement() {
                             ).await
                         })
                     }).await.unwrap();
-                    gents_store::config_client::session_children::publish_agent_session_child_relationships_with_access(
+                    let goal_doc_id =
+                        gents_store::graphql::created_doc_id(&goal_created, "Goal").unwrap();
+                    gents_store::config_client::session_children::publish_session_children_with_access(
                         access,
                         fixture.db.node_identity.did(),
                         &identity::Did::new(fixture.agent.did()).unwrap(),
                         &session,
+                        std::slice::from_ref(
+                            &gents_store::config_client::session_children::SessionChildTarget::goal(
+                                goal_doc_id,
+                            ),
+                        ),
                     )
                     .await
                     .unwrap();

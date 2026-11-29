@@ -1,6 +1,7 @@
 use gents_protocol::job::{
-    JobChildRow, JobChildState, JobControlKind, JobFailure, JobOutcome, JobPin, JobPinSummary,
-    JobPolicy, JobReadError, JobScope, JobState, JobSuspend, JobSuspendKind, JobUsage, JobView,
+    JobBudget, JobChildRow, JobChildState, JobControlKind, JobFailure, JobOutcome, JobPin,
+    JobPinSummary, JobPolicy, JobProgress, JobReadError, JobScope, JobState, JobSuspend,
+    JobSuspendKind, JobUsage, JobView,
 };
 use serde_json::{json, Value};
 
@@ -75,7 +76,7 @@ async fn child(job: &Job, row: &str, request_id: &str, slot: &str, attempt: u32,
 
 async fn write_job_pin_json(job: &Job, row: &str, value: Value) {
     let mutation = format!(
-        r#"mutation($job_pin: JSON) {{ update_AgentToolCall(filter: {{ _docID: {{ _eq: "{}" }} }}, input: {{ job_pin: $job_pin }}) {{ _docID }} }}"#,
+        r#"mutation($job_pin: JSON) {{ update_AgentToolCall(filter: {{ _docID: {{ _eq: "{}" }} }}, input: {{ job_pin: $job_pin, has_job_pin: true }}) {{ _docID }} }}"#,
         gents_store::graphql::escape_graphql_string(row),
     );
     let variables = json!({ "job_pin": value });
@@ -685,4 +686,301 @@ async fn job_view_reads_over_a_served_graphql_endpoint() {
     assert_eq!(over_http, over_local);
     node.shutdown().await.expect("shut down test node");
     tokio::fs::remove_dir_all(fixture.path).await.unwrap();
+}
+
+struct BulkSeedRow {
+    call_id: String,
+    lifecycle_state: &'static str,
+    started_at: String,
+    adopted_at: u64,
+    plugin_ref: &'static str,
+    progress_state: Option<JobState>,
+}
+
+async fn seed_bulk_pinned_jobs(job: &Job, rows: Vec<BulkSeedRow>) -> Vec<String> {
+    let mut created_doc_ids = Vec::with_capacity(rows.len());
+    for chunk in rows.chunks(64) {
+        let input_rows = chunk
+            .iter()
+            .map(|row| {
+                let pin = JobPin {
+                    plugin_ref: row.plugin_ref.to_owned(),
+                    adopted_at: row.adopted_at,
+                    handle: format!("handle-{}", row.call_id),
+                    ..job.pin(&format!("chain-{}", row.call_id), None)
+                };
+                let mut value = json!({
+                    "tool_call_key": format!("session-1:{}", row.call_id),
+                    "request_id": "request-1",
+                    "request_doc_id": "request-doc-1",
+                    "session_id": "session-1",
+                    "session_doc_id": "session-doc-1",
+                    "agent_did": agent_did(),
+                    "creator_did": agent_did(),
+                    "node_did": node_did(),
+                    "requester_did": agent_did(),
+                    "tool_name": "workflow",
+                    "tool_call_id": row.call_id,
+                    "lifecycle_state": row.lifecycle_state,
+                    "started_at": row.started_at,
+                    "has_job_pin": true,
+                    "job_pin": pin,
+                });
+                if row.lifecycle_state == "completed" {
+                    value["completed_at"] = json!("2026-10-01T00:10:00Z");
+                }
+                value
+            })
+            .collect::<Vec<_>>();
+        let input =
+            gents_protocol::graphql::graphql_input_literal(&Value::Array(input_rows)).unwrap();
+        let mutation = format!("mutation {{ create_AgentToolCall(input: {input}) {{ _docID }} }}");
+        let response = job
+            .access
+            .transact_write("test.view.seed_bulk_pinned_jobs", |txn| {
+                let mutation = &mutation;
+                Box::pin(async move { txn.execute(mutation).await })
+            })
+            .await
+            .unwrap();
+        let inserted = response["data"]["add_AgentToolCall"]
+            .as_array()
+            .or_else(|| response["data"]["create_AgentToolCall"].as_array())
+            .unwrap_or_else(|| panic!("create_AgentToolCall failed: {response}"));
+        for (item, row) in inserted.iter().zip(chunk.iter()) {
+            let doc_id = item["_docID"].as_str().unwrap().to_owned();
+            if let Some(state) = row.progress_state {
+                let progress = JobProgress {
+                    title: "bulk".into(),
+                    state,
+                    pause_reason: None,
+                    phases: Vec::new(),
+                    active: Vec::new(),
+                    spawned: 0,
+                    budget: JobBudget {
+                        total: 0,
+                        spent: 0,
+                        remaining: 0,
+                    },
+                    last_event: String::new(),
+                    last_event_at: None,
+                    question: None,
+                    observed_terminal_children: 0,
+                    revision: 0,
+                };
+                let mutation = format!(
+                    r#"mutation($job_progress: JSON) {{ update_AgentToolCall(filter: {{ _docID: {{ _eq: "{}" }} }}, input: {{ job_progress: $job_progress }}) {{ _docID }} }}"#,
+                    escape_graphql_string(&doc_id),
+                );
+                let variables = json!({ "job_progress": progress });
+                job.access
+                    .transact_write("test.view.seed_bulk_progress", |txn| {
+                        let (mutation, variables) = (&mutation, &variables);
+                        Box::pin(
+                            async move { txn.execute_with_variables(mutation, variables).await },
+                        )
+                    })
+                    .await
+                    .unwrap();
+            }
+            created_doc_ids.push(doc_id);
+        }
+    }
+    created_doc_ids
+}
+
+fn bulk_205_plus_active_rows(tied_started_at: bool) -> Vec<BulkSeedRow> {
+    let stamp = |offset_secs: usize| {
+        if tied_started_at {
+            "2026-10-01T00:00:00Z".to_owned()
+        } else {
+            format!(
+                "2026-10-01T{:02}:{:02}:{:02}Z",
+                offset_secs / 3600,
+                (offset_secs / 60) % 60,
+                offset_secs % 60
+            )
+        }
+    };
+    let mut rows = Vec::new();
+    // 200 older Completed jobs: first one uses acme/other so plugin filtering
+    // must look past 199+ non-matching completed rows.
+    for i in 0..200 {
+        rows.push(BulkSeedRow {
+            call_id: format!("completed-{i:03}"),
+            lifecycle_state: "completed",
+            started_at: stamp(i + 1),
+            adopted_at: 1_700_000_000_000 + i as u64,
+            plugin_ref: if i == 0 { "acme/other" } else { "acme/engine" },
+            progress_state: None,
+        });
+    }
+    // Older Paused and AwaitingUser rows (stored under lifecycle_state "completed")
+    // behind the 200 Completed rows.
+    rows.push(BulkSeedRow {
+        call_id: "paused-old".to_owned(),
+        lifecycle_state: "completed",
+        started_at: stamp(0),
+        adopted_at: 1_699_999_999_998,
+        plugin_ref: "acme/engine",
+        progress_state: Some(JobState::Paused),
+    });
+    rows.push(BulkSeedRow {
+        call_id: "awaiting-old".to_owned(),
+        lifecycle_state: "completed",
+        started_at: stamp(0),
+        adopted_at: 1_699_999_999_999,
+        plugin_ref: "acme/engine",
+        progress_state: Some(JobState::AwaitingUser),
+    });
+    // 5 newer Running jobs.
+    for i in 0..5 {
+        rows.push(BulkSeedRow {
+            call_id: format!("running-{i:03}"),
+            lifecycle_state: "running",
+            started_at: stamp(201 + i),
+            adopted_at: 1_700_000_000_200 + i as u64,
+            plugin_ref: "acme/engine",
+            progress_state: None,
+        });
+    }
+    rows
+}
+
+async fn assert_list_jobs_past_200_completed(tied_started_at: bool) {
+    let job = new().await;
+    let doc_ids = seed_bulk_pinned_jobs(&job, bulk_205_plus_active_rows(tied_started_at)).await;
+    let paused_view = load_job_view(&job.access, None, JobKey::RowDocId(doc_ids[200].clone()))
+        .await
+        .expect("paused-old should decode cleanly");
+    assert_eq!(paused_view.state, JobState::Paused);
+
+    for session_id in [Some("session-1".to_owned()), None] {
+        let all = list_jobs(
+            &job.access,
+            &JobFilter {
+                session_id: session_id.clone(),
+                state: StateFilter::States(EVERY_STATE.to_vec()),
+                plugin: None,
+            },
+        )
+        .await
+        .unwrap();
+        let all_ids: Vec<_> = all.iter().map(|v| v.tool_call_id.as_str()).collect();
+        assert_eq!(
+            all.len(),
+            207,
+            "expected all 207 rows (session_id={session_id:?}, tied={tied_started_at}), got {}: tail={:?}",
+            all.len(),
+            &all_ids[all_ids.len().saturating_sub(10)..]
+        );
+        assert_eq!(
+            all.iter()
+                .filter(|view| view.adopted_at >= 1_700_000_000_200)
+                .count(),
+            5,
+            "newest 5 jobs must not be dropped behind 200 completed rows: session_id={session_id:?}"
+        );
+        let top_five: Vec<_> = all
+            .iter()
+            .take(5)
+            .map(|view| view.tool_call_id.as_str())
+            .collect();
+        assert_eq!(
+            top_five,
+            vec![
+                "running-004",
+                "running-003",
+                "running-002",
+                "running-001",
+                "running-000",
+            ]
+        );
+
+        let running = list_jobs(
+            &job.access,
+            &JobFilter {
+                session_id: session_id.clone(),
+                state: StateFilter::States(vec![JobState::Running]),
+                plugin: None,
+            },
+        )
+        .await
+        .unwrap();
+        let running_ids: Vec<_> = running
+            .iter()
+            .map(|view| view.tool_call_id.as_str())
+            .collect();
+        assert_eq!(
+            running_ids,
+            vec![
+                "running-004",
+                "running-003",
+                "running-002",
+                "running-001",
+                "running-000",
+            ],
+            "session_id={session_id:?}, tied_started_at={tied_started_at}"
+        );
+
+        let active = list_jobs(
+            &job.access,
+            &JobFilter {
+                session_id: session_id.clone(),
+                state: StateFilter::States(vec![
+                    JobState::Running,
+                    JobState::Paused,
+                    JobState::AwaitingUser,
+                ]),
+                plugin: None,
+            },
+        )
+        .await
+        .unwrap();
+        let active_ids: Vec<_> = active
+            .iter()
+            .map(|view| view.tool_call_id.as_str())
+            .collect();
+        assert_eq!(
+            active_ids,
+            vec![
+                "running-004",
+                "running-003",
+                "running-002",
+                "running-001",
+                "running-000",
+                "awaiting-old",
+                "paused-old",
+            ],
+            "session_id={session_id:?}, tied_started_at={tied_started_at}"
+        );
+
+        let other_plugin = list_jobs(
+            &job.access,
+            &JobFilter {
+                session_id,
+                state: StateFilter::States(EVERY_STATE.to_vec()),
+                plugin: Some("acme/other".to_owned()),
+            },
+        )
+        .await
+        .unwrap();
+        let other_ids: Vec<_> = other_plugin
+            .iter()
+            .map(|view| view.tool_call_id.as_str())
+            .collect();
+        assert_eq!(other_ids, vec!["completed-000"]);
+    }
+
+    job.node.shutdown().await.expect("shut down test node");
+}
+
+#[tokio::test]
+async fn list_jobs_paginates_newest_first_past_200_completed_rows_with_distinct_started_at() {
+    assert_list_jobs_past_200_completed(false).await;
+}
+
+#[tokio::test]
+async fn list_jobs_handles_tied_started_at_past_200_completed_rows() {
+    assert_list_jobs_past_200_completed(true).await;
 }

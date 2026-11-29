@@ -86,31 +86,28 @@ pub(crate) async fn handle_list_background_tools_with_access(
     args: ListBackgroundToolsArgs,
 ) -> Result<ListBackgroundToolsResponse> {
     let limit = args.validated_limit() as usize;
-    use gents_protocol::document_query::{
-        fields::agent_tool_call as fields, Direction, Filter, Query, Selection,
+    let scope = gents_protocol::session::session_scope_filter(
+        &caller.node_did,
+        &caller.session_id,
+        caller.requester_did.as_deref(),
+    );
+    let lifecycle_filter = match args.status {
+        ListStatusFilter::Running => r#", lifecycle_state: { _eq: "running" }"#,
+        ListStatusFilter::Terminal => {
+            r#", lifecycle_state: { _in: ["completed", "failed", "timedOut", "cancelled"] }"#
+        }
+        ListStatusFilter::All => "",
     };
-    let query = Query::select(
-        Selection::doc_id()
-            .field(fields::TOOL_CALL_ID)
-            .field(fields::TOOL_NAME)
-            .field(fields::REQUEST_DOC_ID)
-            .field(fields::SESSION_ID)
-            .field(fields::NODE_DID)
-            .field(fields::REQUESTER_DID)
-            .field(fields::AWAIT_MODE)
-            .field(fields::LIFECYCLE_STATE)
-            .field(fields::STARTED_AT)
-            .field(fields::COMPLETED_AT),
-    )
-    .filter(Filter::eq(fields::SESSION_ID, &caller.session_id))
-    .filter(Filter::eq(fields::AWAIT_MODE, "background"))
-    .order_by(fields::STARTED_AT, Direction::Asc)
-    .render();
-    let response = access.read(&query).await?;
+    let query_limit = limit.saturating_add(1);
+    let query = format!(
+        r#"{{ AgentToolCall(filter: {{ {scope}, await_mode: {{ _eq: "background" }}{lifecycle_filter} }}, order: {{ started_at: ASC }}, limit: {query_limit}) {{ _docID tool_call_id tool_name request_doc_id session_id node_did requester_did await_mode lifecycle_state started_at completed_at }} }}"#
+    );
+    let response = access.execute(&query).await?;
     let rows: Vec<ListBackgroundToolRow> =
         rows_skipping_malformed(response.get("data"), "AgentToolCall")?;
 
     let mut entries = Vec::new();
+    let mut truncated = false;
     for row in rows {
         if !caller.authorizes(&row.session_id, &row.node_did, row.requester_did.as_deref()) {
             continue;
@@ -130,6 +127,10 @@ pub(crate) async fn handle_list_background_tools_with_access(
         let Some(tool_call_id) = non_empty_string(Some(&row.tool_call_id)) else {
             continue;
         };
+        if entries.len() >= limit {
+            truncated = true;
+            break;
+        }
         let output = observe_canonical_tool_output_with_access(
             access,
             &row.doc_id,
@@ -161,8 +162,6 @@ pub(crate) async fn handle_list_background_tools_with_access(
         });
     }
 
-    let truncated = entries.len() > limit;
-    entries.truncate(limit);
     Ok(ListBackgroundToolsResponse {
         read_at: Utc::now(),
         truncated,

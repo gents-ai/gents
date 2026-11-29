@@ -101,6 +101,16 @@ async fn write_record(
     Ok(())
 }
 
+async fn write_pin_record(txn: &ConfigApplyTxn<'_>, row_doc_id: &str, value: Value) -> Result<()> {
+    let mutation = format!(
+        r#"mutation($record: JSON) {{ update_AgentToolCall(filter: {{ _docID: {{ _eq: "{}" }} }}, input: {{ job_pin: $record, has_job_pin: true }}) {{ _docID }} }}"#,
+        escape_graphql_string(row_doc_id)
+    );
+    txn.execute_with_variables(&mutation, &json!({ "record": value }))
+        .await?;
+    Ok(())
+}
+
 fn decode<T>(value: Option<Value>, what: &str) -> Result<Option<T>>
 where
     T: serde::de::DeserializeOwned,
@@ -121,7 +131,7 @@ pub async fn write_pin_in_txn(
     match stored {
         Some(stored) if stored == *pin => Ok(()),
         Some(_) => Err(RecordError::PinConflict(row_doc_id.to_owned()).into()),
-        None => write_record(txn, row_doc_id, "job_pin", serde_json::to_value(pin)?).await,
+        None => write_pin_record(txn, row_doc_id, serde_json::to_value(pin)?).await,
     }
 }
 

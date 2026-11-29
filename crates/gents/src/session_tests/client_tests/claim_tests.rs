@@ -800,7 +800,7 @@ async fn client_tool_control_claim_rechecks_native_authority_and_retains_committ
         Box::pin(async move {
             let response = txn.execute_client_signed_create(
                 "mutation($input: AgentToolControlClaimMutationInputArg!) { create_AgentToolControlClaim(input: $input) { _docID } }",
-                &serde_json::json!({"input": {"intent_doc_id": first, "intent_json": "{}", "agent_did": binding.agent_did, "receipt_json": "{}"}}),
+                &serde_json::json!({"input": {"intent_doc_id": first, "intent_json": "{}", "agent_did": binding.agent_did, "receipt_json": "{}", "settled": true}}),
                 gents_protocol::schemas::AGENT_TOOL_CONTROL_CLAIM,
             ).await?;
             Ok::<_, anyhow::Error>(gents_store::graphql::created_doc_id(&response, "AgentToolControlClaim")?)

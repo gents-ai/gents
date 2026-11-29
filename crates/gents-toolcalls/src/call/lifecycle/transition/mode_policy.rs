@@ -68,7 +68,8 @@ impl ToolCallLifecycle {
             self.session_id,
             self.doc_id().unwrap()
         );
-        self.access()?
+        let children = self
+            .access()?
             .transact_idempotent(
                 gents_store::config_client::IdempotentTransactionRetry::Standard,
                 "tool.background_handoff",
@@ -100,27 +101,30 @@ impl ToolCallLifecycle {
                                     .is_some_and(|rows| rows.len() == 1),
                                 "foreground tool changed before background handoff"
                             );
+                            let (_, children) =
+                                crate::call::lifecycle::delivery::publish_background_receipt_in_txn(
+                                    txn, &binding, &receipt,
+                                )
+                                .await?;
+                            return Ok(children);
+                        }
+                        let (_, children) =
                             crate::call::lifecycle::delivery::publish_background_receipt_in_txn(
                                 txn, &binding, &receipt,
                             )
                             .await?;
-                            return Ok(());
-                        }
-                        crate::call::lifecycle::delivery::publish_background_receipt_in_txn(
-                            txn, &binding, &receipt,
-                        )
-                        .await?;
-                        Ok(())
+                        Ok(children)
                     })
                 },
             )
             .await?;
         self.await_mode = AwaitMode::Background;
-        gents_store::config_client::session_children::publish_agent_session_child_relationships_with_access(
+        gents_store::config_client::session_children::publish_session_children_with_access(
             &self.access()?,
             &self.node_did,
             &self.actor,
             &self.session_id,
+            &children,
         )
         .await?;
         Ok(())

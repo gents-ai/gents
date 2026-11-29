@@ -80,7 +80,7 @@ pub(crate) async fn write_fixture_job_pin(
     tool_doc_id: &str,
 ) -> anyhow::Result<()> {
     let mutation = format!(
-        r#"mutation($job_pin: JSON) {{ update_AgentToolCall(filter: {{ _docID: {{ _eq: "{}" }} }}, input: {{ job_pin: $job_pin }}) {{ _docID }} }}"#,
+        r#"mutation($job_pin: JSON) {{ update_AgentToolCall(filter: {{ _docID: {{ _eq: "{}" }} }}, input: {{ job_pin: $job_pin, has_job_pin: true }}) {{ _docID }} }}"#,
         gents_store::graphql::escape_graphql_string(tool_doc_id),
     );
     let access = gents_store::config_client::ConfigAccess::local(node.clone());
@@ -94,7 +94,7 @@ pub async fn write_fixture_job_pin_as(
     tool_doc_id: &str,
 ) -> anyhow::Result<()> {
     let mutation = format!(
-        r#"mutation($job_pin: JSON) {{ update_AgentToolCall(filter: {{ _docID: {{ _eq: "{}" }} }}, input: {{ job_pin: $job_pin }}) {{ _docID }} }}"#,
+        r#"mutation($job_pin: JSON) {{ update_AgentToolCall(filter: {{ _docID: {{ _eq: "{}" }} }}, input: {{ job_pin: $job_pin, has_job_pin: true }}) {{ _docID }} }}"#,
         gents_store::graphql::escape_graphql_string(tool_doc_id),
     );
     write_fixture_job_pin_with_access(access, &mutation).await
@@ -719,7 +719,7 @@ pub async fn published_admission_with_owner(
     if options.job_pin {
         let doc_id = tool.doc_id().expect("published tool row").to_owned();
         let mutation = format!(
-            r#"mutation($job_pin: JSON) {{ update_AgentToolCall(filter: {{ _docID: {{ _eq: "{}" }} }}, input: {{ job_pin: $job_pin }}) {{ _docID }} }}"#,
+            r#"mutation($job_pin: JSON) {{ update_AgentToolCall(filter: {{ _docID: {{ _eq: "{}" }} }}, input: {{ job_pin: $job_pin, has_job_pin: true }}) {{ _docID }} }}"#,
             gents_store::graphql::escape_graphql_string(&doc_id),
         );
         write_fixture_job_pin_with_access(&tool.access()?, &mutation).await?;

@@ -173,7 +173,7 @@ pub(crate) async fn seed_job(
             session_id: "{session}", node_did: "{node_did}", requester_did: "{node_did}", tool_name: "workflow",
             tool_call_id: "{call}", message_sequence: 1, await_mode: "background", status: "{lifecycle}", lifecycle_state: "{lifecycle}",
             started_at: "2026-06-01T10:00:00Z", {completed_at}
-            job_pin: $job_pin, job_progress: $job_progress
+            has_job_pin: true, job_pin: $job_pin, job_progress: $job_progress
         }}) {{ _docID }} }}"#,
         key = escape_graphql_string(&key),
         request_doc_id = escape_graphql_string(request_doc_id),
@@ -194,7 +194,7 @@ pub(crate) async fn seed_job(
     graphql_mutation_with_variables(
         access,
         &format!(
-            r#"mutation($job_pin: JSON) {{ update_AgentToolCall(filter: {{ _docID: {{ _eq: "{}" }} }}, input: {{ job_pin: $job_pin }}) {{ _docID }} }}"#,
+            r#"mutation($job_pin: JSON) {{ update_AgentToolCall(filter: {{ _docID: {{ _eq: "{}" }} }}, input: {{ job_pin: $job_pin, has_job_pin: true }}) {{ _docID }} }}"#,
             escape_graphql_string(&row_doc_id)
         ),
         &json!({ "job_pin": pin }),

@@ -188,6 +188,100 @@ static TOOL_CALL_BACKGROUND_STATUS_FIELDS: &[OrdinaryIndexField<'static>] = &[
     },
 ];
 
+static TOOL_CALL_SESSION_AWAIT_STATE_FIELDS: &[OrdinaryIndexField<'static>] = &[
+    OrdinaryIndexField {
+        name: "node_did",
+        descending: false,
+    },
+    OrdinaryIndexField {
+        name: "session_id",
+        descending: false,
+    },
+    OrdinaryIndexField {
+        name: "requester_did",
+        descending: false,
+    },
+    OrdinaryIndexField {
+        name: "await_mode",
+        descending: false,
+    },
+    OrdinaryIndexField {
+        name: "lifecycle_state",
+        descending: false,
+    },
+];
+
+static TOOL_CALL_JOB_PIN_NODE_SESSION_STARTED_FIELDS: &[OrdinaryIndexField<'static>] = &[
+    OrdinaryIndexField {
+        name: "has_job_pin",
+        descending: false,
+    },
+    OrdinaryIndexField {
+        name: "node_did",
+        descending: false,
+    },
+    OrdinaryIndexField {
+        name: "session_id",
+        descending: false,
+    },
+    OrdinaryIndexField {
+        name: "started_at",
+        descending: true,
+    },
+];
+
+static TOOL_CALL_JOB_PIN_SESSION_STARTED_FIELDS: &[OrdinaryIndexField<'static>] = &[
+    OrdinaryIndexField {
+        name: "has_job_pin",
+        descending: false,
+    },
+    OrdinaryIndexField {
+        name: "session_id",
+        descending: false,
+    },
+    OrdinaryIndexField {
+        name: "started_at",
+        descending: true,
+    },
+];
+
+static TOOL_CALL_JOB_PIN_NODE_STARTED_FIELDS: &[OrdinaryIndexField<'static>] = &[
+    OrdinaryIndexField {
+        name: "has_job_pin",
+        descending: false,
+    },
+    OrdinaryIndexField {
+        name: "node_did",
+        descending: false,
+    },
+    OrdinaryIndexField {
+        name: "started_at",
+        descending: true,
+    },
+];
+
+static TOOL_CALL_JOB_PIN_STARTED_FIELDS: &[OrdinaryIndexField<'static>] = &[
+    OrdinaryIndexField {
+        name: "has_job_pin",
+        descending: false,
+    },
+    OrdinaryIndexField {
+        name: "started_at",
+        descending: true,
+    },
+];
+
+static TOOL_CONTROL_CLAIM_AGENT_SETTLED_FIELDS: &[OrdinaryIndexField<'static>] = &[
+    OrdinaryIndexField {
+        name: "agent_did",
+        descending: false,
+    },
+    OrdinaryIndexField {
+        name: "settled",
+        descending: false,
+    },
+];
+
 static SESSION_ARCHIVED_AT_FIELDS: &[OrdinaryIndexField<'static>] = &[OrdinaryIndexField {
     name: "archived_at",
     descending: false,
@@ -354,5 +448,35 @@ pub static ORDINARY_INDEXES: &[OrdinaryIndex<'static>] = &[
         collection: gents_protocol::schemas::RENDERED_REQUEST_NAME,
         name: "RenderedRequest_request_node_session_turn_attempt",
         fields: RENDERED_REQUEST_CALL_FIELDS,
+    },
+    OrdinaryIndex {
+        collection: gents_protocol::schemas::AGENT_TOOL_CONTROL_CLAIM_NAME,
+        name: "AgentToolControlClaim_agent_did_settled",
+        fields: TOOL_CONTROL_CLAIM_AGENT_SETTLED_FIELDS,
+    },
+    OrdinaryIndex {
+        collection: gents_protocol::schemas::AGENT_TOOL_CALL_NAME,
+        name: "AgentToolCall_has_job_pin_node_session_started",
+        fields: TOOL_CALL_JOB_PIN_NODE_SESSION_STARTED_FIELDS,
+    },
+    OrdinaryIndex {
+        collection: gents_protocol::schemas::AGENT_TOOL_CALL_NAME,
+        name: "AgentToolCall_has_job_pin_session_started",
+        fields: TOOL_CALL_JOB_PIN_SESSION_STARTED_FIELDS,
+    },
+    OrdinaryIndex {
+        collection: gents_protocol::schemas::AGENT_TOOL_CALL_NAME,
+        name: "AgentToolCall_has_job_pin_node_started",
+        fields: TOOL_CALL_JOB_PIN_NODE_STARTED_FIELDS,
+    },
+    OrdinaryIndex {
+        collection: gents_protocol::schemas::AGENT_TOOL_CALL_NAME,
+        name: "AgentToolCall_has_job_pin_started",
+        fields: TOOL_CALL_JOB_PIN_STARTED_FIELDS,
+    },
+    OrdinaryIndex {
+        collection: gents_protocol::schemas::AGENT_TOOL_CALL_NAME,
+        name: "AgentToolCall_node_session_requester_await_state",
+        fields: TOOL_CALL_SESSION_AWAIT_STATE_FIELDS,
     },
 ];

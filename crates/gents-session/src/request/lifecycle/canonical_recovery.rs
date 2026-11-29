@@ -271,7 +271,7 @@ async fn recover_expired_generation_with_access_and_facts(
         access.actor_did().as_deref() == Some(actor.as_str()),
         "recovery access actor mismatch"
     );
-    let result = access
+    let (result, targets) = access
         .transact_idempotent(
             IdempotentTransactionRetry::Standard,
             "lifecycle.recover_expired_generation",
@@ -357,16 +357,29 @@ async fn recover_expired_generation_with_access_and_facts(
                                 purpose,
                             )?;
                         }
-                        let published = headers
-                            .iter()
-                            .filter(|header| {
-                                matches!(
-                                    &header.message.publication,
-                                    MessagePublication::RequestRecovery { execution_generation }
-                                        if execution_generation == &fresh_generation
-                                )
-                            })
-                            .count();
+                        let mut replay_targets = Vec::new();
+                        let mut published = 0usize;
+                        for header in &headers {
+                            if matches!(
+                                &header.message.publication,
+                                MessagePublication::RequestRecovery { execution_generation }
+                                    if execution_generation == &fresh_generation
+                            ) {
+                                published += 1;
+                                replay_targets.push(
+                                    gents_store::config_client::session_children::SessionChildTarget::message(
+                                        &header.doc_id,
+                                    ),
+                                );
+                                for reference in header.message.payload_references() {
+                                    replay_targets.push(
+                                        gents_store::config_client::session_children::SessionChildTarget::output_segment(
+                                            &reference.close_doc_id,
+                                        ),
+                                    );
+                                }
+                            }
+                        }
                         let agent = row.node_did.as_deref().context("missing request agent")?;
                         let mut reader = session::TxnCanonicalReader::new(
                             txn,
@@ -383,7 +396,7 @@ async fn recover_expired_generation_with_access_and_facts(
                                 return Err(RecoverySelectionRejected.into());
                             }
                         }
-                        return Ok(RecoveryResult::Won { published });
+                        return Ok((RecoveryResult::Won { published }, replay_targets));
                     }
                     if !matches!(
                         state,
@@ -392,11 +405,11 @@ async fn recover_expired_generation_with_access_and_facts(
                         || row.execution_lease_expires_at.as_deref() != Some(expected_expiry)
                         || row.terminal_output.is_some()
                     {
-                        return Ok(RecoveryResult::Lost);
+                        return Ok((RecoveryResult::Lost, Vec::new()));
                     }
                     let deadline = DateTime::parse_from_rfc3339(expected_expiry)?;
                     if deadline > observed_now {
-                        return Ok(RecoveryResult::Lost);
+                        return Ok((RecoveryResult::Lost, Vec::new()));
                     }
                     let agent = row.node_did.as_deref().context("missing request agent")?;
                     let session_id = row
@@ -466,6 +479,7 @@ async fn recover_expired_generation_with_access_and_facts(
                     };
                     let timestamp = observed_now.to_rfc3339();
                     let mut published = Vec::<TranscriptMessageRow>::new();
+                    let mut created_targets = Vec::new();
                     for source in sources.into_values() {
                         if is_auxiliary {
                             crate::request::streaming::canonical::validate_source_purpose(
@@ -525,6 +539,11 @@ async fn recover_expired_generation_with_access_and_facts(
                                     )
                                     .await?;
                                 let id = created_doc_id(&response, "AgentOutputSegment")?;
+                                created_targets.push(
+                                    gents_store::config_client::session_children::SessionChildTarget::output_segment(
+                                        &id,
+                                    ),
+                                );
                                 let blocks = plan.retained_blocks(&id)?;
                                 segments.push(OutputSegmentRow {
                                     doc_id: id.clone(),
@@ -604,6 +623,11 @@ async fn recover_expired_generation_with_access_and_facts(
                             )
                             .await?;
                         let doc_id = created_doc_id(&response, "AgentMessage")?;
+                        created_targets.push(
+                            gents_store::config_client::session_children::SessionChildTarget::message(
+                                &doc_id,
+                            ),
+                        );
                         published.push(TranscriptMessageRow { doc_id, message });
                     }
                     if is_auxiliary {
@@ -788,18 +812,22 @@ async fn recover_expired_generation_with_access_and_facts(
                         )
                         .await?;
                     }
-                    Ok(RecoveryResult::Won {
-                        published: published.len(),
-                    })
+                    Ok((
+                        RecoveryResult::Won {
+                            published: published.len(),
+                        },
+                        created_targets,
+                    ))
                 })
             },
         )
         .await?;
-    gents_store::config_client::session_children::publish_agent_session_child_relationships_with_access(
+    gents_store::config_client::session_children::publish_session_children_with_access(
         access,
         &node_did,
         &actor,
         &session_id,
+        &targets,
     )
     .await?;
     Ok(result)

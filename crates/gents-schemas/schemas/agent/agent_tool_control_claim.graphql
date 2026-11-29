@@ -3,4 +3,5 @@ type AgentToolControlClaim @policy(id: "$household", resource: "children") {
     intent_json: String @immutable
     agent_did: String @index @immutable
     receipt_json: String
+    settled: Boolean @index
 }

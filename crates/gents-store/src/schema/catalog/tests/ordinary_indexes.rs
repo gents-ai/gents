@@ -35,9 +35,10 @@ async fn assert_indexed_query(node: &EmbeddedNode, query: &str, index: &str, max
         .execute(&query.replacen("query", "query @explain", 1))
         .await;
     assert!(!plan.has_errors(), "query plan: {:?}", plan.errors);
+    let plan_data = plan.data.unwrap();
     assert!(
-        plan.data.unwrap().to_string().contains(index),
-        "query should use {index}"
+        plan_data.to_string().contains(index),
+        "query should use {index}: {plan_data}"
     );
     let executed = node
         .execute(&query.replacen("query", "query @explain(type: execute)", 1))
@@ -1048,6 +1049,107 @@ async fn output_segment_tail_close_and_retry_queries_use_bounded_composite_index
         .map(|row| row["ordinal"].as_i64().unwrap())
         .collect::<Vec<_>>();
     assert_eq!(ordinals_after_close, vec![63, 62, 61]);
+
+    node.shutdown().await.expect("shut down test node");
+}
+
+#[tokio::test]
+async fn cluster3_tool_control_claim_job_pin_and_background_status_indexes_are_selected() {
+    let node = fresh_node().await;
+    crate::schema::catalog::ensure_runtime(node.as_ref())
+        .await
+        .unwrap();
+
+    let claim_rows = (0..120)
+        .map(|i| {
+            serde_json::json!({
+                "intent_doc_id": format!("intent-{i}"),
+                "intent_json": "{}",
+                "agent_did": "agent-a",
+                "receipt_json": if i == 0 { serde_json::Value::Null } else { serde_json::json!("{}") },
+                "settled": i != 0,
+            })
+        })
+        .collect::<Vec<_>>();
+    let input = gents_protocol::graphql::graphql_input_literal(&Value::Array(claim_rows)).unwrap();
+    let created = node
+        .execute(&format!(
+            "mutation {{ create_AgentToolControlClaim(input:{input}) {{_docID}} }}"
+        ))
+        .await;
+    assert!(!created.has_errors(), "{:?}", created.errors);
+    assert_indexed_query(
+        node.as_ref(),
+        r#"query { AgentToolControlClaim(filter: { agent_did: { _eq: "agent-a" }, settled: { _eq: false } }) { _docID } }"#,
+        "AgentToolControlClaim_agent_did_settled",
+        1,
+    )
+    .await;
+
+    let tool_rows = (0..120)
+        .map(|i| {
+            serde_json::json!({
+                "tool_call_key": format!("call-{i}"),
+                "node_did": if i % 3 == 0 { "node-b" } else { "node-a" },
+                "session_id": if i < 60 { "sess-a" } else { "sess-b" },
+                "requester_did": "req-a",
+                "await_mode": if i % 2 == 0 { "background" } else { "foreground" },
+                "lifecycle_state": if i % 4 == 0 { "running" } else { "completed" },
+                "started_at": format!("2026-10-01T00:{:02}:{:02}Z", i / 60, i % 60),
+                "has_job_pin": i == 5 || i == 65 || i == 66,
+            })
+        })
+        .collect::<Vec<_>>();
+    let input = gents_protocol::graphql::graphql_input_literal(&Value::Array(tool_rows)).unwrap();
+    let created = node
+        .execute(&format!(
+            "mutation {{ create_AgentToolCall(input:{input}) {{_docID}} }}"
+        ))
+        .await;
+    assert!(!created.has_errors(), "{:?}", created.errors);
+
+    assert_indexed_query(
+        node.as_ref(),
+        r#"query { AgentToolCall(filter: { has_job_pin: { _eq: true }, node_did: { _eq: "node-a" }, session_id: { _eq: "sess-a" } }, order: [{ started_at: DESC }, { _docID: DESC }], limit: 5) { _docID } }"#,
+        "AgentToolCall_has_job_pin_node_session_started",
+        1,
+    )
+    .await;
+    assert_indexed_query(
+        node.as_ref(),
+        r#"query { AgentToolCall(filter: { has_job_pin: { _eq: true }, session_id: { _eq: "sess-a" } }, order: [{ started_at: DESC }, { _docID: DESC }], limit: 5) { _docID } }"#,
+        "AgentToolCall_has_job_pin_session_started",
+        1,
+    )
+    .await;
+    assert_indexed_query(
+        node.as_ref(),
+        r#"query { AgentToolCall(filter: { has_job_pin: { _eq: true }, node_did: { _eq: "node-a" }, started_at: { _lte: "2026-10-01T00:05:00Z" } }, order: [{ started_at: DESC }, { _docID: DESC }], limit: 5) { _docID } }"#,
+        "AgentToolCall_has_job_pin_node_started",
+        2,
+    )
+    .await;
+    assert_indexed_query(
+        node.as_ref(),
+        r#"query { AgentToolCall(filter: { has_job_pin: { _eq: true }, started_at: { _lte: "2026-10-01T00:05:00Z" } }, order: [{ started_at: DESC }, { _docID: DESC }], limit: 5) { _docID } }"#,
+        "AgentToolCall_has_job_pin_started",
+        3,
+    )
+    .await;
+    assert_indexed_query(
+        node.as_ref(),
+        r#"query { AgentToolCall(filter: { has_job_pin: { _eq: true }, session_id: { _eq: "sess-a" }, lifecycle_state: { _in: ["pending", "running"] }, started_at: { _lte: "2026-10-01T00:05:00Z" } }, order: [{ started_at: DESC }, { _docID: DESC }], limit: 5) { _docID } }"#,
+        "AgentToolCall_has_job_pin_session_started",
+        1,
+    )
+    .await;
+    assert_indexed_query(
+        node.as_ref(),
+        r#"query { AgentToolCall(filter: { node_did: { _eq: "node-a" }, session_id: { _eq: "sess-a" }, requester_did: { _eq: "req-a" }, await_mode: { _eq: "background" }, lifecycle_state: { _eq: "running" } }) { _docID } }"#,
+        "AgentToolCall_node_session_requester_await_state",
+        15,
+    )
+    .await;
 
     node.shutdown().await.expect("shut down test node");
 }

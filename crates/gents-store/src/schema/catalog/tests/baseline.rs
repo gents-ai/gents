@@ -152,6 +152,32 @@ async fn ensure_registers_the_baseline_on_its_roots_and_is_idempotent() {
             "single-field index for InferenceCall.{name}"
         );
     }
+    for (collection_name, field_name) in [
+        (schemas::ENROLLMENT_OPERATOR_NONCE_NAME, "parent_linked"),
+        (schemas::ENROLLMENT_RENEWAL_POLICY_NAME, "parent_linked"),
+        (schemas::NETWORK_ADMIN_PIN_NAME, "parent_linked"),
+        (schemas::OWED_DELIVERY_NAME, "parent_linked"),
+        (schemas::PEER_PAIRING_APPLIED_NAME, "parent_linked"),
+        (schemas::PEER_PAIRING_DESIRED_NAME, "parent_linked"),
+        (schemas::AGENT_TOOL_CONTROL_CLAIM_NAME, "settled"),
+        (schemas::AGENT_TOOL_CALL_NAME, "has_job_pin"),
+    ] {
+        let collection = node.get_collection(collection_name).unwrap().unwrap();
+        assert_eq!(
+            collection
+                .indexes
+                .iter()
+                .filter(|index| {
+                    !index.resolved_unique()
+                        && index.fields.len() == 1
+                        && index.fields[0].name == field_name
+                        && !index.fields[0].descending
+                })
+                .count(),
+            1,
+            "single-field index for {collection_name}.{field_name}"
+        );
+    }
 
     let runtime_did = identity::Did::new(node.node_identity_did().unwrap()).unwrap();
     for (name, resource) in schemas::IDENTITY_POLICY_BINDINGS

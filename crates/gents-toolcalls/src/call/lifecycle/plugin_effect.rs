@@ -7,8 +7,7 @@ use gents_protocol::output::{
 use gents_protocol::request_lifecycle::RequestLifecycleState;
 
 use gents_protocol::output::rows::{
-    request_output_segments_filter, AGENT_OUTPUT_SEGMENT_FIELDS,
-    CREATE_AGENT_OUTPUT_SEGMENT_MUTATION,
+    decode_output_segment_row, CREATE_AGENT_OUTPUT_SEGMENT_MUTATION,
 };
 use gents_store::config_client::session_children::output_segment_bound_variables;
 use gents_store::config_client::{ConfigApplyTxn, IdempotentTransactionRetry};
@@ -102,7 +101,7 @@ impl ToolCallLifecycle {
         let key = PluginEffectBinding::internal_id(&binding.tool_call_doc_id, ordinal);
         let internal_id = key.clone();
         let mode = mode.as_str();
-        let child = self.access()?.transact_idempotent(
+        let (child, targets) = self.access()?.transact_idempotent(
             IdempotentTransactionRetry::Standard, "tool_call.admit_plugin_effect",
             |txn| {
                 let binding = binding.clone(); let header = header.clone(); let generation = generation.clone();
@@ -144,9 +143,19 @@ impl ToolCallLifecycle {
                             && DateTime::parse_from_rfc3339(row["deadline_at"].as_str().unwrap_or(""))?
                                 .with_timezone(&Utc) == deadline,
                             "plugin effect replay changed immutable admission");
-                        let (_, stored) = arguments_in_txn(txn, &binding, child, &generation, &internal_id, &name).await?;
+                        let (payload_ref, stored) = arguments_in_txn(txn, &binding, child, &generation, &internal_id, &name).await?;
                         anyhow::ensure!(stored == arguments, "plugin effect replay changed arguments");
-                        return Ok(child.to_owned());
+                        return Ok((
+                            child.to_owned(),
+                            vec![
+                                gents_store::config_client::session_children::SessionChildTarget::tool_call(
+                                    child,
+                                ),
+                                gents_store::config_client::session_children::SessionChildTarget::output_segment(
+                                    &payload_ref.close_doc_id,
+                                ),
+                            ],
+                        ));
                     }
                     let (session_doc_id, selected_agent) = gents_store::config_client::session_children::agent_session_child_binding_in_txn(
                         txn, &binding.node_did, &binding.session_id, binding.requester_did.as_deref()).await?;
@@ -179,16 +188,26 @@ impl ToolCallLifecycle {
                             stream_bytes: vec![arguments.len() as u64] }), payload: arguments,
                         created_at: Utc::now().to_rfc3339_opts(SecondsFormat::Nanos, true),
                     };
-                    txn.execute_with_variables(CREATE_AGENT_OUTPUT_SEGMENT_MUTATION,
+                    let seg_response = txn.execute_with_variables(CREATE_AGENT_OUTPUT_SEGMENT_MUTATION,
                         &output_segment_bound_variables(txn, &segment).await?).await?;
-                    Ok(child)
+                    let segment_doc_id = created_doc_id(&seg_response, "AgentOutputSegment")?;
+                    let targets = vec![
+                        gents_store::config_client::session_children::SessionChildTarget::tool_call(
+                            &child,
+                        ),
+                        gents_store::config_client::session_children::SessionChildTarget::output_segment(
+                            segment_doc_id,
+                        ),
+                    ];
+                    Ok((child, targets))
                 })
             }).await?;
-        gents_store::config_client::session_children::publish_agent_session_child_relationships_with_access(
+        gents_store::config_client::session_children::publish_session_children_with_access(
             &self.access()?,
             &self.node_did,
             &self.actor,
             &self.session_id,
+            &targets,
         )
         .await?;
         let mut effect = Self::load_by_doc_id_as(
@@ -472,15 +491,19 @@ pub(super) async fn arguments_in_txn(
     internal_id: &str,
     name: &str,
 ) -> Result<(PayloadRef, String)> {
-    let rows = txn
-        .cursor_rows(
-            "AgentOutputSegment",
-            AGENT_OUTPUT_SEGMENT_FIELDS,
-            &request_output_segments_filter(&binding.request_doc_id),
-        )
-        .await?;
+    let source = OutputSource::ToolEffectArguments {
+        tool_call_doc_id: child.to_owned(),
+    };
+    let query = gents_protocol::output::rows::source_output_segments_query(
+        &binding.request_doc_id,
+        &source,
+    )?;
+    let response = txn.execute(&query).await?;
+    let rows = response["data"]["AgentOutputSegment"]
+        .as_array()
+        .context("plugin effect arguments query omitted segment rows")?;
     arguments_from_rows(
-        &rows,
+        rows,
         &binding.node_did,
         &binding.session_id,
         binding.requester_did.as_deref(),
@@ -498,7 +521,10 @@ pub(super) async fn publish_receipt_in_txn(
     txn: &ConfigApplyTxn<'_>,
     binding: &super::delivery::BackgroundReceiptBinding,
     text: &str,
-) -> Result<bool> {
+) -> Result<(
+    bool,
+    Vec<gents_store::config_client::session_children::SessionChildTarget>,
+)> {
     let effect = binding
         .effect
         .as_ref()
@@ -542,15 +568,17 @@ pub(super) async fn publish_receipt_in_txn(
         false,
     )
     .await?;
-    let rows = txn
-        .cursor_rows(
-            "AgentOutputSegment",
-            AGENT_OUTPUT_SEGMENT_FIELDS,
-            &request_output_segments_filter(&binding.request_doc_id),
-        )
-        .await?;
+    let source = receipt_source(&binding.session_id, &binding.tool_doc_id);
+    let query = gents_protocol::output::rows::source_output_segments_query(
+        &binding.request_doc_id,
+        &source,
+    )?;
+    let response = txn.execute(&query).await?;
+    let rows = response["data"]["AgentOutputSegment"]
+        .as_array()
+        .context("plugin receipt segments query omitted rows")?;
     if let Some(prior) = receipt_from_rows(
-        &rows,
+        rows,
         &binding.node_did,
         &binding.session_id,
         binding.requester_did.as_deref(),
@@ -558,14 +586,24 @@ pub(super) async fn publish_receipt_in_txn(
         &binding.tool_doc_id,
     )? {
         anyhow::ensure!(prior == text, "plugin receipt replay changed its output");
-        return Ok(false);
+        let replay_targets = rows
+            .iter()
+            .filter_map(|row| decode_output_segment_row(row).ok())
+            .filter(|row| row.segment.source == source)
+            .map(|row| {
+                gents_store::config_client::session_children::SessionChildTarget::output_segment(
+                    row.doc_id,
+                )
+            })
+            .collect();
+        return Ok((false, replay_targets));
     }
     let segment = OutputSegment {
         node_did: binding.node_did.clone(),
         requester_did: binding.requester_did.clone(),
         session_id: binding.session_id.clone(),
         request_doc_id: binding.request_doc_id.clone(),
-        source: receipt_source(&binding.session_id, &binding.tool_doc_id),
+        source,
         writer: OutputWriter::ToolExecution {
             tool_call_doc_id: binding.tool_doc_id.clone(),
         },
@@ -588,12 +626,21 @@ pub(super) async fn publish_receipt_in_txn(
         payload: text.to_owned(),
         created_at: Utc::now().to_rfc3339_opts(SecondsFormat::Nanos, true),
     };
-    txn.execute_with_variables(
-        CREATE_AGENT_OUTPUT_SEGMENT_MUTATION,
-        &output_segment_bound_variables(txn, &segment).await?,
-    )
-    .await?;
-    Ok(true)
+    let created = txn
+        .execute_with_variables(
+            CREATE_AGENT_OUTPUT_SEGMENT_MUTATION,
+            &output_segment_bound_variables(txn, &segment).await?,
+        )
+        .await?;
+    let close_doc_id = created_doc_id(&created, "AgentOutputSegment")?;
+    Ok((
+        true,
+        vec![
+            gents_store::config_client::session_children::SessionChildTarget::output_segment(
+                close_doc_id,
+            ),
+        ],
+    ))
 }
 #[cfg(test)]
 mod tests {

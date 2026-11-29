@@ -128,7 +128,7 @@ pub(in crate::request::streaming) async fn publish_provider_turn_with_time(
     let repair_actor = actor.clone();
     let access =
         ConfigAccess::local_with_optional_agent_signer(node.clone(), actor.clone(), signer)?;
-    let result = access.transact_idempotent(
+    let (result, targets) = access.transact_idempotent(
         IdempotentTransactionRetry::Standard,
         "streaming.publish_provider_turn",
         move |txn| {
@@ -184,7 +184,28 @@ pub(in crate::request::streaming) async fn publish_provider_turn_with_time(
                 if let Some(consumption) = plan.consumes_folded.as_ref() {
                     crate::request::lifecycle::queue::ensure_folded_consumed_in_txn(txn, consumption).await?;
                 }
-                return Ok(published);
+                let mut targets = records
+                    .iter()
+                    .filter(|row| row.segment.close.is_some())
+                    .map(|row| {
+                        gents_store::config_client::session_children::SessionChildTarget::output_segment(
+                            &row.doc_id,
+                        )
+                    })
+                    .collect::<Vec<_>>();
+                targets.push(
+                    gents_store::config_client::session_children::SessionChildTarget::message(
+                        &published.message_doc_id,
+                    ),
+                );
+                for tool in &published.accepted_tools {
+                    targets.push(
+                        gents_store::config_client::session_children::SessionChildTarget::tool_call(
+                            &tool.tool_call_doc_id,
+                        ),
+                    );
+                }
+                return Ok((published, targets));
             }
             anyhow::ensure!(records.iter().all(|row| row.segment.close.is_none()), "provider source is already closed");
             ensure_message_key_unused_in_txn(txn, exemplar, &message_key).await?;
@@ -306,7 +327,8 @@ pub(in crate::request::streaming) async fn publish_provider_turn_with_time(
                 );
                 crate::request::lifecycle::queue::consume_folded_in_txn(txn, consumption, &prepared.created_at, expected.as_ref()).await?;
             }
-            let accepted_tools = encoded.tool_calls.iter().zip(tool_doc_ids).map(|(tool, tool_call_doc_id)| {
+            let accepted_tools: Vec<crate::request::streaming::AcceptedToolCall> =
+                encoded.tool_calls.iter().zip(tool_doc_ids).map(|(tool, tool_call_doc_id)| {
                 crate::request::streaming::AcceptedToolCall {
                     actor: actor.clone(),
                     agent_signer: txn.managed_agent_signer(),
@@ -327,19 +349,38 @@ pub(in crate::request::streaming) async fn publish_provider_turn_with_time(
                     },
                 }
             }).collect();
-            Ok(PublishedProviderTurn {
-                message_doc_id,
-                #[cfg(any(test, feature = "test-fixtures"))]
-                sequence,
-                accepted_tools,
-            })
+            let mut targets = vec![
+                gents_store::config_client::session_children::SessionChildTarget::output_segment(
+                    &close_doc_id,
+                ),
+                gents_store::config_client::session_children::SessionChildTarget::message(
+                    &message_doc_id,
+                ),
+            ];
+            for tool in &accepted_tools {
+                targets.push(
+                    gents_store::config_client::session_children::SessionChildTarget::tool_call(
+                        &tool.tool_call_doc_id,
+                    ),
+                );
+            }
+            Ok((
+                PublishedProviderTurn {
+                    message_doc_id,
+                    #[cfg(any(test, feature = "test-fixtures"))]
+                    sequence,
+                    accepted_tools,
+                },
+                targets,
+            ))
         })},
     ).await?;
-    gents_store::config_client::session_children::publish_agent_session_child_relationships_with_access(
+    gents_store::config_client::session_children::publish_session_children_with_access(
         &access,
         &node_did,
         &repair_actor,
         &session_id,
+        &targets,
     )
     .await?;
     Ok(result)

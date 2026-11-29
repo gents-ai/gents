@@ -123,7 +123,7 @@ async fn persist_background_completion_with_message_canonical_inner(
     let agent_did = &agent_did;
     let queue = &queue;
 
-    let mut enqueued = access
+    let (mut enqueued, notification_doc_id) = access
         .transact_idempotent(
             gents_store::config_client::IdempotentTransactionRetry::Standard,
             "lifecycle.enqueue_background_completion",
@@ -151,11 +151,16 @@ async fn persist_background_completion_with_message_canonical_inner(
         )
         .await?;
 
-    gents_store::config_client::session_children::publish_agent_session_child_relationships_with_access(
+    gents_store::config_client::session_children::publish_session_children_with_access(
         access,
         &parent.node_did,
         &identity::Did::new(parent.agent_did.clone())?,
         &parent.session_id,
+        std::slice::from_ref(
+            &gents_store::config_client::session_children::SessionChildTarget::message(
+                notification_doc_id,
+            ),
+        ),
     )
     .await?;
 
@@ -338,7 +343,21 @@ pub async fn persist_background_completion_with_message_waking_with_access(
             },
         )
         .await?;
-    let _ = close_doc_id;
+    gents_store::config_client::session_children::publish_session_children_with_access(
+        access,
+        &parent.node_did,
+        &identity::Did::new(parent.agent_did.clone())?,
+        &parent.session_id,
+        &[
+            gents_store::config_client::session_children::SessionChildTarget::tool_call(
+                &tool_call_doc_id,
+            ),
+            gents_store::config_client::session_children::SessionChildTarget::output_segment(
+                &close_doc_id,
+            ),
+        ],
+    )
+    .await?;
     persist_background_completion_with_message_canonical_with_access(
         access,
         node,
@@ -372,7 +391,7 @@ async fn background_completion_transaction_attempt(
     txn: &ConfigApplyTxn<'_>,
     parent: &AgentRequest,
     attempt: CompletionAttempt<'_>,
-) -> Result<EnqueuedBackgroundCompletionInput> {
+) -> Result<(EnqueuedBackgroundCompletionInput, String)> {
     use sha2::{Digest, Sha256};
 
     let CompletionAttempt {
@@ -524,12 +543,15 @@ async fn background_completion_transaction_attempt(
         let request = Some(
             queue_row_to_enqueued_request(bound).context("canonical wake binding is incomplete")?,
         );
-        return Ok(EnqueuedBackgroundCompletionInput {
-            request,
-            #[cfg(any(test, feature = "test-fixtures"))]
-            message_sequence: row.message.sequence,
-            created_request: false,
-        });
+        return Ok((
+            EnqueuedBackgroundCompletionInput {
+                request,
+                #[cfg(any(test, feature = "test-fixtures"))]
+                message_sequence: row.message.sequence,
+                created_request: false,
+            },
+            row.doc_id,
+        ));
     }
 
     let current_hop =
@@ -710,7 +732,7 @@ async fn background_completion_transaction_attempt(
             )
         }
     };
-    publish_native_tool_notification(
+    let notification_doc_id = publish_native_tool_notification(
         txn,
         parent,
         &request.doc_id,
@@ -721,12 +743,15 @@ async fn background_completion_transaction_attempt(
     )
     .await?;
 
-    Ok(EnqueuedBackgroundCompletionInput {
-        request: Some(request),
-        #[cfg(any(test, feature = "test-fixtures"))]
-        message_sequence,
-        created_request,
-    })
+    Ok((
+        EnqueuedBackgroundCompletionInput {
+            request: Some(request),
+            #[cfg(any(test, feature = "test-fixtures"))]
+            message_sequence,
+            created_request,
+        },
+        notification_doc_id,
+    ))
 }
 
 /// A new wake writes its session document, which a failed wake's redrive
@@ -757,7 +782,7 @@ async fn publish_native_tool_notification(
     message_key: &str,
     expected_content: &str,
     native: &ToolNotificationPublication,
-) -> Result<()> {
+) -> Result<String> {
     use gents_protocol::output::rows::CREATE_AGENT_MESSAGE_MUTATION;
     use gents_protocol::output::{
         MessageBlock, MessagePublication, MessageRole, OutputSource, OutputWriter,
@@ -877,12 +902,16 @@ async fn publish_native_tool_notification(
         }],
         created_at: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Nanos, true),
     };
-    txn.execute_with_variables(
-        CREATE_AGENT_MESSAGE_MUTATION,
-        &transcript_message_bound_variables(txn, &message).await?,
-    )
-    .await?;
-    Ok(())
+    let created = txn
+        .execute_with_variables(
+            CREATE_AGENT_MESSAGE_MUTATION,
+            &transcript_message_bound_variables(txn, &message).await?,
+        )
+        .await?;
+    Ok(gents_store::graphql::created_doc_id(
+        &created,
+        "AgentMessage",
+    )?)
 }
 
 pub(super) async fn steering_transaction_attempt(
