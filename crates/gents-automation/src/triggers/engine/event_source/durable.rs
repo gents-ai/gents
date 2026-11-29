@@ -70,9 +70,53 @@ impl EventSource {
         {
             tracing::debug!(%trigger_id, deleted = current.is_none(),
                 "refused source document changed; retrying its fire");
-            self.parked_arrivals.remove(trigger_id);
+            if let Some(parked) = self.parked_arrivals.remove(trigger_id) {
+                self.dirty_collections.insert(parked.collection);
+            }
         }
     }
+}
+
+pub(in crate::triggers::engine) async fn ensure_trigger_arrival_cursor(
+    access: &ConfigAccess,
+    owner: &str,
+    trigger_id: &str,
+    source_collection: &str,
+) -> anyhow::Result<gents_documents::event_source_cursor::CursorRecord> {
+    let consumer = EventConsumer::Trigger {
+        trigger_id: trigger_id.to_owned(),
+    };
+    if let Some(record) = access
+        .transact_readonly("trigger.read_arrival_cursor", |txn| {
+            let consumer = &consumer;
+            Box::pin(async move {
+                gents_documents::event_source_cursor::load_for_source(
+                    txn,
+                    owner,
+                    consumer,
+                    source_collection,
+                )
+                .await
+            })
+        })
+        .await?
+    {
+        return Ok(record);
+    }
+    access
+        .transact_write("trigger.seed_arrival_cursor", |txn| {
+            let consumer = &consumer;
+            Box::pin(async move {
+                gents_documents::event_consumer::load_or_seed_for_source(
+                    txn,
+                    owner,
+                    consumer,
+                    source_collection,
+                )
+                .await
+            })
+        })
+        .await
 }
 
 impl EventSource {
@@ -264,10 +308,13 @@ impl EventSource {
                 && triggers.iter().any(|t| &t.trigger_id == trigger_id)
         });
         self.release_changed_refusals().await;
+        let dirty = std::mem::take(&mut self.dirty_collections);
         triggers.retain(|t| {
-            self.parked_arrivals
-                .get(&t.trigger_id)
-                .is_none_or(|parked| !parked.blocks(snapshot.generation, now))
+            dirty.contains(&t.source_collection)
+                && self
+                    .parked_arrivals
+                    .get(&t.trigger_id)
+                    .is_none_or(|parked| !parked.blocks(snapshot.generation, now))
         });
         if let Some(last) = &self.durable_after_trigger {
             let offset = triggers
@@ -276,15 +323,23 @@ impl EventSource {
                 .unwrap_or(0);
             triggers.rotate_left(offset);
         }
-        for trigger in triggers {
-            match self.next_trigger_arrival(&snapshot, &trigger).await {
+        for (idx, trigger) in triggers.iter().enumerate() {
+            match self.next_trigger_arrival(&snapshot, trigger).await {
                 Ok(Some(intent)) => {
+                    for remaining in &triggers[idx..] {
+                        self.dirty_collections
+                            .insert(remaining.source_collection.clone());
+                    }
                     self.durable_after_trigger = Some(trigger.trigger_id.clone());
                     return Some(intent);
                 }
                 Ok(None) => {}
-                Err(error) => tracing::warn!(%error, trigger_id = %trigger.trigger_id,
-                    "durable trigger delivery remains pending"),
+                Err(error) => {
+                    tracing::warn!(%error, trigger_id = %trigger.trigger_id,
+                        "durable trigger delivery remains pending");
+                    self.dirty_collections
+                        .insert(trigger.source_collection.clone());
+                }
             }
         }
         None
@@ -304,40 +359,13 @@ impl EventSource {
             identity::Did::new(&trigger.task.agent_did)?,
             selected.agent_identity.as_ref(),
         )?;
-        let consumer = EventConsumer::Trigger {
-            trigger_id: trigger.trigger_id.clone(),
-        };
-        let record = access
-            .transact_readonly("trigger.read_arrival_cursor", |txn| {
-                Box::pin(async {
-                    gents_documents::event_source_cursor::load_for_source(
-                        txn,
-                        &owner,
-                        &consumer,
-                        &trigger.source_collection,
-                    )
-                    .await
-                })
-            })
-            .await?;
-        let record = match record {
-            Some(record) => record,
-            None => {
-                access
-                    .transact_write("trigger.seed_arrival_cursor", |txn| {
-                        Box::pin(async {
-                            gents_documents::event_consumer::load_or_seed_for_source(
-                                txn,
-                                &owner,
-                                &consumer,
-                                &trigger.source_collection,
-                            )
-                            .await
-                        })
-                    })
-                    .await?
-            }
-        };
+        let record = ensure_trigger_arrival_cursor(
+            &access,
+            &owner,
+            &trigger.trigger_id,
+            &trigger.source_collection,
+        )
+        .await?;
         let response = access.execute(&format!(
             "{{ _documentArrivals(collection: \"{}\", after: \"{}\", limit: 128) {{ head next entries {{ cursor docID }} }} }}",
             escape_graphql_string(&record.cursor.source_collection), escape_graphql_string(&record.cursor.after))).await?;

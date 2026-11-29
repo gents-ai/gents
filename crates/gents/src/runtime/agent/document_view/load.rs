@@ -3,10 +3,32 @@ use anyhow::{Context, Result};
 use defra_node::Node as EmbeddedNode;
 use gents_documents::config_projection;
 use gents_store::collection::Collection;
-use gents_store::config_client::{ConfigAccess, ConfigApplyTxn};
+use gents_store::config_client::ConfigAccess;
 use gents_store::graphql::escape_graphql_string;
 use rapidhash::{HashMapExt, RapidHashMap};
 use serde::de::DeserializeOwned;
+
+const VIEW_COLLECTIONS: [Collection; 19] = [
+    Collection::Node,
+    Collection::DefaultAgentSelection,
+    Collection::Agent,
+    Collection::AgentContext,
+    Collection::Compaction,
+    Collection::Tools,
+    Collection::AgentTarget,
+    Collection::Skill,
+    Collection::DatastoreToolSurface,
+    Collection::InferenceProfile,
+    Collection::InferenceSampling,
+    Collection::InferenceExecution,
+    Collection::InferenceRetryPolicy,
+    Collection::InferenceBackend,
+    Collection::Task,
+    Collection::Schedule,
+    Collection::Trigger,
+    Collection::EventSource,
+    Collection::ToolServiceRegistry,
+];
 
 pub(crate) async fn load_document_runtime_view_as(
     node: &std::sync::Arc<EmbeddedNode>,
@@ -19,68 +41,151 @@ pub(crate) async fn load_document_runtime_view_as(
     );
     let reader = identity::Did::new(reader_did.to_owned()).context("invalid runtime reader DID")?;
     let owner = node_did.to_owned();
+    let mut roots = Vec::with_capacity(VIEW_COLLECTIONS.len() + 2);
+    for collection in VIEW_COLLECTIONS {
+        roots.push(collection_query_root(&owner, collection)?);
+    }
+    roots
+        .push(gents_store::config_client::assignment_receiver::placement_floors_query_root(&owner));
+    roots.push(gents_inference::backends::registry::backend_observations_query_root(&owner)?);
+    let query = format!("{{ {} }}", roots.join(" "));
+
     let mut view = ConfigAccess::transact_local_readonly(
         node,
         Some(reader.clone()),
         "load_runtime_document_view",
         move |txn| {
             let owner = owner.clone();
+            let query = query.clone();
             Box::pin(async move {
-                let mut principals = load_records(txn, &owner, Collection::Node).await?;
+                let response = txn.execute(&query).await?;
+                let data = response.get("data");
+                let mut ignored_unknown_kinds = RapidHashMap::new();
+                let mut principals = decode_collection_records(
+                    data,
+                    &owner,
+                    Collection::Node,
+                    &mut ignored_unknown_kinds,
+                )?;
                 let principal = principals
                     .remove(&owner)
                     .context("scoped principal is missing")?;
                 let mut unknown_kind_backends = RapidHashMap::new();
                 let mut view = DocumentRuntimeView {
                     node: principal,
-                    default_selection: load_records(txn, &owner, Collection::DefaultAgentSelection)
-                        .await?
-                        .remove(&owner),
-                    agents: load_records(txn, &owner, Collection::Agent).await?,
-                    contexts: load_records(txn, &owner, Collection::AgentContext).await?,
-                    compactions: load_records(txn, &owner, Collection::Compaction).await?,
-                    tools: load_records(txn, &owner, Collection::Tools).await?,
-                    agent_targets: load_records(txn, &owner, Collection::AgentTarget).await?,
-                    skills: load_records(txn, &owner, Collection::Skill).await?,
-                    datastore_tool_surfaces: load_records(
-                        txn,
+                    default_selection: decode_collection_records(
+                        data,
+                        &owner,
+                        Collection::DefaultAgentSelection,
+                        &mut ignored_unknown_kinds,
+                    )?
+                    .remove(&owner),
+                    agents: decode_collection_records(
+                        data,
+                        &owner,
+                        Collection::Agent,
+                        &mut ignored_unknown_kinds,
+                    )?,
+                    contexts: decode_collection_records(
+                        data,
+                        &owner,
+                        Collection::AgentContext,
+                        &mut ignored_unknown_kinds,
+                    )?,
+                    compactions: decode_collection_records(
+                        data,
+                        &owner,
+                        Collection::Compaction,
+                        &mut ignored_unknown_kinds,
+                    )?,
+                    tools: decode_collection_records(
+                        data,
+                        &owner,
+                        Collection::Tools,
+                        &mut ignored_unknown_kinds,
+                    )?,
+                    agent_targets: decode_collection_records(
+                        data,
+                        &owner,
+                        Collection::AgentTarget,
+                        &mut ignored_unknown_kinds,
+                    )?,
+                    skills: decode_collection_records(
+                        data,
+                        &owner,
+                        Collection::Skill,
+                        &mut ignored_unknown_kinds,
+                    )?,
+                    datastore_tool_surfaces: decode_collection_records(
+                        data,
                         &owner,
                         Collection::DatastoreToolSurface,
-                    )
-                    .await?,
-                    inference_profiles: load_records(txn, &owner, Collection::InferenceProfile)
-                        .await?,
-                    inference_sampling: load_records(txn, &owner, Collection::InferenceSampling)
-                        .await?,
-                    inference_execution: load_records(txn, &owner, Collection::InferenceExecution)
-                        .await?,
-                    inference_retry_policies: load_records(
-                        txn,
+                        &mut ignored_unknown_kinds,
+                    )?,
+                    inference_profiles: decode_collection_records(
+                        data,
+                        &owner,
+                        Collection::InferenceProfile,
+                        &mut ignored_unknown_kinds,
+                    )?,
+                    inference_sampling: decode_collection_records(
+                        data,
+                        &owner,
+                        Collection::InferenceSampling,
+                        &mut ignored_unknown_kinds,
+                    )?,
+                    inference_execution: decode_collection_records(
+                        data,
+                        &owner,
+                        Collection::InferenceExecution,
+                        &mut ignored_unknown_kinds,
+                    )?,
+                    inference_retry_policies: decode_collection_records(
+                        data,
                         &owner,
                         Collection::InferenceRetryPolicy,
-                    )
-                    .await?,
-                    backends: load_records_skipping(
-                        txn,
+                        &mut ignored_unknown_kinds,
+                    )?,
+                    backends: decode_collection_records(
+                        data,
                         &owner,
                         Collection::InferenceBackend,
                         &mut unknown_kind_backends,
-                    )
-                    .await?,
-                    tasks: load_records(txn, &owner, Collection::Task).await?,
-                    schedules: load_records(txn, &owner, Collection::Schedule).await?,
-                    triggers: load_records(txn, &owner, Collection::Trigger).await?,
-                    event_sources: load_records(txn, &owner, Collection::EventSource).await?,
-                    tool_services: load_records(txn, &owner, Collection::ToolServiceRegistry)
-                        .await?,
+                    )?,
+                    tasks: decode_collection_records(
+                        data,
+                        &owner,
+                        Collection::Task,
+                        &mut ignored_unknown_kinds,
+                    )?,
+                    schedules: decode_collection_records(
+                        data,
+                        &owner,
+                        Collection::Schedule,
+                        &mut ignored_unknown_kinds,
+                    )?,
+                    triggers: decode_collection_records(
+                        data,
+                        &owner,
+                        Collection::Trigger,
+                        &mut ignored_unknown_kinds,
+                    )?,
+                    event_sources: decode_collection_records(
+                        data,
+                        &owner,
+                        Collection::EventSource,
+                        &mut ignored_unknown_kinds,
+                    )?,
+                    tool_services: decode_collection_records(
+                        data,
+                        &owner,
+                        Collection::ToolServiceRegistry,
+                        &mut ignored_unknown_kinds,
+                    )?,
                     backend_observations: RapidHashMap::new(),
                     unknown_kind_backends,
                     oauth_accounts: gents_inference::auth::credential::NodeOAuthAccounts::default(),
-                    placement_floors:
-                        gents_store::config_client::assignment_receiver::placement_floors(
-                            txn, &owner,
-                        )
-                        .await?,
+                    placement_floors: gents_store::config_client::assignment_receiver::parse_placement_floors_response(&response)?,
                 };
                 let visible = |id: &str| !gents_protocol::canonical::is_retired_reserved_id(id);
                 macro_rules! retain_visible {
@@ -106,17 +211,17 @@ pub(crate) async fn load_document_runtime_view_as(
                     event_sources,
                     tool_services,
                 );
-                for backend_id in view.backends.keys() {
-                    if let Some(observation) =
-                        gents_inference::backends::registry::lookup_backend_observation_in_txn(
-                            txn, &owner, backend_id,
-                        )
-                        .await?
-                    {
-                        view.backend_observations
-                            .insert(backend_id.clone(), observation);
-                    }
-                }
+                let metadata_docs = view
+                    .backends
+                    .iter()
+                    .map(|(backend_id, record)| (backend_id.clone(), record.doc_id.clone()))
+                    .collect::<RapidHashMap<_, _>>();
+                view.backend_observations =
+                    gents_inference::backends::registry::decode_backend_observations_from_data(
+                        data,
+                        &owner,
+                        &metadata_docs,
+                    )?;
                 Ok::<_, anyhow::Error>(view)
             })
         },
@@ -143,19 +248,22 @@ where
     serde_json::from_value(canonical).with_context(|| format!("decoding {name} {id:?}"))
 }
 
-async fn load_records<T>(
-    txn: &ConfigApplyTxn<'_>,
-    owner: &str,
-    collection: Collection,
-) -> Result<RapidHashMap<String, DocumentRecord<T>>>
-where
-    T: DeserializeOwned,
-{
-    load_records_skipping(txn, owner, collection, &mut RapidHashMap::new()).await
+fn collection_query_root(owner: &str, collection: Collection) -> Result<String> {
+    let name = collection.graphql_type();
+    let fields = if collection == Collection::InferenceBackend {
+        gents_documents::backend_metadata_fields()?
+    } else {
+        config_projection(collection, None)?.0
+    };
+    Ok(format!(
+        "{name}(filter: {{node_did: {{_eq: \"{}\"}}}}) {{ _docID _version {{ cid height fieldName }} {} }}",
+        escape_graphql_string(owner),
+        fields.join(" ")
+    ))
 }
 
-async fn load_records_skipping<T>(
-    txn: &ConfigApplyTxn<'_>,
+pub(super) fn decode_collection_records<T>(
+    data: Option<&serde_json::Value>,
     owner: &str,
     collection: Collection,
     unknown_kinds: &mut RapidHashMap<String, String>,
@@ -164,20 +272,7 @@ where
     T: DeserializeOwned,
 {
     let name = collection.graphql_type();
-    let fields = if collection == Collection::InferenceBackend {
-        gents_documents::backend_metadata_fields()?
-    } else {
-        config_projection(collection, None)?.0
-    };
-    let response = txn
-        .execute(&format!(
-            "{{ {name}(filter: {{node_did: {{_eq: \"{}\"}}}}) {{ _docID _version {{ cid height fieldName }} {} }} }}",
-            escape_graphql_string(owner),
-            fields.join(" ")
-        ))
-        .await?;
-    let rows = response
-        .get("data")
+    let rows = data
         .and_then(|data| data.get(name))
         .and_then(serde_json::Value::as_array)
         .with_context(|| format!("{name} query did not return rows"))?;

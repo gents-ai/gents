@@ -1409,3 +1409,151 @@ async fn cluster_one_composite_indexes_bound_hot_path_queries() {
 
     node.shutdown().await.expect("shut down test node");
 }
+
+#[tokio::test]
+async fn cluster_two_composite_and_parent_linked_indexes_bound_fetches() {
+    use gents_protocol::schemas::{
+        AGENT_REQUEST_NAME, CALLBACK_INVOCATION_NAME, CALLBACK_RESULT_NAME, GOAL_NAME,
+        TRIGGER_FIRE_NAME,
+    };
+
+    let node = fresh_node().await;
+    crate::schema::ensure_runtime_schemas(node.as_ref())
+        .await
+        .unwrap();
+
+    let mut goal_inputs = Vec::new();
+    let mut request_inputs = Vec::new();
+    let mut fire_inputs = Vec::new();
+    let mut invocation_inputs = Vec::new();
+    let mut result_inputs = Vec::new();
+    for i in 0..32 {
+        let ts = format!("2026-10-01T00:00:{i:02}Z");
+        let is_target = i < 2;
+        goal_inputs.push(serde_json::json!({
+            "goal_id": format!("goal-{i:02}"),
+            "session_id": format!("sess-{i:02}"),
+            "node_did": "did:test:agent",
+            "objective": "work",
+            "status": if is_target { "active" } else { "complete" },
+            "created_at": ts,
+        }));
+        request_inputs.push(serde_json::json!({
+            "request_id": format!("req-{i:02}"),
+            "session_id": "sess-target",
+            "node_did": "did:test:agent",
+            "agent_did": "did:test:agent",
+            "execution_origin": "scheduled",
+            "lifecycle_state": "completed",
+            "created_at": ts,
+        }));
+        fire_inputs.push(serde_json::json!({
+            "fire_key": format!("fk-{i:02}"),
+            "owner_did": "did:test:owner",
+            "trigger_id": "trig-1",
+            "source_collection": "Schedule",
+            "source_doc_id": format!("occ-{i:02}"),
+            "task_id": "task-1",
+            "session_id": "sess-1",
+            "request_id": format!("req-fire-{i:02}"),
+            "goal_assignment_applied": false,
+            "emit_outcome": is_target,
+            "queued_serial": false,
+            "created_at": ts,
+        }));
+        invocation_inputs.push(serde_json::json!({
+            "invocation_id": format!("inv-{i:02}"),
+            "owner_node_did": "did:test:owner",
+            "agent_did": "did:test:agent",
+            "callback_id": "cb-1",
+            "input": {},
+            "origin": {
+                "kind": "event",
+                "binding_id": "bind-1",
+                "source_collection": "Watched",
+                "source_doc_id": format!("src-{i:02}"),
+                "source_version": "created",
+            },
+            "idempotency_key": format!("dk-{i:02}"),
+            "lifecycle_state": if is_target { "pending" } else { "succeeded" },
+            "attempts": 0,
+            "parent_linked": !is_target,
+            "created_at": ts,
+        }));
+        result_inputs.push(serde_json::json!({
+            "result_id": format!("res-{i:02}"),
+            "invocation_id": format!("inv-{i:02}"),
+            "owner_node_did": "did:test:owner",
+            "agent_did": "did:test:agent",
+            "parent_linked": !is_target,
+            "created_at": ts,
+        }));
+    }
+    for (collection, rows) in [
+        (GOAL_NAME, goal_inputs),
+        (AGENT_REQUEST_NAME, request_inputs),
+        (TRIGGER_FIRE_NAME, fire_inputs),
+        (CALLBACK_INVOCATION_NAME, invocation_inputs),
+        (CALLBACK_RESULT_NAME, result_inputs),
+    ] {
+        let batch = gents_protocol::graphql::graphql_input_literal(&Value::Array(rows)).unwrap();
+        let created = node
+            .execute(&format!(
+                "mutation {{ create_{collection}(input: {batch}) {{ _docID }} }}"
+            ))
+            .await;
+        assert!(!created.has_errors(), "{collection}: {:?}", created.errors);
+    }
+
+    assert_indexed_query(
+        &node,
+        r#"query { Goal(filter: { node_did: { _eq: "did:test:agent" }, status: { _eq: "active" } }) { goal_id } }"#,
+        "Goal_node_status_created_goal",
+        4,
+    )
+    .await;
+    assert_indexed_query(
+        &node,
+        r#"query { AgentRequest(filter: { node_did: { _eq: "did:test:agent" }, session_id: { _eq: "sess-target" } }, order: [{ created_at: DESC }, { request_id: DESC }], limit: 3) { request_id } }"#,
+        "AgentRequest_node_session_created_request",
+        4,
+    )
+    .await;
+    assert_indexed_query(
+        &node,
+        r#"query { TriggerFire(filter: { owner_did: { _eq: "did:test:owner" }, emit_outcome: { _eq: true } }) { request_id } }"#,
+        "TriggerFire_owner_emit_created",
+        4,
+    )
+    .await;
+    assert_indexed_query(
+        &node,
+        r#"query { CallbackInvocation(filter: { owner_node_did: { _eq: "did:test:owner" }, agent_did: { _eq: "did:test:agent" }, lifecycle_state: { _eq: "pending" } }) { invocation_id } }"#,
+        "CallbackInvocation_owner_agent_state_created",
+        4,
+    )
+    .await;
+    assert_indexed_query(
+        &node,
+        r#"query { CallbackResult(filter: { owner_node_did: { _eq: "did:test:owner" }, agent_did: { _eq: "did:test:agent" }, created_at: { _lt: "2026-10-01T00:00:02Z" } }) { result_id } }"#,
+        "CallbackResult_owner_agent_created",
+        4,
+    )
+    .await;
+    assert_indexed_query(
+        &node,
+        r#"query { CallbackInvocation(filter: { parent_linked: { _eq: false } }) { invocation_id } }"#,
+        "parent_linked",
+        4,
+    )
+    .await;
+    assert_indexed_query(
+        &node,
+        r#"query { CallbackResult(filter: { parent_linked: { _eq: false } }) { result_id } }"#,
+        "parent_linked",
+        4,
+    )
+    .await;
+
+    node.shutdown().await.expect("shut down test node");
+}

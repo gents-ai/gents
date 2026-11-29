@@ -14,8 +14,8 @@ use gents_store::subscription_source::UpdateSubscriptionSource;
 
 use super::claim::invocation_is_claimable;
 use super::{
-    documents::create_pending_invocation, documents::list_enabled_bindings,
-    documents::load_event_source, documents::CallbackInvocationDoc,
+    documents::create_pending_invocation, documents::load_config_record,
+    documents::load_enabled_binding_records, documents::CallbackInvocationDoc,
 };
 use super::{CallbackEngine, LIFECYCLE_PENDING};
 use gents_documents::callback::validate_callback_binding;
@@ -41,6 +41,15 @@ pub(super) const CALLBACK_LIFECYCLE_COLLECTIONS: &[&str] = &[
 
 use crate::triggers::engine::event_delivery::{self, Delivery, GroupOutcome};
 pub(super) use crate::triggers::engine::event_source::SourceSchemaCache;
+
+#[derive(Clone)]
+pub(super) struct LoadedCallbackConfig {
+    pub(super) binding_doc: String,
+    pub(super) binding: CallbackBindingDoc,
+    pub(super) source_doc: String,
+    pub(super) source: gents_documents::EventSource,
+    pub(super) callback: Option<(String, gents_documents::Callback)>,
+}
 
 pub(super) fn rescan_tick() -> tokio::time::Interval {
     let mut tick = tokio::time::interval(CALLBACK_RESCAN_INTERVAL);
@@ -73,10 +82,15 @@ impl CallbackEngine {
             plugins: Arc::default(),
             subscription_source: subs,
             subscription: None,
+            subscribed_collections: RapidHashSet::new(),
             lifecycle_subscription: None,
             config_collection_ids: RapidHashSet::new(),
+            invocation_collection_id: None,
+            result_collection_id: None,
             desired_collections: RapidHashSet::new(),
             active_binding_agents: RapidHashSet::new(),
+            loaded_bindings: Vec::new(),
+            source_schema_cache: SourceSchemaCache::default(),
             seen_docs: RapidHashMap::new(),
             cursor_bindings: RapidHashMap::new(),
             group_collections: RapidHashSet::new(),
@@ -90,6 +104,7 @@ impl CallbackEngine {
             rescan_tick: rescan_tick(),
             cancel,
             workers: None,
+            slot_freed: None,
         }
     }
 
@@ -115,8 +130,48 @@ impl CallbackEngine {
         .unwrap_or_default()
         .into_iter()
         .collect();
+        self.invocation_collection_id = self
+            .node
+            .get_collection("CallbackInvocation")
+            .ok()
+            .flatten()
+            .map(|def| def.collection_id);
+        self.result_collection_id = self
+            .node
+            .get_collection("CallbackResult")
+            .ok()
+            .flatten()
+            .map(|def| def.collection_id);
         self.lifecycle_subscription =
             Some(self.subscription_source.subscribe_changes(collection_ids));
+    }
+
+    pub(super) fn sync_source_subscription(&mut self) {
+        if self.desired_collections.is_empty() {
+            self.subscription = None;
+            self.subscribed_collections.clear();
+            return;
+        }
+        if self.subscription.is_some() && self.subscribed_collections == self.desired_collections {
+            return;
+        }
+        let mut sorted = self
+            .desired_collections
+            .iter()
+            .map(String::as_str)
+            .collect::<Vec<_>>();
+        sorted.sort_unstable();
+        match gents_store::subscription_source::collection_ids(&self.node, sorted.iter().copied()) {
+            Ok(ids) => {
+                self.subscription = Some(self.subscription_source.subscribe_changes(ids));
+                self.subscribed_collections = self.desired_collections.clone();
+            }
+            Err(error) => {
+                tracing::warn!(%error, "callback engine source subscription unavailable");
+                self.subscription = None;
+                self.subscribed_collections.clear();
+            }
+        }
     }
 
     pub(super) fn is_non_retryable_failed(&self, key: &(String, i64, String)) -> bool {
@@ -186,7 +241,8 @@ impl CallbackEngine {
     }
 
     pub(super) async fn reconcile_bindings(&mut self) {
-        let bindings = match list_enabled_bindings(self.node.as_ref(), &self.node_did).await {
+        let bindings = match load_enabled_binding_records(self.node.as_ref(), &self.node_did).await
+        {
             Ok(bindings) => bindings,
             Err(error) => {
                 tracing::warn!(%error, "callback engine failed to load CallbackBinding rows");
@@ -198,13 +254,34 @@ impl CallbackEngine {
         let mut cursor_bindings = RapidHashMap::new();
         let mut group_collections = RapidHashSet::new();
         let mut group_actors: RapidHashMap<String, RapidHashSet<String>> = RapidHashMap::new();
-        for binding in &bindings {
+        let mut loaded_bindings = Vec::with_capacity(bindings.len());
+        let mut cached_sources: RapidHashMap<String, (String, gents_documents::EventSource)> =
+            RapidHashMap::new();
+        let mut cached_callbacks: RapidHashMap<String, (String, gents_documents::Callback)> =
+            RapidHashMap::new();
+        for (binding_doc, binding) in bindings {
             active_binding_agents.insert(binding.agent_did.clone());
-            match load_event_source(&self.node, &binding.event_source_id, &binding.node_did).await {
-                Ok(Some(source)) => {
+            let source_entry = if let Some(cached) = cached_sources.get(&binding.event_source_id) {
+                Ok(Some(cached.clone()))
+            } else {
+                load_config_record::<gents_documents::EventSource>(
+                    &self.node,
+                    gents_store::collection::Collection::EventSource,
+                    &binding.node_did,
+                    &binding.event_source_id,
+                )
+                .await
+                .inspect(|loaded| {
+                    if let Some(entry) = loaded {
+                        cached_sources.insert(binding.event_source_id.clone(), entry.clone());
+                    }
+                })
+            };
+            match source_entry {
+                Ok(Some((source_doc, source))) => {
                     if source.group.is_none() {
                         if !self.cursor_bindings.contains_key(&binding.binding_id) {
-                            let _ = self.load_cursor(binding, &source).await;
+                            let _ = self.load_cursor(&binding, &source).await;
                         }
                         cursor_bindings
                             .insert(binding.binding_id.clone(), source.source_collection.clone());
@@ -215,7 +292,37 @@ impl CallbackEngine {
                             .or_default()
                             .insert(binding.agent_did.clone());
                     }
-                    desired.insert(source.source_collection);
+                    desired.insert(source.source_collection.clone());
+                    let callback = if let Some(cached) = cached_callbacks.get(&binding.callback_id)
+                    {
+                        Some(cached.clone())
+                    } else {
+                        match load_config_record::<gents_documents::Callback>(
+                            &self.node,
+                            gents_store::collection::Collection::Callback,
+                            &binding.node_did,
+                            &binding.callback_id,
+                        )
+                        .await
+                        {
+                            Ok(Some(entry)) => {
+                                cached_callbacks.insert(binding.callback_id.clone(), entry.clone());
+                                Some(entry)
+                            }
+                            Ok(None) => None,
+                            Err(error) => {
+                                tracing::warn!(%error, binding_id = %binding.binding_id, "callback load failed");
+                                None
+                            }
+                        }
+                    };
+                    loaded_bindings.push(LoadedCallbackConfig {
+                        binding_doc,
+                        binding,
+                        source_doc,
+                        source,
+                        callback,
+                    });
                 }
                 Ok(None) => {
                     tracing::warn!(binding_id = %binding.binding_id, "callback EventSource missing for owner")
@@ -250,6 +357,7 @@ impl CallbackEngine {
         self.desired_collections = desired;
         self.active_binding_agents = active_binding_agents;
         self.cursor_bindings = cursor_bindings;
+        self.loaded_bindings = loaded_bindings;
         self.seen_docs
             .retain(|collection, _| group_collections.contains(collection));
         for (collection, actors) in &mut self.seen_docs {
@@ -259,9 +367,7 @@ impl CallbackEngine {
         }
         self.group_collections = group_collections;
         self.group_actors = group_actors;
-        if self.subscription.is_none() && !self.desired_collections.is_empty() {
-            self.subscription = Some(self.subscription_source.subscribe_updates());
-        }
+        self.sync_source_subscription();
     }
 
     async fn seed_seen_docs(
@@ -353,24 +459,62 @@ impl CallbackEngine {
         }
     }
 
-    pub(super) async fn handle_update(&mut self, collection_id: &str, doc_id: &str) {
-        let Some(collection) = self.resolve_collection_name(collection_id).await else {
+    pub(super) async fn handle_source_batch(&mut self, batch: events::DocumentChangeBatch) {
+        if batch.resync_required {
+            if gents_store::subscription_source::overflowed(&batch) {
+                tracing::warn!(
+                    updates = batch.updates,
+                    "callback engine document-change capacity exceeded; rescanning created docs"
+                );
+            }
+            self.rescan_created_docs().await;
             return;
-        };
-        if self
-            .cursor_bindings
-            .values()
-            .any(|source| source == &collection)
-        {
+        }
+        if batch.changes.is_empty() {
+            return;
+        }
+
+        let mut changed_cursor_collections = RapidHashSet::new();
+        let mut group_docs = Vec::new();
+        let mut seen_group_pairs = RapidHashSet::new();
+        for update in batch.changes {
+            let Some(collection) = self.resolve_collection_name(&update.collection_id).await else {
+                continue;
+            };
+            if self
+                .cursor_bindings
+                .values()
+                .any(|source| source == &collection)
+            {
+                changed_cursor_collections.insert(collection.clone());
+            }
+            if !update.doc_id.is_empty()
+                && self.group_collections.contains(&collection)
+                && !self.has_seen(&collection, &update.doc_id)
+                && seen_group_pairs.insert((collection.clone(), update.doc_id.clone()))
+            {
+                group_docs.push((collection, update.doc_id));
+            }
+        }
+        let mut cursor_collections = changed_cursor_collections.into_iter().collect::<Vec<_>>();
+        cursor_collections.sort();
+        for collection in cursor_collections {
+            if self.cancel.is_cancelled() {
+                return;
+            }
             self.deliver_arrivals(Some(&collection)).await;
         }
-        if !self.group_collections.contains(&collection) || self.has_seen(&collection, doc_id) {
-            return;
+        for (collection, doc_id) in group_docs {
+            if self.cancel.is_cancelled() {
+                return;
+            }
+            if !self.has_seen(&collection, &doc_id) {
+                self.handle_created_doc(&collection, &doc_id).await;
+            }
         }
-        self.handle_created_doc(&collection, doc_id).await;
     }
 
-    async fn load_cursor(
+    pub(super) async fn load_cursor(
         &self,
         binding: &CallbackBindingDoc,
         source: &gents_documents::EventSource,
@@ -380,10 +524,10 @@ impl CallbackEngine {
         };
         let access = self.access_for_agent(&binding.agent_did)?;
         let record = access
-            .transact_write("callback.seed_arrival_cursor", |txn| {
+            .transact_readonly("callback.read_arrival_cursor", |txn| {
                 let consumer = &consumer;
                 Box::pin(async move {
-                    gents_documents::event_consumer::load_or_seed_for_source(
+                    gents_documents::event_source_cursor::load_for_source(
                         txn,
                         &binding.node_did,
                         consumer,
@@ -393,6 +537,26 @@ impl CallbackEngine {
                 })
             })
             .await;
+        let record = match record {
+            Ok(Some(record)) => Ok(record),
+            Ok(None) => {
+                access
+                    .transact_write("callback.seed_arrival_cursor", |txn| {
+                        let consumer = &consumer;
+                        Box::pin(async move {
+                            gents_documents::event_consumer::load_or_seed_for_source(
+                                txn,
+                                &binding.node_did,
+                                consumer,
+                                &source.source_collection,
+                            )
+                            .await
+                        })
+                    })
+                    .await
+            }
+            Err(error) => Err(error),
+        };
         match record {
             Ok(record) => Ok(record.cursor.after),
             Err(error) => {
@@ -437,46 +601,21 @@ impl CallbackEngine {
     }
 
     pub(super) async fn deliver_arrivals(&mut self, collection: Option<&str>) {
-        let bindings = match list_enabled_bindings(self.node.as_ref(), &self.node_did).await {
-            Ok(bindings) => bindings,
-            Err(error) => {
-                tracing::warn!(%error, "callback engine failed to load CallbackBinding rows");
-                return;
-            }
-        };
-        for binding in bindings {
+        let loaded = self.loaded_bindings.clone();
+        for entry in loaded {
             if self.cancel.is_cancelled() {
                 return;
             }
-            let Some(source_collection) = self.cursor_bindings.get(&binding.binding_id) else {
-                continue;
-            };
-            if collection.is_some_and(|collection| collection != source_collection) {
-                continue;
-            }
-            let source = match load_event_source(
-                &self.node,
-                &binding.event_source_id,
-                &binding.node_did,
-            )
-            .await
-            {
-                Ok(Some(source)) => source,
-                Ok(None) => continue,
-                Err(error) => {
-                    tracing::warn!(%error, binding_id = %binding.binding_id, "callback EventSource load failed");
-                    continue;
-                }
-            };
-            if source.group.is_some()
-                || collection.is_some_and(|collection| collection != source.source_collection)
+            if entry.source.group.is_some()
+                || !self.cursor_bindings.contains_key(&entry.binding.binding_id)
+                || collection.is_some_and(|collection| collection != entry.source.source_collection)
             {
                 continue;
             }
-            if let Err(error) = self.deliver_binding_arrivals(&binding, &source).await {
+            if let Err(error) = self.deliver_binding_arrivals(&entry).await {
                 tracing::warn!(
-                    binding_id = %binding.binding_id,
-                    source_collection = %source.source_collection,
+                    binding_id = %entry.binding.binding_id,
+                    source_collection = %entry.source.source_collection,
                     %error,
                     "callback arrival delivery remains pending"
                 );
@@ -484,11 +623,9 @@ impl CallbackEngine {
         }
     }
 
-    async fn deliver_binding_arrivals(
-        &mut self,
-        binding: &CallbackBindingDoc,
-        source: &gents_documents::EventSource,
-    ) -> Result<()> {
+    async fn deliver_binding_arrivals(&mut self, entry: &LoadedCallbackConfig) -> Result<()> {
+        let binding = &entry.binding;
+        let source = &entry.source;
         let collection = source.source_collection.as_str();
         let mut after = self.load_cursor(binding, source).await?;
         loop {
@@ -513,16 +650,22 @@ impl CallbackEngine {
             // (idempotently, by arrival key) so a burst does not wait one rescan
             // per arrival; the cursor advances on a later pass.
             let mut unadmitted = false;
-            for entry in entries {
+            for item in entries {
                 if self.cancel.is_cancelled() {
                     return Ok(());
                 }
-                let doc_id = entry["docID"]
+                let doc_id = item["docID"]
                     .as_str()
                     .context("arrival lacks document ID")?;
-                let position = entry["cursor"].as_str().context("arrival lacks cursor")?;
-                self.materialize_for_binding(binding, collection, doc_id, false)
-                    .await?;
+                let position = item["cursor"].as_str().context("arrival lacks cursor")?;
+                self.materialize_for_binding_with_config(
+                    Some(entry),
+                    binding,
+                    collection,
+                    doc_id,
+                    false,
+                )
+                .await?;
                 if unadmitted {
                     continue;
                 }
@@ -550,27 +693,30 @@ impl CallbackEngine {
     }
 
     pub(super) async fn handle_created_doc(&mut self, collection: &str, doc_id: &str) {
-        let bindings = match list_enabled_bindings(self.node.as_ref(), &self.node_did).await {
-            Ok(bindings) => bindings,
-            Err(error) => {
-                tracing::warn!(%error, "callback engine reload bindings failed");
-                return;
-            }
-        };
+        let loaded = self.loaded_bindings.clone();
         let mut failed = RapidHashSet::new();
-        for binding in bindings {
-            if self.has_seen_as(collection, doc_id, &binding.agent_did) {
+        for entry in loaded {
+            if entry.source.source_collection != collection || entry.source.group.is_none() {
+                continue;
+            }
+            if self.has_seen_as(collection, doc_id, &entry.binding.agent_did) {
                 continue;
             }
             match self
-                .materialize_for_binding(&binding, collection, doc_id, true)
+                .materialize_for_binding_with_config(
+                    Some(&entry),
+                    &entry.binding,
+                    collection,
+                    doc_id,
+                    true,
+                )
                 .await
             {
                 Ok(_) => {}
                 Err(error) => {
-                    failed.insert(binding.agent_did.clone());
+                    failed.insert(entry.binding.agent_did.clone());
                     tracing::warn!(
-                        binding_id = %binding.binding_id,
+                        binding_id = %entry.binding.binding_id,
                         source_collection = %collection,
                         source_doc_id = %doc_id,
                         %error,
@@ -591,6 +737,7 @@ impl CallbackEngine {
         }
     }
 
+    #[cfg(test)]
     pub(super) async fn materialize_for_binding(
         &mut self,
         binding: &CallbackBindingDoc,
@@ -598,17 +745,53 @@ impl CallbackEngine {
         doc_id: &str,
         grouped: bool,
     ) -> Result<bool> {
-        let Some((binding_doc, binding)) =
-            super::documents::load_config_record::<CallbackBindingDoc>(
-                &self.node,
-                gents_store::collection::Collection::CallbackBinding,
-                &binding.node_did,
-                &binding.binding_id,
-            )
-            .await?
-        else {
-            return Ok(false);
-        };
+        self.materialize_for_binding_with_config(None, binding, collection, doc_id, grouped)
+            .await
+    }
+
+    async fn materialize_for_binding_with_config(
+        &mut self,
+        preloaded: Option<&LoadedCallbackConfig>,
+        binding: &CallbackBindingDoc,
+        collection: &str,
+        doc_id: &str,
+        grouped: bool,
+    ) -> Result<bool> {
+        let (binding_doc, binding, source_doc, event, preloaded_callback) =
+            if let Some(loaded) = preloaded {
+                (
+                    loaded.binding_doc.clone(),
+                    loaded.binding.clone(),
+                    loaded.source_doc.clone(),
+                    loaded.source.clone(),
+                    loaded.callback.clone(),
+                )
+            } else {
+                let Some((binding_doc, binding)) = load_config_record::<CallbackBindingDoc>(
+                    &self.node,
+                    gents_store::collection::Collection::CallbackBinding,
+                    &binding.node_did,
+                    &binding.binding_id,
+                )
+                .await?
+                else {
+                    return Ok(false);
+                };
+                let (source_doc, event) = load_config_record::<gents_documents::EventSource>(
+                    &self.node,
+                    gents_store::collection::Collection::EventSource,
+                    &binding.node_did,
+                    &binding.event_source_id,
+                )
+                .await?
+                .ok_or_else(|| {
+                    anyhow::anyhow!(
+                        "CallbackBinding {} EventSource missing for owner",
+                        binding.binding_id
+                    )
+                })?;
+                (binding_doc, binding, source_doc, event, None)
+            };
         let binding = &binding;
         if !binding.enabled {
             return Ok(false);
@@ -621,20 +804,6 @@ impl CallbackEngine {
             );
             return Ok(false);
         }
-        let (source_doc, event) =
-            super::documents::load_config_record::<gents_documents::EventSource>(
-                &self.node,
-                gents_store::collection::Collection::EventSource,
-                &binding.node_did,
-                &binding.event_source_id,
-            )
-            .await?
-            .ok_or_else(|| {
-                anyhow::anyhow!(
-                    "CallbackBinding {} EventSource missing for owner",
-                    binding.binding_id
-                )
-            })?;
         if event.source_collection != collection || event.group.is_some() != grouped {
             return Ok(false);
         }
@@ -654,15 +823,17 @@ impl CallbackEngine {
         );
 
         reject_secret_bearing_callback_fields(&binding.binding_id, event.filter.as_deref(), None)?;
-        let (callback_doc, callback) =
-            super::documents::load_config_record::<gents_documents::Callback>(
+        let (callback_doc, callback) = match preloaded_callback {
+            Some(entry) => entry,
+            None => load_config_record::<gents_documents::Callback>(
                 &self.node,
                 gents_store::collection::Collection::Callback,
                 &binding.node_did,
                 &binding.callback_id,
             )
             .await?
-            .ok_or_else(|| anyhow::anyhow!("Callback {} missing for owner", binding.callback_id))?;
+            .ok_or_else(|| anyhow::anyhow!("Callback {} missing for owner", binding.callback_id))?,
+        };
         if !callback.enabled {
             return Ok(false);
         }
@@ -705,7 +876,7 @@ impl CallbackEngine {
         } else {
             let input = fetch_source_doc(
                 &self.node,
-                &mut SourceSchemaCache::default(),
+                &self.source_schema_cache,
                 collection,
                 doc_id,
                 Some(&source_version),
@@ -816,44 +987,46 @@ impl CallbackEngine {
     ) -> Result<bool> {
         validate_callback_binding(binding)?;
         reject_secret_bearing_callback_fields(&binding.binding_id, source.filter.as_deref(), None)?;
-        let (binding_doc, current_binding) =
-            super::documents::load_config_record::<CallbackBindingDoc>(
-                &self.node,
-                gents_store::collection::Collection::CallbackBinding,
-                &binding.node_did,
-                &binding.binding_id,
-            )
-            .await?
-            .context("callback binding missing for owner")?;
-        let (source_doc, current_source) =
-            super::documents::load_config_record::<gents_documents::EventSource>(
-                &self.node,
-                gents_store::collection::Collection::EventSource,
-                &binding.node_did,
-                &binding.event_source_id,
-            )
-            .await?
-            .context("callback source missing for owner")?;
-        anyhow::ensure!(
-            &current_binding == binding && &current_source == source,
-            "callback group configuration changed before materialization"
-        );
-        let (callback_doc, callback) =
-            super::documents::load_config_record::<gents_documents::Callback>(
-                &self.node,
-                gents_store::collection::Collection::Callback,
-                &binding.node_did,
-                &binding.callback_id,
-            )
-            .await?
-            .ok_or_else(|| anyhow::anyhow!("callback missing for owner"))?;
-        anyhow::ensure!(
-            expected_docs.is_none_or(|(binding, source, id, expected)| binding == binding_doc
-                && source == source_doc
-                && id == callback_doc
-                && expected == &callback),
-            "callback group configuration changed before materialization"
-        );
+        let (binding_doc, source_doc, callback_doc, callback) =
+            if let Some((binding_doc, source_doc, callback_doc, callback)) = expected_docs {
+                (
+                    binding_doc.to_owned(),
+                    source_doc.to_owned(),
+                    callback_doc.to_owned(),
+                    callback.clone(),
+                )
+            } else {
+                let (binding_doc, current_binding) = load_config_record::<CallbackBindingDoc>(
+                    &self.node,
+                    gents_store::collection::Collection::CallbackBinding,
+                    &binding.node_did,
+                    &binding.binding_id,
+                )
+                .await?
+                .context("callback binding missing for owner")?;
+                let (source_doc, current_source) =
+                    load_config_record::<gents_documents::EventSource>(
+                        &self.node,
+                        gents_store::collection::Collection::EventSource,
+                        &binding.node_did,
+                        &binding.event_source_id,
+                    )
+                    .await?
+                    .context("callback source missing for owner")?;
+                anyhow::ensure!(
+                    &current_binding == binding && &current_source == source,
+                    "callback group configuration changed before materialization"
+                );
+                let (callback_doc, callback) = load_config_record::<gents_documents::Callback>(
+                    &self.node,
+                    gents_store::collection::Collection::Callback,
+                    &binding.node_did,
+                    &binding.callback_id,
+                )
+                .await?
+                .ok_or_else(|| anyhow::anyhow!("callback missing for owner"))?;
+                (binding_doc, source_doc, callback_doc, callback)
+            };
         if !binding.enabled || !callback.enabled {
             return Ok(false);
         }
@@ -861,7 +1034,7 @@ impl CallbackEngine {
         let access = self.access_for_agent(&binding.agent_did)?;
         let GroupOutcome::Ready { docs, .. } = event_delivery::evaluate_group(
             &self.node,
-            &SourceSchemaCache::default(),
+            &self.source_schema_cache,
             &access,
             delivery,
             correlation,
@@ -871,7 +1044,8 @@ impl CallbackEngine {
             return Ok(false);
         };
         let fields = binding.projected_fields()?;
-        let available = SourceSchemaCache::default()
+        let available = self
+            .source_schema_cache
             .fields_for(&source.source_collection, &self.node)
             .await?;
         anyhow::ensure!(
@@ -935,23 +1109,22 @@ impl CallbackEngine {
     }
 
     async fn recover_group_page(&mut self) {
-        let Ok(bindings) = list_enabled_bindings(&self.node, &self.node_did).await else {
-            return;
-        };
-        let mut grouped = Vec::new();
-        for binding in bindings {
-            match load_event_source(&self.node, &binding.event_source_id, &binding.node_did).await {
-                Ok(Some(source)) if source.group.is_some() => grouped.push((binding, source)),
-                Ok(_) => {}
-                Err(error) => {
-                    tracing::warn!(%error,"callback group recovery configuration unavailable")
-                }
-            }
-        }
-        grouped.sort_by(|(a, _), (b, _)| a.binding_id.cmp(&b.binding_id));
+        let mut grouped = self
+            .loaded_bindings
+            .iter()
+            .filter(|entry| entry.source.group.is_some())
+            .cloned()
+            .collect::<Vec<_>>();
+        grouped.sort_by(|a, b| a.binding.binding_id.cmp(&b.binding.binding_id));
         let active = grouped
             .iter()
-            .map(|(binding, source)| Delivery::Callback { binding, source }.consumer_key())
+            .map(|entry| {
+                Delivery::Callback {
+                    binding: &entry.binding,
+                    source: &entry.source,
+                }
+                .consumer_key()
+            })
             .collect::<RapidHashSet<_>>();
         self.group_page_cursors
             .retain(|key, _| active.contains(key));
@@ -960,7 +1133,9 @@ impl CallbackEngine {
         }
         let index = self.group_recovery_cursor % grouped.len();
         self.group_recovery_cursor = (index + 1) % grouped.len();
-        let (binding, source) = &grouped[index];
+        let entry = &grouped[index];
+        let binding = &entry.binding;
+        let source = &entry.source;
         let delivery = Delivery::Callback { binding, source };
         let key = delivery.consumer_key();
         let access = match self.access_for_agent(&binding.agent_did) {
@@ -987,8 +1162,16 @@ impl CallbackEngine {
                     if self.cancel.is_cancelled() {
                         return;
                     }
+                    let preloaded = entry.callback.as_ref().map(|(cb_doc, cb)| {
+                        (
+                            entry.binding_doc.as_str(),
+                            entry.source_doc.as_str(),
+                            cb_doc.as_str(),
+                            cb,
+                        )
+                    });
                     if let Err(error) = self
-                        .materialize_group(binding, source, &correlation, None)
+                        .materialize_group(binding, source, &correlation, preloaded)
                         .await
                     {
                         tracing::warn!(%error,binding_id=%binding.binding_id,"callback group recovery failed");
@@ -1047,7 +1230,7 @@ pub(super) async fn probe_filter(
 
 pub(super) async fn fetch_source_doc(
     node: &std::sync::Arc<EmbeddedNode>,
-    cache: &mut SourceSchemaCache,
+    cache: &SourceSchemaCache,
     collection: &str,
     source_doc_id: &str,
     expected_source_version: Option<&str>,

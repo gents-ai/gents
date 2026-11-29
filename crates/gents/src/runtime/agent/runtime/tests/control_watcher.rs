@@ -1351,3 +1351,124 @@ async fn control_watcher_wake_follows_the_lean_tool_admission_model() {
         watcher_task.await.unwrap().unwrap();
     }
 }
+
+#[tokio::test]
+async fn control_watcher_coalesces_multi_document_batch_into_single_reload() {
+    crate::test_support::root::enable_scoped_event_capture();
+    let fixture = held_runtime_fixture(
+        "control-watcher-batch-coalesce",
+        "backend-batch-coalesce",
+        "http://127.0.0.1:8117/v1",
+    )
+    .await;
+    let node = fixture.home.store.node.clone();
+    let identity = fixture.home.store.node_identity.clone();
+    let user_access = fixture.home.user_access.clone();
+    let agent = crate::Gents::from_default_agent_documents(
+        node.clone(),
+        identity,
+        crate::runtime::agent::DocumentRuntimeOptions {
+            backend_admission: Some(fixture.home.backend_admission()),
+            tool_ceiling: ToolCeiling::meta_only(),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    let resolve_context = agent
+        .document_runtime_context()
+        .cloned()
+        .expect("document-backed agent");
+    let runtime_status = RuntimeStatusHandle::new(node.clone(), agent.node_did().to_string());
+    runtime_status
+        .initialize_startup(agent.default_agent_did())
+        .await
+        .unwrap();
+    let (shutdown_tx, shutdown_rx) = watch::channel(false);
+    let (proposal_tx, mut proposal_rx) = mpsc::channel(4);
+    let reloads = RuntimeViewLoadCapture::default();
+    let reload_count = Arc::clone(&reloads.count);
+    let reload_notify = Arc::clone(&reloads.notify);
+    let subscriber = Registry::default().with(reloads);
+
+    let subscription = subscribe_control_changes(&node).unwrap();
+    let watcher_task = tokio::spawn(
+        run_test_control_watcher(ControlWatcherInputs {
+            node: node.clone(),
+            backend_admission: agent.backend_admission.clone(),
+            subscription,
+            node_did: agent.node_did().to_string(),
+            tool_runtime: test_tool_runtime(&node, agent.node_did(), &resolve_context),
+            system_log: false,
+            resolve_context,
+            proposals_tx: proposal_tx,
+            runtime_status,
+            health_events_rx: mpsc::channel::<()>(1).1,
+            placement_resolves: tokio::sync::watch::channel(0).1,
+            shutdown: shutdown_rx,
+        })
+        .with_subscriber(subscriber),
+    );
+
+    if reload_count.load(Ordering::Relaxed) == 0 {
+        tokio::time::timeout(PROPOSAL_TIMEOUT, reload_notify.notified())
+            .await
+            .expect("initial startup view load");
+    }
+    assert_eq!(reload_count.load(Ordering::Relaxed), 1);
+
+    write_documents(
+        &user_access,
+        "test.batch.three_docs",
+        vec![
+            (
+                gents_store::collection::Collection::AgentContext,
+                serde_json::json!({
+                    "node_did": agent.node_did(),
+                    "context_id": format!("{}:context", agent.default_agent_did()),
+                    "tools_id": format!("{}:tools", agent.default_agent_did()),
+                    "system_prompt": "coalesced prompt"
+                }),
+            ),
+            (
+                gents_store::collection::Collection::Task,
+                serde_json::json!({
+                    "node_did": agent.node_did(),
+                    "task_id": "task-coalesced",
+                    "agent_did": agent.default_agent_did(),
+                    "prompt_template": "hello"
+                }),
+            ),
+            (
+                gents_store::collection::Collection::Schedule,
+                serde_json::json!({
+                    "node_did": agent.node_did(),
+                    "schedule_id": "schedule-coalesced",
+                    "cadence": {"kind": "interval", "interval_secs": 60}
+                }),
+            ),
+        ],
+    )
+    .await;
+
+    let snapshot = tokio::time::timeout(PROPOSAL_TIMEOUT, proposal_rx.recv())
+        .await
+        .expect("coalesced batch must propose once")
+        .expect("reconciled snapshot");
+    assert_eq!(
+        snapshot
+            .agents
+            .get(agent.default_agent_did())
+            .expect("default agent")
+            .system_prompt,
+        "coalesced prompt"
+    );
+    assert_eq!(
+        reload_count.load(Ordering::Relaxed),
+        2,
+        "a multi-document batch must reload document_view only once after settling"
+    );
+
+    let _ = shutdown_tx.send(true);
+    watcher_task.await.unwrap().unwrap();
+}

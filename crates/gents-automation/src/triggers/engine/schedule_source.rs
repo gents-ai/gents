@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use chrono::{DateTime, SecondsFormat, Utc};
 use defra_node::Node as EmbeddedNode;
-use rapidhash::RapidHashMap;
+use rapidhash::{RapidHashMap, RapidHashSet};
 use tokio::sync::watch;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
@@ -35,6 +35,7 @@ struct FailureBackoff {
 struct ScheduleRetryState {
     backoffs: RapidHashMap<(String, String), FailureBackoff>,
     pending_advances: RapidHashMap<(String, String), DateTime<Utc>>,
+    cached_next_run_at: RapidHashMap<String, String>,
 }
 
 impl ScheduleRetryState {
@@ -101,6 +102,9 @@ pub struct ScheduleSource {
     node: Arc<EmbeddedNode>,
     subscription: Option<gents_store::subscription_source::ChangeSubscription>,
     subscription_initialized: bool,
+    schedule_collection_id: Option<String>,
+    trigger_collection_id: Option<String>,
+    visible_schedules: RapidHashMap<String, bool>,
     retry_state: Arc<Mutex<ScheduleRetryState>>,
     tick_every: Duration,
     failure_backoff_base: Duration,
@@ -122,6 +126,9 @@ impl ScheduleSource {
             node,
             subscription: None,
             subscription_initialized: false,
+            schedule_collection_id: None,
+            trigger_collection_id: None,
+            visible_schedules: RapidHashMap::default(),
             retry_state: Arc::new(Mutex::new(ScheduleRetryState::default())),
             tick_every: SCHEDULE_FALLBACK_POLL,
             failure_backoff_base: SCHEDULE_FAILURE_BACKOFF_BASE,
@@ -137,6 +144,18 @@ impl ScheduleSource {
             return;
         }
         self.subscription_initialized = true;
+        self.schedule_collection_id = self
+            .node
+            .get_collection("Schedule")
+            .ok()
+            .flatten()
+            .map(|def| def.collection_id);
+        self.trigger_collection_id = self
+            .node
+            .get_collection("Trigger")
+            .ok()
+            .flatten()
+            .map(|def| def.collection_id);
         match gents_store::subscription_source::subscribe_collections(
             &self.node,
             SCHEDULE_OBSERVED_COLLECTIONS.iter().copied(),
@@ -149,6 +168,149 @@ impl ScheduleSource {
                 );
             }
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) async fn prime_cache_for_test(&mut self, snapshot: &ActiveRuntimeSnapshot) {
+        self.ensure_subscription();
+        self.visible_schedules.clear();
+        let owner_did = snapshot
+            .node
+            .as_ref()
+            .map(|node| node.node_did.clone())
+            .unwrap_or_else(|| snapshot.local_did.clone());
+        let cursor_keys = snapshot
+            .active_schedules()
+            .values()
+            .map(|schedule| {
+                self.visible_schedules
+                    .insert(schedule.schedule_id.clone(), true);
+                (
+                    (owner_did.clone(), schedule.schedule_id.clone()),
+                    schedule.trigger_doc_id.clone(),
+                )
+            })
+            .collect::<Vec<_>>();
+        let query_keys = cursor_keys
+            .iter()
+            .map(|(key, _)| key.clone())
+            .collect::<Vec<_>>();
+        let values = gents_documents::load_trigger_next_run_at_batch(&self.node, &query_keys).await;
+        let mut retry_state = self
+            .retry_state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        retry_state.cached_next_run_at.clear();
+        for ((_, trigger_doc_id), value) in cursor_keys.into_iter().zip(values) {
+            if let Ok(Some(next_run_at)) = value {
+                retry_state
+                    .cached_next_run_at
+                    .insert(trigger_doc_id, next_run_at);
+            }
+        }
+    }
+
+    pub(crate) async fn should_wake_on_batch(
+        &mut self,
+        snapshot: &ActiveRuntimeSnapshot,
+        batch: events::DocumentChangeBatch,
+    ) -> bool {
+        if batch.resync_required
+            || self.schedule_collection_id.is_none()
+            || self.trigger_collection_id.is_none()
+        {
+            self.visible_schedules.clear();
+            self.retry_state
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .cached_next_run_at
+                .clear();
+            return true;
+        }
+        if batch.changes.is_empty() {
+            return false;
+        }
+        if batch.changes.iter().any(|change| {
+            Some(change.collection_id.as_str()) == self.schedule_collection_id.as_deref()
+        }) {
+            self.visible_schedules.clear();
+            return true;
+        }
+        let active_trigger_docs = snapshot
+            .active_schedules()
+            .values()
+            .map(|schedule| schedule.trigger_doc_id.as_str())
+            .collect::<RapidHashSet<_>>();
+        let mut changed_trigger_docs = Vec::new();
+        let mut seen = RapidHashSet::default();
+        for change in batch.changes {
+            if Some(change.collection_id.as_str()) == self.trigger_collection_id.as_deref()
+                && !change.doc_id.is_empty()
+                && active_trigger_docs.contains(change.doc_id.as_str())
+                && seen.insert(change.doc_id.clone())
+            {
+                changed_trigger_docs.push(change.doc_id);
+            }
+        }
+        if changed_trigger_docs.is_empty() {
+            return false;
+        }
+        let quoted = changed_trigger_docs
+            .iter()
+            .map(|id| format!(r#""{}""#, gents_store::graphql::escape_graphql_string(id)))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let query = format!(
+            "{{ Trigger(filter: {{ _docID: {{ _in: [{quoted}] }} }}) {{ _docID next_run_at }} }}"
+        );
+        let Ok(response) = gents_store::graphql::graphql_with_transaction_retry(
+            &self.node,
+            &query,
+            "query changed schedule Trigger next_run_at",
+        )
+        .await
+        else {
+            return true;
+        };
+        let Some(rows) = response
+            .data
+            .as_ref()
+            .and_then(|data| data.get("Trigger"))
+            .and_then(serde_json::Value::as_array)
+        else {
+            return true;
+        };
+        if rows.len() != changed_trigger_docs.len() {
+            return true;
+        }
+        let mut state = self
+            .retry_state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut any_changed = false;
+        for row in rows {
+            let Some(doc_id) = row.get("_docID").and_then(serde_json::Value::as_str) else {
+                return true;
+            };
+            let observed = row.get("next_run_at").and_then(serde_json::Value::as_str);
+            match (
+                observed,
+                state.cached_next_run_at.get(doc_id).map(String::as_str),
+            ) {
+                (Some(obs), Some(cached)) if obs == cached => {}
+                (Some(obs), _) => {
+                    state
+                        .cached_next_run_at
+                        .insert(doc_id.to_owned(), obs.to_owned());
+                    any_changed = true;
+                }
+                (None, _) => {
+                    state.cached_next_run_at.remove(doc_id);
+                    any_changed = true;
+                }
+            }
+        }
+        any_changed
     }
 
     #[cfg(test)]
@@ -206,19 +368,30 @@ impl TriggerSource for ScheduleSource {
 
                 for schedule_chunk in schedules.chunks(TRIGGER_CURSOR_BATCH_SIZE) {
                     let mut groups: BTreeMap<&str, Vec<(usize, String)>> = BTreeMap::new();
-                    for (index, &(_, resolved, node_did)) in schedule_chunk.iter().enumerate() {
-                        groups
-                            .entry(node_did)
-                            .or_default()
-                            .push((index, resolved.schedule_doc_id.clone()));
-                    }
                     let mut visible = vec![false; schedule_chunk.len()];
+                    for (index, &(_, resolved, node_did)) in schedule_chunk.iter().enumerate() {
+                        if let Some(allowed) = self
+                            .visible_schedules
+                            .get(&resolved.schedule_doc_id)
+                            .copied()
+                        {
+                            visible[index] = allowed;
+                        } else {
+                            groups
+                                .entry(node_did)
+                                .or_default()
+                                .push((index, resolved.schedule_doc_id.clone()));
+                        }
+                    }
                     for (node_did, group) in groups {
                         let ids = group.iter().map(|(_, id)| id.clone()).collect::<Vec<_>>();
                         match schedule_visibility(&self.node, node_did, &ids).await {
                             Ok(allowed) => {
-                                for ((index, _), allowed) in group.into_iter().zip(allowed) {
+                                for ((index, schedule_doc_id), allowed) in
+                                    group.into_iter().zip(allowed)
+                                {
                                     visible[index] = allowed;
+                                    self.visible_schedules.insert(schedule_doc_id, allowed);
                                 }
                             }
                             Err(error) => {
@@ -251,7 +424,14 @@ impl TriggerSource for ScheduleSource {
                         schedule_chunk.iter().copied().zip(cursors)
                     {
                         let next_run_at = match next_run_at_result {
-                            Ok(Some(s)) => s,
+                            Ok(Some(s)) => {
+                                self.retry_state
+                                    .lock()
+                                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                                    .cached_next_run_at
+                                    .insert(resolved.trigger_doc_id.clone(), s.clone());
+                                s
+                            }
                             Ok(None) => {
                                 let seeded_dt =
                                     match gents_documents::automation::seed_schedule_next_run_at(
@@ -295,6 +475,11 @@ impl TriggerSource for ScheduleSource {
                                     );
                                     continue;
                                 }
+                                self.retry_state
+                                    .lock()
+                                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                                    .cached_next_run_at
+                                    .insert(resolved.trigger_doc_id.clone(), seeded.clone());
                                 seeded
                             }
                             Err(e) => {
@@ -385,6 +570,7 @@ impl TriggerSource for ScheduleSource {
 
                         let node_for_callback = self.node.clone();
                         let trigger_id_for_callback = trigger_id.clone();
+                        let trigger_doc_id_for_callback = resolved.trigger_doc_id.clone();
                         let owner_for_callback = node_did.to_owned();
                         let retry_state = self.retry_state.clone();
                         let backoff_base = self.failure_backoff_base;
@@ -431,6 +617,10 @@ impl TriggerSource for ScheduleSource {
                                             ),
                                             advanced_next_run_at,
                                         );
+                                        state.cached_next_run_at.insert(
+                                            trigger_doc_id_for_callback.clone(),
+                                            advanced_next_run_at_str.clone(),
+                                        );
                                         TriggerRuntimeUpdate {
                                             last_fired_source_doc_id: None,
                                             next_run_at: Some(advanced_next_run_at_str.clone()),
@@ -453,6 +643,10 @@ impl TriggerSource for ScheduleSource {
                                             ),
                                             advanced_next_run_at,
                                         );
+                                        state.cached_next_run_at.insert(
+                                            trigger_doc_id_for_callback.clone(),
+                                            advanced_next_run_at_str.clone(),
+                                        );
                                         TriggerRuntimeUpdate {
                                             last_fired_source_doc_id: None,
                                             next_run_at: Some(advanced_next_run_at_str.clone()),
@@ -474,6 +668,10 @@ impl TriggerSource for ScheduleSource {
                                                 occurrence_next_run_at.clone(),
                                             ),
                                             advanced_next_run_at,
+                                        );
+                                        state.cached_next_run_at.insert(
+                                            trigger_doc_id_for_callback.clone(),
+                                            advanced_next_run_at_str.clone(),
                                         );
                                         TriggerRuntimeUpdate {
                                             last_fired_source_doc_id: None,
@@ -558,6 +756,11 @@ impl TriggerSource for ScheduleSource {
                                     )
                                     .await
                                     {
+                                        retry_state
+                                            .lock()
+                                            .unwrap_or_else(|poisoned| poisoned.into_inner())
+                                            .cached_next_run_at
+                                            .remove(&trigger_doc_id_for_callback);
                                         tracing::warn!(
                                             trigger_id = %trigger_id_for_callback,
                                             error = %e,
@@ -581,28 +784,48 @@ impl TriggerSource for ScheduleSource {
 
                 let wait_for =
                     earliest_wake.map_or(self.tick_every, |duration| duration.min(self.tick_every));
+                let wake_deadline = Instant::now() + wait_for;
 
-                let timer_fired = tokio::select! {
-                    biased;
-                    _ = self.cancel.cancelled() => return None,
-                    changed = self.snapshot_rx.changed(), if self.snapshot_open => {
-                        if changed.is_err() {
-                            self.snapshot_open = false;
+                let timer_fired = loop {
+                    tokio::select! {
+                        biased;
+                        _ = self.cancel.cancelled() => return None,
+                        changed = self.snapshot_rx.changed(), if self.snapshot_open => {
+                            if changed.is_err() {
+                                self.snapshot_open = false;
+                            }
+                            self.visible_schedules.clear();
+                            self.retry_state
+                                .lock()
+                                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                                .cached_next_run_at
+                                .clear();
+                            break false;
                         }
-                        false
+                        batch = async {
+                            match self.subscription.as_mut() {
+                                Some(subscription) => subscription.recv().await,
+                                None => std::future::pending().await,
+                            }
+                        } => {
+                            match batch {
+                                None => {
+                                    self.subscription = None;
+                                    self.visible_schedules.clear();
+                                    break false;
+                                }
+                                Some(batch) => {
+                                    if self.should_wake_on_batch(&snapshot, batch).await {
+                                        break false;
+                                    }
+                                }
+                            }
+                        }
+                        _ = tokio::time::sleep_until(wake_deadline) => {
+                            self.visible_schedules.clear();
+                            break true;
+                        }
                     }
-                    batch = async {
-                        match self.subscription.as_mut() {
-                            Some(subscription) => subscription.recv().await,
-                            None => std::future::pending().await,
-                        }
-                    } => {
-                        if batch.is_none() {
-                            self.subscription = None;
-                        }
-                        false
-                    }
-                    _ = tokio::time::sleep(wait_for) => true,
                 };
                 #[cfg(test)]
                 if timer_fired {

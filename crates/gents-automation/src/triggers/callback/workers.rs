@@ -1,8 +1,9 @@
 use rapidhash::{HashMapExt, RapidHashMap};
 use std::future::Future;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-use tokio::sync::Semaphore;
+use tokio::sync::{watch, Semaphore};
 use tokio_util::{sync::CancellationToken, task::TaskTracker};
 
 use super::documents::{load_invocation, CallbackInvocationDoc};
@@ -20,32 +21,62 @@ pub(super) const PLUGIN_CALLBACK_CONCURRENCY: usize = 32;
 pub(crate) struct CallbackWorkers {
     active: Arc<Mutex<RapidHashMap<String, String>>>,
     permits: Arc<Semaphore>,
+    saturated: Arc<AtomicBool>,
+    slot_freed: watch::Sender<u64>,
     tasks: TaskTracker,
     cancel: CancellationToken,
 }
 
-struct ActiveInvocation {
+struct ActiveWorker {
     active: Arc<Mutex<RapidHashMap<String, String>>>,
     id: String,
+    permit: Option<tokio::sync::OwnedSemaphorePermit>,
+    slot_freed: watch::Sender<u64>,
 }
 
-impl Drop for ActiveInvocation {
+impl Drop for ActiveWorker {
     fn drop(&mut self) {
         self.active
             .lock()
             .expect("callback workers poisoned")
             .remove(&self.id);
+        drop(self.permit.take());
+        self.slot_freed
+            .send_modify(|seq| *seq = seq.wrapping_add(1));
     }
 }
 
 impl CallbackWorkers {
     pub(super) fn new(limit: usize, cancel: CancellationToken) -> Self {
+        let (slot_freed, _) = watch::channel(0u64);
         Self {
             active: Arc::default(),
             permits: Arc::new(Semaphore::new(limit)),
+            saturated: Arc::new(AtomicBool::new(false)),
+            slot_freed,
             tasks: TaskTracker::new(),
             cancel,
         }
+    }
+
+    pub(super) fn subscribe_slot_freed(&self) -> watch::Receiver<u64> {
+        self.slot_freed.subscribe()
+    }
+
+    pub(super) fn is_saturated(&self) -> bool {
+        self.saturated.load(Ordering::Acquire)
+    }
+
+    pub(super) fn take_saturated(&self) -> bool {
+        self.saturated.swap(false, Ordering::AcqRel)
+    }
+
+    pub(super) fn mark_saturated(&self) {
+        self.saturated.store(true, Ordering::Release);
+    }
+
+    pub(super) fn available_permits(&self) -> usize {
+        self.permits.available_permits()
     }
 
     pub(super) fn contains(&self, id: &str) -> bool {
@@ -67,6 +98,7 @@ impl CallbackWorkers {
         // Capacity leaves the durable invocation pending; admission must keep
         // draining arrivals so another callback's ready stage can be delivered.
         let Ok(permit) = self.permits.clone().try_acquire_owned() else {
+            self.saturated.store(true, Ordering::Release);
             return false;
         };
         let mut active = self.active.lock().expect("callback workers poisoned");
@@ -75,13 +107,14 @@ impl CallbackWorkers {
         }
         active.insert(id.clone(), callback);
         drop(active);
-        let active = ActiveInvocation {
+        let worker = ActiveWorker {
             active: self.active.clone(),
             id,
+            permit: Some(permit),
+            slot_freed: self.slot_freed.clone(),
         };
         self.tasks.spawn(async move {
-            let _active = active;
-            let _permit = permit;
+            let _worker = worker;
             task.await;
         });
         true
@@ -275,5 +308,63 @@ mod tests {
         release.send(()).unwrap();
         tokio::time::timeout(STALL_CEILING, drained).await.unwrap();
         assert!(!workers.contains("running"));
+    }
+
+    #[tokio::test]
+    async fn saturation_tracks_capacity_rejection_and_notifies_after_active_and_permit_drop() {
+        let cancel = CancellationToken::new();
+        let unsaturated = CallbackWorkers::new(2, cancel.clone());
+        let (dup_release, dup_waiting) = oneshot::channel();
+        let (dup_entered_tx, mut dup_entered) = tokio::sync::mpsc::unbounded_channel();
+        assert!(
+            unsaturated.schedule("dup".into(), "busy".into(), async move {
+                dup_entered_tx.send(()).unwrap();
+                dup_waiting.await.unwrap();
+            })
+        );
+        tokio::time::timeout(STALL_CEILING, dup_entered.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(!unsaturated.schedule("dup".into(), "busy".into(), async {}));
+        assert!(
+            !unsaturated.is_saturated(),
+            "duplicate rejection must not mark workers saturated"
+        );
+        dup_release.send(()).unwrap();
+        unsaturated.drain().await;
+
+        let workers = CallbackWorkers::new(1, cancel);
+        let mut slot_freed = workers.subscribe_slot_freed();
+        let (entered_tx, mut entered) = tokio::sync::mpsc::unbounded_channel();
+        let (release, waiting) = oneshot::channel();
+        assert!(workers.schedule("one".into(), "busy".into(), async move {
+            entered_tx.send(()).unwrap();
+            waiting.await.unwrap();
+        }));
+        tokio::time::timeout(STALL_CEILING, entered.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(!workers.is_saturated());
+        assert!(!workers.schedule("one".into(), "busy".into(), async {}));
+        assert!(
+            !workers.is_saturated(),
+            "duplicate rejection while full must not mark workers saturated"
+        );
+        assert_eq!(workers.available_permits(), 0);
+        assert!(!workers.schedule("two".into(), "busy".into(), async {}));
+        assert!(workers.is_saturated());
+
+        release.send(()).unwrap();
+        tokio::time::timeout(STALL_CEILING, slot_freed.changed())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(workers.available_permits(), 1);
+        assert!(!workers.contains("one"));
+        assert!(workers.take_saturated());
+        assert!(!workers.is_saturated());
+        workers.drain().await;
     }
 }

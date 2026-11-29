@@ -451,6 +451,93 @@ static RENDERED_REQUEST_CALL_FIELDS: &[OrdinaryIndexField<'static>] = &[
     },
 ];
 
+static CALLBACK_INVOCATION_OWNER_AGENT_STATE_CREATED_FIELDS: &[OrdinaryIndexField<'static>] = &[
+    OrdinaryIndexField {
+        name: "owner_node_did",
+        descending: false,
+    },
+    OrdinaryIndexField {
+        name: "agent_did",
+        descending: false,
+    },
+    OrdinaryIndexField {
+        name: "lifecycle_state",
+        descending: false,
+    },
+    OrdinaryIndexField {
+        name: "created_at",
+        descending: true,
+    },
+];
+
+static CALLBACK_RESULT_OWNER_AGENT_CREATED_FIELDS: &[OrdinaryIndexField<'static>] = &[
+    OrdinaryIndexField {
+        name: "owner_node_did",
+        descending: false,
+    },
+    OrdinaryIndexField {
+        name: "agent_did",
+        descending: false,
+    },
+    OrdinaryIndexField {
+        name: "created_at",
+        descending: true,
+    },
+];
+
+static GOAL_NODE_STATUS_CREATED_GOAL_FIELDS: &[OrdinaryIndexField<'static>] = &[
+    OrdinaryIndexField {
+        name: "node_did",
+        descending: false,
+    },
+    OrdinaryIndexField {
+        name: "status",
+        descending: false,
+    },
+    OrdinaryIndexField {
+        name: "created_at",
+        descending: false,
+    },
+    OrdinaryIndexField {
+        name: "goal_id",
+        descending: false,
+    },
+];
+
+static AGENT_REQUEST_NODE_SESSION_CREATED_REQUEST_FIELDS: &[OrdinaryIndexField<'static>] = &[
+    OrdinaryIndexField {
+        name: "node_did",
+        descending: false,
+    },
+    OrdinaryIndexField {
+        name: "session_id",
+        descending: false,
+    },
+    OrdinaryIndexField {
+        name: "created_at",
+        descending: true,
+    },
+    OrdinaryIndexField {
+        name: "request_id",
+        descending: true,
+    },
+];
+
+static TRIGGER_FIRE_OWNER_EMIT_CREATED_FIELDS: &[OrdinaryIndexField<'static>] = &[
+    OrdinaryIndexField {
+        name: "owner_did",
+        descending: false,
+    },
+    OrdinaryIndexField {
+        name: "emit_outcome",
+        descending: false,
+    },
+    OrdinaryIndexField {
+        name: "created_at",
+        descending: true,
+    },
+];
+
 pub static ORDINARY_INDEXES: &[OrdinaryIndex<'static>] = &[
     OrdinaryIndex {
         collection: gents_protocol::schemas::AGENT_SESSION_NAME,
@@ -636,5 +723,30 @@ pub static ORDINARY_INDEXES: &[OrdinaryIndex<'static>] = &[
         collection: gents_protocol::schemas::AGENT_TOOL_CALL_NAME,
         name: "AgentToolCall_node_session_requester_await_state",
         fields: TOOL_CALL_SESSION_AWAIT_STATE_FIELDS,
+    },
+    OrdinaryIndex {
+        collection: gents_protocol::schemas::CALLBACK_INVOCATION_NAME,
+        name: "CallbackInvocation_owner_agent_state_created",
+        fields: CALLBACK_INVOCATION_OWNER_AGENT_STATE_CREATED_FIELDS,
+    },
+    OrdinaryIndex {
+        collection: gents_protocol::schemas::CALLBACK_RESULT_NAME,
+        name: "CallbackResult_owner_agent_created",
+        fields: CALLBACK_RESULT_OWNER_AGENT_CREATED_FIELDS,
+    },
+    OrdinaryIndex {
+        collection: gents_protocol::schemas::GOAL_NAME,
+        name: "Goal_node_status_created_goal",
+        fields: GOAL_NODE_STATUS_CREATED_GOAL_FIELDS,
+    },
+    OrdinaryIndex {
+        collection: gents_protocol::schemas::AGENT_REQUEST_NAME,
+        name: "AgentRequest_node_session_created_request",
+        fields: AGENT_REQUEST_NODE_SESSION_CREATED_REQUEST_FIELDS,
+    },
+    OrdinaryIndex {
+        collection: gents_protocol::schemas::TRIGGER_FIRE_NAME,
+        name: "TriggerFire_owner_emit_created",
+        fields: TRIGGER_FIRE_OWNER_EMIT_CREATED_FIELDS,
     },
 ];
