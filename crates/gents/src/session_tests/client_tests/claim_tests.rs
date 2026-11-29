@@ -131,6 +131,21 @@ async fn watcher_routes_native_private_requests_as_their_selected_agents() {
     .await
     .unwrap();
     assert_eq!(hook.session_id().await.as_deref(), Some("first-session"));
+    let runtime_resume = gents_toolcalls::call::hook::DefraSessionHook::resume_with_actor_policy(
+        node.clone(),
+        "first-session",
+        runtime.did(),
+        Some(user.did()),
+        runtime.did().parse().unwrap(),
+        gents_toolcalls::call::hook::FailurePolicy::default(),
+    )
+    .await
+    .err()
+    .expect("the hosting runtime node key must never resume a private session");
+    assert!(
+        gents_store::config_client::is_runtime_actor_authority_error(runtime_resume.as_ref()),
+        "expected RuntimeActorAuthorityError, got {runtime_resume:#}"
+    );
     let reader = gents_store::test_support::unrelated_document_reader(&node).await;
     let reader_did = reader.actor_did().unwrap();
     for actor in [reader_did.as_str(), second.agent_did.as_str()] {
@@ -785,7 +800,7 @@ async fn client_tool_control_claim_rechecks_native_authority_and_retains_committ
         Box::pin(async move {
             let response = txn.execute_client_signed_create(
                 "mutation($input: AgentToolControlClaimMutationInputArg!) { create_AgentToolControlClaim(input: $input) { _docID } }",
-                &serde_json::json!({"input": {"intent_doc_id": first, "intent_json": "{}", "agent_did": binding.agent_did, "receipt_json": "{}"}}),
+                &serde_json::json!({"input": {"intent_doc_id": first, "intent_json": "{}", "agent_did": binding.agent_did, "receipt_json": "{}", "settled": true}}),
                 gents_protocol::schemas::AGENT_TOOL_CONTROL_CLAIM,
             ).await?;
             Ok::<_, anyhow::Error>(gents_store::graphql::created_doc_id(&response, "AgentToolControlClaim")?)

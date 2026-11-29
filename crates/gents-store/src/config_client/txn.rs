@@ -16,6 +16,7 @@ mod native;
 mod owner_staged;
 mod pack_interpreter;
 mod rollback;
+mod runtime_actor_authority;
 mod runtime_hop_cap;
 mod runtime_metadata;
 mod runtime_use;
@@ -42,6 +43,8 @@ pub(super) use change_fault::before_relationship_change_for_test;
 pub use change_fault::{RelationshipChange, RelationshipChangeKind, RelationshipMatch};
 pub use cursor::ConfigCursor;
 #[cfg(any(test, feature = "test-fixtures"))]
+pub(super) use fault_injection::record_statement;
+#[cfg(any(test, feature = "test-fixtures"))]
 pub use fault_injection::NativeOperationObservation;
 #[cfg(any(test, feature = "test-fixtures"))]
 pub use fault_injection::{count_statements, StatementCounts};
@@ -50,6 +53,12 @@ pub use native::{NativeOperationAbandoned, ReentrantEmbeddedWrite};
 pub use owner_staged::CallbackAgentSelection;
 pub(super) use owner_staged::OwnerStagedRevocations;
 pub(super) use owner_staged::StagedRelation;
+pub use runtime_actor_authority::{
+    actor_admitted, check_runtime_actor_authority, classify_acting_principal,
+    ensure_access_for_runtime_path, ensure_runtime_path_actor, is_runtime_actor_authority_error,
+    required_authority, ActingPrincipal, RequiredAuthority, RuntimeActorAuthorityError,
+    RuntimePath,
+};
 #[cfg(test)]
 pub(super) use transact::client_signed_write_may_retry;
 pub use transact::{IdempotentTransactionRetry, TransactionFinalityError};
@@ -135,6 +144,8 @@ mod access_classification_tests;
 #[cfg(test)]
 mod variable_tests;
 
+#[cfg(test)]
+mod hot_counter_replay;
 #[cfg(test)]
 mod pushdown_tests;
 #[cfg(test)]

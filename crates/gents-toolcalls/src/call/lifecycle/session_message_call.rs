@@ -107,8 +107,10 @@ impl SessionMessageCall for ToolCallLifecycle {
         txn: &ConfigApplyTxn<'_>,
         binding: &BackgroundReceiptBinding,
         receipt: &str,
-    ) -> Result<bool> {
-        super::delivery::publish_background_receipt_in_txn(txn, binding, receipt).await
+    ) -> Result<Vec<gents_store::config_client::session_children::SessionChildTarget>> {
+        let (_, children) =
+            super::delivery::publish_background_receipt_in_txn(txn, binding, receipt).await?;
+        Ok(children)
     }
 
     async fn load_result_text(

@@ -5,5 +5,5 @@ type EnrollmentRenewalPolicy @policy(id: "$household", resource: "operations") {
     enabled: Boolean
     lease_seconds: Int
     node_doc_id: String
-    parent_linked: Boolean
+    parent_linked: Boolean @index
 }

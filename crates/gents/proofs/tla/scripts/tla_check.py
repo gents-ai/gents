@@ -25,6 +25,7 @@ and optionally, in this order,
 
   \\* models: <Lean.declaration>[, <Lean.declaration>]...
   \\* paths: <repository path>[, <repository path>]...
+  \\* traces: violates
 
 A `lean:` owner is a conformance function the spec reads from its generated
 `LeanDecision_<Namespace>` module; a `models:` declaration is Lean the spec
@@ -96,7 +97,8 @@ LEAN = re.compile(rf"\\\* lean: (none|{LEAN_NAME}(?:, {LEAN_NAME})*)")
 CRATES = re.compile(rf"\\\* crates: (none|{CRATE}(?:, {CRATE})*)")
 REPO_PATH = r"[A-Za-z0-9_.@+-]+(?:/[A-Za-z0-9_.@+-]+)*"
 OPTIONAL = {"models": re.compile(rf"\\\* models: ({LEAN_NAME}(?:, {LEAN_NAME})*)"),
-            "paths": re.compile(rf"\\\* paths: ({REPO_PATH}(?:, {REPO_PATH})*)")}
+            "paths": re.compile(rf"\\\* paths: ({REPO_PATH}(?:, {REPO_PATH})*)"),
+            "traces": re.compile(r"\\\* traces: (violates)")}
 MODULE_PREFIX = "LeanDecision_"
 
 CFG_KEYWORDS = ("CONSTANT", "CONSTANTS", "INIT", "NEXT", "SPECIFICATION", "INVARIANT", "INVARIANTS",
@@ -155,7 +157,7 @@ def expectation(cfg):
     return Expect(match.group(1), floor)
 
 
-class Header(namedtuple("Header", "lean crates models paths")):
+class Header(namedtuple("Header", "lean crates models paths traces")):
     """A spec's header lines; each field is a list of names."""
 
 
@@ -183,7 +185,7 @@ def spec_header(spec):
             raise HeaderError(f"{spec.name}: `{line}` must be one `\\* {key}: <name>, ...` line, "
                               f"in the order {', '.join(keys)}")
         optional[key] = names(match)
-    return Header(names(lean), names(crates), optional["models"], optional["paths"])
+    return Header(names(lean), names(crates), optional["models"], optional["paths"], optional["traces"])
 
 
 def extends(module_file):
@@ -227,13 +229,14 @@ def generated_module(owner):
 
 
 def graph(tla=TLA):
-    """Spec name -> {path, lean, crates, models, paths, configs, generated}."""
+    """Spec name -> {path, lean, crates, models, paths, traces, configs, generated}."""
     known = specs(tla)
     nodes = {}
     for name, path in known.items():
         header = spec_header(path)
         nodes[name] = {"path": path, "lean": header.lean, "crates": header.crates, "models": header.models,
-                       "paths": header.paths, "configs": [], "generated": generated_imports(path)}
+                       "paths": header.paths, "traces": header.traces, "configs": [],
+                       "generated": generated_imports(path)}
     for cfg in configs(tla):
         nodes[spec_of(cfg, known)]["configs"].append(cfg)
     return nodes
@@ -377,7 +380,8 @@ def select(files, nodes=None, crate_for=crate_of):
         chosen |= {name for name, node in nodes.items()
                    if any(within(path, modeled) for modeled in node.get("paths", []))}
         if path.startswith(tla + "generated/traces/") and path.endswith(".json"):
-            chosen |= by_file.get(Path(path).with_suffix(".cfg").name, set(nodes))
+            config = re.sub(r"\.sample-[1-9][0-9]*$", "", Path(path).stem)
+            chosen |= by_file.get(config + ".cfg", set(nodes))
         elif path.startswith(tla + "generated/"):
             module = Path(path).stem
             chosen |= {name for name, node in nodes.items() if module in node["generated"]}
@@ -777,7 +781,7 @@ def traces(check):
             raise ValueError(f"{cfg.name}: two TLC runs produced different traces")
         return directory / (cfg.stem + ".json"), data
 
-    participating = {"ClientSubmissionContention", "InterruptLatchContention"}
+    participating = {spec for spec, node in nodes.items() if "violates" in node["traces"]}
     boundaries = {entry["config"] for entry in json.loads((TLA / "trace-coverage.json").read_text())}
     configs = [(spec, cfg) for spec, node in nodes.items() for cfg in node["configs"]
                if (spec in participating or cfg.stem in boundaries)
@@ -787,6 +791,20 @@ def traces(check):
         raise ValueError(f"coverage ledger names missing counterexamples: {sorted(missing)}")
     with ThreadPoolExecutor(max_workers=int(os.getenv("TLA_JOBS", "4"))) as pool:
         outputs = dict(pool.map(generate, configs))
+    import tlc_simulation
+    jobs = [(spec, cfg, sample) for spec, node in nodes.items() for cfg in node["configs"]
+            for sample in tlc_simulation.plans(cfg)]
+    def simulate(job):
+        spec, cfg, (seed, depth, count, offset) = job
+        def samples():
+            return tlc_simulation.generate(tlc, spec, cfg, seed, depth, count, offset)
+        data = samples()
+        if not check and samples() != data:
+            raise ValueError(f"{cfg.name}: seeded simulation changed between runs")
+        return data
+    with ThreadPoolExecutor(max_workers=int(os.getenv("TLA_JOBS", "4"))) as pool:
+        for generated in pool.map(simulate, jobs):
+            outputs.update((directory / name, data) for name, data in generated.items())
     obsolete = set(directory.glob("*.json")) - outputs.keys()
     if check:
         stale = obsolete | {p for p, data in outputs.items() if not p.exists() or p.read_bytes() != data}

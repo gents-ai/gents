@@ -2556,7 +2556,7 @@ fn without_whitespace(text: &str) -> String {
 }
 
 /// The filter that opens `list_jobs`' row read.
-const JOB_LIST: &str = "AgentToolCall(filter: { job_pin: { _ne: null }";
+const JOB_LIST: &str = "AgentToolCall(filter: { has_job_pin: { _eq: true }";
 
 fn is_job_list(query: &str) -> bool {
     without_whitespace(query).contains(&without_whitespace(JOB_LIST))

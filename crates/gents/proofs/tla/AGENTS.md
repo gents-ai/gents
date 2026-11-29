@@ -102,19 +102,28 @@ replay consumer or a boundary in `trace-coverage.json` with an active test
 that exercises the internal step.
 
 Give each disjunct of `Next` a named operator, including its quantifier.
-Add the spec to `traces` in `tla_check.py`. In its e2e test, load each trace,
+Mark it with `\* traces: violates`. In its e2e test, load each trace,
 check the constants with Rust counterparts and map each action to a writer,
 a held commit or an internal step. `SpecTraceMap::drive` runs the pending
 writers before forwarding the next commit. Read the durable rows and the
 operation receipt. A defect replay satisfies the named property, a premise
 replay exhibits its violation, and a witness reaches the state its invariant
 excludes. Client draft and deadline steps run through the desktop delivery
-owner with its clock under test control.
+owner with its clock under test control. For embedded transactions, drive each
+writer with `EmbeddedWriteActor` in `gents_store::test_support::embedded_conductor`
+and select its `CommitReceipt` at the finalization boundary.
 
 An action whose parameter TLC elides names its actor source on a
 `\* trace actors: Action1, Action2 => field` line. A function field
 identifies its one changed key. Use `field{2}` for two symmetric actors,
 or `queue.id` for the identity of one replaced or removed queue entry.
+`field{member}` names a changed set member. `left|right` recovers one key
+from either indexed field.
 TLC model values use `{"$model":"w1"}` and functions use `{"$function":[[key,value],…]}`
 to retain composite keys. A temporal trace ends with its closing transition,
 whose `backToState` names the one-based TLC state it revisits.
+
+For deterministic green replays, put `\* trace sample: seed=23 depth=20 count=2`
+in a holds configuration. Each sample records its seed, depth and simulation
+index. TLC emits states from simulation and labels transitions in the graph
+constrained to those sampled edges. An ambiguous edge fails generation.

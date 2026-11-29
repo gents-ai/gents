@@ -352,11 +352,16 @@ impl ToolCallLifecycle {
             }
         ).await?;
 
-        gents_store::config_client::session_children::publish_agent_session_child_relationships_with_access(
+        gents_store::config_client::session_children::publish_session_children_with_access(
             &self.access()?,
             &self.node_did,
             &self.actor,
             &self.session_id,
+            std::slice::from_ref(
+                &gents_store::config_client::session_children::SessionChildTarget::tool_call(
+                    &created,
+                ),
+            ),
         )
         .await?;
 

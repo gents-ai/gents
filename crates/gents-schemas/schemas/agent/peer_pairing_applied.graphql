@@ -8,7 +8,7 @@ type PeerPairingApplied @policy(id: "$household", resource: "pairing_observation
     enrollment_authorization_sequence: Int
     enrollment_authorization_expires_at: DateTime
     node_doc_id: String
-    parent_linked: Boolean
+    parent_linked: Boolean @index
     created_at: DateTime @index(direction: DESC)
     updated_at: DateTime @index(direction: DESC)
 }

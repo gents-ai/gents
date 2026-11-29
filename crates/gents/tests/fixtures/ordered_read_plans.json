@@ -276,6 +276,25 @@
   },
   {
     "read": {
+      "path": "crates/gents-session/src/session/sessions.rs",
+      "collection": "AgentSession",
+      "arguments": "filter: { $GENTS_filter$$GENTS_seek$ }, order: [{ _docID: ASC }], limit: $GENTS_limit$"
+    },
+    "bindings": [
+      {
+        "filter": "node_did: { _eq: \"probe\" }, agent_did: { _eq: \"probe\" }, relationships_pending: { _eq: true }",
+        "seek": "",
+        "limit": "65"
+      },
+      {
+        "filter": "node_did: { _eq: \"probe\" }, agent_did: { _eq: \"probe\" }, relationships_pending: { _eq: true }",
+        "seek": ", _docID: { _nin: [\"probe\"] }",
+        "limit": "65"
+      }
+    ]
+  },
+  {
+    "read": {
       "path": "crates/gents-session/src/session/message/inspection.rs",
       "collection": "AgentMessage",
       "arguments": "filter: {$GENTS_scope$$GENTS_bounds$$GENTS_role$}, order: {sequence: DESC}, limit: $GENTS_0$"
@@ -507,12 +526,13 @@
     "read": {
       "path": "crates/gents-session/src/request/hooks/owed.rs",
       "collection": "AgentSession",
-      "arguments": "filter: { node_did: { _eq: \"$GENTS_node$\" }, agent_did: { _eq: \"$GENTS_agent_did$\" }, stopped_at: { _ne: null } }, order: { stopped_at: DESC }, limit: $GENTS_bound$"
+      "arguments": "filter: { node_did: { _eq: \"$GENTS_node$\" }, agent_did: { _eq: \"$GENTS_agent_did$\" }, stopped_at: { _ge: \"$GENTS_escaped_horizon$\" } }, order: { stopped_at: DESC }, limit: $GENTS_bound$"
     },
     "bindings": [
       {
         "node": "probe",
         "agent_did": "probe",
+        "escaped_horizon": "probe",
         "bound": "64"
       }
     ]
@@ -521,12 +541,12 @@
     "read": {
       "path": "crates/gents-session/src/request/hooks/owed.rs",
       "collection": "AgentSessionInterrupt",
-      "arguments": "filter: { node_did: { _eq: \"$GENTS_node$\" }, interrupted_at: { _ge: \"$GENTS_horizon$\" } }, order: { interrupted_at: DESC }, limit: $GENTS_bound$"
+      "arguments": "filter: { node_did: { _eq: \"$GENTS_node$\" }, interrupted_at: { _ge: \"$GENTS_escaped_horizon$\" } }, order: { interrupted_at: DESC }, limit: $GENTS_bound$"
     },
     "bindings": [
       {
         "node": "probe",
-        "horizon": "probe",
+        "escaped_horizon": "probe",
         "bound": "64"
       }
     ]
@@ -622,6 +642,78 @@
         "filter": "node_did: { _eq: \"probe\" }, agent_did: { _eq: \"probe\" }, creator_did: { _eq: \"probe\" }, parent_linked: { _eq: false }",
         "seek": ", _docID: { _nin: [\"probe\"] }",
         "limit": "65"
+      }
+    ]
+  },
+  {
+    "read": {
+      "path": "crates/gents-toolcalls/src/background/status.rs",
+      "collection": "AgentToolCall",
+      "arguments": "filter: { $GENTS_scope$, await_mode: { _eq: \"background\" }$GENTS_lifecycle_filter$ }, order: { started_at: ASC }, limit: $GENTS_query_limit$"
+    },
+    "bindings": [
+      {
+        "scope": "@session",
+        "lifecycle_filter": ", lifecycle_state: { _eq: \"running\" }",
+        "query_limit": "21"
+      },
+      {
+        "scope": "@session-absent",
+        "lifecycle_filter": ", lifecycle_state: { _eq: \"running\" }",
+        "query_limit": "21"
+      },
+      {
+        "scope": "@session",
+        "lifecycle_filter": ", lifecycle_state: { _in: [\"completed\", \"failed\", \"timedOut\", \"cancelled\"] }",
+        "query_limit": "21"
+      },
+      {
+        "scope": "@session-absent",
+        "lifecycle_filter": ", lifecycle_state: { _in: [\"completed\", \"failed\", \"timedOut\", \"cancelled\"] }",
+        "query_limit": "21"
+      },
+      {
+        "scope": "@session",
+        "lifecycle_filter": "",
+        "query_limit": "21"
+      },
+      {
+        "scope": "@session-absent",
+        "lifecycle_filter": "",
+        "query_limit": "21"
+      }
+    ]
+  },
+  {
+    "read": {
+      "path": "crates/gents-toolcalls/src/background/job/view.rs",
+      "collection": "AgentToolCall",
+      "arguments": "filter: { has_job_pin: { _eq: true }$GENTS_scope_filter$$GENTS_lifecycle_filter$$GENTS_seek_filter$ }, order: [{ started_at: DESC }, { _docID: DESC }], limit: $GENTS_query_limit$"
+    },
+    "bindings": [
+      {
+        "scope_filter": ", node_did: { _eq: \"probe\" }, session_id: { _eq: \"probe\" }",
+        "lifecycle_filter": ", lifecycle_state: { _in: [\"pending\", \"running\"] }",
+        "seek_filter": "",
+        "query_limit": "201"
+      },
+      {
+        "scope_filter": ", session_id: { _eq: \"probe\" }",
+        "lifecycle_filter": ", lifecycle_state: { _in: [\"pending\", \"running\", \"completed\"] }",
+        "seek_filter": ", started_at: { _lte: \"2026-10-16T00:00:00Z\" }, _docID: { _nin: [\"probe\"] }",
+        "query_limit": "201"
+      },
+      {
+        "scope_filter": ", node_did: { _eq: \"probe\" }",
+        "lifecycle_filter": "",
+        "seek_filter": "",
+        "query_limit": "201"
+      },
+      {
+        "scope_filter": "",
+        "lifecycle_filter": "",
+        "seek_filter": ", _docID: { _nin: [\"probe\"] }",
+        "query_limit": "201"
       }
     ]
   }

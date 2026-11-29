@@ -251,7 +251,7 @@ fn today() -> chrono::NaiveDate {
 /// The tool calls that are plugin jobs or background calls. Each event is only a hint to
 /// reread: the node drops events when a subscriber falls behind, and a delete reads like an
 /// update.
-pub(super) const WATCHED: &str = r#"subscription { AgentToolCall(filter: { _or: [{ job_pin: { _ne: null } }, { await_mode: { _eq: "background" } }] }) { _docID } }"#;
+pub(super) const WATCHED: &str = r#"subscription { AgentToolCall(filter: { _or: [{ has_job_pin: { _eq: true } }, { await_mode: { _eq: "background" } }] }) { _docID } }"#;
 
 /// Any change to an item a prompt shows: an item's kind never changes, so one leaving the open
 /// prompts still fires. Each event is only a hint to reread them.

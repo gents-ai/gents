@@ -28,6 +28,27 @@ impl CatalogRefusal {
     }
 }
 
+/// The model tool's wording for an agent operation refusal.
+pub(crate) fn agent_error_message(
+    error: &AgentOperationError,
+    params: &ConfigureAgentParams,
+) -> String {
+    match error {
+        AgentOperationError::ProfileNotPublished => {
+            if gents_protocol::operations::agent::AgentCreateOperation::for_verb(
+                agent_management::requested_operation(params),
+            )
+            .is_some()
+            {
+                "select a published inference profile in options.profile; list published profiles with [\"profile\",\"list\"]".to_owned()
+            } else {
+                "select a published inference profile in set.inference_profile_id; list published profiles with [\"profile\",\"list\"]".to_owned()
+            }
+        }
+        other => gents_protocol::error_chain::ErrorChain(other).to_string(),
+    }
+}
+
 /// A refused agent operation answers with what happened and the recovery its
 /// error declares for the requested operation. Another owner's failure passes
 /// on unchanged to that owner's classifiers in `failure_guidance`.
@@ -40,7 +61,7 @@ pub(super) fn agent_failure(
             CatalogRefusal(gents_protocol::error_chain::ErrorChain(&error).to_string()).into()
         }
         AgentApplyError::Operation(error) => CommandGuidance {
-            message: gents_protocol::error_chain::ErrorChain(&error).to_string(),
+            message: agent_error_message(&error, params),
             next_call: next_call(agent_management::recovery_for(params, &error)),
         }
         .into(),
@@ -157,6 +178,22 @@ impl ConfigCommandTool {
                     json!({"next_call":{"argv":["pack","preview",argv[1],package]}}),
                 );
             }
+        }
+        if argv.first().is_some_and(|word| word == "ux")
+            && argv.get(1).is_some_and(|word| word == "preview")
+        {
+            let next = match argv.get(2).map(String::as_str) {
+                Some(target) => match gents_pack::plugin::ux::page::page_id(target) {
+                    Some(id) => json!({"argv": ["page", "lint"], "target_id": id}),
+                    None if target.ends_with(".js") => json!({"argv": ["ux", "lint", target]}),
+                    None if gents_documents::is_snake_case_name(target) => {
+                        json!({"argv": ["page", "lint"], "target_id": target})
+                    }
+                    None => json!({"argv": ["page", "list"]}),
+                },
+                None => json!({"argv": ["help", "page"]}),
+            };
+            return (message, json!({"next_call": next}));
         }
         let resource = argv.first().map(String::as_str).unwrap_or("help");
         let next = if resources

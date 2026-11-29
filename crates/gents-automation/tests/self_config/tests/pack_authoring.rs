@@ -355,9 +355,12 @@ async fn compiling_plugin_source_needs_the_authority_grant() {
 
 /// The build runs through the command sandbox: a builder that tries to write
 /// outside the tool root is refused, and its report still reaches the caller.
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 #[tokio::test]
 async fn a_plugin_build_runs_confined_to_the_tool_root() {
+    if !gents_session::workspace::sandbox::workspace_write_sandbox_enforced() {
+        return;
+    }
     let root = tempfile::tempdir().unwrap();
     let home = tempfile::tempdir().unwrap();
     let outside = tempfile::tempdir().unwrap();
@@ -393,7 +396,12 @@ async fn a_plugin_build_runs_confined_to_the_tool_root() {
     .await;
 
     let built = config_json(&tools, &["pack", "build", "tool_a"]).await;
-    assert_eq!(built["sandbox"], "macos_seatbelt", "{built}");
+    let expected_sandbox = if cfg!(target_os = "macos") {
+        "macos_seatbelt"
+    } else {
+        "linux_landlock"
+    };
+    assert_eq!(built["sandbox"], expected_sandbox, "{built}");
     assert!(built["out"].as_str().unwrap().ends_with(".pack"), "{built}");
     assert!(
         !escaped.exists(),
@@ -630,6 +638,8 @@ async fn page_help_discloses_detail_per_command_and_topic() {
         "build first, then preview the .pack",
         "Installing does not select model tools",
         "a preview with ready:false supplies no apply call",
+        "prefer pack export",
+        "options: dir (default NAME), version",
     ] {
         assert!(pack.contains(fact), "{fact}: {pack}");
     }
@@ -651,4 +661,67 @@ async fn page_help_discloses_detail_per_command_and_topic() {
     assert!(build.contains("command sandbox"), "{build}");
     let run = help(vec!["task", "run", "--help"]).await;
     assert!(run.contains("options: args"), "{run}");
+}
+
+#[tokio::test]
+async fn pack_export_supports_decoupled_dir_and_version_options() {
+    let root = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let (fixture, tools) = authoring_tool(
+        "pack-export-dir-ver",
+        home.path(),
+        root.path(),
+        &["tools"],
+        false,
+    )
+    .await;
+    fixture
+        .add_collection("type HarborFee { code: String @index(unique: true) amount: Int }")
+        .await;
+
+    let exported = config_json(
+        &tools,
+        &[
+            "pack",
+            "export",
+            "fees",
+            "--namespace",
+            "harbor",
+            "--dir",
+            "harbor_fees",
+            "--version",
+            "1.2.0",
+            "--collection",
+            "HarborFee",
+        ],
+    )
+    .await;
+    assert_eq!(exported["pack"], "fees", "{exported}");
+    assert_eq!(exported["version"], "1.2.0", "{exported}");
+    assert_eq!(exported["dir"], "harbor_fees", "{exported}");
+    let manifest =
+        gents_pack::pack::authoring::read_manifest(&root.path().join("harbor_fees")).unwrap();
+    assert_eq!(manifest.name, "fees");
+    assert_eq!(manifest.metadata.namespace, "harbor");
+    assert_eq!(manifest.version, "1.2.0");
+
+    let bad_version = config_call(
+        &tools,
+        &[
+            "pack",
+            "export",
+            "fees",
+            "--dir",
+            "harbor_fees_bad",
+            "--version",
+            "not-semver",
+            "--collection",
+            "HarborFee",
+        ],
+    )
+    .await
+    .unwrap_err()
+    .to_string();
+    assert!(bad_version.contains("semver"), "{bad_version}");
+    assert!(!root.path().join("harbor_fees_bad").exists());
 }

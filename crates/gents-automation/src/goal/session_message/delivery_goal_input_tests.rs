@@ -359,6 +359,7 @@ async fn generated_deliveries_capture_destination_goal_in_the_admission_transact
                     "tool_name": "workflow",
                     "lifecycle_state": "running",
                     "started_at": "2026-10-21T00:00:00Z",
+                    "has_job_pin": true,
                     "job_pin": pin,
                 }),
             )

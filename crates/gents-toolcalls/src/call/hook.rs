@@ -6,7 +6,7 @@ use std::sync::Arc;
 use chrono::{DateTime, Utc};
 use defra_node::Node as EmbeddedNode;
 use gents_inference::llm::message::Message;
-pub use gents_inference::llm::{HookAction, ToolCallHookAction};
+pub use gents_inference::llm::{HookAction, ToolCallHookAction, ToolResultHookAction};
 use gents_loop::tool::ToolDyn;
 use tokio::sync::Mutex;
 
@@ -467,31 +467,18 @@ impl DefraSessionHook {
         actor: ::identity::Did,
         failure_policy: FailurePolicy,
     ) -> anyhow::Result<Self> {
+        gents_store::config_client::ensure_runtime_path_actor(
+            &node,
+            node_did,
+            gents_store::config_client::RuntimePath::SessionResume,
+            Some(actor.as_str()),
+        )?;
         Self::resume_with_optional_actor(
             node,
             session_id,
             node_did,
             requester_did,
             Some(actor),
-            failure_policy,
-        )
-        .await
-    }
-
-    #[cfg(any(test, feature = "test-fixtures"))]
-    pub async fn resume_with_identity_policy(
-        node: Arc<EmbeddedNode>,
-        session_id: &str,
-        node_did: &str,
-        requester_did: Option<&str>,
-        failure_policy: FailurePolicy,
-    ) -> anyhow::Result<Self> {
-        Self::resume_with_optional_actor(
-            node,
-            session_id,
-            node_did,
-            requester_did,
-            None,
             failure_policy,
         )
         .await
@@ -1360,7 +1347,7 @@ impl gents_loop::session_hook::SessionHook for DefraSessionHook {
         internal_call_id: &str,
         args: &str,
         outcome: &gents_loop::tool_call_lifecycle::ToolOutcome,
-    ) -> HookAction {
+    ) -> ToolResultHookAction {
         DefraSessionHook::on_tool_result(
             self,
             tool_name,

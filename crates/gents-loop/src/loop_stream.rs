@@ -339,7 +339,7 @@ where
         let mut reduction_chain_keys = config.reduction_chain_keys.clone();
 
         'turns: loop {
-            if current_turn > config.max_turns + 1 {
+            if current_turn >= config.max_turns {
                 let prompt = new_messages
                     .last()
                     .map(|row| row.message.clone())
@@ -759,6 +759,11 @@ where
                                 (None, Some(next_item.await))
                             }
                         };
+                        if let (Some(Ok(Some(Ok(StreamedAssistantContent::Text(_))))), Some(activity)) =
+                            (&next.1, poll_activity.as_ref())
+                        {
+                            activity.received_text();
+                        }
                         let _ = reply.send((stream, next));
                     }));
                     // `drive_admissions` resumes this generator only after the
@@ -821,6 +826,7 @@ where
                         saw_stream_item = true;
                         item
                     }
+                    Err(_) if saw_stream_item && activity.as_deref().is_some_and(crate::provider_activity::ProviderActivity::unterminated_eof) => break,
                     Err(failure) => {
                         let failure = retry.read_failure(failure.classify(), Utc::now());
                         drop(stream);
@@ -1612,15 +1618,21 @@ where
                                 ))
                             })?;
                             outcome = settled_outcome;
-                            if let HookAction::Terminate { reason } = result_action {
-                                Err(StreamingError::Prompt(Box::new(
-                                    PromptError::PromptCancelled {
-                                        chat_history: rig_compat::to_rig_messages(
-                                            &error_chat_history(&history, &new_messages),
-                                        ),
-                                        reason,
-                                    },
-                                )))?;
+                            match result_action {
+                                crate::ToolResultHookAction::Continue => {}
+                                crate::ToolResultHookAction::ReplaceOutcome(replaced) => {
+                                    outcome = *replaced;
+                                }
+                                crate::ToolResultHookAction::Terminate { reason } => {
+                                    Err(StreamingError::Prompt(Box::new(
+                                        PromptError::PromptCancelled {
+                                            chat_history: rig_compat::to_rig_messages(
+                                                &error_chat_history(&history, &new_messages),
+                                            ),
+                                            reason,
+                                        },
+                                    )))?;
+                                }
                             }
                         }
                         invalid_tool_progress.record(&outcome);

@@ -751,7 +751,7 @@ mod tests {
             let pin = pin.clone();
             Box::pin(async move {
                 txn.execute_with_variables(
-                    &format!("mutation($pin: JSON) {{ update_AgentToolCall(docID: \"{}\", input: {{ job_pin: $pin }}) {{ _docID }} }}", escape_graphql_string(&doc_id)),
+                    &format!("mutation($pin: JSON) {{ update_AgentToolCall(docID: \"{}\", input: {{ job_pin: $pin, has_job_pin: true }}) {{ _docID }} }}", escape_graphql_string(&doc_id)),
                     &json!({"pin": pin}),
                 ).await?;
                 Ok::<_, anyhow::Error>(())

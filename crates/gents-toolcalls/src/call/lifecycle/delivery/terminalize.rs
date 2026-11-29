@@ -85,7 +85,10 @@ impl ToolCallLifecycle {
         receipt: Option<&gents_protocol::plugin::PluginExecutionReceipt>,
         job_progress: Option<TerminalJobProgress>,
         publish_native_result: bool,
-    ) -> Result<bool> {
+    ) -> Result<(
+        bool,
+        Vec<gents_store::config_client::session_children::SessionChildTarget>,
+    )> {
         let doc_id = self
             .doc_id
             .as_deref()
@@ -113,7 +116,7 @@ impl ToolCallLifecycle {
             crate::call::lifecycle::plugin_receipt::published(fields.state, receipt)
         });
         let plugin_effect = self.plugin_effect_terminal()?;
-        let published = terminalize_transaction(
+        let (published, children) = terminalize_transaction(
             txn,
             TerminalRow {
                 tool_doc_id: doc_id,
@@ -154,7 +157,7 @@ impl ToolCallLifecycle {
         if let (true, Some(progress)) = (published, job_progress) {
             write_terminal_progress(txn, doc_id, progress).await?;
         }
-        Ok(published)
+        Ok((published, children))
     }
 
     /// `adopt_competing_terminal`: a writer that does not own the execution
@@ -336,7 +339,7 @@ impl ToolCallLifecycle {
                         txn.contend_with_request_siblings();
                     }
                     let now = fixture_now.unwrap_or_else(Utc::now);
-                    let published = terminalize_transaction(
+                    let (published, children) = terminalize_transaction(
                         txn,
                         TerminalRow {
                             tool_doc_id: &doc_id,
@@ -429,13 +432,13 @@ impl ToolCallLifecycle {
                             }
                         }
                     }
-                    Ok::<_, TerminalWriteError>(published)
+                    Ok::<_, TerminalWriteError>((published, children))
                 })
             },
         )
         .await;
-        let published = match published {
-            Ok(published) => published,
+        let (published, children) = match published {
+            Ok(outcome) => outcome,
             Err(error) => match error {
                 TerminalWriteError::PluginWritesFailed {
                     refusal: refused, ..
@@ -449,7 +452,7 @@ impl ToolCallLifecycle {
                         cancel: None,
                         completion_reason: None,
                     };
-                    return Box::pin(self.terminalize_with_options_at(
+                    let published = Box::pin(self.terminalize_with_options_at(
                         expected,
                         fields,
                         TerminalizeOptions {
@@ -462,7 +465,11 @@ impl ToolCallLifecycle {
                             fixture_now,
                         },
                     ))
-                    .await;
+                    .await?;
+                    if published {
+                        self.plugin_writes_refusal = Some(text);
+                    }
+                    return Ok(published);
                 }
                 error => return Err(error.into_anyhow()),
             },
@@ -472,11 +479,12 @@ impl ToolCallLifecycle {
             self.failure_class = fields.failure;
             self.cancel_cause = fields.cancel;
         }
-        gents_store::config_client::session_children::publish_agent_session_child_relationships_with_access(
+        gents_store::config_client::session_children::publish_session_children_with_access(
             &self.access()?,
             &self.node_did,
             &self.actor,
             &self.session_id,
+            &children,
         )
         .await?;
         Ok(published)

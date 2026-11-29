@@ -2346,7 +2346,7 @@ mod job_calls {
             .await
             .unwrap());
         let mutation = format!(
-            r#"mutation($pin: JSON) {{ update_AgentToolCall(filter: {{ _docID: {{ _eq: "{}" }} }}, input: {{ job_pin: $pin }}) {{ _docID }} }}"#,
+            r#"mutation($pin: JSON) {{ update_AgentToolCall(filter: {{ _docID: {{ _eq: "{}" }} }}, input: {{ job_pin: $pin, has_job_pin: true }}) {{ _docID }} }}"#,
             admission.tool.doc_id().unwrap()
         );
         let pin = json!({"pin": gents_protocol::job::JobPin {

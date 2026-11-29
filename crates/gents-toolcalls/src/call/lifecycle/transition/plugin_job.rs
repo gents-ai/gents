@@ -14,6 +14,7 @@ pub(crate) struct PluginJobTerminal {
     output: String,
     reason: Option<String>,
     continuation: bool,
+    children: Vec<gents_store::config_client::session_children::SessionChildTarget>,
 }
 
 impl PluginJobTerminal {
@@ -140,7 +141,7 @@ impl ToolCallLifecycle {
         };
         let publish_native_result =
             inline || !(self.await_mode == AwaitMode::Background && !self.is_spawned_background());
-        let won = self
+        let (won, children) = self
             .terminalize_bridge_in_txn(
                 txn,
                 terminal_fields(state, reason),
@@ -156,6 +157,7 @@ impl ToolCallLifecycle {
             output: output.to_owned(),
             reason: reason.map(str::to_owned),
             continuation: won && !inline && self.await_mode == AwaitMode::Background,
+            children,
         })
     }
 
@@ -178,11 +180,12 @@ impl ToolCallLifecycle {
         // The settlement's output segment commits before its session
         // relationship; until it is published, session readers other than
         // the job's Agent cannot see the job's outcome.
-        gents_store::config_client::session_children::publish_agent_session_child_relationships_with_access(
+        gents_store::config_client::session_children::publish_session_children_with_access(
             &self.access()?,
             &self.node_did,
             &self.actor,
             &self.session_id,
+            &terminal.children,
         )
         .await?;
         if terminal.continuation {

@@ -80,6 +80,7 @@ fn closing_record(scope: &Scope<'_>, closure: u64, generation: &str) -> OutputSe
                 payload: StreamPayload::Text,
             }),
         }],
+        stream_bytes_after: None,
         payload: text.clone(),
         close: Some(SourceClose::Closed {
             outcome: OutputOutcome::Complete,
@@ -148,8 +149,8 @@ async fn import_source(
         CREATE_AGENT_MESSAGE_MUTATION, CREATE_AGENT_OUTPUT_SEGMENT_MUTATION,
     };
     use gents_store::config_client::session_children::{
-        output_segment_bound_variables, publish_agent_session_child_relationships_with_access,
-        transcript_message_bound_variables,
+        output_segment_bound_variables, publish_session_children_with_access,
+        transcript_message_bound_variables, SessionChildTarget,
     };
     let generation = source
         .messages
@@ -204,7 +205,13 @@ async fn import_source(
             .unwrap();
         imported.messages.insert(message.doc_id, doc);
     }
-    publish_agent_session_child_relationships_with_access(agent, scope.node_did, agent_did, SOURCE)
+    let targets = imported
+        .closures
+        .values()
+        .map(SessionChildTarget::output_segment)
+        .chain(imported.messages.values().map(SessionChildTarget::message))
+        .collect::<Vec<_>>();
+    publish_session_children_with_access(agent, scope.node_did, agent_did, SOURCE, &targets)
         .await
         .unwrap();
     let session_doc = session_doc_id(client, SOURCE).await;
