@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { Reply } from "@/screens/Transcript";
@@ -29,33 +29,44 @@ function motion(reduced: boolean) {
 describe("a reply's copy button and time", () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  it("wait for a streamed reply's text to finish revealing", async () => {
+  it("wait for a streamed reply's text to finish revealing", () => {
     motion(false);
-    const { rerender } = render(<Reply item={live} />);
-    await waitFor(() => expect(screen.getByText(start)).toBeInTheDocument());
+    /* the reveal runs on animation frames, stepped here by the test's clock */
+    vi.useFakeTimers({
+      toFake: ["requestAnimationFrame", "cancelAnimationFrame", "performance"],
+    });
+    const frames = (shown: () => boolean) => {
+      for (let frame = 0; frame < 2_000 && !shown(); frame++)
+        act(() => vi.advanceTimersToNextFrame());
+      expect(shown()).toBe(true);
+    };
+    try {
+      const { rerender } = render(<Reply item={live} />);
+      frames(() => screen.queryByText(start) !== null);
 
-    /* the live text is all shown, and reported so, when the longer saved
-       message lands */
-    await act(() => new Promise((settled) => setTimeout(settled, 100)));
-    let drawn = 0;
-    const seen = new MutationObserver((records) => {
-      for (const record of records)
+      let drawn = 0;
+      const seen = new MutationObserver((records) => {
+        for (const record of records)
+          for (const node of record.addedNodes)
+            if (node instanceof HTMLElement && /Copy/.test(node.outerHTML)) drawn += 1;
+      });
+      seen.observe(document.body, { childList: true, subtree: true });
+      /* the live text is all shown when the longer saved message lands */
+      rerender(<Reply item={saved} />);
+      expect(screen.queryByText(answer)).not.toBeInTheDocument();
+      expect(copy()).not.toBeInTheDocument();
+
+      frames(() => screen.queryByText(answer) !== null);
+      expect(copy()).toBeInTheDocument();
+      for (const record of seen.takeRecords())
         for (const node of record.addedNodes)
           if (node instanceof HTMLElement && /Copy/.test(node.outerHTML)) drawn += 1;
-    });
-    seen.observe(document.body, { childList: true, subtree: true });
-    rerender(<Reply item={saved} />);
-    expect(screen.queryByText(answer)).not.toBeInTheDocument();
-    expect(copy()).not.toBeInTheDocument();
-
-    await waitFor(() => expect(screen.getByText(answer)).toBeInTheDocument(), {
-      timeout: 4_000,
-    });
-    await waitFor(() => expect(copy()).toBeInTheDocument());
-    seen.takeRecords();
-    seen.disconnect();
-    /* drawn once, at the end: never shown and taken away on the way */
-    expect(drawn).toBe(1);
+      seen.disconnect();
+      /* drawn once, at the end: never shown and taken away on the way */
+      expect(drawn).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("show at once for a reply that never streamed", () => {
