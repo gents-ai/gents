@@ -70,6 +70,12 @@ class ScheduledRun(unittest.TestCase):
 
 
 class Selection(unittest.TestCase):
+    def test_ios_simulator_tracks_rust_and_frontend_changes(self):
+        for path in ("crates/gents-loop/src/lib.rs", "apps/gents-desktop/src-tauri/src/lib.rs",
+                     "apps/gents-desktop/src/ui/preferences.ts", "Cargo.lock"):
+            self.assertIn("ios-simulator", select(path)["jobs"])
+        self.assertNotIn("ios-simulator", select("crates/gents/proofs/Proofs/Session/PromptAssembly/ClaudeMap.lean")["jobs"])
+
     def test_every_member_has_one_group(self):
         gate.check_groups(MEMBERS)
 
@@ -214,7 +220,7 @@ class Selection(unittest.TestCase):
     def test_frontend_changes_run_the_frontend_and_the_consumer_scan(self):
         selection = select("packages/gents-desktop-ui/src/index.ts")
         self.assertEqual(selection["jobs"],
-                         ["contract", "ts-browser", "ts-fuzz", "ts-mobile-perf", "ts-packages", "ts-unit"])
+                         ["contract", "ios-simulator", "ts-browser", "ts-fuzz", "ts-mobile-perf", "ts-packages", "ts-unit"])
         self.assertEqual([entry["suite"] for entry in selection["desktop_ui"]],
                          ["unit", "mobile-perf", *(["browser"] * gate.BROWSER_SHARDS)])
         self.assertFalse(any("perf:mobile" in command for command in gate.TS_JOBS["ts-unit"]))
@@ -1243,7 +1249,7 @@ class Verdict(unittest.TestCase):
 
     def test_a_selected_job_that_was_skipped_fails(self):
         selection = select("crates/gents-cli/src/lib.rs")
-        for job in ("lint", "lint-variants", "test", "fmt", "contract"):
+        for job in ("lint", "lint-variants", "test", "fmt", "contract", "ios-simulator"):
             problems = gate.verdict(self.needs(selection, **{job.replace("-", "_"): "skipped"}))
             self.assertEqual(len(problems), 1, job)
             self.assertIn(f"{job}: the plan selected", problems[0])

@@ -1095,6 +1095,44 @@ jobs:
         with:
           unit: notary-control
 
+  ios-simulator:
+    needs: plan
+    if: >-
+      (github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name == github.repository) &&
+      contains(fromJSON(needs.plan.outputs.jobs), 'ios-simulator')
+    runs-on: ${{ fromJSON(needs.plan.outputs.plan).runs_on.macos }}
+    timeout-minutes: 120
+    env:
+      GATE_PLAN: ${{ needs.plan.outputs.plan }}
+    steps:
+      - *checkout-self-hosted-macos
+      - *checkout-elsewhere
+      - name: Record the host's live Gents node
+        if: runner.os == 'macOS' && runner.environment == 'self-hosted'
+        run: .github/scripts/host-runtime-service.sh record
+      - uses: ./.github/actions/rust-runner
+        with:
+          role: macos
+      - name: Install iOS simulator target
+        run: .github/scripts/setup-rust.sh aarch64-apple-ios-sim
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - run: npm ci
+      - name: Build the iOS simulator app
+        run: make gate-run JOB=ios-simulator
+      - name: Check the host's live Gents node
+        if: always() && runner.os == 'macOS' && runner.environment == 'self-hosted'
+        run: .github/scripts/host-runtime-service.sh verify
+      - name: Record the pass
+        if: success()
+        uses: ./.github/actions/gate-record
+        with:
+          unit: ios-simulator
+
   # The one check to require: every job that runs on every event, and every
   # job the plan selected, succeeded. A skip passes only for a job the plan
   # left out (scripts/ci/gate.py verdict).
@@ -1116,6 +1154,7 @@ jobs:
       - publish-control-tests
       - triage-hygiene
       - notary-control-tests
+      - ios-simulator
     # A failed plan has no runs_on; the verdict still reports it.
     runs-on: >-
       ${{ needs.plan.outputs.plan && fromJSON(needs.plan.outputs.plan).runs_on.linux ||
