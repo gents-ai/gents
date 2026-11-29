@@ -107,6 +107,7 @@ impl World {
                 workspace: Default::default(),
                 interactive: input.interactive,
                 approval: input.approval.then(|| self.approval.clone()),
+                unrestricted_run: false,
             });
         if input.recorder {
             with_process_recorder(envelope, ProcessRecorder::new(|_| {}))

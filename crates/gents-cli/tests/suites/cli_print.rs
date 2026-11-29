@@ -63,35 +63,76 @@ async fn print_writes_only_the_reply_to_stdout() -> Result<()> {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "select GENTS_LIVE_TARGET and run the live CLI target"]
-async fn yolo_makes_one_agent_with_the_default_agents_tools_and_reuses_it() -> Result<()> {
+async fn yolo_reuses_the_default_agent_without_creating_another_or_mutating_tools() -> Result<()> {
     let live = LiveCli::start("live-cli-yolo", false).await?;
     let result = async {
-        ensure!(!live.text(&["--yolo", "-p", "Acknowledge this first turn briefly; do not call tools."]).await?.trim().is_empty(), "first yolo turn has no reply");
-        let query = format!(r#"{{Agent(filter: {{node_did: {{_eq: "{}"}}, display_name: {{_eq: "Yolo"}}}}) {{agent_did context_id}} WorkspaceRoot(filter: {{node_did: {{_eq: "{}"}}}}) {{root_path}}}}"#,
-            crate::support::escape_graphql_string(&live.node), crate::support::escape_graphql_string(&live.node));
-        let first = live.access.execute(&query).await?;
-        let first_agent = first["data"]["Agent"][0]["agent_did"].as_str().context("yolo agent")?.to_owned();
-        let root = first["data"]["WorkspaceRoot"][0]["root_path"].as_str().context("workspace root")?;
-        live.json(&["config", "workspace-root", "revoke-reader", "--graphql", &live.graphql, "--path", root, "--agent-did", &first_agent]).await?;
+        let tools_before = live.access.execute(&format!(
+            r#"{{Agent(filter: {{node_did: {{_eq: "{}"}}}}) {{agent_did display_name context_id}} AgentContext {{context_id tools_id}}}}"#,
+            crate::support::escape_graphql_string(&live.node)
+        )).await?;
+        let agents_before = tools_before["data"]["Agent"].as_array().context("agents before")?;
+        let context_before = agents_before
+            .iter()
+            .find(|row| row["agent_did"] == live.agent)
+            .context("default agent")?["context_id"]
+            .as_str()
+            .context("context id")?;
+        let tools_id = tools_before["data"]["AgentContext"]
+            .as_array()
+            .context("contexts")?
+            .iter()
+            .find(|row| row["context_id"] == context_before)
+            .context("selected context")?["tools_id"]
+            .as_str()
+            .context("tools id")?
+            .to_owned();
+        let before_doc = live
+            .json(&["config", "tools", "show", &tools_id, "--graphql", &live.graphql])
+            .await?;
+
+        let first_prompt = "Acknowledge this first turn briefly; do not call tools.";
+        ensure!(
+            !live.text(&["--yolo", "-p", first_prompt]).await?.trim().is_empty(),
+            "first yolo turn has no reply"
+        );
+        let first = request_for(&live, first_prompt).await?;
+        ensure!(
+            first["agent_did"].as_str() == Some(live.agent.as_str()),
+            "yolo did not reuse the default Agent: {first}"
+        );
+
         let token = format!("reader-token-{}", uuid::Uuid::new_v4());
         tokio::fs::write(live.home.join("reader.txt"), &token).await?;
-        let prompt = "Call read_file for reader.txt, then acknowledge briefly.";
-        ensure!(!live.text(&["--yolo", "-p", prompt]).await?.trim().is_empty(), "second yolo turn has no reply");
-        let second = request_for(&live, prompt).await?;
+        let second_prompt = "Call read_file for reader.txt, then acknowledge briefly.";
+        ensure!(
+            !live.text(&["--yolo", "-p", second_prompt]).await?.trim().is_empty(),
+            "second yolo turn has no reply"
+        );
+        let second = request_for(&live, second_prompt).await?;
+        ensure!(
+            second["agent_did"].as_str() == Some(live.agent.as_str()),
+            "second yolo turn did not reuse the default Agent: {second}"
+        );
         assert_file_read(&live, second["request_id"].as_str().context("reader request")?, &token).await?;
-        let rows = live.access.execute(&query).await?;
-        let agents = rows["data"]["Agent"].as_array().context("yolo agents")?;
-        ensure!(agents.len() == 1 && agents[0]["agent_did"] == first_agent, "the yolo Agent was not reused: {rows}");
-        ensure!(first_agent != live.agent, "yolo reused the default Agent");
-        let contexts = live.access.execute(&format!(r#"{{Agent(filter: {{node_did: {{_eq: "{}"}}}}) {{agent_did context_id}} AgentContext {{context_id tools_id}}}}"#, crate::support::escape_graphql_string(&live.node))).await?;
-        let tools_id = |agent: &str| -> Result<&str> {
-            let context = contexts["data"]["Agent"].as_array().context("agents")?.iter().find(|row| row["agent_did"] == agent).context("Agent context")?["context_id"].as_str().context("context id")?;
-            contexts["data"]["AgentContext"].as_array().context("contexts")?.iter().find(|row| row["context_id"] == context).context("selected context")?["tools_id"].as_str().context("tools id")
-        };
-        let ordinary = live.json(&["config", "tools", "show", tools_id(&live.agent)?, "--graphql", &live.graphql]).await?;
-        let yolo = live.json(&["config", "tools", "show", tools_id(&first_agent)?, "--graphql", &live.graphql]).await?;
+
+        let after = live.access.execute(&format!(
+            r#"{{Agent(filter: {{node_did: {{_eq: "{}"}}}}) {{agent_did display_name}}}}"#,
+            crate::support::escape_graphql_string(&live.node)
+        )).await?;
+        let agents_after = after["data"]["Agent"].as_array().context("agents after")?;
+        ensure!(
+            agents_after.len() == agents_before.len()
+                && !agents_after.iter().any(|row| row["display_name"] == "Yolo"),
+            "yolo created a separate Agent: {after}"
+        );
+        let after_doc = live
+            .json(&["config", "tools", "show", &tools_id, "--graphql", &live.graphql])
+            .await?;
         for field in ["host", "self_config", "built_ins", "datastore", "integrations"] {
-            ensure!(ordinary.get(field) == yolo.get(field), "yolo changed the default Agent's {field} tools");
+            ensure!(
+                before_doc.get(field) == after_doc.get(field),
+                "yolo mutated the default Agent's {field} tools"
+            );
         }
         Ok(())
     }.await;

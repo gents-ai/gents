@@ -32,6 +32,7 @@ fn spawned_base(parent: &ToolCallEnvelope) -> ToolCallEnvelope {
         workspace: ToolWorkspaceScope::default(),
         interactive: parent_host.interactive,
         approval: parent_host.approval,
+        unrestricted_run: parent_host.unrestricted_run,
     })
 }
 

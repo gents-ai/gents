@@ -420,6 +420,45 @@ mod bound {
     }
 
     #[tokio::test]
+    async fn unrestricted_run_bypasses_plugin_approval_but_refuses_protected_files() {
+        let fx = fixture(&open_and_copy_wat("in.json", 0), BindAccess::Read);
+        let work = fx.root.join("work");
+        let outside = fx.root.join("outside");
+        let tool = tool_for(&fx.home, &fx.record);
+
+        let denied = in_session(&tool, &outside, &work, false, None).await;
+        assert!(denied.is_err(), "unattended normal run denies outside read");
+
+        let token = tokio_util::sync::CancellationToken::new();
+        let yolo_call = session_call(
+            &work,
+            &token,
+            gents_tools::runtime_context::ToolHostContext {
+                interactive: false,
+                approval: None,
+                unrestricted_run: true,
+                ..Default::default()
+            },
+        );
+        let allowed = tool
+            .call(args(&outside), &yolo_call)
+            .await
+            .expect("unrestricted run bypasses plugin filesystem approval");
+        assert!(allowed.contains("true"), "{allowed}");
+        assert!(approval::pending_requests(fx.home.path())
+            .unwrap()
+            .is_empty());
+
+        let protected = approval::workspace::preferences_file(fx.home.path());
+        std::fs::write(&protected, r#"{"entries":[]}"#).unwrap();
+        let refused = tool.call(args(&protected), &yolo_call).await;
+        assert!(
+            refused.is_err(),
+            "protected runtime permission files stay closed even under unrestricted_run"
+        );
+    }
+
+    #[tokio::test]
     async fn a_bound_plugin_rejects_changed_input_and_revised_workspace_consent() {
         use approval::workspace::{self, Mode, WorkspaceKey};
 

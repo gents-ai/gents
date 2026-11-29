@@ -377,6 +377,26 @@ impl AgentRuntimeHome {
         session_id: &str,
         content: &str,
     ) -> String {
+        self.submit_request_with_input(
+            agent_did,
+            request_id,
+            session_id,
+            content,
+            gents_protocol::request_input::RequestInput::default(),
+        )
+        .await
+    }
+
+    /// Submits a User-signed request with explicit [`RequestInput`] for
+    /// `agent_did`, titling its session so no title request precedes it.
+    pub async fn submit_request_with_input(
+        &self,
+        agent_did: &str,
+        request_id: &str,
+        session_id: &str,
+        content: &str,
+        input: gents_protocol::request_input::RequestInput,
+    ) -> String {
         use gents_protocol::request_admission::{AgentRequestAdmissionRecord, RequestPurpose};
         use gents_session::request::lifecycle::{RequestIdentity, RequestSigner, RequestSpec};
         let access = &self.home.user_access;
@@ -384,22 +404,25 @@ impl AgentRuntimeHome {
         let node_did = self.home.node_did();
         let create = gents_session::request::lifecycle::build_signed_reserved_client_request(
             access,
-            RequestSpec::new(
-                RequestPurpose::Normal,
-                RequestIdentity {
-                    request_id: request_id.to_owned(),
-                    node_did: node_did.to_owned(),
-                    requester_did: Some(user_did.to_owned()),
-                    agent_did: agent_did.to_owned(),
-                    session_id: session_id.to_owned(),
-                    content: content.to_owned(),
-                    execution_origin:
-                        gents_session::request::lifecycle::ExecutionOrigin::Interactive,
-                    created_at: chrono::Utc::now()
-                        .to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
-                },
-                AgentRequestAdmissionRecord::client(user_did),
-            ),
+            RequestSpec {
+                input,
+                ..RequestSpec::new(
+                    RequestPurpose::Normal,
+                    RequestIdentity {
+                        request_id: request_id.to_owned(),
+                        node_did: node_did.to_owned(),
+                        requester_did: Some(user_did.to_owned()),
+                        agent_did: agent_did.to_owned(),
+                        session_id: session_id.to_owned(),
+                        content: content.to_owned(),
+                        execution_origin:
+                            gents_session::request::lifecycle::ExecutionOrigin::Interactive,
+                        created_at: chrono::Utc::now()
+                            .to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+                    },
+                    AgentRequestAdmissionRecord::client(user_did),
+                )
+            },
             RequestSigner::Identity(&self.home.user),
         )
         .await

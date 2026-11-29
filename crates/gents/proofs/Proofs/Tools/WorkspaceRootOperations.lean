@@ -1,6 +1,6 @@
 /-! The WorkspaceRoot operations every client calls: publishing a root,
 granting and revoking an Agent's reader relation, and removing a root. One
-handler serves the CLI, the desktop and the yolo start, so nothing here
+handler serves the CLI and the desktop, so nothing here
 depends on which client asks. DefraDB document ACP authorizes each write: the
 handler writes a fresh revision on the root's Node in the same transaction,
 so only an actor who may update that Node publishes, grants, revokes or

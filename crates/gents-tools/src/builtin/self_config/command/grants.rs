@@ -263,7 +263,6 @@ mod scope_tests {
                 })
                 .collect(),
             engineer: preset(),
-            yolo: preset(),
         });
     }
 }

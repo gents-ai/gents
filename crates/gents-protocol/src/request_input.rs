@@ -125,6 +125,11 @@ pub struct RequestInput {
         skip_serializing_if = "Vec::is_empty"
     )]
     pub attachments: Vec<RequestAttachment>,
+    /// Per-run approval and command-sandbox bypass (`gents --yolo`).
+    /// Admitted only on a direct User-signed `Client` request targeting the
+    /// node's default Agent (Lean `Enrollment.unrestrictedRunAdmitted`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unrestricted_run: bool,
 }
 
 impl RequestInput {
@@ -206,6 +211,7 @@ impl RequestInput {
             queue: None,
             goal_continuation: None,
             goal_assignment: None,
+            unrestricted_run: false,
             ..self.clone()
         }
     }
