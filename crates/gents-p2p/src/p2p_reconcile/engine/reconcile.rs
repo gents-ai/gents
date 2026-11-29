@@ -1,15 +1,24 @@
 use anyhow::{Context, Result};
 use p2p::iroh::parse_public_peer_addr;
+use rapidhash::RapidHashMap;
 
 use super::super::templates::PairingFilters;
 use super::super::{
     compute_owned_pairing_diff, owned_pairing_live_matches, DiffOp, PairingApplied, PairingDesired,
-    RemoteP2pAdmin,
+    RemoteP2pAdmin, RemoteReplicator,
 };
-use super::remote_topology::{apply_op, ensure_replicator_after_reconnect, read_actual};
+use super::remote_topology::{
+    apply_op, ensure_replicator_after_reconnect, read_actual, read_actual_with_cached,
+};
 use super::{
     EnrollmentRouteGeneration, LoadedPairingApplied, PairingStateStore, PairingTickOutcome,
 };
+
+#[derive(Clone, Copy)]
+pub(super) enum PrefetchedActivePeers<'a> {
+    FetchLive,
+    Snapshot(Option<&'a [String]>),
+}
 
 pub async fn reconcile_peer_tick(
     admin: &dyn RemoteP2pAdmin,
@@ -32,9 +41,19 @@ pub(super) async fn reconcile_peer_tick_with_replay(
         force_replay,
         &std::collections::BTreeSet::new(),
         None,
+        PrefetchedActivePeers::FetchLive,
     )
     .await;
-    reconcile_prepared_peer(admin, store, prepared).await
+    let mut cached_replicators = None;
+    let mut resolved_names = RapidHashMap::default();
+    reconcile_prepared_peer(
+        admin,
+        store,
+        prepared,
+        &mut cached_replicators,
+        &mut resolved_names,
+    )
+    .await
 }
 
 enum PreparedPairingState {
@@ -53,6 +72,7 @@ struct ReadyPairing {
 pub(super) struct PairingPeerPreparation {
     pub(super) peer_id: String,
     pub(super) active_before: bool,
+    pub(super) consumed_transport_peers: Vec<String>,
     state: Result<PreparedPairingState>,
 }
 
@@ -63,6 +83,7 @@ pub(super) async fn prepare_pairing_peer(
     force_replay_when_active: bool,
     dropped: &std::collections::BTreeSet<String>,
     applied: Option<LoadedPairingApplied>,
+    active_peers: PrefetchedActivePeers<'_>,
 ) -> PairingPeerPreparation {
     let loaded_desired = match store.load_desired_with_authority(&peer_id).await {
         Ok(desired) => desired,
@@ -83,6 +104,7 @@ pub(super) async fn prepare_pairing_peer(
             return PairingPeerPreparation {
                 peer_id,
                 active_before: false,
+                consumed_transport_peers: Vec::new(),
                 state: Ok(PreparedPairingState::DesiredReadFailed),
             };
         }
@@ -104,10 +126,18 @@ pub(super) async fn prepare_pairing_peer(
             return PairingPeerPreparation {
                 peer_id,
                 active_before: false,
+                consumed_transport_peers: Vec::new(),
                 state: Err(error),
             };
         }
     };
+    let mut consumed_transport_peers = applied
+        .state
+        .replicator_addresses
+        .iter()
+        .filter_map(|address| super::super::TransportEndpoint::parse(address.clone()).ok())
+        .map(|endpoint| endpoint.peer_id().to_string())
+        .collect::<Vec<_>>();
     let mut active_before = false;
     let mut reconnected = false;
     let mut dropped_since_sweep = false;
@@ -119,17 +149,32 @@ pub(super) async fn prepare_pairing_peer(
             .iter()
             .filter_map(|address| super::super::TransportEndpoint::parse(address.clone()).ok())
             .collect::<Vec<_>>();
+        for endpoint in &endpoints {
+            consumed_transport_peers.push(endpoint.peer_id().to_string());
+        }
         dropped_since_sweep = endpoints.iter().any(|endpoint| {
             dropped
                 .iter()
                 .any(|entry| transport_entry_names_peer(entry, endpoint.peer_id()))
         });
-        for endpoint in &endpoints {
-            if peer_already_active(admin, endpoint.peer_id()).await {
-                active_before = true;
-                break;
+        active_before = match active_peers {
+            PrefetchedActivePeers::Snapshot(Some(peers)) => endpoints.iter().any(|endpoint| {
+                peers
+                    .iter()
+                    .any(|entry| transport_entry_names_peer(entry, endpoint.peer_id()))
+            }),
+            PrefetchedActivePeers::Snapshot(None) => false,
+            PrefetchedActivePeers::FetchLive => {
+                let mut found = false;
+                for endpoint in &endpoints {
+                    if peer_already_active(admin, endpoint.peer_id()).await {
+                        found = true;
+                        break;
+                    }
+                }
+                found
             }
-        }
+        };
         if !endpoint_changed && active_before {
             tracing::debug!(target: "gents::runtime::agent::p2p_reconcile::engine", peer_id = %peer_id, "pairing peer already connected; skipping redial");
         } else {
@@ -137,6 +182,7 @@ pub(super) async fn prepare_pairing_peer(
                 return PairingPeerPreparation {
                     peer_id,
                     active_before,
+                    consumed_transport_peers,
                     state: Ok(PreparedPairingState::Ready(Box::new(ReadyPairing {
                         desired: None,
                         enrollment_generation,
@@ -159,6 +205,7 @@ pub(super) async fn prepare_pairing_peer(
                 return PairingPeerPreparation {
                     peer_id,
                     active_before,
+                    consumed_transport_peers,
                     state: Err(error),
                 };
             }
@@ -177,6 +224,7 @@ pub(super) async fn prepare_pairing_peer(
     PairingPeerPreparation {
         peer_id,
         active_before,
+        consumed_transport_peers,
         state: Ok(PreparedPairingState::Ready(Box::new(ReadyPairing {
             desired,
             enrollment_generation,
@@ -191,6 +239,8 @@ pub(super) async fn reconcile_prepared_peer(
     admin: &dyn RemoteP2pAdmin,
     store: &dyn PairingStateStore,
     prepared: PairingPeerPreparation,
+    cached_replicators: &mut Option<Vec<RemoteReplicator>>,
+    resolved_names: &mut RapidHashMap<String, Option<String>>,
 ) -> Result<PairingTickOutcome> {
     let active_before = prepared.active_before;
     let peer_id = prepared.peer_id;
@@ -212,7 +262,13 @@ pub(super) async fn reconcile_prepared_peer(
         force_replay,
     } = *ready;
     let mut desired_state = desired.clone().unwrap_or_default();
-    let mut actual = read_actual(admin, &applied_record.state.replicator_addresses).await?;
+    let mut actual = read_actual_with_cached(
+        admin,
+        &applied_record.state.replicator_addresses,
+        cached_replicators,
+        resolved_names,
+    )
+    .await?;
 
     if !applied_record.duplicate_doc_ids.is_empty() {
         persist_applied_record(store, &peer_id, &mut applied_record).await?;
@@ -320,6 +376,7 @@ pub(super) async fn reconcile_prepared_peer(
     let verified_actual = if ops_applied.is_empty() && ensured_replicators.is_empty() {
         actual
     } else {
+        *cached_replicators = None;
         read_actual(admin, &applied_record.state.replicator_addresses)
             .await
             .context("verify live pairing state after reconcile")?
@@ -416,7 +473,7 @@ async fn peer_already_active(admin: &dyn RemoteP2pAdmin, peer_id: &str) -> bool 
         .any(|entry| transport_entry_names_peer(entry, peer_id))
 }
 
-fn transport_entry_names_peer(entry: &str, peer_id: &str) -> bool {
+pub(super) fn transport_entry_names_peer(entry: &str, peer_id: &str) -> bool {
     parse_public_peer_addr(entry)
         .map(|(parsed, _)| parsed.as_str() == peer_id)
         .unwrap_or_else(|_| entry.contains(peer_id))

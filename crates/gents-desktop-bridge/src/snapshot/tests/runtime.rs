@@ -369,6 +369,41 @@ fn task_histories_keep_eight_latest_rows_per_task_without_foreign_or_duplicate_t
     );
     assert_eq!(histories["task-b"].len(), 4);
     assert_eq!(histories.len(), 2);
+
+    // Equal timestamps break by request_id DESC, and equal (created_at, request_id)
+    // preserves stable slice order regardless of post-loop sorting.
+    let mut tied = (0..10)
+        .map(|i| {
+            let mut row = request(0, "owner", "tie");
+            row.request_id = format!("tie-{:02}", i / 2);
+            row.doc_id = Some(format!("doc-{i:02}"));
+            row
+        })
+        .collect::<Vec<_>>();
+    let mut newer = request(1, "owner", "tie");
+    newer.doc_id = Some("doc-newer".into());
+    tied.push(newer);
+    let tied_store = ClientStore::from_rows(ClientStoreRows {
+        requests: tied,
+        ..Default::default()
+    });
+    let tied_histories = task_run_histories(&tied_store, "owner", &[trigger("tie", "task-tie")]);
+    assert_eq!(
+        tied_histories["task-tie"]
+            .iter()
+            .map(|row| row.request_doc_id.as_deref().unwrap())
+            .collect::<Vec<_>>(),
+        [
+            "doc-newer",
+            "doc-08",
+            "doc-09",
+            "doc-06",
+            "doc-07",
+            "doc-04",
+            "doc-05",
+            "doc-02"
+        ]
+    );
 }
 
 #[test]
@@ -639,4 +674,195 @@ async fn recorded_summary_starters_follow_the_starter_verification_model() {
             case.check(verified.is_some());
         }
     }
+}
+
+#[tokio::test]
+async fn build_runtime_snapshot_resolves_deployments_concurrently() {
+    use crate::client_runtime::ClientRuntime;
+    use crate::snapshot::build_runtime_snapshot;
+    use axum::routing::{get, post};
+    use gents_store::client_journal::paths::DesktopPaths;
+    use gents_store::identity::NodeIdentity;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
+    use tokio::sync::Barrier;
+
+    let dir = tempfile::tempdir().unwrap();
+    let signer = Arc::new(
+        gents_store::identity::KeyIdentity::load_or_create(dir.path().join("signer.key"), None)
+            .unwrap(),
+    );
+    let core = ClientRuntime::start_with_paths_and_options(
+        DesktopPaths::from_root(dir.path()),
+        crate::client_test_support::file_journal_options(),
+    )
+    .await
+    .unwrap();
+
+    let barrier = Arc::new(Barrier::new(2));
+    let gate_starters = Arc::new(AtomicBool::new(false));
+    let mut server_tasks = Vec::new();
+    for (node_idx, label) in [(1, "Alpha"), (2, "Beta")] {
+        let node_key = Arc::new(
+            tokio::task::spawn_blocking(move || {
+                gents_store::test_support::test_identity(&format!("concurrent-node-{node_idx}"))
+            })
+            .await
+            .unwrap(),
+        );
+        let node_did = NodeIdentity::did(node_key.as_ref()).to_owned();
+        let source = gents_protocol::session::SessionReference {
+            node_did: node_did.clone(),
+            session_id: format!("parent-{node_idx}"),
+            requester_did: Some(signer.did().to_owned()),
+        };
+        let mut child = canonical_session(Some(signer.did()));
+        child.node_did = node_did.clone();
+        child.session_id = format!("child-{node_idx}");
+        child.provenance = Some(gents_protocol::session::SessionProvenance {
+            parent_request_doc_id: Some(format!("parent-req-{node_idx}")),
+            opening_request_doc_id: Some("opening".into()),
+            started_by: Some(source.clone()),
+            creation_receipt: None,
+            ..Default::default()
+        });
+        let mut receipt = starter_receipt(
+            &child,
+            &format!("phys-child-{node_idx}"),
+            &source,
+            &format!("parent-req-{node_idx}"),
+        );
+        receipt.signature = signer.sign(&receipt.signing_payload()).await.unwrap();
+        child.provenance.as_mut().unwrap().creation_receipt = Some(receipt);
+
+        let mut parent = canonical_session(Some(signer.did()));
+        parent.node_did = node_did.clone();
+        parent.session_id = format!("parent-{node_idx}");
+        parent.provenance = Some(gents_protocol::session::SessionProvenance {
+            task_id: Some(format!("task-{node_idx}")),
+            ..Default::default()
+        });
+
+        let mut child_row = serde_json::to_value(&child).unwrap();
+        child_row["_docID"] = format!("phys-child-{node_idx}").into();
+        child_row["started_by_node_did"] = source.node_did.into();
+        child_row["started_by_session_id"] = source.session_id.into();
+
+        let status_node = node_did.clone();
+        let status_key = Arc::clone(&node_key);
+        let starter_barrier = Arc::clone(&barrier);
+        let gate_flag = Arc::clone(&gate_starters);
+        let b_node = node_did.clone();
+        let router = axum::Router::new()
+            .route(
+                "/status",
+                get(move |req: axum::extract::RawQuery| {
+                    let status_node = status_node.clone();
+                    let status_key = Arc::clone(&status_key);
+                    async move {
+                        axum::Json(gents_store::test_support::local_home_status_now(
+                            &status_node,
+                            &|payload| status_key.sign_now(payload).unwrap(),
+                            req.0.as_deref(),
+                        ))
+                    }
+                }),
+            )
+            .route(
+                "/api/v0/tx",
+                post(|| async { axum::Json(serde_json::json!({ "id": "tx-starters" })) }),
+            )
+            .route(
+                "/api/v0/tx/{id}",
+                post(|| async { axum::Json(serde_json::json!({})) })
+                    .delete(|| async { axum::Json(serde_json::json!({})) }),
+            )
+            .route(
+                "/api/v0/graphql",
+                post(move |axum::Json(body): axum::Json<serde_json::Value>| {
+                    let starter_barrier = Arc::clone(&starter_barrier);
+                    let gate_flag = Arc::clone(&gate_flag);
+                    let child_row = child_row.clone();
+                    let b_node = b_node.clone();
+                    async move {
+                        let query = body["query"].as_str().unwrap_or_default();
+                        if query.contains("AgentSession") && gate_flag.load(Ordering::SeqCst) {
+                            // Only concurrent deployment resolution can pass a 2-party barrier.
+                            starter_barrier.wait().await;
+                            return axum::Json(serde_json::json!({
+                                "data": { "AgentSession": [child_row] }
+                            }));
+                        }
+                        let rows = serde_json::json!({
+                            "Node": [{
+                                "_docID": format!("node-doc-{node_idx}"),
+                                "node_did": b_node,
+                                "display_name": label,
+                                "enabled": true
+                            }],
+                        });
+                        axum::Json(gents_store::test_support::wire_database::answer(
+                            &rows, query,
+                        ))
+                    }
+                }),
+            );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let graphql = format!("http://{}/api/v0/graphql", listener.local_addr().unwrap());
+        server_tasks.push(tokio::spawn(async move {
+            let _ = axum::serve(listener, router).await;
+        }));
+
+        core.connect_runtime(gents_protocol::runtime_connection::RuntimeConnection {
+            node_did: node_did.clone(),
+            label: label.to_owned(),
+            graphql,
+            local_node_home: Some(format!("/tmp/test-concurrent-node-{node_idx}")),
+            access_request: None,
+            access_state: None,
+        })
+        .await
+        .unwrap();
+        core.refresh_node(&node_did).await.unwrap();
+        let store = gents_observe::client_projection::store::ClientStore::from_rows(
+            gents_observe::client_projection::store::ClientStoreRows {
+                sessions: vec![parent, child],
+                ..Default::default()
+            },
+        );
+        core.stores().insert_for_test(&node_did, store);
+    }
+
+    gate_starters.store(true, Ordering::SeqCst);
+    let snapshot = tokio::time::timeout(
+        gents_store::test_support::STALL_CEILING,
+        build_runtime_snapshot(&core),
+    )
+    .await
+    .expect("deployments must resolve concurrently without deadlock");
+    assert_eq!(snapshot.deployments.len(), 2);
+    for (idx, deployment) in snapshot.deployments.iter().enumerate() {
+        let node_idx = idx + 1;
+        let child = deployment
+            .sessions
+            .iter()
+            .find(|s| s.session_id == format!("child-{node_idx}"))
+            .expect("child session");
+        assert_eq!(
+            child
+                .started_by
+                .as_ref()
+                .map(|link| link.session_id.as_str()),
+            Some(format!("parent-{node_idx}").as_str())
+        );
+        assert_eq!(
+            child.task_id.as_deref(),
+            Some(format!("task-{node_idx}").as_str())
+        );
+    }
+
+    for task in server_tasks {
+        task.abort();
+    }
+    Arc::new(core).shutdown().await.unwrap();
 }

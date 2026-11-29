@@ -1557,3 +1557,376 @@ async fn cluster_two_composite_and_parent_linked_indexes_bound_fetches() {
 
     node.shutdown().await.expect("shut down test node");
 }
+
+async fn assert_indexed_query_without_order_node(
+    node: &EmbeddedNode,
+    query: &str,
+    index: &str,
+    max_fetches: u64,
+) {
+    let executed = node
+        .execute(&query.replacen("query", "query @explain(type: execute)", 1))
+        .await;
+    assert!(
+        !executed.has_errors(),
+        "executed plan: {:?}",
+        executed.errors
+    );
+    let plan = executed.data.unwrap();
+    let plan_text = plan.to_string();
+    assert!(
+        plan_text.contains(index),
+        "executed query should use {index}: {plan_text}"
+    );
+    assert!(
+        !plan_text.contains("orderNode"),
+        "executed query should not use orderNode: {plan_text}"
+    );
+    for metric in ["docFetches", "indexFetches"] {
+        let count = scan_metric(&plan, metric).expect("executed scan metric");
+        assert!(
+            count <= max_fetches,
+            "bounded read exceeded {max_fetches}: {metric}={count}: {plan}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn prometheus_liveness_and_windowed_inference_queries_use_composite_indexes() {
+    use gents_protocol::schemas::{
+        HomePolicyIds, AGENT_TOOL_CALL, AGENT_TOOL_CALL_NAME, INFERENCE_CALL, INFERENCE_CALL_NAME,
+    };
+
+    let node = fresh_node().await;
+    let ids = HomePolicyIds::node_store();
+    let baseline_entries = baseline(ids);
+    let catalog_for = |collection: &str, index_names: &[&str]| {
+        let entry = baseline_entries
+            .iter()
+            .find(|c| c.name == collection)
+            .unwrap();
+        let indexes = ORDINARY_INDEXES
+            .iter()
+            .copied()
+            .filter(|i| i.collection == collection && index_names.contains(&i.name))
+            .collect::<Vec<_>>();
+        assert_eq!(indexes.len(), index_names.len());
+        (
+            Catalog {
+                baseline: std::slice::from_ref(entry),
+                ordinary_indexes: &[],
+            },
+            indexes,
+            entry,
+        )
+    };
+
+    node.add_collection(&ids.render(AGENT_TOOL_CALL))
+        .await
+        .unwrap();
+    let before_tool = node.get_collection(AGENT_TOOL_CALL_NAME).unwrap().unwrap();
+    let mut tool_inputs = (0..64)
+        .map(|i| {
+            serde_json::json!({
+                "tool_call_key": format!("other-req-{i:03}"),
+                "request_doc_id": "req-other",
+                "node_did": "did:key:node-a",
+                "started_at": format!("2026-10-22T20:{:02}:00Z", i % 60),
+                "completed_at": format!("2026-10-22T20:{:02}:30Z", i % 60),
+            })
+        })
+        .collect::<Vec<_>>();
+    tool_inputs.extend([
+        serde_json::json!({
+            "tool_call_key": "target-a",
+            "request_doc_id": "req-target",
+            "node_did": "did:key:node-a",
+            "started_at": "2026-10-22T21:00:00Z",
+            "completed_at": "2026-10-22T21:00:10Z",
+        }),
+        serde_json::json!({
+            "tool_call_key": "target-b",
+            "request_doc_id": "req-target",
+            "node_did": "did:key:node-a",
+            "started_at": "2026-10-22T21:00:00Z",
+            "completed_at": null,
+        }),
+        serde_json::json!({
+            "tool_call_key": "target-c",
+            "request_doc_id": "req-target",
+            "node_did": "did:key:node-a",
+            "started_at": null,
+            "completed_at": "2026-10-22T21:00:20Z",
+        }),
+        serde_json::json!({
+            "tool_call_key": "foreign-node",
+            "request_doc_id": "req-target",
+            "node_did": "did:key:node-b",
+            "started_at": "2026-10-22T22:00:00Z",
+            "completed_at": "2026-10-22T22:00:00Z",
+        }),
+    ]);
+    let tool_input =
+        gents_protocol::graphql::graphql_input_literal(&Value::Array(tool_inputs)).unwrap();
+    let created = node
+        .execute(&format!(
+            "mutation {{ create_AgentToolCall(input: {tool_input}) {{ _docID }} }}"
+        ))
+        .await;
+    assert!(!created.has_errors(), "{:?}", created.errors);
+
+    let (_, tool_indexes, tool_entry) = catalog_for(
+        AGENT_TOOL_CALL_NAME,
+        &[
+            "AgentToolCall_request_node_started_key",
+            "AgentToolCall_request_node_completed_key",
+        ],
+    );
+    let tool_catalog = Catalog {
+        baseline: std::slice::from_ref(tool_entry),
+        ordinary_indexes: &tool_indexes,
+    };
+    for _ in 0..2 {
+        ensure(node.as_ref(), &tool_catalog).await.unwrap();
+        let after = node.get_collection(AGENT_TOOL_CALL_NAME).unwrap().unwrap();
+        assert_eq!(before_tool.version_id, after.version_id);
+        assert_eq!(before_tool.collection_id, after.collection_id);
+    }
+
+    let scrape_tool_started = r#"query { AgentToolCall(
+        filter: { request_doc_id: { _eq: "req-target" }, node_did: { _eq: "did:key:node-a" }, started_at: { _ne: null } },
+        order: { started_at: DESC },
+        limit: 1
+    ) { tool_call_key started_at } }"#;
+    let client_tool_started = r#"query { AgentToolCall(
+        filter: { node_did: { _eq: "did:key:node-a" }, request_doc_id: { _eq: "req-target" }, started_at: { _ne: null } },
+        order: [{ started_at: DESC }, { tool_call_key: DESC }],
+        limit: 1
+    ) { tool_call_key started_at } }"#;
+    for q in [scrape_tool_started, client_tool_started] {
+        assert_indexed_query_without_order_node(
+            node.as_ref(),
+            q,
+            "AgentToolCall_request_node_started_key",
+            3,
+        )
+        .await;
+    }
+    let res = node.execute(client_tool_started).await;
+    assert!(!res.has_errors(), "{:?}", res.errors);
+    assert_eq!(
+        res.data.unwrap()["AgentToolCall"][0]["tool_call_key"],
+        "target-b"
+    );
+
+    let scrape_tool_completed = r#"query { AgentToolCall(
+        filter: { request_doc_id: { _eq: "req-target" }, node_did: { _eq: "did:key:node-a" }, completed_at: { _ne: null } },
+        order: { completed_at: DESC },
+        limit: 1
+    ) { tool_call_key completed_at } }"#;
+    let client_tool_completed = r#"query { AgentToolCall(
+        filter: { node_did: { _eq: "did:key:node-a" }, request_doc_id: { _eq: "req-target" }, completed_at: { _ne: null } },
+        order: [{ completed_at: DESC }, { tool_call_key: DESC }],
+        limit: 1
+    ) { tool_call_key completed_at } }"#;
+    for q in [scrape_tool_completed, client_tool_completed] {
+        assert_indexed_query_without_order_node(
+            node.as_ref(),
+            q,
+            "AgentToolCall_request_node_completed_key",
+            3,
+        )
+        .await;
+    }
+    let res = node.execute(client_tool_completed).await;
+    assert!(!res.has_errors(), "{:?}", res.errors);
+    assert_eq!(
+        res.data.unwrap()["AgentToolCall"][0]["tool_call_key"],
+        "target-c"
+    );
+
+    node.add_collection(&ids.render(INFERENCE_CALL))
+        .await
+        .unwrap();
+    let before_call = node.get_collection(INFERENCE_CALL_NAME).unwrap().unwrap();
+    let mut call_inputs = (0..128)
+        .map(|i| {
+            serde_json::json!({
+                "call_id": format!("historic-{i:03}"),
+                "request_doc_id": "req-other",
+                "node_did": "did:key:node-a",
+                "call_kind": "inference",
+                "call_state": "completed",
+                "started_at": "2026-01-01T00:00:00Z",
+                "ended_at": "2026-01-01T00:00:01Z",
+            })
+        })
+        .collect::<Vec<_>>();
+    call_inputs.extend([
+        serde_json::json!({
+            "call_id": "live-1",
+            "request_doc_id": "req-target",
+            "node_did": "did:key:node-a",
+            "call_kind": "inference",
+            "call_state": "completed",
+            "started_at": "2026-10-22T21:18:00Z",
+            "ended_at": "2026-10-22T21:19:00Z",
+        }),
+        serde_json::json!({
+            "call_id": "live-2",
+            "request_doc_id": "req-target",
+            "node_did": "did:key:node-a",
+            "call_kind": "scheduled",
+            "call_state": "failed",
+            "started_at": "2026-10-22T21:20:00Z",
+            "ended_at": "2026-10-22T21:20:00Z",
+        }),
+        serde_json::json!({
+            "call_id": "live-3",
+            "request_doc_id": "req-target",
+            "node_did": "did:key:node-a",
+            "call_kind": "compaction",
+            "call_state": "completed",
+            "started_at": "2026-10-22T21:20:00Z",
+            "ended_at": "2026-10-22T21:20:00Z",
+        }),
+        serde_json::json!({
+            "call_id": "live-4",
+            "request_doc_id": "req-target",
+            "node_did": "did:key:node-a",
+            "call_kind": "oneoff",
+            "call_state": "running",
+            "started_at": "2026-10-22T21:21:00Z",
+            "ended_at": null,
+        }),
+    ]);
+    let call_input =
+        gents_protocol::graphql::graphql_input_literal(&Value::Array(call_inputs)).unwrap();
+    let created = node
+        .execute(&format!(
+            "mutation {{ create_InferenceCall(input: {call_input}) {{ _docID }} }}"
+        ))
+        .await;
+    assert!(!created.has_errors(), "{:?}", created.errors);
+
+    let (_, call_indexes, call_entry) = catalog_for(
+        INFERENCE_CALL_NAME,
+        &[
+            "InferenceCall_kind_ended_at",
+            "InferenceCall_ended_at_call_id",
+            "InferenceCall_request_node_started_call",
+            "InferenceCall_request_node_ended_call",
+        ],
+    );
+    let call_catalog = Catalog {
+        baseline: std::slice::from_ref(call_entry),
+        ordinary_indexes: &call_indexes,
+    };
+    for _ in 0..2 {
+        ensure(node.as_ref(), &call_catalog).await.unwrap();
+        let after = node.get_collection(INFERENCE_CALL_NAME).unwrap().unwrap();
+        assert_eq!(before_call.version_id, after.version_id);
+        assert_eq!(before_call.collection_id, after.collection_id);
+    }
+
+    let scrape_call_started = r#"query { InferenceCall(
+        filter: { request_doc_id: { _eq: "req-target" }, node_did: { _eq: "did:key:node-a" }, started_at: { _ne: null } },
+        order: { started_at: DESC },
+        limit: 1
+    ) { call_id started_at } }"#;
+    let client_call_started = r#"query { InferenceCall(
+        filter: { node_did: { _eq: "did:key:node-a" }, request_doc_id: { _eq: "req-target" }, started_at: { _ne: null } },
+        order: [{ started_at: DESC }, { call_id: DESC }],
+        limit: 1
+    ) { call_id started_at } }"#;
+    for q in [scrape_call_started, client_call_started] {
+        assert_indexed_query_without_order_node(
+            node.as_ref(),
+            q,
+            "InferenceCall_request_node_started_call",
+            4,
+        )
+        .await;
+    }
+    let res = node.execute(client_call_started).await;
+    assert!(!res.has_errors(), "{:?}", res.errors);
+    assert_eq!(res.data.unwrap()["InferenceCall"][0]["call_id"], "live-4");
+
+    let scrape_call_ended = r#"query { InferenceCall(
+        filter: { request_doc_id: { _eq: "req-target" }, node_did: { _eq: "did:key:node-a" }, ended_at: { _ne: null } },
+        order: { ended_at: DESC },
+        limit: 1
+    ) { call_id ended_at } }"#;
+    let client_call_ended = r#"query { InferenceCall(
+        filter: { node_did: { _eq: "did:key:node-a" }, request_doc_id: { _eq: "req-target" }, ended_at: { _ne: null } },
+        order: [{ ended_at: DESC }, { call_id: DESC }],
+        limit: 1
+    ) { call_id ended_at } }"#;
+    for q in [scrape_call_ended, client_call_ended] {
+        assert_indexed_query_without_order_node(
+            node.as_ref(),
+            q,
+            "InferenceCall_request_node_ended_call",
+            4,
+        )
+        .await;
+    }
+    let res = node.execute(client_call_ended).await;
+    assert!(!res.has_errors(), "{:?}", res.errors);
+    assert_eq!(res.data.unwrap()["InferenceCall"][0]["call_id"], "live-3");
+
+    let metrics_page_1 = r#"query { InferenceCall(
+        filter: {
+            call_kind: { _in: ["inference", "compaction", "scheduled", "oneoff"] },
+            call_state: { _in: ["completed", "failed", "cancelled"] },
+            ended_at: { _ge: "2026-10-22T21:15:00" }
+        },
+        order: [{ ended_at: DESC }, { call_id: DESC }],
+        limit: 2
+    ) { call_id ended_at } }"#;
+    assert_indexed_query_without_order_node(
+        node.as_ref(),
+        metrics_page_1,
+        "InferenceCall_ended_at_call_id",
+        3,
+    )
+    .await;
+    let page1 = node.execute(metrics_page_1).await;
+    assert!(!page1.has_errors(), "{:?}", page1.errors);
+    let page1_ids = page1.data.unwrap()["InferenceCall"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| row["call_id"].as_str().unwrap().to_owned())
+        .collect::<Vec<_>>();
+    assert_eq!(page1_ids, ["live-3", "live-2"]);
+
+    let metrics_page_2 = r#"query { InferenceCall(
+        filter: {
+            call_kind: { _in: ["inference", "compaction", "scheduled", "oneoff"] },
+            call_state: { _in: ["completed", "failed", "cancelled"] },
+            ended_at: { _ge: "2026-10-22T21:15:00", _le: "2026-10-22T21:20:00Z" },
+            _or: [{ ended_at: { _lt: "2026-10-22T21:20:00Z" } }, { ended_at: { _eq: "2026-10-22T21:20:00Z" }, call_id: { _lt: "live-2" } }]
+        },
+        order: [{ ended_at: DESC }, { call_id: DESC }],
+        limit: 2
+    ) { call_id ended_at } }"#;
+    assert_indexed_query_without_order_node(
+        node.as_ref(),
+        metrics_page_2,
+        "InferenceCall_ended_at_call_id",
+        3,
+    )
+    .await;
+    let page2 = node.execute(metrics_page_2).await;
+    assert!(!page2.has_errors(), "{:?}", page2.errors);
+    let page2_ids = page2.data.unwrap()["InferenceCall"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| row["call_id"].as_str().unwrap().to_owned())
+        .collect::<Vec<_>>();
+    assert_eq!(page2_ids, ["live-1"]);
+
+    node.shutdown().await.expect("shut down test node");
+}

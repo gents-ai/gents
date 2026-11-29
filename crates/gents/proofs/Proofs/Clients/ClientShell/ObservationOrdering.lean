@@ -464,11 +464,13 @@ structure State where
 
 /-- Runtime documents are read from the node's authenticated database endpoint
 under the client DID. The observer arms its GraphQL subscriptions before
-requesting the initial snapshot; reconnect, renewal and gaps require a fresh snapshot.
-These epochs reject stale publications from those reads. A local replica is never
-an alternative source for runtime configuration, sessions or transcript data.
-Native subscription delivery may omit permission-denied empty results; document
-policy revocation invalidation remains an upstream limitation, not an access grant. -/
+requesting the initial snapshot; reconnect and gaps require a fresh snapshot,
+while make-before-break renewal keeps the armed set continuous without
+queuing one. These epochs reject stale publications from those reads. A local
+replica is never an alternative source for runtime configuration, sessions or
+transcript data. Native subscription delivery may omit permission-denied empty
+results; document policy revocation invalidation remains an upstream limitation,
+not an access grant. -/
 structure Read where
   dataEpoch : Nat
   requestEventEpoch : Nat
@@ -1164,9 +1166,27 @@ def armedAfter (wasArmed : Bool) : Event → Bool
   | .transportFailed | .refused => false
   | .sourceStarted | .snapshotSucceeded | .endpointMissing => wasArmed
 
+/-- Whether a source notice that arms subscriptions requires queuing a fresh
+full snapshot. Initial arming and reconnects (`subscriptionsReady`) arm across
+an unarmed gap and require a snapshot; a make-before-break `renewed` notice
+replaced an already armed set with no gap and keeps the existing snapshot
+current without re-reading every collection. -/
+def schedulesSnapshotOnArm : Event → Bool
+  | .subscriptionsReady => true
+  | _ => false
+
 theorem armed_notice_schedules_a_snapshot (wasArmed renewal : Bool) :
     armedAfter wasArmed (armedEvent renewal) = true := by
   cases renewal <;> rfl
+
+theorem renewal_keeps_armed_without_snapshot (wasArmed : Bool) :
+    armedAfter wasArmed .renewed = true ∧ schedulesSnapshotOnArm .renewed = false := by
+  simp [armedAfter, schedulesSnapshotOnArm]
+
+theorem initial_arm_schedules_snapshot (wasArmed : Bool) :
+    armedAfter wasArmed .subscriptionsReady = true ∧
+      schedulesSnapshotOnArm .subscriptionsReady = true := by
+  simp [armedAfter, schedulesSnapshotOnArm]
 
 theorem stream_end_disarms (wasArmed : Bool) (streamEnd : StreamEnd) (event : Event)
     (h : streamEndEvent streamEnd = some event) : armedAfter wasArmed event = false := by
@@ -1743,17 +1763,22 @@ def settlement (s : State) (read : Read) : LoadResult → Settlement
 /-- What a change delivered on a node's subscription is, by its collection. A
 `collection` is a configuration collection whose snapshot root is one
 self-contained view: its rows depend on no other root and no other root's
-follow-up reads depend on them. A `sessionScope` change is a session
-document's, or that of a request no trigger caused, whose event names its
-session scope and is not a deletion: the session row and the requests the
-snapshot shows for that scope are derivable from the scope alone
-(`SessionRequestReload.session_requests_derive_alone`; a node holds one
-session document per session id, and the snapshot reads it only for its head
-request). `node` is every other change: the Node root, whose absence is a
-refusal, the triggers, a request a trigger caused, whose candidacy spans
-sessions, and a deleted or unscoped session or request. -/
+follow-up reads depend on them. This includes `Node` (whose absence settles as
+a refusal through a failed collection reload, a full load, and `Refused`) and
+`Trigger`. A `sessionScope` change is a session document's, or that of a
+request no trigger caused, whose event names its session scope and is not a
+deletion: the session row and the requests the snapshot shows for that scope
+are derivable from the scope alone
+(`SessionRequestReload.session_requests_derive_alone`; a node holds one session
+document per session id, and the snapshot reads it only for its head request).
+`requestDocs` is a non-deleted scoped change naming specific documents
+(trigger-caused `AgentRequest` updates or scoped `Goal` updates, and scoped
+`Goal` deletions naming their `session_id`): its partial read reloads only
+those documents or that session's goals and moves the patch fence only for
+their named session scopes (`Reach.named`). `node` is every other change: a
+deleted or unscoped session or request. -/
 inductive Change where
-  | toolControl | transcript | toolCall | collection | sessionScope | node
+  | toolControl | transcript | toolCall | collection | sessionScope | requestDocs | node
   deriving DecidableEq, Repr
 
 /-- What the observer does with a delivered change. -/
@@ -1769,6 +1794,9 @@ inductive Delivery where
   node's partial read, which reads that scope's session row and requests
   beside any queued collection. -/
   | reloadSessionScope
+  /-- A scoped patch event, and only those named document IDs (or the deleted
+  goal's session) are queued for the node's partial read. -/
+  | reloadRequestDocs
   /-- A request event, and the node is queued for a full load. -/
   | resync
   deriving DecidableEq, Repr
@@ -1780,12 +1808,13 @@ freshness every minute made every connected client read hundreds of kilobytes
 a minute to show a few changed rows. A request is written several times in
 every turn (created, claimed, renewed, finished), and its session document
 beside it (its head, its activity), so the same holds for them: their session
-scope is read again, not the node. -/
+scope or named documents are read again, not the node. -/
 def deliver : Change → Delivery
   | .toolControl | .transcript => .invalidateTranscript
   | .toolCall => .invalidateProvenance
   | .collection => .reloadCollection
   | .sessionScope => .reloadSessionScope
+  | .requestDocs => .reloadRequestDocs
   | .node => .resync
 
 structure Slot where
@@ -1823,6 +1852,11 @@ refused slot stays refused until a read is accepted
 def armed (n : Slot) : Slot :=
   { n with pending := true, armed := true,
            status := if n.status = .refused then .refused else .connecting }
+
+/-- `Renewed`: replacement subscriptions armed before the old ones dropped
+(make-before-break). The slot stays armed without queuing a fresh full load. -/
+def renewed (n : Slot) : Slot :=
+  { n with armed := true }
 
 /-- A delivered event, a direct refresh the fence rejected, or an explicit
 resync request queues the node; queued requests coalesce into one load. -/
@@ -2251,6 +2285,14 @@ theorem collection_reload_keeps_status (n : Slot) (outcome : CollectionSettlemen
     (settleCollections n outcome).status = n.status := by
   cases outcome <;> rfl
 
+theorem renewed_keeps_pending (n : Slot) : (renewed n).pending = n.pending := rfl
+
+theorem renewed_keeps_armed (n : Slot) : (renewed n).armed = true := rfl
+
+theorem renewed_keeps_owned (n : Slot) (h : Owned n) (ha : n.armed = true) :
+    Owned (renewed n) := by
+  cases n; simp_all [Owned, renewed]
+
 /-- Only a collection change reloads a collection; a node change still loads
 the whole node. -/
 theorem only_collections_reload_alone (change : Change) :
@@ -2260,6 +2302,11 @@ theorem only_collections_reload_alone (change : Change) :
 /-- Only a session scope change reads its session scope alone. -/
 theorem only_session_scope_changes_reload_their_scope (change : Change) :
     deliver change = .reloadSessionScope ↔ change = .sessionScope := by
+  cases change <;> simp [deliver]
+
+/-- Only a request-doc change reloads its named documents alone. -/
+theorem only_request_doc_changes_reload_request_docs (change : Change) :
+    deliver change = .reloadRequestDocs ↔ change = .requestDocs := by
   cases change <;> simp [deliver]
 
 /-- A full load is queued by a node change alone: no collection or session

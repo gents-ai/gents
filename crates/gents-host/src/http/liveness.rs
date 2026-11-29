@@ -1,14 +1,24 @@
 use chrono::{DateTime, Utc};
 pub use gents_protocol::row::AgentRequestRow as LivenessRequestRow;
 use gents_toolcalls::call::lifecycle::deadline_at_is_expired;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
+
+fn null_string_as_empty<'de, D>(deserializer: D) -> std::result::Result<String, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    Ok(Option::<String>::deserialize(deserializer)?.unwrap_or_default())
+}
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct LivenessToolCallRow {
+    #[serde(default, deserialize_with = "null_string_as_empty")]
     pub request_id: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_string_as_empty")]
     pub node_did: String,
+    #[serde(default, deserialize_with = "null_string_as_empty")]
     pub tool_call_id: String,
+    #[serde(default, deserialize_with = "null_string_as_empty")]
     pub tool_name: String,
     #[serde(default)]
     pub started_at: Option<String>,

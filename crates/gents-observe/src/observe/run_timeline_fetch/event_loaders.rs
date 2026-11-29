@@ -3,7 +3,108 @@ use super::*;
 use gents_protocol::output::rows::{decode_transcript_message_row, AGENT_MESSAGE_FIELDS};
 use gents_session::session::load_canonical_message;
 use gents_session::session::TxnCanonicalReader;
+use rapidhash::{HashSetExt, RapidHashMap, RapidHashSet};
 
+const REQUEST_DOC_BATCH_SIZE: usize = 128;
+
+async fn reconstruct_timeline_message_headers(
+    txn: &gents_store::config_client::ConfigApplyTxn<'_>,
+    node_did: &str,
+    session_id: &str,
+    requester_did: Option<&str>,
+    mut headers: Vec<gents_protocol::output::rows::TranscriptMessageRow>,
+) -> Result<Vec<TimelineMessageRow>> {
+    for header in &headers {
+        anyhow::ensure!(
+            header.message.session_id == session_id
+                && header.message.node_did == node_did
+                && header.message.requester_did.as_deref() == requester_did,
+            "canonical AgentMessage {} crossed the requested session scope",
+            header.doc_id
+        );
+    }
+    headers.sort_by(|left, right| {
+        left.message
+            .sequence
+            .cmp(&right.message.sequence)
+            .then_with(|| left.doc_id.cmp(&right.doc_id))
+    });
+    let header_order = headers
+        .iter()
+        .map(|header| header.doc_id.clone())
+        .collect::<Vec<_>>();
+    let mut reader = TxnCanonicalReader::new(txn, node_did, requester_did);
+    reader.observe_headers(&headers);
+    let mut groups = BTreeMap::<String, Vec<_>>::new();
+    let mut unbound_headers = Vec::new();
+    for header in headers {
+        if let Some(request_doc_id) = &header.message.request_doc_id {
+            groups
+                .entry(request_doc_id.clone())
+                .or_default()
+                .push(header);
+        } else {
+            unbound_headers.push(header);
+        }
+    }
+    let mut resolved = BTreeMap::new();
+    let grouped_headers = groups
+        .into_values()
+        .chain(unbound_headers.into_iter().map(|header| vec![header]));
+    for group in grouped_headers {
+        for header in group {
+            let physical_id = header.doc_id.clone();
+            let (canonical_header, message) =
+                reader.load_message(&physical_id).await.with_context(|| {
+                    format!("resolving canonical AgentMessage {physical_id} for timeline")
+                })?;
+            anyhow::ensure!(
+                canonical_header == header.message,
+                "canonical AgentMessage {physical_id} changed during timeline reconstruction"
+            );
+            resolved.insert(
+                physical_id.clone(),
+                TimelineMessageRow::from_canonical(physical_id, canonical_header, message),
+            );
+        }
+        reader.clear_output_cache();
+    }
+    let mut rows = Vec::with_capacity(resolved.len());
+    for header_doc_id in header_order {
+        let row = resolved
+            .remove(&header_doc_id)
+            .with_context(|| format!("canonical AgentMessage {header_doc_id} was not resolved"))?;
+        rows.push(row);
+    }
+    Ok(rows)
+}
+
+fn decode_message_headers_response(
+    response: &Value,
+) -> Result<Vec<gents_protocol::output::rows::TranscriptMessageRow>> {
+    anyhow::ensure!(
+        response.get("errors").is_none_or(|errors| {
+            errors.is_null() || errors.as_array().is_some_and(Vec::is_empty)
+        }),
+        "timeline AgentMessage query failed: {}",
+        response["errors"]
+    );
+    let raw_headers = response
+        .get("data")
+        .and_then(|data| data.get("AgentMessage"))
+        .and_then(serde_json::Value::as_array)
+        .context("timeline query omitted required AgentMessage row array")?;
+    anyhow::ensure!(
+        raw_headers.iter().all(serde_json::Value::is_object),
+        "timeline AgentMessage query returned a non-document row"
+    );
+    raw_headers
+        .iter()
+        .map(|row| decode_transcript_message_row(row).map_err(anyhow::Error::from))
+        .collect()
+}
+
+#[cfg(any(test, feature = "test-fixtures"))]
 pub(super) async fn resolve_timeline_messages_for_session(
     access: &ConfigAccess,
     node_did: &str,
@@ -23,98 +124,106 @@ pub(super) async fn resolve_timeline_messages_for_session(
                     fields::agent_message as fields, session_scope, Direction, Query, Selection,
                 };
                 let query = Query::select(Selection::owned(AGENT_MESSAGE_FIELDS))
-                    .filter(session_scope(&node_did, &session_id, requester_did.as_deref()))
+                    .filter(session_scope(
+                        &node_did,
+                        &session_id,
+                        requester_did.as_deref(),
+                    ))
                     .order_by(fields::SEQUENCE, Direction::Asc)
                     .render();
                 let response = txn.run(&query).await?;
-                anyhow::ensure!(
-                    response.get("errors").is_none_or(|errors| {
-                        errors.is_null() || errors.as_array().is_some_and(Vec::is_empty)
-                    }),
-                    "timeline AgentMessage query failed: {}",
-                    response["errors"]
-                );
-                let raw_headers = response
-                    .get("data")
-                    .and_then(|data| data.get("AgentMessage"))
-                    .and_then(serde_json::Value::as_array)
-                    .context("timeline query omitted required AgentMessage row array")?;
-                anyhow::ensure!(
-                    raw_headers.iter().all(serde_json::Value::is_object),
-                    "timeline AgentMessage query returned a non-document row"
-                );
-                let mut headers = raw_headers
-                    .iter()
-                    .map(|row| decode_transcript_message_row(row).map_err(anyhow::Error::from))
-                    .collect::<Result<Vec<_>>>()?;
-                for header in &headers {
-                    anyhow::ensure!(
-                        header.message.session_id == session_id
-                            && header.message.node_did == node_did
-                            && header.message.requester_did.as_deref() == requester_did.as_deref(),
-                        "canonical AgentMessage {} crossed the requested session scope",
-                        header.doc_id
-                    );
-                }
-                headers.sort_by_key(|header| header.message.sequence);
-                let header_order = headers
-                    .iter()
-                    .map(|header| header.doc_id.clone())
-                    .collect::<Vec<_>>();
-                let mut reader = TxnCanonicalReader::new(
+                let headers = decode_message_headers_response(&response)?;
+                reconstruct_timeline_message_headers(
                     txn,
                     &node_did,
+                    &session_id,
                     requester_did.as_deref(),
-                );
-                reader.observe_headers(&headers);
-                let mut groups = BTreeMap::<String, Vec<_>>::new();
-                let mut unbound_headers = Vec::new();
-                for header in headers {
-                    if let Some(request_doc_id) = &header.message.request_doc_id {
-                        groups
-                            .entry(request_doc_id.clone())
-                            .or_default()
-                            .push(header);
-                    } else {
-                        unbound_headers.push(header);
+                    headers,
+                )
+                .await
+            })
+        })
+        .await
+}
+
+pub(super) async fn resolve_timeline_messages_for_requests(
+    access: &ConfigAccess,
+    node_did: &str,
+    session_id: &str,
+    requester_did: Option<&str>,
+    request_doc_ids: &[String],
+    include_unbound: bool,
+) -> Result<Vec<TimelineMessageRow>> {
+    if request_doc_ids.is_empty() && !include_unbound {
+        return Ok(Vec::new());
+    }
+    let node_did = node_did.to_owned();
+    let session_id = session_id.to_owned();
+    let requester_did = requester_did.map(str::to_owned);
+    let request_doc_ids = request_doc_ids.to_vec();
+    access
+        .transact_readonly("timeline.canonical_session_messages", move |txn| {
+            let node_did = node_did.clone();
+            let session_id = session_id.clone();
+            let requester_did = requester_did.clone();
+            let request_doc_ids = request_doc_ids.clone();
+            Box::pin(async move {
+                use gents_protocol::document_query::{
+                    fields::agent_message as fields, session_scope, Direction, Filter, Query,
+                    Selection,
+                };
+                let mut filters = Vec::new();
+                if request_doc_ids.is_empty() {
+                    filters.push(Filter::is_null(fields::REQUEST_DOC_ID));
+                } else {
+                    for (idx, batch) in request_doc_ids.chunks(REQUEST_DOC_BATCH_SIZE).enumerate() {
+                        if batch.is_empty() {
+                            continue;
+                        }
+                        let batch_filter = Filter::any_of(fields::REQUEST_DOC_ID, batch);
+                        filters.push(if idx == 0 && include_unbound {
+                            Filter::any([batch_filter, Filter::is_null(fields::REQUEST_DOC_ID)])
+                        } else {
+                            batch_filter
+                        });
                     }
                 }
-                let mut resolved = BTreeMap::new();
-                let grouped_headers = groups
-                    .into_values()
-                    .chain(unbound_headers.into_iter().map(|header| vec![header]));
-                for group in grouped_headers {
-                    for header in group {
-                        let physical_id = header.doc_id.clone();
-                        let (canonical_header, message) = reader
-                            .load_message(&physical_id)
-                            .await
-                            .with_context(|| {
-                                format!("resolving canonical AgentMessage {physical_id} for timeline")
-                            })?;
+                let allowed_docs: RapidHashSet<&str> =
+                    request_doc_ids.iter().map(String::as_str).collect();
+                let mut seen = RapidHashSet::new();
+                let mut headers = Vec::new();
+                for filter in filters {
+                    let query = Query::select(Selection::owned(AGENT_MESSAGE_FIELDS))
+                        .filter(
+                            session_scope(&node_did, &session_id, requester_did.as_deref())
+                                .and(filter),
+                        )
+                        .order_by(fields::SEQUENCE, Direction::Asc)
+                        .render();
+                    let response = txn.run(&query).await?;
+                    for header in decode_message_headers_response(&response)? {
+                        let valid_binding = match header.message.request_doc_id.as_deref() {
+                            Some(doc_id) => allowed_docs.contains(doc_id),
+                            None => include_unbound,
+                        };
                         anyhow::ensure!(
-                            canonical_header == header.message,
-                            "canonical AgentMessage {physical_id} changed during timeline reconstruction"
+                            valid_binding,
+                            "timeline AgentMessage {} returned outside requested request_doc_id batch",
+                            header.doc_id
                         );
-                        resolved.insert(
-                            physical_id.clone(),
-                            TimelineMessageRow::from_canonical(
-                                physical_id,
-                                canonical_header,
-                                message,
-                            ),
-                        );
+                        if seen.insert(header.doc_id.clone()) {
+                            headers.push(header);
+                        }
                     }
-                    reader.clear_output_cache();
                 }
-                let mut rows = Vec::with_capacity(resolved.len());
-                for header_doc_id in header_order {
-                    let row = resolved.remove(&header_doc_id).with_context(|| {
-                        format!("canonical AgentMessage {header_doc_id} was not resolved")
-                    })?;
-                    rows.push(row);
-                }
-                Ok(rows)
+                reconstruct_timeline_message_headers(
+                    txn,
+                    &node_did,
+                    &session_id,
+                    requester_did.as_deref(),
+                    headers,
+                )
+                .await
             })
         })
         .await
@@ -207,13 +316,60 @@ async fn load_message_header_ids(
         .collect::<Result<Vec<_>>>()
 }
 
+#[cfg(any(test, feature = "test-fixtures"))]
 pub(super) async fn load_timeline_tool_observations_for_session(
     access: &ConfigAccess,
     node_did: &str,
     session_id: &str,
     requester_did: Option<&str>,
 ) -> Result<Vec<ToolLifecycleObservation>> {
-    load_tool_observations(access, node_did, session_id, requester_did, "").await
+    load_tool_observations(access, node_did, session_id, requester_did, "", "").await
+}
+
+pub(super) async fn load_timeline_tool_observations_for_requests(
+    access: &ConfigAccess,
+    node_did: &str,
+    session_id: &str,
+    requester_did: Option<&str>,
+    request_doc_ids: &[String],
+) -> Result<Vec<ToolLifecycleObservation>> {
+    if request_doc_ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut rows = Vec::new();
+    for batch in request_doc_ids.chunks(REQUEST_DOC_BATCH_SIZE) {
+        if batch.is_empty() {
+            continue;
+        }
+        let doc_ids = gents_protocol::graphql::graphql_string_list_literal(batch);
+        let requested: RapidHashSet<&str> = batch.iter().map(String::as_str).collect();
+        let batch_rows = load_tool_observations(
+            access,
+            node_did,
+            session_id,
+            requester_did,
+            "",
+            &format!(", request_doc_id: {{ _in: {doc_ids} }}"),
+        )
+        .await?;
+        for row in &batch_rows {
+            anyhow::ensure!(
+                row.row
+                    .request_doc_id
+                    .as_deref()
+                    .is_some_and(|doc_id| requested.contains(doc_id)),
+                "timeline AgentToolCall returned a row outside its request batch"
+            );
+        }
+        rows.extend(batch_rows);
+    }
+    rows.sort_by(|left, right| {
+        left.row
+            .started_at
+            .cmp(&right.row.started_at)
+            .then_with(|| left.row.doc_id.cmp(&right.row.doc_id))
+    });
+    Ok(rows)
 }
 
 pub(super) async fn load_timeline_tool_observations(
@@ -233,6 +389,7 @@ pub(super) async fn load_timeline_tool_observations(
         session_id,
         requester_did,
         &format!(r#"docIDs: {doc_ids},"#),
+        "",
     )
     .await
 }
@@ -243,13 +400,14 @@ async fn load_tool_observations(
     session_id: &str,
     requester_did: Option<&str>,
     extra_args: &str,
+    extra_filter: &str,
 ) -> Result<Vec<ToolLifecycleObservation>> {
     let scope = gents_protocol::session::session_scope_filter(node_did, session_id, requester_did);
     let query = format!(
         r#"{{
             AgentToolCall(
                 {extra_args}
-                filter: {{ {scope} }},
+                filter: {{ {scope}{extra_filter} }},
                 order: {{ started_at: ASC }}
             ) {{
                 _docID
@@ -286,6 +444,67 @@ async fn load_tool_observations(
     load_rows(access, "AgentToolCall", &query).await
 }
 
+type AcceptanceKey<'a> = (&'a str, &'a str, i64, &'a str);
+type AcceptanceHit<'a> = (&'a TimelineMessageRow, usize);
+type AcceptanceIndex<'a> = RapidHashMap<AcceptanceKey<'a>, Vec<AcceptanceHit<'a>>>;
+type DeliveryIndex<'a> = RapidHashMap<(&'a str, &'a str), Vec<&'a TimelineMessageRow>>;
+
+pub(super) struct MessageIndex<'a> {
+    acceptance: AcceptanceIndex<'a>,
+    deliveries: DeliveryIndex<'a>,
+}
+
+impl<'a> MessageIndex<'a> {
+    pub(super) fn new(messages: &'a [TimelineMessageRow]) -> Self {
+        use gents_protocol::output::{
+            MessageBlock, MessagePublication, MessageRole, OutputOutcome,
+        };
+        let mut acceptance: AcceptanceIndex<'a> = RapidHashMap::default();
+        let mut deliveries: DeliveryIndex<'a> = RapidHashMap::default();
+        for message in messages {
+            let header = &message.header;
+            if header.role == MessageRole::Assistant
+                && header.outcome == OutputOutcome::Complete
+                && matches!(
+                    header.publication,
+                    MessagePublication::RequestExecution { .. }
+                )
+            {
+                if let Some(request_doc_id) = header.request_doc_id.as_deref() {
+                    let sequence = i64::from(header.sequence);
+                    for (index, block) in header.blocks.iter().enumerate() {
+                        if let MessageBlock::ToolCall {
+                            tool_call_doc_id, ..
+                        } = block
+                        {
+                            acceptance
+                                .entry((
+                                    header.session_id.as_str(),
+                                    request_doc_id,
+                                    sequence,
+                                    tool_call_doc_id.as_str(),
+                                ))
+                                .or_default()
+                                .push((message, index));
+                        }
+                    }
+                }
+            } else if header.role == MessageRole::User {
+                if let MessagePublication::ToolDelivery { tool_call_doc_id } = &header.publication {
+                    deliveries
+                        .entry((header.session_id.as_str(), tool_call_doc_id.as_str()))
+                        .or_default()
+                        .push(message);
+                }
+            }
+        }
+        Self {
+            acceptance,
+            deliveries,
+        }
+    }
+}
+
 pub(super) async fn resolve_timeline_tool_observations(
     access: &ConfigAccess,
     node_did: &str,
@@ -294,6 +513,7 @@ pub(super) async fn resolve_timeline_tool_observations(
     observations: Vec<ToolLifecycleObservation>,
     messages: &[TimelineMessageRow],
 ) -> Result<Vec<TimelineToolCallRow>> {
+    let index = MessageIndex::new(messages);
     let mut rows = Vec::with_capacity(observations.len());
     for observation in observations {
         if observation.spawned_by_tool_call_doc_id.is_some()
@@ -328,7 +548,7 @@ pub(super) async fn resolve_timeline_tool_observations(
             }
             rows.push(row);
         } else {
-            rows.push(resolve_tool_payloads(observation, messages)?);
+            rows.push(resolve_tool_payloads_indexed(observation, &index)?);
         }
     }
     Ok(rows)
@@ -343,12 +563,21 @@ pub(super) struct ToolLifecycleObservation {
     pub(super) plugin_parent_tool_call_doc_id: Option<String>,
 }
 
+#[cfg(test)]
 pub(super) fn resolve_tool_payloads(
     observation: ToolLifecycleObservation,
     messages: &[TimelineMessageRow],
 ) -> Result<TimelineToolCallRow> {
+    let index = MessageIndex::new(messages);
+    resolve_tool_payloads_indexed(observation, &index)
+}
+
+pub(super) fn resolve_tool_payloads_indexed(
+    observation: ToolLifecycleObservation,
+    message_index: &MessageIndex<'_>,
+) -> Result<TimelineToolCallRow> {
     use gents_protocol::message::{AssistantContent, Message};
-    use gents_protocol::output::{MessageBlock, MessagePublication, MessageRole, OutputOutcome};
+    use gents_protocol::output::MessageBlock;
     let ToolLifecycleObservation {
         mut row,
         spawned_by_tool_call_doc_id,
@@ -372,65 +601,59 @@ pub(super) fn resolve_tool_payloads(
     {
         let binding_doc = spawned_by_tool_call_doc_id.as_deref().unwrap_or(tool_doc);
         let mut bindings = Vec::new();
-        for message in messages {
-            let header = &message.header;
-            if header.session_id != row.session_id
-                || header.request_doc_id.as_deref() != Some(request_doc)
-                || Some(i64::from(header.sequence)) != row.message_sequence
-                || header.role != MessageRole::Assistant
-                || header.outcome != OutputOutcome::Complete
-                || !matches!(
-                    header.publication,
-                    MessagePublication::RequestExecution { .. }
-                )
-            {
-                continue;
-            }
-            for (index, block) in header.blocks.iter().enumerate() {
-                let MessageBlock::ToolCall {
-                    tool_call_doc_id,
-                    id,
-                    call_id,
-                    name,
-                    ..
-                } = block
-                else {
-                    continue;
-                };
-                if tool_call_doc_id != binding_doc {
-                    continue;
-                }
-                let Message::Assistant { content, .. } = &message.message else {
-                    anyhow::bail!("accepted tool header reconstructed as a non-assistant message")
-                };
-                let Some(AssistantContent::ToolCall(native)) = content.get(index) else {
-                    anyhow::bail!("accepted physical tool does not match its native block position")
-                };
-                anyhow::ensure!(
-                    native.id == *id && native.call_id == *call_id && native.function.name == *name,
-                    "accepted tool native identity disagrees with its header"
-                );
-                if spawned_by_tool_call_doc_id.is_some() {
+        if let Some(sequence) = row.message_sequence {
+            if let Some(matches) = message_index.acceptance.get(&(
+                row.session_id.as_str(),
+                request_doc,
+                sequence,
+                binding_doc,
+            )) {
+                for &(message, index) in matches {
+                    let header = &message.header;
+                    let MessageBlock::ToolCall {
+                        id, call_id, name, ..
+                    } = &header.blocks[index]
+                    else {
+                        continue;
+                    };
+                    let Message::Assistant { content, .. } = &message.message else {
+                        anyhow::bail!(
+                            "accepted tool header reconstructed as a non-assistant message"
+                        )
+                    };
+                    let Some(AssistantContent::ToolCall(native)) = content.get(index) else {
+                        anyhow::bail!(
+                            "accepted physical tool does not match its native block position"
+                        )
+                    };
                     anyhow::ensure!(
-                        name == gents_protocol::tool_names::SPAWN_PROCESS_TOOL_NAME,
-                        "spawned tool parent is not an accepted spawn_process invocation"
+                        native.id == *id
+                            && native.call_id == *call_id
+                            && native.function.name == *name,
+                        "accepted tool native identity disagrees with its header"
                     );
-                    let input: gents_session::session::tool_output_rows::BackgroundToolArgs =
-                        serde_json::from_value(native.function.arguments.clone())?;
-                    anyhow::ensure!(
-                        input.tool_name == row.tool_name,
-                        "spawned tool name differs from parent input"
-                    );
-                    bindings.push((serde_json::to_string(&input.args)?, None));
-                } else {
-                    anyhow::ensure!(
-                        id == &row.tool_call_id && name == &row.tool_name,
-                        "timeline tool row disagrees with accepted native identity"
-                    );
-                    bindings.push((
-                        serde_json::to_string(&native.function.arguments)?,
-                        call_id.clone(),
-                    ));
+                    if spawned_by_tool_call_doc_id.is_some() {
+                        anyhow::ensure!(
+                            name == gents_protocol::tool_names::SPAWN_PROCESS_TOOL_NAME,
+                            "spawned tool parent is not an accepted spawn_process invocation"
+                        );
+                        let input: gents_session::session::tool_output_rows::BackgroundToolArgs =
+                            serde_json::from_value(native.function.arguments.clone())?;
+                        anyhow::ensure!(
+                            input.tool_name == row.tool_name,
+                            "spawned tool name differs from parent input"
+                        );
+                        bindings.push((serde_json::to_string(&input.args)?, None));
+                    } else {
+                        anyhow::ensure!(
+                            id == &row.tool_call_id && name == &row.tool_name,
+                            "timeline tool row disagrees with accepted native identity"
+                        );
+                        bindings.push((
+                            serde_json::to_string(&native.function.arguments)?,
+                            call_id.clone(),
+                        ));
+                    }
                 }
             }
         }
@@ -444,15 +667,13 @@ pub(super) fn resolve_tool_payloads(
     }
 
     let mut deliveries = Vec::new();
-    for message in messages {
-        let header = &message.header;
-        if header.session_id != row.session_id {
-            continue;
-        }
-        if spawned_by_tool_call_doc_id.is_some() {
-            if matches!(&header.publication, MessagePublication::ToolDelivery { tool_call_doc_id } if tool_call_doc_id == tool_doc)
-                && header.role == MessageRole::User
-            {
+    if let Some(matches) = message_index
+        .deliveries
+        .get(&(row.session_id.as_str(), tool_doc))
+    {
+        for &message in matches {
+            let header = &message.header;
+            if spawned_by_tool_call_doc_id.is_some() {
                 if header
                     .blocks
                     .iter()
@@ -466,18 +687,18 @@ pub(super) fn resolve_tool_payloads(
                         gents_protocol::transcript::present_message(&message.message).body_markdown,
                     );
                 }
+            } else if gents_session::request::lifecycle::is_exact_invocation_reply(
+                header,
+                request_doc,
+                &row.session_id,
+                tool_doc,
+                &row.tool_call_id,
+                &accepted_call_id,
+            ) {
+                deliveries.push(gents_session::tool_call::query::result::render_tool_result(
+                    &message.message,
+                )?);
             }
-        } else if gents_session::request::lifecycle::is_exact_invocation_reply(
-            header,
-            request_doc,
-            &row.session_id,
-            tool_doc,
-            &row.tool_call_id,
-            &accepted_call_id,
-        ) {
-            deliveries.push(gents_session::tool_call::query::result::render_tool_result(
-                &message.message,
-            )?);
         }
     }
     anyhow::ensure!(
@@ -577,12 +798,16 @@ pub(super) async fn load_timeline_inference_calls_for_requests(
     Ok(ordered)
 }
 
-pub(super) async fn load_timeline_rendered_requests_for_session(
+pub(super) async fn load_timeline_rendered_requests_for_requests(
     access: &ConfigAccess,
     node_did: &str,
     session_id: &str,
     requester_did: Option<&str>,
+    request_doc_ids: &[String],
 ) -> Result<Vec<TimelineRenderedRequestRow>> {
+    if request_doc_ids.is_empty() {
+        return Ok(Vec::new());
+    }
     let requester_did = requester_did.unwrap_or_default();
     let scope = format!(
         r#"node_did: {{ _eq: "{}" }}, session_id: {{ _eq: "{}" }}, requester_did: {{ _eq: "{}" }}"#,
@@ -590,29 +815,53 @@ pub(super) async fn load_timeline_rendered_requests_for_session(
         escape_graphql_string(session_id),
         escape_graphql_string(requester_did),
     );
-    let query = format!(
-        r#"{{
-            RenderedRequest(
-                filter: {{ {scope} }},
-                order: {{ created_at: ASC }}
-            ) {{
-                _docID
-                capture_key
-                request_doc_id
-                request_id
-                session_id
-                capture_scope
-                turn_index
-                attempt
-                capture_version
-                model_name
-                source
-                provenance_json
-                created_at
-            }}
-        }}"#,
-    );
-    load_rows(access, "RenderedRequest", &query).await
+    let mut rows = Vec::new();
+    for batch in request_doc_ids.chunks(REQUEST_DOC_BATCH_SIZE) {
+        if batch.is_empty() {
+            continue;
+        }
+        let doc_ids = gents_protocol::graphql::graphql_string_list_literal(batch);
+        let requested: RapidHashSet<&str> = batch.iter().map(String::as_str).collect();
+        let query = format!(
+            r#"{{
+                RenderedRequest(
+                    filter: {{ {scope}, request_doc_id: {{ _in: {doc_ids} }} }},
+                    order: {{ created_at: ASC }}
+                ) {{
+                    _docID
+                    capture_key
+                    request_doc_id
+                    request_id
+                    session_id
+                    capture_scope
+                    turn_index
+                    attempt
+                    capture_version
+                    model_name
+                    source
+                    provenance_json
+                    created_at
+                }}
+            }}"#,
+        );
+        let batch_rows =
+            load_rows::<TimelineRenderedRequestRow>(access, "RenderedRequest", &query).await?;
+        for row in &batch_rows {
+            anyhow::ensure!(
+                row.request_doc_id
+                    .as_deref()
+                    .is_some_and(|doc_id| requested.contains(doc_id)),
+                "timeline RenderedRequest returned a row outside its request batch"
+            );
+        }
+        rows.extend(batch_rows);
+    }
+    rows.sort_by(|left, right| {
+        left.created_at
+            .cmp(&right.created_at)
+            .then_with(|| left.capture_key.cmp(&right.capture_key))
+    });
+    Ok(rows)
 }
 
 pub(super) async fn load_timeline_rendered_requests_for_request(
@@ -645,36 +894,64 @@ pub(super) async fn load_timeline_rendered_requests_for_request(
     load_rows(access, "RenderedRequest", &query).await
 }
 
-pub(super) async fn load_timeline_compactions_for_session(
+pub(super) async fn load_timeline_compactions_for_requests(
     access: &ConfigAccess,
     node_did: &str,
     session_id: &str,
     requester_did: Option<&str>,
+    request_doc_ids: &[String],
 ) -> Result<Vec<TimelineCompactionRow>> {
+    if request_doc_ids.is_empty() {
+        return Ok(Vec::new());
+    }
     let scope = gents_protocol::session::session_scope_filter(node_did, session_id, requester_did);
-    let query = format!(
-        r#"{{
-            CompactionEntry(
-                filter: {{ {scope} }},
-                order: {{ sequence: ASC }}
-            ) {{
-                _docID
-                compaction_key
-                request_id
-                request_doc_id
-                session_id
-                sequence
-                summary
-                messages_compacted
-                compacted_through_sequence
-                source_message_versions
-                original_tokens
-                compacted_tokens
-                created_at
-            }}
-        }}"#,
-    );
-    load_rows(access, "CompactionEntry", &query).await
+    let mut rows = Vec::new();
+    for batch in request_doc_ids.chunks(REQUEST_DOC_BATCH_SIZE) {
+        if batch.is_empty() {
+            continue;
+        }
+        let doc_ids = gents_protocol::graphql::graphql_string_list_literal(batch);
+        let requested: RapidHashSet<&str> = batch.iter().map(String::as_str).collect();
+        let query = format!(
+            r#"{{
+                CompactionEntry(
+                    filter: {{ {scope}, request_doc_id: {{ _in: {doc_ids} }} }},
+                    order: {{ sequence: ASC }}
+                ) {{
+                    _docID
+                    compaction_key
+                    request_id
+                    request_doc_id
+                    session_id
+                    sequence
+                    summary
+                    messages_compacted
+                    compacted_through_sequence
+                    source_message_versions
+                    original_tokens
+                    compacted_tokens
+                    created_at
+                }}
+            }}"#,
+        );
+        let batch_rows =
+            load_rows::<TimelineCompactionRow>(access, "CompactionEntry", &query).await?;
+        for row in &batch_rows {
+            anyhow::ensure!(
+                row.request_doc_id
+                    .as_deref()
+                    .is_some_and(|doc_id| requested.contains(doc_id)),
+                "timeline CompactionEntry returned a row outside its request batch"
+            );
+        }
+        rows.extend(batch_rows);
+    }
+    rows.sort_by(|left, right| {
+        left.sequence
+            .cmp(&right.sequence)
+            .then_with(|| left.compaction_key.cmp(&right.compaction_key))
+    });
+    Ok(rows)
 }
 
 pub(super) async fn load_timeline_provider_context_reductions_for_requests(

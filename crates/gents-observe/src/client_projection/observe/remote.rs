@@ -42,6 +42,11 @@ pub(super) fn armed_after(was_armed: bool, event: RuntimeConnectionEvent) -> boo
     }
 }
 
+/// `RuntimeConnectionObservation.schedulesSnapshotOnArm`.
+pub(super) fn schedules_snapshot_on_arm(event: RuntimeConnectionEvent) -> bool {
+    matches!(event, RuntimeConnectionEvent::SubscriptionsReady)
+}
+
 /// `RuntimeConnectionObservation.SnapshotOutcome` of a read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -515,6 +520,7 @@ pub(super) fn subscription(collection: &str) -> String {
             " session_id requester_did caused_by_trigger_id"
         }
         gents_protocol::schemas::AGENT_SESSION_NAME => " session_id requester_did",
+        gents_protocol::schemas::GOAL_NAME => " session_id",
         _ => "",
     };
     format!("subscription {{ {collection}(showDeleted: true) {{ _docID _deleted{scope} }} }}")
@@ -581,6 +587,13 @@ mod conformance {
         gents_lean_vocab::families::runtime_connection_observation_armed_after::replay(|i| {
             armed_after(i.was_armed, i.event)
         });
+    }
+
+    #[test]
+    fn schedules_snapshot_on_arm_matches_lean() {
+        gents_lean_vocab::families::runtime_connection_observation_schedules_snapshot_on_arm::replay(
+            |i| schedules_snapshot_on_arm(i.event),
+        );
     }
 
     #[test]

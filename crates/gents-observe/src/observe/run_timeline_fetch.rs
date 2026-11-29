@@ -13,7 +13,10 @@ use crate::observe::run_timeline::{
         TimelineRenderedRequestRow, TimelineRequestRow, TimelineSessionRow, TimelineToolCallRow,
     },
 };
-use crate::observe::run_timeline_fetch::event_loaders::resolve_timeline_messages_for_session;
+#[cfg(any(test, feature = "test-fixtures"))]
+use crate::observe::run_timeline_fetch::event_loaders::{
+    load_timeline_tool_observations_for_session, resolve_timeline_messages_for_session,
+};
 use gents_store::config_client::ConfigAccess;
 use gents_store::graphql::escape_graphql_string;
 
@@ -69,23 +72,22 @@ pub async fn load_accepted_tool_calls(
         &sequences,
     )
     .await?;
-    let mut messages_by_sequence = BTreeMap::<i64, Vec<TimelineMessageRow>>::new();
-    for message in messages {
-        messages_by_sequence
-            .entry(message.sequence)
-            .or_default()
-            .push(message);
+    let mut sequences_seen = BTreeSet::new();
+    for message in &messages {
+        sequences_seen.insert(message.sequence);
     }
+    let message_index = event_loaders::MessageIndex::new(&messages);
     let mut calls = Vec::with_capacity(observations.len());
     for observation in observations {
         let sequence = observation
             .row
             .message_sequence
             .context("accepted tool lacks its accepted message sequence")?;
-        let messages = messages_by_sequence
-            .get(&sequence)
-            .context("accepted tool sequence has no canonical messages")?;
-        let call = event_loaders::resolve_tool_payloads(observation, messages)?;
+        anyhow::ensure!(
+            sequences_seen.contains(&sequence),
+            "accepted tool sequence has no canonical messages"
+        );
+        let call = event_loaders::resolve_tool_payloads_indexed(observation, &message_index)?;
         anyhow::ensure!(
             call.session_id == session_id,
             "accepted tool call crossed the requested session scope"
@@ -294,20 +296,41 @@ pub async fn load_run_timeline_rows(
         }
     }
 
+    let request_doc_ids = timeline_request_doc_ids(&requests)?;
     let mut messages = Vec::new();
     let mut tool_calls = Vec::new();
     let mut compactions = Vec::new();
+    let mut rendered_requests = Vec::new();
     for (owner, session_id, requester) in &session_scopes {
-        let observations = load_timeline_tool_observations_for_session(
+        let scope_request_doc_ids = requests
+            .iter()
+            .filter(|row| {
+                row.node_did.as_deref() == Some(owner.as_str())
+                    && row.session_id.as_deref() == Some(session_id.as_str())
+                    && row.requester_did == *requester
+            })
+            .filter_map(|row| row.doc_id.clone())
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect::<Vec<_>>();
+        let include_unbound = root_session_id.as_deref() == Some(session_id.as_str());
+        let observations = load_timeline_tool_observations_for_requests(
             access,
             owner,
             session_id,
             requester.as_deref(),
+            &scope_request_doc_ids,
         )
         .await?;
-        let session_messages =
-            resolve_timeline_messages_for_session(access, owner, session_id, requester.as_deref())
-                .await?;
+        let session_messages = resolve_timeline_messages_for_requests(
+            access,
+            owner,
+            session_id,
+            requester.as_deref(),
+            &scope_request_doc_ids,
+            include_unbound,
+        )
+        .await?;
         tool_calls.extend(
             event_loaders::resolve_timeline_tool_observations(
                 access,
@@ -321,8 +344,24 @@ pub async fn load_run_timeline_rows(
         );
         messages.extend(session_messages);
         compactions.extend(
-            load_timeline_compactions_for_session(access, owner, session_id, requester.as_deref())
-                .await?,
+            load_timeline_compactions_for_requests(
+                access,
+                owner,
+                session_id,
+                requester.as_deref(),
+                &scope_request_doc_ids,
+            )
+            .await?,
+        );
+        rendered_requests.extend(
+            load_timeline_rendered_requests_for_requests(
+                access,
+                owner,
+                session_id,
+                requester.as_deref(),
+                &scope_request_doc_ids,
+            )
+            .await?,
         );
     }
     let goal_versions = match root_session_id.as_deref() {
@@ -339,23 +378,10 @@ pub async fn load_run_timeline_rows(
         }
         None => Vec::new(),
     };
-    let request_doc_ids = timeline_request_doc_ids(&requests)?;
     let mut inference_calls =
         load_timeline_inference_calls_for_requests(access, &request_doc_ids).await?;
     let mut provider_context_reductions =
         load_timeline_provider_context_reductions_for_requests(access, &request_doc_ids).await?;
-    let mut rendered_requests = Vec::new();
-    for (owner, session_id, requester) in &session_scopes {
-        rendered_requests.extend(
-            load_timeline_rendered_requests_for_session(
-                access,
-                owner,
-                session_id,
-                requester.as_deref(),
-            )
-            .await?,
-        );
-    }
     if session_ids.is_empty() || root_session_id.is_none() {
         rendered_requests.extend(
             load_timeline_rendered_requests_for_request(access, &request.request_id).await?,
@@ -466,10 +492,10 @@ mod validation;
 
 use context_loaders::load_timeline_session;
 use event_loaders::{
-    load_timeline_compactions_for_session, load_timeline_inference_calls_for_requests,
+    load_timeline_compactions_for_requests, load_timeline_inference_calls_for_requests,
     load_timeline_provider_context_reductions_for_requests, load_timeline_rendered_request_refs,
-    load_timeline_rendered_requests_for_request, load_timeline_rendered_requests_for_session,
-    load_timeline_tool_observations_for_session,
+    load_timeline_rendered_requests_for_request, load_timeline_rendered_requests_for_requests,
+    load_timeline_tool_observations_for_requests, resolve_timeline_messages_for_requests,
 };
 use goal_history::load_timeline_goal_versions_for_session;
 use query_helpers::load_rows;

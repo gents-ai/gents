@@ -428,6 +428,93 @@ static INFERENCE_CALL_NODE_BACKEND_QUEUED_CALL_FIELDS: &[OrdinaryIndexField<'sta
     },
 ];
 
+static TOOL_CALL_REQUEST_NODE_STARTED_KEY_FIELDS: &[OrdinaryIndexField<'static>] = &[
+    OrdinaryIndexField {
+        name: "request_doc_id",
+        descending: false,
+    },
+    OrdinaryIndexField {
+        name: "node_did",
+        descending: false,
+    },
+    OrdinaryIndexField {
+        name: "started_at",
+        descending: true,
+    },
+    OrdinaryIndexField {
+        name: "tool_call_key",
+        descending: true,
+    },
+];
+
+static TOOL_CALL_REQUEST_NODE_COMPLETED_KEY_FIELDS: &[OrdinaryIndexField<'static>] = &[
+    OrdinaryIndexField {
+        name: "request_doc_id",
+        descending: false,
+    },
+    OrdinaryIndexField {
+        name: "node_did",
+        descending: false,
+    },
+    OrdinaryIndexField {
+        name: "completed_at",
+        descending: true,
+    },
+    OrdinaryIndexField {
+        name: "tool_call_key",
+        descending: true,
+    },
+];
+
+static INFERENCE_CALL_REQUEST_NODE_STARTED_CALL_FIELDS: &[OrdinaryIndexField<'static>] = &[
+    OrdinaryIndexField {
+        name: "request_doc_id",
+        descending: false,
+    },
+    OrdinaryIndexField {
+        name: "node_did",
+        descending: false,
+    },
+    OrdinaryIndexField {
+        name: "started_at",
+        descending: true,
+    },
+    OrdinaryIndexField {
+        name: "call_id",
+        descending: true,
+    },
+];
+
+static INFERENCE_CALL_REQUEST_NODE_ENDED_CALL_FIELDS: &[OrdinaryIndexField<'static>] = &[
+    OrdinaryIndexField {
+        name: "request_doc_id",
+        descending: false,
+    },
+    OrdinaryIndexField {
+        name: "node_did",
+        descending: false,
+    },
+    OrdinaryIndexField {
+        name: "ended_at",
+        descending: true,
+    },
+    OrdinaryIndexField {
+        name: "call_id",
+        descending: true,
+    },
+];
+
+static INFERENCE_CALL_ENDED_AT_CALL_ID_FIELDS: &[OrdinaryIndexField<'static>] = &[
+    OrdinaryIndexField {
+        name: "ended_at",
+        descending: true,
+    },
+    OrdinaryIndexField {
+        name: "call_id",
+        descending: true,
+    },
+];
+
 static RENDERED_REQUEST_CALL_FIELDS: &[OrdinaryIndexField<'static>] = &[
     OrdinaryIndexField {
         name: "request_doc_id",
@@ -595,9 +682,34 @@ pub static ORDINARY_INDEXES: &[OrdinaryIndex<'static>] = &[
         fields: INFERENCE_CALL_NODE_BACKEND_MODEL_STATE_QUEUED_CALL_FIELDS,
     },
     OrdinaryIndex {
+        collection: gents_protocol::schemas::INFERENCE_CALL_NAME,
+        name: "InferenceCall_ended_at_call_id",
+        fields: INFERENCE_CALL_ENDED_AT_CALL_ID_FIELDS,
+    },
+    OrdinaryIndex {
+        collection: gents_protocol::schemas::INFERENCE_CALL_NAME,
+        name: "InferenceCall_request_node_started_call",
+        fields: INFERENCE_CALL_REQUEST_NODE_STARTED_CALL_FIELDS,
+    },
+    OrdinaryIndex {
+        collection: gents_protocol::schemas::INFERENCE_CALL_NAME,
+        name: "InferenceCall_request_node_ended_call",
+        fields: INFERENCE_CALL_REQUEST_NODE_ENDED_CALL_FIELDS,
+    },
+    OrdinaryIndex {
         collection: gents_protocol::schemas::AGENT_TOOL_CALL_NAME,
         name: "AgentToolCall_session_sequence_key",
         fields: TOOL_CALL_SESSION_ORDER_FIELDS,
+    },
+    OrdinaryIndex {
+        collection: gents_protocol::schemas::AGENT_TOOL_CALL_NAME,
+        name: "AgentToolCall_request_node_started_key",
+        fields: TOOL_CALL_REQUEST_NODE_STARTED_KEY_FIELDS,
+    },
+    OrdinaryIndex {
+        collection: gents_protocol::schemas::AGENT_TOOL_CALL_NAME,
+        name: "AgentToolCall_request_node_completed_key",
+        fields: TOOL_CALL_REQUEST_NODE_COMPLETED_KEY_FIELDS,
     },
     OrdinaryIndex {
         collection: gents_protocol::schemas::AGENT_MESSAGE_NAME,

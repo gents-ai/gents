@@ -159,6 +159,8 @@ def step (m : Machine) (op : Op) : Machine × Option Json :=
   match op.op with
   | "source_started" => (dropRead (withSlot m n (sourceStarted slot)) n, none)
   | "armed" => (withSlot m n (armed slot), none)
+  | "renewed" =>
+      if slot.armed then (withSlot m n (renewed slot), none) else (m, none)
   | "start" =>
       if startable slot then
         ({ withSlot m n (start slot) with

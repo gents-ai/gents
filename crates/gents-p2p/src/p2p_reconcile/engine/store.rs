@@ -9,6 +9,7 @@ use anyhow::{Context, Result};
 use async_trait::async_trait;
 use chrono::Utc;
 use defra_node::Node as EmbeddedNode;
+use rapidhash::RapidHashMap;
 
 use gents_store::config_client::ConfigAccess;
 use gents_store::graphql::escape_graphql_string;
@@ -29,7 +30,7 @@ use super::rows::{
 };
 use super::{
     EnrollmentEndpointEntry, EnrollmentRouteGeneration, LoadedPairingApplied, LoadedPairingDesired,
-    PairingStateStore,
+    PairingChangedDocPeers, PairingStateStore, PairingSweepSnapshot,
 };
 use gents_store::{graphql::first_row, graphql::graphql_string_list_literal, graphql::rows};
 
@@ -291,6 +292,81 @@ impl GraphqlPairingStateStore {
             .ok()
     }
 
+    async fn filter_owned_applied_rows(
+        txn: &gents_store::config_client::ConfigApplyTxn<'_>,
+        response: &defra_node::QueryResponse,
+        runtime: &identity::Did,
+    ) -> Result<Vec<AppliedStateRow>> {
+        let found = rows::<AppliedStateRow>(response, "PeerPairingApplied")?;
+        let ids = found
+            .iter()
+            .map(|row| row.doc_id.clone())
+            .collect::<Vec<_>>();
+        if ids.is_empty() {
+            return Ok(found);
+        }
+        let owners = txn.document_owners("PeerPairingApplied", &ids).await?;
+        anyhow::ensure!(
+            owners.len() == ids.len(),
+            "applied pairing owner lookup is incomplete"
+        );
+        Ok(found
+            .into_iter()
+            .filter(|row| {
+                owners.iter().any(|owner| {
+                    owner.doc_id == row.doc_id
+                        && owner.visible
+                        && owner.owner.as_ref() == Some(runtime)
+                })
+            })
+            .collect())
+    }
+
+    fn applied_select() -> gents_protocol::document_query::Selection<
+        gents_protocol::document_query::fields::peer_pairing_applied::Doc,
+    > {
+        use gents_protocol::document_query::{fields::peer_pairing_applied as fields, Selection};
+        Selection::doc_id()
+            .field(fields::PEER_ID)
+            .field(fields::COLLECTIONS)
+            .field(fields::REPLICATOR_ADDRESSES)
+            .field(fields::REPLICATOR_FILTER)
+            .field(fields::ENROLLMENT_REQUEST_DIGEST)
+            .field(fields::ENROLLMENT_AUTHORIZATION_SEQUENCE)
+            .field(fields::ENROLLMENT_AUTHORIZATION_EXPIRES_AT)
+    }
+
+    fn group_applied_rows(
+        applied_rows: Vec<AppliedStateRow>,
+        peer_ids: Option<&BTreeSet<String>>,
+    ) -> BTreeMap<String, LoadedPairingApplied> {
+        let mut grouped = BTreeMap::<String, Vec<AppliedStateRow>>::new();
+        for row in applied_rows {
+            if peer_ids.is_none_or(|filter| filter.contains(&row.peer_id))
+                && !row.peer_id.trim().is_empty()
+            {
+                grouped.entry(row.peer_id.clone()).or_default().push(row);
+            }
+        }
+        grouped
+            .into_iter()
+            .map(|(peer_id, mut rows)| {
+                rows.sort_by(|left, right| left.doc_id.cmp(&right.doc_id));
+                let mut rows = rows.into_iter();
+                let canonical = rows.next().expect("only populated groups are retained");
+                (
+                    peer_id,
+                    LoadedPairingApplied {
+                        doc_id: Some(canonical.doc_id.clone()),
+                        enrollment: canonical.enrollment.clone(),
+                        state: canonical.into_applied(),
+                        duplicate_doc_ids: rows.map(|row| row.doc_id).collect(),
+                    },
+                )
+            })
+            .collect()
+    }
+
     /// A merge that brings in a second row for an existing `peer_id` keeps only
     /// the smallest docID in the unique index; the other row is reachable by
     /// scan but not by a `peer_id` filter, so twins are found by scanning the
@@ -298,20 +374,11 @@ impl GraphqlPairingStateStore {
     async fn load_applied_rows(&self) -> Result<Vec<AppliedStateRow>> {
         let query = {
             use gents_protocol::document_query::{
-                fields::peer_pairing_applied as fields, Filter, Query, Selection,
+                fields::peer_pairing_applied as fields, Filter, Query,
             };
-            Query::select(
-                Selection::doc_id()
-                    .field(fields::PEER_ID)
-                    .field(fields::COLLECTIONS)
-                    .field(fields::REPLICATOR_ADDRESSES)
-                    .field(fields::REPLICATOR_FILTER)
-                    .field(fields::ENROLLMENT_REQUEST_DIGEST)
-                    .field(fields::ENROLLMENT_AUTHORIZATION_SEQUENCE)
-                    .field(fields::ENROLLMENT_AUTHORIZATION_EXPIRES_AT),
-            )
-            .filter(Filter::eq(fields::NODE_DID, self.identity.did()))
-            .render()
+            Query::select(Self::applied_select())
+                .filter(Filter::eq(fields::NODE_DID, self.identity.did()))
+                .render()
         };
         let runtime = identity::Did::new(self.identity.did())?;
         self.runtime_access()?
@@ -320,31 +387,7 @@ impl GraphqlPairingStateStore {
                 let runtime = &runtime;
                 Box::pin(async move {
                     let response = txn.run_local_response(query).await?;
-                    let found = rows::<AppliedStateRow>(&response, "PeerPairingApplied")?;
-                    let ids = found
-                        .iter()
-                        .map(|row| row.doc_id.clone())
-                        .collect::<Vec<_>>();
-                    if ids.is_empty() {
-                        return Ok::<_, anyhow::Error>(found);
-                    }
-                    let owners = txn.document_owners("PeerPairingApplied", &ids).await?;
-                    anyhow::ensure!(
-                        owners.len() == ids.len(),
-                        "applied pairing owner lookup is incomplete"
-                    );
-                    Ok::<_, anyhow::Error>(
-                        found
-                            .into_iter()
-                            .filter(|row| {
-                                owners.iter().any(|owner| {
-                                    owner.doc_id == row.doc_id
-                                        && owner.visible
-                                        && owner.owner.as_ref() == Some(runtime)
-                                })
-                            })
-                            .collect(),
-                    )
+                    Self::filter_owned_applied_rows(txn, &response, runtime).await
                 })
             })
             .await
@@ -556,29 +599,170 @@ impl PairingStateStore for GraphqlPairingStateStore {
         if peer_ids.is_empty() {
             return Ok(BTreeMap::new());
         }
-        let mut grouped = BTreeMap::<String, Vec<AppliedStateRow>>::new();
-        for row in self.load_applied_rows().await? {
-            if peer_ids.contains(&row.peer_id) {
-                grouped.entry(row.peer_id.clone()).or_default().push(row);
+        Ok(Self::group_applied_rows(
+            self.load_applied_rows().await?,
+            Some(peer_ids),
+        ))
+    }
+
+    async fn load_sweep_snapshot(&self) -> Result<PairingSweepSnapshot> {
+        let query = {
+            use gents_protocol::document_query::{fields, Filter, Query, QuerySet, Selection};
+            QuerySet::new()
+                .plain(&Query::select(
+                    Selection::doc_id().field(fields::peer_pairing_desired::PEER_ID),
+                ))
+                .plain(&Query::select(
+                    Selection::doc_id().field(fields::data_plane_pairing_desired::PEER_ID),
+                ))
+                .plain(&Query::select(Self::applied_select()).filter(Filter::eq(
+                    fields::peer_pairing_applied::NODE_DID,
+                    self.identity.did(),
+                )))
+                .render()
+        };
+        let runtime = identity::Did::new(self.identity.did())?;
+        let (response, applied_rows) = self
+            .runtime_access()?
+            .transact_readonly("p2p.load_sweep_snapshot", |txn| {
+                let query = &query;
+                let runtime = &runtime;
+                Box::pin(async move {
+                    let response = txn.run_local_response(query).await?;
+                    let applied_rows =
+                        Self::filter_owned_applied_rows(txn, &response, runtime).await?;
+                    Ok::<_, anyhow::Error>((response, applied_rows))
+                })
+            })
+            .await?;
+        let mut peer_ids = BTreeSet::new();
+        let mut doc_peers = RapidHashMap::default();
+        let mut data_plane_doc_peers = RapidHashMap::default();
+        for row in rows::<PeerIdRow>(&response, "PeerPairingDesired")? {
+            if !row.peer_id.trim().is_empty() {
+                if let Some(doc_id) = row.doc_id {
+                    doc_peers.insert(doc_id, row.peer_id.clone());
+                }
+                peer_ids.insert(row.peer_id);
             }
         }
-        Ok(grouped
-            .into_iter()
-            .map(|(peer_id, mut rows)| {
-                rows.sort_by(|left, right| left.doc_id.cmp(&right.doc_id));
-                let mut rows = rows.into_iter();
-                let canonical = rows.next().expect("only populated groups are retained");
-                (
-                    peer_id,
-                    LoadedPairingApplied {
-                        doc_id: Some(canonical.doc_id.clone()),
-                        enrollment: canonical.enrollment.clone(),
-                        state: canonical.into_applied(),
-                        duplicate_doc_ids: rows.map(|row| row.doc_id).collect(),
-                    },
-                )
+        for row in rows::<PeerIdRow>(&response, "DataPlanePairingDesired")? {
+            if !row.peer_id.trim().is_empty() {
+                if let Some(doc_id) = row.doc_id {
+                    doc_peers.insert(doc_id.clone(), row.peer_id.clone());
+                    data_plane_doc_peers.insert(doc_id, row.peer_id.clone());
+                }
+                peer_ids.insert(row.peer_id);
+            }
+        }
+        for row in &applied_rows {
+            if !row.peer_id.trim().is_empty() {
+                doc_peers.insert(row.doc_id.clone(), row.peer_id.clone());
+                peer_ids.insert(row.peer_id.clone());
+            }
+        }
+        let applied = Self::group_applied_rows(applied_rows, None);
+        Ok(PairingSweepSnapshot {
+            peer_ids,
+            applied,
+            doc_peers,
+            data_plane_doc_peers: Some(data_plane_doc_peers),
+        })
+    }
+
+    async fn lookup_changed_doc_peers(
+        &self,
+        peer_desired_docs: &[String],
+        data_plane_docs: &[String],
+        applied_docs: &[String],
+    ) -> Result<Option<PairingChangedDocPeers>> {
+        if peer_desired_docs.is_empty() && data_plane_docs.is_empty() && applied_docs.is_empty() {
+            return Ok(Some(PairingChangedDocPeers::default()));
+        }
+        let query = {
+            use gents_protocol::document_query::{fields, Filter, Query, QuerySet, Selection};
+            let mut set = QuerySet::new();
+            if !peer_desired_docs.is_empty() {
+                set = set.plain(
+                    &Query::select(
+                        Selection::doc_id().field(fields::peer_pairing_desired::PEER_ID),
+                    )
+                    .filter(Filter::any_of(
+                        fields::peer_pairing_desired::DOC_ID,
+                        peer_desired_docs.iter().map(String::as_str),
+                    )),
+                );
+            }
+            if !data_plane_docs.is_empty() {
+                set = set.plain(
+                    &Query::select(
+                        Selection::doc_id().field(fields::data_plane_pairing_desired::PEER_ID),
+                    )
+                    .filter(Filter::any_of(
+                        fields::data_plane_pairing_desired::DOC_ID,
+                        data_plane_docs.iter().map(String::as_str),
+                    )),
+                );
+            }
+            if !applied_docs.is_empty() {
+                set = set.plain(
+                    &Query::select(
+                        Selection::doc_id()
+                            .field(fields::peer_pairing_applied::PEER_ID)
+                            .field(fields::peer_pairing_applied::NODE_DID),
+                    )
+                    .filter(Filter::any_of(
+                        fields::peer_pairing_applied::DOC_ID,
+                        applied_docs.iter().map(String::as_str),
+                    )),
+                );
+            }
+            set.render()
+        };
+        let response = self
+            .runtime_access()?
+            .transact_readonly("p2p.lookup_changed_doc_peers", |txn| {
+                let query = &query;
+                Box::pin(async move { txn.run_local_response(query).await })
             })
-            .collect())
+            .await?;
+        let mut result = PairingChangedDocPeers::default();
+        if !peer_desired_docs.is_empty() {
+            for row in rows::<PeerIdRow>(&response, "PeerPairingDesired")? {
+                if let Some(doc_id) = row.doc_id {
+                    if !row.peer_id.trim().is_empty() {
+                        result.matched.insert(doc_id, row.peer_id);
+                    } else {
+                        result.ignored_doc_ids.insert(doc_id);
+                    }
+                }
+            }
+        }
+        if !data_plane_docs.is_empty() {
+            for row in rows::<PeerIdRow>(&response, "DataPlanePairingDesired")? {
+                if let Some(doc_id) = row.doc_id {
+                    if !row.peer_id.trim().is_empty() {
+                        result.data_plane_matched.insert(doc_id, row.peer_id);
+                    } else {
+                        result.ignored_doc_ids.insert(doc_id);
+                    }
+                }
+            }
+        }
+        if !applied_docs.is_empty() {
+            for row in rows::<PeerIdRow>(&response, "PeerPairingApplied")? {
+                if let Some(doc_id) = row.doc_id {
+                    if row.node_did.as_deref() == Some(self.identity.did())
+                        && !row.peer_id.trim().is_empty()
+                    {
+                        result.matched.insert(doc_id, row.peer_id);
+                    } else {
+                        result.ignored_doc_ids.insert(doc_id);
+                    }
+                }
+            }
+        }
+        Ok(Some(result))
     }
 
     async fn persist_applied(&self, peer_id: &str, applied: &LoadedPairingApplied) -> Result<()> {

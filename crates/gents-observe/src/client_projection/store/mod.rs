@@ -7,6 +7,7 @@ mod session_summaries;
 mod turns;
 
 pub(crate) use indexing::sort_request_rows;
+pub(crate) use merges::request_in_scope;
 
 pub use session_summaries::{session_summary_entries, SessionSummaryEntry};
 pub use turns::{
