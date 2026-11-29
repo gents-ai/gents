@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex as StdMutex, RwLock};
 use tokio::sync::watch;
 
 use crate::client_projection::query::{replace_partial_read, CollectionRoot, PartialRead};
-use crate::client_projection::store::{ClientStore, SharedClientStore};
+use crate::client_projection::store::{request_in_scope, ClientStore, SharedClientStore};
 use gents_protocol::session::SessionScope;
 
 #[derive(Debug, Default)]
@@ -278,16 +278,10 @@ impl StoreMutation {
             Self::Partial(read, _) if read.roots.iter().copied().any(carried_by_patches) => {
                 (PatchStep::CarriedCollectionReload, Vec::new())
             }
-            Self::Partial(read, _) if read.scopes.is_empty() => {
-                (PatchStep::CollectionReload, Vec::new())
+            Self::Partial(read, _) if read.has_scoped_patches() => {
+                (PatchStep::ScopeReload, read.named_session_ids())
             }
-            Self::Partial(read, _) => (
-                PatchStep::ScopeReload,
-                read.scopes
-                    .iter()
-                    .map(|scope| scope.session_id.clone())
-                    .collect(),
-            ),
+            Self::Partial(..) => (PatchStep::CollectionReload, Vec::new()),
             Self::Chat(patch) => match carried_scopes(patch) {
                 Some(carried) => (
                     PatchStep::Patch,
@@ -301,9 +295,8 @@ impl StoreMutation {
     fn provenance(&self) -> Option<ProvenanceUpdate> {
         match self {
             Self::Replace(_) => Some(ProvenanceUpdate::Invalidate),
-            Self::Partial(read, _) => {
-                (!read.scopes.is_empty()).then_some(ProvenanceUpdate::Compare)
-            }
+            Self::Partial(read, _) => (!read.scopes.is_empty() || !read.request_docs.is_empty())
+                .then_some(ProvenanceUpdate::Compare),
             Self::Chat(incoming) => provenance_update(incoming),
         }
     }
@@ -312,13 +305,16 @@ impl StoreMutation {
     /// against the rows it publishes into.
     fn derivable(&self, current: &ClientStore) -> bool {
         match self {
-            Self::Partial(read, incoming) if !read.scopes.is_empty() => derives_alone(
-                current.holds_triggered_request(&read.scopes),
-                incoming
-                    .requests
-                    .iter()
-                    .any(|row| row.caused_by_trigger_id.is_some()),
-            ),
+            Self::Partial(read, incoming) if !read.scopes.is_empty() => {
+                let incoming_scope_triggered = incoming.requests.iter().any(|row| {
+                    row.caused_by_trigger_id.is_some()
+                        && read.scopes.iter().any(|scope| request_in_scope(row, scope))
+                });
+                derives_alone(
+                    current.holds_triggered_request(&read.scopes),
+                    incoming_scope_triggered,
+                )
+            }
             _ => true,
         }
     }
@@ -739,6 +735,31 @@ impl ObservedStore {
     pub(crate) fn request_session_reload(&self, scopes: BTreeSet<SessionScope>) {
         self.request_partial_read(PartialRead {
             scopes,
+            ..Default::default()
+        });
+    }
+
+    /// Queues specific request documents (trigger-caused `AgentRequest`
+    /// updates) for an in-place partial patch.
+    pub(crate) fn request_request_doc_reload(&self, request_docs: BTreeMap<String, SessionScope>) {
+        self.request_partial_read(PartialRead {
+            request_docs,
+            ..Default::default()
+        });
+    }
+
+    /// Queues specific goal documents for an in-place single-doc patch.
+    pub(crate) fn request_goal_doc_reload(&self, goal_docs: BTreeMap<String, String>) {
+        self.request_partial_read(PartialRead {
+            goal_docs,
+            ..Default::default()
+        });
+    }
+
+    /// Queues deleted goal session IDs for a session-scoped goal reload.
+    pub(crate) fn request_goal_session_reload(&self, goal_sessions: BTreeSet<String>) {
+        self.request_partial_read(PartialRead {
+            goal_sessions,
             ..Default::default()
         });
     }

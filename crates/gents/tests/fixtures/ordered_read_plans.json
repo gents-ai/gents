@@ -57,13 +57,20 @@
     "read": {
       "path": "crates/gents-host/src/http/prometheus/inference_query.rs",
       "collection": "InferenceCall",
-      "arguments": "filter: { call_kind: { _in: [\"inference\", \"compaction\", \"scheduled\", \"oneoff\"] }, call_state: { _in: [\"completed\", \"failed\", \"cancelled\"] }, ended_at: { _ge: \"$GENTS_ended_after$\" } }, order: [{ ended_at: DESC }, { call_id: DESC }], limit: $GENTS_limit$, offset: $GENTS_offset$"
+      "arguments": "filter: { call_kind: { _in: [\"inference\", \"compaction\", \"scheduled\", \"oneoff\"] }, call_state: { _in: [\"completed\", \"failed\", \"cancelled\"] }, ended_at: { _ge: \"$GENTS_ended_after$\"$GENTS_ended_upper$ }$GENTS_cursor_filter$ }, order: [{ ended_at: DESC }, { call_id: DESC }], limit: $GENTS_limit$"
     },
     "bindings": [
       {
         "limit": "1",
-        "offset": "1",
-        "ended_after": "2026-01-01T00:00:00Z"
+        "ended_after": "2026-01-01T00:00:00Z",
+        "ended_upper": "",
+        "cursor_filter": ""
+      },
+      {
+        "limit": "1",
+        "ended_after": "2026-01-01T00:00:00Z",
+        "ended_upper": ", _le: \"2026-01-01T00:05:00Z\"",
+        "cursor_filter": ", _or: [{ ended_at: { _lt: \"2026-01-01T00:05:00Z\" } }, { ended_at: { _eq: \"2026-01-01T00:05:00Z\" }, call_id: { _lt: \"call-1\" } }]"
       }
     ]
   },

@@ -802,3 +802,261 @@ async fn wait_and_cancel_process_skip_publish_canonical_tool_results() {
     );
     assert!(bounded_spawn.contains("[Showing lines"));
 }
+
+#[tokio::test]
+async fn timeline_fetch_filters_out_of_scope_session_rows_and_preserves_fork_origin_headers() {
+    use gents_protocol::output::{
+        MessageBlock, MessagePublication, MessageRole, OutputOutcome, PayloadRef, TranscriptMessage,
+    };
+    use gents_store::identity::NodeIdentity;
+
+    let signed_home = gents_documents::test_support::SignedHome::start(
+        "timeline-filter-scope",
+        gents_automation::lifecycle_hooks::composition(),
+    )
+    .await;
+    let binding = gents_inference::test_support::default_agent(&signed_home).await;
+    let (db, user, access) = signed_home.into_parts();
+    let node_did = db.node_identity.did().to_owned();
+    let agent =
+        gents_store::identity::resolve_agent_identity(db.node_identity.as_ref(), &binding).unwrap();
+    let agent_access = ConfigAccess::local_managed_agent(
+        db.node.clone(),
+        identity::Did::new(agent.did()).unwrap(),
+        agent.as_ref(),
+    )
+    .unwrap();
+
+    gents_session::session::publish_signed_history(
+        &db,
+        &user,
+        &access,
+        &binding,
+        "fork-source-session",
+        &["origin one".into(), "origin two".into()],
+    )
+    .await;
+    let forked = gents_session::session::fork_on(
+        &access,
+        gents_session::session::ForkParams {
+            source_session_id: "fork-source-session",
+            boundary: gents_session::session::ForkBoundary::UserTurn(2),
+            caller_node_did: &node_did,
+            caller_requester_did: Some(user.did()),
+            target_agent_did: None,
+        },
+    )
+    .await
+    .unwrap();
+    let target_session = forked.session_id;
+
+    let agent_resp = agent_access
+        .execute(&format!(
+            r#"{{ Agent(filter: {{ agent_did: {{ _eq: "{}" }} }}, limit: 2) {{ _docID }} }}"#,
+            escape_graphql_string(&binding.agent_did)
+        ))
+        .await
+        .unwrap();
+    let agent_doc = agent_resp["data"]["Agent"][0]["_docID"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let session_resp = agent_access
+        .execute(&format!(
+            r#"{{ AgentSession(filter: {{ session_id: {{ _eq: "{}" }} }}, limit: 2) {{ _docID }} }}"#,
+            escape_graphql_string(&target_session)
+        ))
+        .await
+        .unwrap();
+    let session_doc = session_resp["data"]["AgentSession"][0]["_docID"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    let mut request_docs = BTreeMap::new();
+    for (req_id, req_session) in [
+        ("req-other", "other-session"),
+        ("req-target", target_session.as_str()),
+    ] {
+        let req_input = serde_json::json!({
+            "request_id": req_id,
+            "purpose": "normal",
+            "node_did": node_did,
+            "requester_did": user.did(),
+            "agent_did": binding.agent_did,
+            "session_id": req_session,
+            "content": req_id,
+            "lifecycle_state": "completed",
+            "created_at": "2026-11-28T00:00:00Z",
+        });
+        let doc = agent_access
+            .transact_write("test.timeline.seed_req", |txn| {
+                let req_input = &req_input;
+                let agent_doc = &agent_doc;
+                let session_doc = &session_doc;
+                Box::pin(async move {
+                    let resp = txn
+                        .execute_with_variables(
+                            "mutation($input: AgentRequestMutationInputArg!) { create_AgentRequest(input: $input) { _docID } }",
+                            &serde_json::json!({"input": req_input}),
+                        )
+                        .await?;
+                    let doc = gents_store::graphql::created_doc_id(&resp, "AgentRequest")?;
+                    txn.add_resource_relationship(
+                        "AgentRequest",
+                        &doc,
+                        "parent",
+                        "agents",
+                        agent_doc,
+                    )
+                    .await?;
+                    txn.add_resource_relationship(
+                        "AgentRequest",
+                        &doc,
+                        "session",
+                        "sessions",
+                        session_doc,
+                    )
+                    .await?;
+                    Ok::<_, anyhow::Error>(doc)
+                })
+            })
+            .await
+            .unwrap();
+        request_docs.insert(req_id.to_owned(), doc);
+    }
+
+    let other_req_doc = request_docs["req-other"].clone();
+    let unresolvable = TranscriptMessage {
+        native_request_id: None,
+        message_key: "out-of-scope-unresolvable".into(),
+        session_id: target_session.clone(),
+        node_did: node_did.clone(),
+        requester_did: Some(user.did().to_owned()),
+        request_doc_id: Some(other_req_doc.clone()),
+        publication: MessagePublication::RequestExecution {
+            execution_generation: "other".into(),
+        },
+        outcome: OutputOutcome::Complete,
+        sequence: 99,
+        role: MessageRole::Assistant,
+        native_id: None,
+        created_at: "2026-11-28T00:01:00Z".into(),
+        blocks: vec![MessageBlock::ToolCall {
+            tool_call_doc_id: "other-tool-doc".into(),
+            id: "other-call".into(),
+            call_id: None,
+            name: "bash".into(),
+            arguments: PayloadRef {
+                close_doc_id: "missing-close-doc".into(),
+                stream: 0,
+            },
+            signature: None,
+            additional_params: None,
+        }],
+    };
+    let other_tool = serde_json::json!({
+        "tool_call_key": "other-tool-key",
+        "request_id": "req-other",
+        "request_doc_id": other_req_doc,
+        "session_id": target_session,
+        "session_doc_id": session_doc,
+        "node_did": node_did,
+        "requester_did": user.did(),
+        "agent_did": binding.agent_did,
+        "tool_name": "bash",
+        "tool_call_id": "other-call",
+        "status": "completed",
+        "lifecycle_state": "completed",
+        "spawned_by_tool_call_doc_id": "missing-parent-tool-doc",
+    });
+    let other_compaction = serde_json::json!({
+        "compaction_key": "other-compaction",
+        "request_id": "req-other",
+        "request_doc_id": other_req_doc,
+        "session_id": target_session,
+        "node_did": node_did,
+        "requester_did": user.did(),
+        "sequence": 1,
+        "summary": "other summary",
+        "messages_compacted": 2,
+        "compacted_through_sequence": 2,
+        "original_tokens": 100,
+        "compacted_tokens": 20,
+        "created_at": "2026-11-28T00:01:00Z",
+    });
+    let other_rendered = serde_json::json!({
+        "capture_key": "other-rendered",
+        "request_id": "req-other",
+        "request_doc_id": other_req_doc,
+        "request_commit_cid": "cid-other",
+        "session_id": target_session,
+        "session_doc_id": session_doc,
+        "node_did": node_did,
+        "requester_did": user.did(),
+        "agent_did": binding.agent_did,
+        "capture_scope": "inference.0",
+        "turn_index": 0,
+        "attempt": 0,
+        "capture_version": 1,
+        "model_name": "model",
+        "source": "anthropic",
+        "request_json": "{}",
+        "provenance_json": "{}",
+        "created_at": "2026-11-28T00:01:00Z",
+    });
+    agent_access
+        .transact_write("test.timeline.out_of_scope_rows", |txn| {
+            let unresolvable = &unresolvable;
+            let other_tool = &other_tool;
+            let other_compaction = &other_compaction;
+            let other_rendered = &other_rendered;
+            let session_doc = &session_doc;
+            Box::pin(async move {
+                let msg_vars = gents_store::config_client::session_children::transcript_message_bound_variables(
+                    txn,
+                    unresolvable,
+                )
+                .await?;
+                let msg_resp = txn
+                    .execute_with_variables(
+                        gents_protocol::output::rows::CREATE_AGENT_MESSAGE_MUTATION,
+                        &msg_vars,
+                    )
+                    .await?;
+                let msg_doc = gents_store::graphql::created_doc_id(&msg_resp, "AgentMessage")?;
+                txn.add_resource_relationship("AgentMessage", &msg_doc, "parent", "sessions", session_doc)
+                    .await?;
+                for (col, mut_str, input) in [
+                    ("AgentToolCall", "mutation($input: AgentToolCallMutationInputArg!) { create_AgentToolCall(input: $input) { _docID } }", other_tool),
+                    ("CompactionEntry", "mutation($input: CompactionEntryMutationInputArg!) { create_CompactionEntry(input: $input) { _docID } }", other_compaction),
+                    ("RenderedRequest", "mutation($input: RenderedRequestMutationInputArg!) { create_RenderedRequest(input: $input) { _docID } }", other_rendered),
+                ] {
+                    let resp = txn
+                        .execute_with_variables(mut_str, &serde_json::json!({"input": input}))
+                        .await?;
+                    let doc = gents_store::graphql::created_doc_id(&resp, col)?;
+                    txn.add_resource_relationship(col, &doc, "parent", "sessions", session_doc)
+                        .await?;
+                }
+                Ok::<_, anyhow::Error>(())
+            })
+        })
+        .await
+        .unwrap();
+
+    let rows = load_run_timeline_rows(&access, "req-target")
+        .await
+        .expect("out-of-scope session rows must be filtered at query time without reconstructing unresolvable messages");
+    assert_eq!(
+        rows.messages.len(),
+        2,
+        "fork-origin unbound headers remain visible"
+    );
+    assert!(rows.messages.iter().all(|row| row.request_doc_id.is_none()));
+    assert!(rows.tool_calls.is_empty());
+    assert!(rows.compactions.is_empty());
+    assert!(rows.rendered_requests.is_empty());
+
+    db.node.shutdown().await.expect("node shutdown");
+}

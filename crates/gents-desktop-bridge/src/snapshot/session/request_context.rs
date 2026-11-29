@@ -81,17 +81,23 @@ pub(super) async fn load_latest_session_request_context(
     decode_latest_request_context(&rows)
 }
 
+#[derive(Default)]
+pub(super) struct RequestContextHistory {
+    pub(super) entries: Vec<LoadedRequestContext>,
+    pub(super) request_starts: RapidHashMap<String, i64>,
+}
+
 /// `request_doc_ids` come from the scoped transcript page, so each one has a
 /// canonical message anchor and needs no second AgentRequest scope check.
 pub(super) async fn load_session_request_context_history(
-    access: &gents_store::config_client::ConfigAccess,
+    access: &dyn gents_store::config_client::ConfigRead,
     node_did: &str,
     session_id: &str,
     requester_did: Option<&str>,
     request_doc_ids: &[String],
-) -> anyhow::Result<Vec<LoadedRequestContext>> {
+) -> anyhow::Result<RequestContextHistory> {
     if request_doc_ids.is_empty() {
-        return Ok(Vec::new());
+        return Ok(RequestContextHistory::default());
     }
     let scope =
         gents_session::views::transcript::Scope::Session(gents_protocol::session::SessionScope {
@@ -103,13 +109,15 @@ pub(super) async fn load_session_request_context_history(
     messages.request_doc_ids = Some(request_doc_ids.to_vec());
     let calls = gents_inference::views::activity::InferenceCalls::new(node_did)
         .contexts(request_doc_ids.to_vec());
-    let (messages, calls) = access
-        .read_views(&(
+    let (messages, calls) = gents_store::views::read_views(
+        access,
+        &(
             gents_session::views::transcript::MessageIdentities(messages),
             calls,
-        ))
-        .await?;
-    let mut anchors = std::collections::BTreeMap::<String, i64>::new();
+        ),
+    )
+    .await?;
+    let mut anchors = RapidHashMap::<String, i64>::new();
     for row in messages {
         let (Some(doc_id), Some(sequence)) = (row.request_doc_id, row.sequence) else {
             anyhow::bail!("page AgentMessage row has no request anchor");
@@ -119,7 +127,7 @@ pub(super) async fn load_session_request_context_history(
             .and_modify(|current| *current = (*current).min(sequence))
             .or_insert(sequence);
     }
-    calls
+    let entries = calls
         .into_iter()
         .map(serde_json::to_value)
         .collect::<Result<Vec<_>, _>>()?
@@ -136,29 +144,211 @@ pub(super) async fn load_session_request_context_history(
                 .and_then(|doc_id| anchors.get(doc_id).copied());
             Some(Ok(context))
         })
-        .collect()
+        .collect::<anyhow::Result<Vec<_>>>()?;
+    Ok(RequestContextHistory {
+        entries,
+        request_starts: anchors,
+    })
 }
 
-pub(super) async fn load_session_reductions(
-    access: &gents_store::config_client::ConfigAccess,
+#[derive(Debug, Clone, serde::Deserialize)]
+pub(super) struct ReductionSummaryRow {
+    #[serde(default)]
+    pub(super) reduction_key: Option<String>,
+    #[serde(default)]
+    pub(super) source_boundary_json: Option<String>,
+    #[serde(default)]
+    pub(super) summary: Option<String>,
+    #[serde(default)]
+    pub(super) messages_compacted: Option<i64>,
+    #[serde(default)]
+    pub(super) original_tokens: Option<i64>,
+    #[serde(default)]
+    pub(super) compacted_tokens: Option<i64>,
+    #[serde(default)]
+    pub(super) created_at: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub(super) struct ReductionSummaryView(pub(super) gents_session::views::reductions::ReductionRows);
+
+impl gents_protocol::views::View for ReductionSummaryView {
+    type Collection = gents_protocol::document_query::fields::provider_context_reduction::Doc;
+    type Row = ReductionSummaryRow;
+
+    fn query(&self, reader_did: &str) -> gents_protocol::document_query::Query<Self::Collection> {
+        use gents_protocol::document_query::{
+            fields::provider_context_reduction as reduction, Selection,
+        };
+        self.0.query(reader_did).select_fields(
+            Selection::new()
+                .field(reduction::REDUCTION_KEY)
+                .field(reduction::REQUEST_DOC_ID)
+                .field(reduction::SOURCE_BOUNDARY_JSON)
+                .field(reduction::SUMMARY)
+                .field(reduction::MESSAGES_COMPACTED)
+                .field(reduction::ORIGINAL_TOKENS)
+                .field(reduction::COMPACTED_TOKENS)
+                .field(reduction::CREATED_AT),
+        )
+    }
+}
+
+fn compaction_summary_selection() -> gents_protocol::document_query::Selection<
+    gents_protocol::document_query::fields::compaction_entry::Doc,
+> {
+    use gents_protocol::document_query::{fields::compaction_entry as compaction, Selection};
+    Selection::new()
+        .field(compaction::COMPACTION_KEY)
+        .field(compaction::SESSION_ID)
+        .field(compaction::REQUESTER_DID)
+        .field(compaction::REQUEST_DOC_ID)
+        .field(compaction::SEQUENCE)
+        .field(compaction::SUMMARY)
+        .field(compaction::FILES_READ)
+        .field(compaction::FILES_MODIFIED)
+        .field(compaction::MESSAGES_COMPACTED)
+        .field(compaction::COMPACTED_THROUGH_SEQUENCE)
+        .field(compaction::ORIGINAL_TOKENS)
+        .field(compaction::COMPACTED_TOKENS)
+        .field(compaction::CREATED_AT)
+}
+
+#[derive(Debug, Clone)]
+pub(super) struct CompactionSummaryView(
+    pub(super) gents_session::views::transcript::CompactionRows,
+);
+
+impl gents_protocol::views::View for CompactionSummaryView {
+    type Collection = gents_protocol::document_query::fields::compaction_entry::Doc;
+    type Row = gents_protocol::row::CompactionEntryRow;
+
+    fn query(&self, reader_did: &str) -> gents_protocol::document_query::Query<Self::Collection> {
+        self.0
+            .query(reader_did)
+            .select_fields(compaction_summary_selection())
+    }
+}
+
+#[derive(Debug, Clone)]
+pub(super) struct PageCompactionRows {
+    pub(super) inner: gents_session::views::transcript::CompactionRows,
+    pub(super) request_doc_ids: Vec<String>,
+    pub(super) min_sequence: i64,
+    pub(super) max_sequence: i64,
+}
+
+impl gents_protocol::views::View for PageCompactionRows {
+    type Collection = gents_protocol::document_query::fields::compaction_entry::Doc;
+    type Row = gents_protocol::row::CompactionEntryRow;
+
+    fn query(&self, reader_did: &str) -> gents_protocol::document_query::Query<Self::Collection> {
+        use gents_protocol::document_query::{fields::compaction_entry as compaction, Filter};
+        let without_request = Filter::any([
+            Filter::is_null(compaction::REQUEST_DOC_ID),
+            Filter::eq(compaction::REQUEST_DOC_ID, ""),
+        ]);
+        let seq_range = Filter::ge(compaction::COMPACTED_THROUGH_SEQUENCE, self.min_sequence).and(
+            Filter::le(compaction::COMPACTED_THROUGH_SEQUENCE, self.max_sequence),
+        );
+        let fork_in_range = without_request.and(seq_range);
+        let page_filter = if self.request_doc_ids.is_empty() {
+            fork_in_range
+        } else {
+            Filter::any([
+                Filter::any_of(compaction::REQUEST_DOC_ID, &self.request_doc_ids),
+                fork_in_range,
+            ])
+        };
+        self.inner
+            .query(reader_did)
+            .select_fields(compaction_summary_selection())
+            .filter(page_filter)
+    }
+}
+
+fn session_scope(
     node_did: &str,
     session_id: &str,
     requester_did: Option<&str>,
-) -> anyhow::Result<Vec<LoadedReduction>> {
-    let rows = access
-        .read_view(&gents_session::views::reductions::ReductionRows::new(
-            gents_session::views::transcript::Scope::Session(
-                gents_protocol::session::SessionScope {
-                    node_did: node_did.to_owned(),
-                    session_id: session_id.to_owned(),
-                    requester_did: requester_did.map(str::to_owned),
-                },
-            ),
-        ))
-        .await?;
-    rows.into_iter()
-        .map(|row| decode_reduction_row(&serde_json::to_value(row)?))
-        .collect()
+) -> anyhow::Result<gents_session::views::transcript::Scope> {
+    let node_did = node_did.trim();
+    let session_id = session_id.trim();
+    anyhow::ensure!(
+        !session_id.is_empty(),
+        "session compactions require a session id"
+    );
+    anyhow::ensure!(
+        !node_did.is_empty(),
+        "session compactions require a node DID"
+    );
+    Ok(gents_session::views::transcript::Scope::Session(
+        gents_protocol::session::SessionScope {
+            node_did: node_did.to_owned(),
+            session_id: session_id.to_owned(),
+            requester_did: requester_did.map(str::to_owned),
+        },
+    ))
+}
+
+pub(super) async fn load_session_compactions_and_reductions(
+    access: &dyn gents_store::config_client::ConfigRead,
+    node_did: &str,
+    session_id: &str,
+    requester_did: Option<&str>,
+) -> anyhow::Result<(
+    Vec<gents_protocol::row::CompactionEntryRow>,
+    Vec<LoadedReduction>,
+)> {
+    let scope = session_scope(node_did, session_id, requester_did)?;
+    let (compactions, reductions) = gents_store::views::read_views(
+        access,
+        &(
+            CompactionSummaryView(gents_session::views::transcript::CompactionRows::new(
+                scope.clone(),
+            )),
+            ReductionSummaryView(gents_session::views::reductions::ReductionRows::new(scope)),
+        ),
+    )
+    .await?;
+    let reductions = reductions
+        .into_iter()
+        .map(decode_reduction_summary_row)
+        .collect::<anyhow::Result<Vec<_>>>()?;
+    Ok((compactions, reductions))
+}
+
+pub(super) async fn load_page_compactions_and_reductions(
+    access: &dyn gents_store::config_client::ConfigRead,
+    node_did: &str,
+    session_id: &str,
+    requester_did: Option<&str>,
+    request_doc_ids: &[String],
+    min_sequence: i64,
+    max_sequence: i64,
+) -> anyhow::Result<(
+    Vec<gents_protocol::row::CompactionEntryRow>,
+    Vec<LoadedReduction>,
+)> {
+    let scope = session_scope(node_did, session_id, requester_did)?;
+    let (compactions, reductions) = gents_store::views::read_views(
+        access,
+        &(
+            PageCompactionRows {
+                inner: gents_session::views::transcript::CompactionRows::new(scope.clone()),
+                request_doc_ids: request_doc_ids.to_vec(),
+                min_sequence,
+                max_sequence,
+            },
+            ReductionSummaryView(gents_session::views::reductions::ReductionRows::new(scope)),
+        ),
+    )
+    .await?;
+    let reductions = reductions
+        .into_iter()
+        .map(decode_reduction_summary_row)
+        .collect::<anyhow::Result<Vec<_>>>()?;
+    Ok((compactions, reductions))
 }
 
 /// Requests whose first message one placement query reads; each is a
@@ -220,85 +410,27 @@ pub(super) async fn load_compaction_request_starts(
         .collect())
 }
 
-pub(super) struct EntrySummary {
-    pub(super) summary: Option<String>,
-    pub(super) files_read: Option<String>,
-    pub(super) files_modified: Option<String>,
-}
-
-/// What the agent kept of the compactions a read draws, by key: only those
-/// markers carry their summaries, so a read doesn't carry every one.
-#[derive(Default)]
-pub(super) struct MarkerSummaries {
-    pub(super) entries: RapidHashMap<String, EntrySummary>,
-    pub(super) reductions: RapidHashMap<String, Option<String>>,
-}
-
-pub(super) async fn load_marker_summaries(
-    access: &gents_store::config_client::ConfigAccess,
-    node_did: &str,
-    session_id: &str,
-    requester_did: Option<&str>,
-    entry_keys: &[String],
-    reduction_keys: &[String],
-) -> anyhow::Result<MarkerSummaries> {
-    let mut summaries = MarkerSummaries::default();
-    if entry_keys.is_empty() && reduction_keys.is_empty() {
-        return Ok(summaries);
-    }
-    let scope =
-        gents_session::views::transcript::Scope::Session(gents_protocol::session::SessionScope {
-            node_did: node_did.to_owned(),
-            session_id: session_id.to_owned(),
-            requester_did: requester_did.map(str::to_owned),
-        });
-    let mut entries = gents_session::views::transcript::CompactionRows::new(scope.clone());
-    entries.compaction_keys = Some(entry_keys.to_vec());
-    let mut reductions = gents_session::views::reductions::ReductionRows::new(scope);
-    reductions.reduction_keys = Some(reduction_keys.to_vec());
-    let (entries, reductions) = access.read_views(&(entries, reductions)).await?;
-    for row in entries {
-        summaries.entries.insert(
-            row.compaction_key,
-            EntrySummary {
-                summary: row.summary,
-                files_read: row.files_read,
-                files_modified: row.files_modified,
-            },
-        );
-    }
-    for row in reductions {
-        summaries
-            .reductions
-            .insert(row.reduction_key, Some(row.summary));
-    }
-    Ok(summaries)
-}
-
-fn decode_reduction_row(row: &serde_json::Value) -> anyhow::Result<LoadedReduction> {
-    let string = |field: &str| {
-        row.get(field)
-            .and_then(serde_json::Value::as_str)
-            .map(str::to_owned)
-    };
-    let int = |field: &str| row.get(field).and_then(serde_json::Value::as_i64);
-    let reduction_key = string("reduction_key")
+fn decode_reduction_summary_row(row: ReductionSummaryRow) -> anyhow::Result<LoadedReduction> {
+    let reduction_key = row
+        .reduction_key
         .filter(|key| !key.trim().is_empty())
         .ok_or_else(|| anyhow::anyhow!("ProviderContextReduction row has no reduction_key"))?;
-    let anchor_sequence = string("source_boundary_json")
+    let anchor_sequence = row
+        .source_boundary_json
+        .as_deref()
         .and_then(|json| {
-            serde_json::from_str::<gents_protocol::transcript::SourceBoundary>(&json).ok()
+            serde_json::from_str::<gents_protocol::transcript::SourceBoundary>(json).ok()
         })
         .and_then(|boundary| boundary.canonical_through)
         .map(|fact| fact.sequence);
     Ok(LoadedReduction {
         reduction_key,
         anchor_sequence,
-        summary: string("summary"),
-        messages_compacted: int("messages_compacted"),
-        original_tokens: int("original_tokens"),
-        compacted_tokens: int("compacted_tokens"),
-        created_at: string("created_at"),
+        summary: row.summary,
+        messages_compacted: row.messages_compacted,
+        original_tokens: row.original_tokens,
+        compacted_tokens: row.compacted_tokens,
+        created_at: row.created_at,
     })
 }
 
@@ -490,15 +622,18 @@ mod tests {
                 "doc_id": "message", "sequence": sequence, "commit_cid": "cid"
             })),
         });
-        decode_reduction_row(&serde_json::json!({
-            "reduction_key": key,
-            "source_boundary_json": boundary.to_string(),
-            "summary": "# Continuation checkpoint\n\nWrite snake stories.",
-            "messages_compacted": 12,
-            "original_tokens": 16523,
-            "compacted_tokens": 516,
-            "created_at": created_at,
-        }))
+        decode_reduction_summary_row(
+            serde_json::from_value(serde_json::json!({
+                "reduction_key": key,
+                "source_boundary_json": boundary.to_string(),
+                "summary": "# Continuation checkpoint\n\nWrite snake stories.",
+                "messages_compacted": 12,
+                "original_tokens": 16523,
+                "compacted_tokens": 516,
+                "created_at": created_at,
+            }))
+            .unwrap(),
+        )
         .unwrap()
     }
 
@@ -749,10 +884,31 @@ mod tests {
             }))
             .unwrap();
         let starts = [("entry".to_string(), 86_i64)].into_iter().collect();
-        assert_eq!(session_compaction_anchor(&entry, &starts), Some(86));
+        assert_eq!(session_compaction_anchor(&entry, &starts, true), Some(86));
+        assert_eq!(session_compaction_anchor(&entry, &starts, false), Some(86));
         /* a fork's copy names no request: the last message it compacted */
         assert_eq!(
-            session_compaction_anchor(&entry, &RapidHashMap::new()),
+            session_compaction_anchor(&entry, &RapidHashMap::new(), true),
+            Some(13)
+        );
+        assert_eq!(
+            session_compaction_anchor(&entry, &RapidHashMap::new(), false),
+            Some(13)
+        );
+        /* page markers must not fall back to compacted_through_sequence for an off-page request */
+        let off_page_entry: gents_protocol::row::CompactionEntryRow =
+            serde_json::from_value(serde_json::json!({
+                "compaction_key": "off-page-entry",
+                "request_doc_id": "req-next",
+                "compacted_through_sequence": 13
+            }))
+            .unwrap();
+        assert_eq!(
+            session_compaction_anchor(&off_page_entry, &RapidHashMap::new(), false),
+            None
+        );
+        assert_eq!(
+            session_compaction_anchor(&off_page_entry, &RapidHashMap::new(), true),
             Some(13)
         );
     }
@@ -775,23 +931,85 @@ mod tests {
         gents_store::schema::ensure_runtime_schemas(&node)
             .await
             .unwrap();
+        let boundary = |request_doc_id: &str, sequence: i64| {
+            serde_json::json!({
+                "boundary_version": 2,
+                "request_doc_id": request_doc_id,
+                "request_commit_cid": "cid",
+                "canonical_through": { "doc_id": "msg", "sequence": sequence, "commit_cid": "cid" }
+            })
+            .to_string()
+        };
         let inputs = vec![
+            (
+                "mutation($input: AgentMessageMutationInputArg!) { create_AgentMessage(input: $input) { _docID } }",
+                serde_json::json!({
+                    "message_key": "req-1:1", "session_id": "session", "node_did": reader,
+                    "request_doc_id": "req-1", "requester_did": reader,
+                    "publication": {"kind": "request_execution", "execution_generation": "gen"},
+                    "outcome": "complete", "sequence": 1, "role": "assistant", "blocks": null,
+                    "created_at": "2026-10-30T16:59:00Z"
+                }),
+            ),
+            (
+                "mutation($input: AgentMessageMutationInputArg!) { create_AgentMessage(input: $input) { _docID } }",
+                serde_json::json!({
+                    "message_key": "req-4:4", "session_id": "session", "node_did": reader,
+                    "request_doc_id": "req-4", "requester_did": reader,
+                    "publication": {"kind": "request_execution", "execution_generation": "gen"},
+                    "outcome": "complete", "sequence": 4, "role": "assistant", "blocks": null,
+                    "created_at": "2026-10-30T17:00:00Z"
+                }),
+            ),
+            (
+                "mutation($input: AgentMessageMutationInputArg!) { create_AgentMessage(input: $input) { _docID } }",
+                serde_json::json!({
+                    "message_key": "req-9:9", "session_id": "session", "node_did": reader,
+                    "request_doc_id": "req-9", "requester_did": reader,
+                    "publication": {"kind": "request_execution", "execution_generation": "gen"},
+                    "outcome": "complete", "sequence": 9, "role": "assistant", "blocks": null,
+                    "created_at": "2026-10-30T17:01:00Z"
+                }),
+            ),
+            (
+                "mutation($input: CompactionEntryMutationInputArg!) { create_CompactionEntry(input: $input) { _docID } }",
+                serde_json::json!({
+                    "compaction_key": "off-page", "node_did": reader, "session_id": "session",
+                    "requester_did": reader, "request_doc_id": "req-1", "sequence": 1,
+                    "compacted_through_sequence": 1, "summary": "Off-page summary",
+                    "created_at": "2026-10-30T16:59:00Z"
+                }),
+            ),
             (
                 "mutation($input: CompactionEntryMutationInputArg!) { create_CompactionEntry(input: $input) { _docID } }",
                 serde_json::json!({
                     "compaction_key": "drawn", "node_did": reader, "session_id": "session",
-                    "requester_did": reader, "summary": "## Goal\nKept.",
-                    "files_read": "[\"src/lib.rs\"]"
+                    "requester_did": reader, "request_doc_id": "req-4", "sequence": 2,
+                    "compacted_through_sequence": 3, "summary": "## Goal\nKept.",
+                    "files_read": "[\"src/lib.rs\"]", "created_at": "2026-10-30T17:00:00Z"
+                }),
+            ),
+            (
+                "mutation($input: ProviderContextReductionMutationInputArg!) { create_ProviderContextReduction(input: $input) { _docID } }",
+                serde_json::json!({
+                    "reduction_key": "off-page-red", "node_did": reader, "session_id": "session",
+                    "requester_did": reader, "request_id": "req-1", "request_doc_id": "req-1",
+                    "request_commit_cid": "cid", "reduction_index": 0, "turn_index": 0,
+                    "source_boundary_json": boundary("req-1", 1),
+                    "compacted_prefix_json": "[]", "retained_suffix_json": "[]", "pair_closed": true,
+                    "checkpoint_messages_json": "[]", "replay_associations_json": "{}",
+                    "summary": "Off-page reduction", "messages_compacted": 1, "original_tokens": 10,
+                    "compacted_tokens": 5, "created_at": "2026-10-30T16:59:30Z"
                 }),
             ),
             (
                 "mutation($input: ProviderContextReductionMutationInputArg!) { create_ProviderContextReduction(input: $input) { _docID } }",
                 serde_json::json!({
                     "reduction_key": "mid", "node_did": reader, "session_id": "session",
-                    "requester_did": reader, "request_id": "request", "request_doc_id": "physical",
+                    "requester_did": reader, "request_id": "req-9", "request_doc_id": "req-9",
                     "request_commit_cid": "cid", "reduction_index": 0, "turn_index": 0,
-                    "source_boundary_json": "{}", "compacted_prefix_json": "[]",
-                    "retained_suffix_json": "[]", "pair_closed": true,
+                    "source_boundary_json": boundary("req-9", 9),
+                    "compacted_prefix_json": "[]", "retained_suffix_json": "[]", "pair_closed": true,
                     "checkpoint_messages_json": "[]", "replay_associations_json": "{}",
                     "summary": "  ", "messages_compacted": 0, "original_tokens": 0,
                     "compacted_tokens": 0, "created_at": "2026-10-30T17:01:00Z"
@@ -811,35 +1029,691 @@ mod tests {
         .await
         .unwrap();
         let access = ConfigAccess::local_as(node, reader.parse().unwrap());
-        let mut markers = vec![
-            marker("session-compaction:drawn", 4, "2026-10-30T17:00:00Z"),
-            marker("request-compaction:mid", 9, "2026-10-30T17:01:00Z"),
-        ];
-        fill_marker_summaries(&access, "session", &reader, Some(&reader), &mut markers)
-            .await
-            .expect("marker summaries");
-        let summaries = markers
-            .iter()
-            .map(|(_, item)| match item {
-                RenderedTimelineItem::SessionCompaction {
-                    summary,
-                    files_read,
-                    ..
-                } => (summary.clone(), files_read.clone()),
-                _ => unreachable!(),
+        let page_messages = [(4_u32, "req-4"), (9_u32, "req-9")]
+            .into_iter()
+            .map(|(sequence, req_doc)| TranscriptMessageRow {
+                doc_id: format!("msg-{sequence}"),
+                message: serde_json::from_value(serde_json::json!({
+                    "message_key": format!("{req_doc}:{sequence}"),
+                    "session_id": "session",
+                    "node_did": reader,
+                    "requester_did": reader,
+                    "request_doc_id": req_doc,
+                    "sequence": sequence,
+                    "role": "assistant",
+                    "outcome": "complete",
+                    "blocks": [],
+                    "publication": {"kind": "request_execution", "execution_generation": "gen"},
+                    "created_at": "2026-10-30T17:00:00Z"
+                }))
+                .unwrap(),
             })
             .collect::<Vec<_>>();
+        let extract = |items: &[RenderedTimelineItem]| {
+            items
+                .iter()
+                .filter_map(|item| match item {
+                    RenderedTimelineItem::SessionCompaction {
+                        item_key,
+                        summary,
+                        files_read,
+                        ..
+                    } => Some((item_key.clone(), summary.clone(), files_read.clone())),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+
+        let mut page_items = vec![message("m4", 4), message("m9", 9)];
+        attach_page_context_markers_on(
+            &access,
+            "session",
+            &reader,
+            Some(&reader),
+            &page_messages,
+            &mut page_items,
+        )
+        .await
+        .expect("page markers");
+
+        let mut history_items = vec![message("m4", 4), message("m9", 9)];
+        let history = attach_context_history_rows_on(
+            &access,
+            "session",
+            &reader,
+            Some(&reader),
+            &page_messages,
+            &mut history_items,
+        )
+        .await
+        .expect("context history");
+
+        let expected = [
+            (
+                "session-compaction:drawn".to_string(),
+                Some("## Goal\nKept.".to_string()),
+                Some(vec!["src/lib.rs".to_string()]),
+            ),
+            /* a blank summary is no summary: nothing to open */
+            ("request-compaction:mid".to_string(), None, None),
+        ];
+        assert_eq!(extract(&page_items), expected);
+        assert_eq!(extract(&history_items), expected);
+        assert_eq!(history.compactions.expect("compactions").len(), 4);
+    }
+
+    #[test]
+    fn reduction_summary_view_omits_large_payload_blobs() {
+        use gents_protocol::views::View as _;
+        let scope = gents_session::views::transcript::Scope::Session(
+            gents_protocol::session::SessionScope {
+                node_did: "node".into(),
+                session_id: "session".into(),
+                requester_did: None,
+            },
+        );
+        let rendered =
+            ReductionSummaryView(gents_session::views::reductions::ReductionRows::new(scope))
+                .query("reader")
+                .render();
+        for omitted in [
+            "compacted_prefix_json",
+            "retained_suffix_json",
+            "checkpoint_messages_json",
+            "replay_associations_json",
+        ] {
+            assert!(
+                !rendered.document.contains(omitted),
+                "ReductionSummaryView must omit {omitted}: {}",
+                rendered.document
+            );
+        }
+        for kept in [
+            "reduction_key",
+            "request_doc_id",
+            "source_boundary_json",
+            "summary",
+            "messages_compacted",
+            "original_tokens",
+            "compacted_tokens",
+            "created_at",
+        ] {
+            assert!(
+                rendered.document.contains(kept),
+                "ReductionSummaryView must select {kept}: {}",
+                rendered.document
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn page_context_markers_and_context_history_bound_queries_and_reuse_starts() {
+        use gents_store::identity::NodeIdentity as _;
+
+        let home = tempfile::tempdir().unwrap();
+        let identity =
+            gents_store::identity::KeyIdentity::load_or_create(home.path().join("node.key"), None)
+                .unwrap();
+        let reader = identity.did().to_owned();
+        let node = std::sync::Arc::new(
+            gents::defra_node::Node::builder()
+                .with_node_identity_did(&reader)
+                .build()
+                .await
+                .unwrap(),
+        );
+        gents_store::schema::ensure_runtime_schemas(&node)
+            .await
+            .unwrap();
+
+        let mut statements = Vec::new();
+        for i in 0..=6_i64 {
+            let start_seq = i * 2;
+            let req_doc = format!("req-{i}");
+            for offset in 0..=1_i64 {
+                let seq = start_seq + offset;
+                statements.push((
+                    "mutation($input: AgentMessageMutationInputArg!) { create_AgentMessage(input: $input) { _docID } }",
+                    serde_json::json!({
+                        "message_key": format!("{req_doc}:{seq}"),
+                        "session_id": "session",
+                        "node_did": reader,
+                        "request_doc_id": req_doc,
+                        "requester_did": reader,
+                        "publication": {"kind": "request_execution", "execution_generation": "gen"},
+                        "outcome": "complete",
+                        "sequence": seq,
+                        "role": "assistant",
+                        "blocks": null,
+                        "created_at": format!("2026-10-30T10:{i:02}:00Z")
+                    }),
+                ));
+            }
+            statements.push((
+                "mutation($input: CompactionEntryMutationInputArg!) { create_CompactionEntry(input: $input) { _docID } }",
+                serde_json::json!({
+                    "compaction_key": format!("comp-{i}"),
+                    "node_did": reader,
+                    "session_id": "session",
+                    "requester_did": reader,
+                    "request_doc_id": req_doc,
+                    "sequence": i + 1,
+                    "compacted_through_sequence": start_seq + 1,
+                    "summary": format!("Summary {i}"),
+                    "messages_compacted": 2,
+                    "original_tokens": 200,
+                    "compacted_tokens": 50,
+                    "created_at": format!("2026-10-30T11:{i:02}:00Z")
+                }),
+            ));
+        }
+        // On-page request req-7 (sequences 20, 21) + its start-of-request compaction comp-7
+        // + a fork copy at sequence 21 with no request_doc_id.
+        for seq in [20_i64, 21_i64] {
+            statements.push((
+                "mutation($input: AgentMessageMutationInputArg!) { create_AgentMessage(input: $input) { _docID } }",
+                serde_json::json!({
+                    "message_key": format!("req-7:{seq}"),
+                    "session_id": "session",
+                    "node_did": reader,
+                    "request_doc_id": "req-7",
+                    "requester_did": reader,
+                    "publication": {"kind": "request_execution", "execution_generation": "gen"},
+                    "outcome": "complete",
+                    "sequence": seq,
+                    "role": "assistant",
+                    "blocks": null,
+                    "created_at": "2026-10-30T12:00:00Z"
+                }),
+            ));
+        }
+        statements.push((
+            "mutation($input: CompactionEntryMutationInputArg!) { create_CompactionEntry(input: $input) { _docID } }",
+            serde_json::json!({
+                "compaction_key": "comp-7",
+                "node_did": reader,
+                "session_id": "session",
+                "requester_did": reader,
+                "request_doc_id": "req-7",
+                "sequence": 8,
+                "compacted_through_sequence": 13,
+                "summary": "## On-page summary",
+                "files_read": "[\"src/main.rs\"]",
+                "messages_compacted": 3,
+                "original_tokens": 400,
+                "compacted_tokens": 100,
+                "created_at": "2026-10-30T12:00:00Z"
+            }),
+        ));
+        statements.push((
+            "mutation($input: CompactionEntryMutationInputArg!) { create_CompactionEntry(input: $input) { _docID } }",
+            serde_json::json!({
+                "compaction_key": "comp-fork",
+                "node_did": reader,
+                "session_id": "session",
+                "requester_did": reader,
+                "sequence": 9,
+                "compacted_through_sequence": 21,
+                "summary": "## Fork summary",
+                "files_modified": "[\"src/lib.rs\"]",
+                "messages_compacted": 1,
+                "original_tokens": 100,
+                "compacted_tokens": 40,
+                "created_at": "2026-10-30T12:01:00Z"
+            }),
+        ));
+        statements.push((
+            "mutation($input: CompactionEntryMutationInputArg!) { create_CompactionEntry(input: $input) { _docID } }",
+            serde_json::json!({
+                "compaction_key": "comp-fork-older",
+                "node_did": reader,
+                "session_id": "session",
+                "requester_did": reader,
+                "request_doc_id": null,
+                "sequence": 10,
+                "compacted_through_sequence": 13,
+                "summary": "## Older fork summary",
+                "messages_compacted": 1,
+                "original_tokens": 100,
+                "compacted_tokens": 40,
+                "created_at": "2026-10-30T11:06:30Z"
+            }),
+        ));
+        // Off-page reduction (seq 2) and on-page mid-request reduction from a request not on the page (seq 20).
+        for (key, req_doc, seq, created_at) in [
+            ("red-off", "req-2", 2_i64, "2026-10-30T11:02:30Z"),
+            (
+                "red-on-other-req",
+                "req-unseen-on-page",
+                20_i64,
+                "2026-10-30T12:02:00Z",
+            ),
+        ] {
+            let boundary = serde_json::json!({
+                "boundary_version": 2,
+                "request_doc_id": req_doc,
+                "request_commit_cid": "cid",
+                "canonical_through": { "doc_id": "msg", "sequence": seq, "commit_cid": "cid" }
+            });
+            statements.push((
+                "mutation($input: ProviderContextReductionMutationInputArg!) { create_ProviderContextReduction(input: $input) { _docID } }",
+                serde_json::json!({
+                    "reduction_key": key,
+                    "node_did": reader,
+                    "session_id": "session",
+                    "requester_did": reader,
+                    "request_id": req_doc,
+                    "request_doc_id": req_doc,
+                    "request_commit_cid": "cid",
+                    "reduction_index": 1,
+                    "turn_index": 1,
+                    "source_boundary_json": boundary.to_string(),
+                    "compacted_prefix_json": "[\"large-prefix\"]",
+                    "retained_suffix_json": "[\"large-suffix\"]",
+                    "pair_closed": true,
+                    "checkpoint_messages_json": "[\"large-checkpoint\"]",
+                    "replay_associations_json": "{\"large\":true}",
+                    "summary": format!("Reduction {key}"),
+                    "messages_compacted": 5,
+                    "original_tokens": 1000,
+                    "compacted_tokens": 200,
+                    "created_at": created_at
+                }),
+            ));
+        }
+
+        ConfigAccess::transact_local_write(&node, None, "test.context_markers_seed", |txn| {
+            let statements = statements.clone();
+            Box::pin(async move {
+                for (mutation, input) in statements {
+                    txn.execute_with_variables(mutation, &serde_json::json!({"input": input}))
+                        .await?;
+                }
+                Ok::<_, anyhow::Error>(())
+            })
+        })
+        .await
+        .unwrap();
+
+        let access = ConfigAccess::local_as(node, reader.parse().unwrap());
+        let page_messages = [20_u32, 21_u32]
+            .into_iter()
+            .map(|sequence| TranscriptMessageRow {
+                doc_id: format!("msg-{sequence}"),
+                message: serde_json::from_value(serde_json::json!({
+                    "message_key": format!("req-7:{sequence}"),
+                    "session_id": "session",
+                    "node_did": reader,
+                    "requester_did": reader,
+                    "request_doc_id": "req-7",
+                    "sequence": sequence,
+                    "role": "assistant",
+                    "outcome": "complete",
+                    "blocks": [],
+                    "publication": {"kind": "request_execution", "execution_generation": "gen"},
+                    "created_at": "2026-10-30T12:00:00Z"
+                }))
+                .unwrap(),
+            })
+            .collect::<Vec<_>>();
+
+        // 1. Empty page -> 0 RTTs.
+        let empty_reads = crate::test_support::CountingRead::new(access.clone());
+        let mut empty_items = Vec::new();
+        attach_page_context_markers_on(
+            &empty_reads,
+            "session",
+            &reader,
+            Some(&reader),
+            &[],
+            &mut empty_items,
+        )
+        .await
+        .unwrap();
+        assert_eq!(empty_reads.queries(), 0);
+        assert!(empty_items.is_empty());
+
+        // 2. Page-only markers: 2 queries total (0 load_compaction_request_starts, 0 fill_marker_summaries),
+        //    preserves on-page CompactionEntry + fork copy + mid-request reduction even if its request_doc_id is not in page_messages.
+        let page_reads = crate::test_support::CountingRead::new(access.clone());
+        let mut page_items = vec![message("m20", 20), message("m21", 21)];
+        attach_page_context_markers_on(
+            &page_reads,
+            "session",
+            &reader,
+            Some(&reader),
+            &page_messages,
+            &mut page_items,
+        )
+        .await
+        .unwrap();
+        assert_eq!(page_reads.queries(), 2);
         assert_eq!(
-            summaries,
+            keys(&page_items),
             [
-                (
-                    Some("## Goal\nKept.".into()),
-                    Some(vec!["src/lib.rs".into()])
-                ),
-                /* a blank summary is no summary: nothing to open */
-                (None, None),
+                "m20",
+                "session-compaction:comp-7",
+                "request-compaction:red-on-other-req",
+                "m21",
+                "session-compaction:comp-fork",
             ]
         );
+        assert!(page_items.iter().any(|item| matches!(
+            item,
+            RenderedTimelineItem::SessionCompaction {
+                item_key,
+                summary: Some(summary),
+                files_read: Some(files_read),
+                ..
+            } if item_key == "session-compaction:comp-7"
+                && summary == "## On-page summary"
+                && files_read == &vec!["src/main.rs".to_owned()]
+        )));
+
+        // 3. Full session context history: 3 queries total (compactions+reductions, request_context_history,
+        //    and newest-5 off-page load_compaction_request_starts), no fill_marker_summaries double fetch.
+        let full_reads = crate::test_support::CountingRead::new(access.clone());
+        let mut full_items = vec![message("m20", 20), message("m21", 21)];
+        let history = attach_context_history_rows_on(
+            &full_reads,
+            "session",
+            &reader,
+            Some(&reader),
+            &page_messages,
+            &mut full_items,
+        )
+        .await
+        .unwrap();
+        assert_eq!(full_reads.queries(), 3);
+        assert_eq!(keys(&full_items), keys(&page_items));
+        let compactions = history.compactions.expect("compactions loaded");
+        assert_eq!(compactions.len(), 12);
+        let seq_by_key = compactions
+            .iter()
+            .map(|view| (view.compaction_key.as_str(), view.message_sequence))
+            .collect::<RapidHashMap<_, _>>();
+        // On-page entry reused anchor from request_starts.
+        assert_eq!(seq_by_key.get("comp-7"), Some(&Some(20)));
+        // Newest 5 off-page entries (comp-2..=comp-6) resolved their request start (even sequence).
+        for i in 2..=6_i64 {
+            assert_eq!(
+                seq_by_key.get(format!("comp-{i}").as_str()),
+                Some(&Some(i * 2)),
+                "newest 5 off-page entry comp-{i} must resolve start sequence"
+            );
+        }
+        // Older off-page entries beyond newest 5 (comp-0, comp-1) fall back to compacted_through_sequence (odd sequence).
+        for i in 0..=1_i64 {
+            assert_eq!(
+                seq_by_key.get(format!("comp-{i}").as_str()),
+                Some(&Some(i * 2 + 1)),
+                "older off-page entry comp-{i} must not trigger extra start query"
+            );
+        }
+
+        // 4. Older page [12, 13] (req-6): comp-7 has compacted_through_sequence = 13 but belongs
+        //    to off-page req-7, so it must NOT leak onto [12, 13], while comp-fork-older (request_doc_id = null)
+        //    at sequence 13 MUST still appear.
+        let older_page_messages = [12_u32, 13_u32]
+            .into_iter()
+            .map(|sequence| TranscriptMessageRow {
+                doc_id: format!("msg-{sequence}"),
+                message: serde_json::from_value(serde_json::json!({
+                    "message_key": format!("req-6:{sequence}"),
+                    "session_id": "session",
+                    "node_did": reader,
+                    "requester_did": reader,
+                    "request_doc_id": "req-6",
+                    "sequence": sequence,
+                    "role": "assistant",
+                    "outcome": "complete",
+                    "blocks": [],
+                    "publication": {"kind": "request_execution", "execution_generation": "gen"},
+                    "created_at": "2026-10-30T10:06:00Z"
+                }))
+                .unwrap(),
+            })
+            .collect::<Vec<_>>();
+        let mut older_page_items = vec![message("m12", 12), message("m13", 13)];
+        attach_page_context_markers_on(
+            &access,
+            "session",
+            &reader,
+            Some(&reader),
+            &older_page_messages,
+            &mut older_page_items,
+        )
+        .await
+        .unwrap();
+        let mut older_full_items = vec![message("m12", 12), message("m13", 13)];
+        attach_context_history_rows_on(
+            &access,
+            "session",
+            &reader,
+            Some(&reader),
+            &older_page_messages,
+            &mut older_full_items,
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            keys(&older_page_items),
+            [
+                "m12",
+                "session-compaction:comp-6",
+                "m13",
+                "session-compaction:comp-fork-older",
+            ]
+        );
+        assert_eq!(keys(&older_full_items), keys(&older_page_items));
+    }
+
+    #[tokio::test]
+    async fn session_rows_older_page_omits_newer_start_of_request_compaction_and_matches_snapshot()
+    {
+        let desktop = crate::tests::support::served_desktop().await;
+        let node_did = desktop.node_did().to_owned();
+        let requester = desktop.core.node_identity().did().to_owned();
+        let access = desktop.runtime.user_graphql_access();
+
+        let session_resp = access
+            .write(
+                "test.session_rows_pagination.session",
+                &format!(
+                    r#"mutation {{ create_AgentSession(input: {{ node_did: "{}", session_id: "sess-page", requester_did: "{}", agent_did: "{}", created_at: "2026-10-30T10:00:00Z" }}) {{ _docID }} }}"#,
+                    gents_store::graphql::escape_graphql_string(&node_did),
+                    gents_store::graphql::escape_graphql_string(&requester),
+                    gents_store::graphql::escape_graphql_string(&desktop.agent.agent_did),
+                ),
+            )
+            .await
+            .unwrap();
+        let _session_doc =
+            gents_store::graphql::created_doc_id(&session_resp, "AgentSession").unwrap();
+
+        let mut req_docs = Vec::new();
+        for (req_id, created_at) in [
+            ("req-1", "2026-10-30T10:00:00Z"),
+            ("req-2", "2026-10-30T10:01:00Z"),
+        ] {
+            let resp = access
+                .write(
+                    "test.session_rows_pagination.request",
+                    &format!(
+                        r#"mutation {{ create_AgentRequest(input: {{ request_id: "{req_id}", purpose: "normal", node_did: "{}", requester_did: "{}", agent_did: "{}", session_id: "sess-page", content: "{req_id}", lifecycle_state: "completed", created_at: "{created_at}" }}) {{ _docID }} }}"#,
+                        gents_store::graphql::escape_graphql_string(&node_did),
+                        gents_store::graphql::escape_graphql_string(&requester),
+                        gents_store::graphql::escape_graphql_string(&desktop.agent.agent_did),
+                    ),
+                )
+                .await
+                .unwrap();
+            req_docs.push(gents_store::graphql::created_doc_id(&resp, "AgentRequest").unwrap());
+        }
+        let (req1_doc, req2_doc) = (&req_docs[0], &req_docs[1]);
+
+        let mut statements = Vec::new();
+        for (req_doc, seqs, created_at) in [
+            (req1_doc.as_str(), [1_i64, 2_i64], "2026-10-30T10:00:00Z"),
+            (req2_doc.as_str(), [3_i64, 4_i64], "2026-10-30T10:01:00Z"),
+        ] {
+            for seq in seqs {
+                statements.push((
+                    "AgentMessage",
+                    serde_json::json!({
+                        "message_key": format!("{req_doc}:{seq}"),
+                        "session_id": "sess-page",
+                        "node_did": node_did,
+                        "request_doc_id": req_doc,
+                        "requester_did": requester,
+                        "publication": {"kind": "request_execution", "execution_generation": "gen"},
+                        "outcome": "complete",
+                        "sequence": seq,
+                        "role": "assistant",
+                        "blocks": null,
+                        "created_at": created_at
+                    }),
+                ));
+            }
+        }
+        statements.push((
+            "CompactionEntry",
+            serde_json::json!({
+                "compaction_key": "comp-2",
+                "node_did": node_did,
+                "session_id": "sess-page",
+                "requester_did": requester,
+                "request_doc_id": req2_doc,
+                "sequence": 1,
+                "compacted_through_sequence": 2,
+                "summary": "## Compaction 2",
+                "messages_compacted": 2,
+                "original_tokens": 200,
+                "compacted_tokens": 50,
+                "created_at": "2026-10-30T10:01:00Z"
+            }),
+        ));
+        statements.push((
+            "CompactionEntry",
+            serde_json::json!({
+                "compaction_key": "comp-fork",
+                "node_did": node_did,
+                "session_id": "sess-page",
+                "requester_did": requester,
+                "request_doc_id": null,
+                "sequence": 2,
+                "compacted_through_sequence": 2,
+                "summary": "## Fork compaction",
+                "messages_compacted": 2,
+                "original_tokens": 200,
+                "compacted_tokens": 50,
+                "created_at": "2026-10-30T10:00:30Z"
+            }),
+        ));
+        for (collection, input) in statements {
+            let literal = gents_protocol::graphql::graphql_input_literal(&input).unwrap();
+            access
+                .write(
+                    "test.session_rows_pagination.seed",
+                    &format!("mutation {{ create_{collection}(input: {literal}) {{ _docID }} }}"),
+                )
+                .await
+                .unwrap();
+        }
+
+        // Wait for the client observer store to see `sess-page`.
+        let mut updates = desktop.core.store_updates();
+        tokio::time::timeout(gents_store::test_support::STALL_CEILING, async {
+            while !desktop
+                .core
+                .stores()
+                .snapshot(&node_did)
+                .sessions
+                .iter()
+                .any(|session| session.session_id == "sess-page")
+            {
+                updates.changed().await.unwrap();
+            }
+        })
+        .await
+        .expect("observer sees sess-page");
+
+        let marker_keys_with_seq = |items: &[RenderedTimelineItem]| {
+            items
+                .iter()
+                .filter_map(|item| match item {
+                    RenderedTimelineItem::SessionCompaction {
+                        item_key, sequence, ..
+                    } => Some((item_key.clone(), *sequence)),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+
+        let tip = crate::commands::session_rows(
+            &desktop.core,
+            "sess-page".to_owned(),
+            Some(node_did.clone()),
+            crate::types::SessionRowsWindow::Tip,
+            Some(2),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            marker_keys_with_seq(&tip.rows),
+            [("session-compaction:comp-2".to_owned(), 3)]
+        );
+
+        let older = crate::commands::session_rows(
+            &desktop.core,
+            "sess-page".to_owned(),
+            Some(node_did.clone()),
+            crate::types::SessionRowsWindow::Before { sequence: 3 },
+            Some(2),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            marker_keys_with_seq(&older.rows),
+            [("session-compaction:comp-fork".to_owned(), 2)]
+        );
+
+        let older_transcript =
+            gents_observe::client_projection::query::load_session_transcript_window_on(
+                &access,
+                "sess-page",
+                Some(&node_did),
+                Some(&requester),
+                gents_observe::client_projection::query::TranscriptWindow::Before(3),
+                Some(2),
+            )
+            .await
+            .unwrap();
+        let snapshot = crate::snapshot::build_session_snapshot_for_node_with_transcript(
+            desktop.core.as_ref(),
+            &access,
+            Some(&node_did),
+            "sess-page",
+            None,
+            crate::snapshot::SessionReadInputs {
+                transcript_store: Some(&older_transcript.store),
+                canonical_dependencies: Some(&older_transcript.canonical_dependencies),
+                context_store: None,
+                prompt_ownership: None,
+                context_totals_exact: false,
+                include_live_tail: false,
+                request_projection: None,
+            },
+        )
+        .await
+        .unwrap()
+        .expect("session snapshot");
+        assert_eq!(
+            marker_keys_with_seq(&snapshot.timeline_items),
+            marker_keys_with_seq(&older.rows)
+        );
+
+        desktop.shutdown().await;
     }
 }
 

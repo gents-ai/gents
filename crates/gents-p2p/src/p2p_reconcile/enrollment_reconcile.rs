@@ -1,12 +1,14 @@
 //! Single I/O owner for authenticated enrollment authority and its effects.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
 use async_trait::async_trait;
-use chrono::Utc;
+use chrono::{DateTime, Utc};
 use defra_node::Node as EmbeddedNode;
+use rapidhash::RapidHashSet;
 use serde::Deserialize;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio_util::sync::CancellationToken;
@@ -335,6 +337,15 @@ fn publish_failed(sender: &watch::Sender<EnrollmentAuthorityState>, error: &anyh
     });
 }
 
+/// The 5 collections read by `ENROLLMENT_DOCUMENT_QUERY`.
+const ENROLLMENT_PROJECTION_COLLECTIONS: [&str; 5] = [
+    "Network",
+    "NetworkEnrollmentRequest",
+    "NetworkEnrollmentDecision",
+    "NetworkAuthorizationRevision",
+    "NetworkEnrollmentRouteReceipt",
+];
+
 /// Authority rows plus the applied pairing witness that a route receipt
 /// records.
 const ENROLLMENT_SWEEP_COLLECTIONS: [&str; 9] = [
@@ -348,6 +359,166 @@ const ENROLLMENT_SWEEP_COLLECTIONS: [&str; 9] = [
     "EnrollmentRenewalIntent",
     "EnrollmentRenewalOffer",
 ];
+
+struct CachedEnrollmentProjection {
+    projection: EnrollmentProjection,
+    earliest_expiry: Option<DateTime<Utc>>,
+    epoch: u64,
+    invalidation_seq: u64,
+}
+
+struct EnrollmentProjectionCache {
+    projection_collection_ids: RapidHashSet<String>,
+    renewal_offer_id: String,
+    epoch: Arc<AtomicU64>,
+    invalidation_seq: u64,
+    cached: Option<CachedEnrollmentProjection>,
+}
+
+impl EnrollmentProjectionCache {
+    fn new(
+        projection_collection_ids: RapidHashSet<String>,
+        renewal_offer_id: String,
+        epoch: Arc<AtomicU64>,
+    ) -> Self {
+        Self {
+            projection_collection_ids,
+            renewal_offer_id,
+            epoch,
+            invalidation_seq: 0,
+            cached: None,
+        }
+    }
+
+    fn current_epoch(&self) -> u64 {
+        self.epoch.load(Ordering::Acquire)
+    }
+
+    fn capture_token(&self) -> (u64, u64) {
+        (self.current_epoch(), self.invalidation_seq)
+    }
+
+    fn invalidate(&mut self) {
+        self.cached = None;
+        self.invalidation_seq = self.invalidation_seq.wrapping_add(1);
+    }
+
+    fn observe_batch(&mut self, batch: &events::DocumentChangeBatch) -> (bool, bool) {
+        let invalidates = batch.resync_required
+            || batch.changes.iter().any(|change| {
+                self.projection_collection_ids
+                    .contains(&change.collection_id)
+            });
+        let wakes_renewal = batch.resync_required
+            || batch
+                .changes
+                .iter()
+                .any(|change| change.collection_id == self.renewal_offer_id);
+        if invalidates {
+            self.invalidate();
+        }
+        (invalidates, wakes_renewal)
+    }
+
+    fn get_if_valid(
+        &mut self,
+        subscription_open: bool,
+        now: DateTime<Utc>,
+    ) -> Option<&EnrollmentProjection> {
+        if !subscription_open {
+            self.cached = None;
+            return None;
+        }
+        let current_epoch = self.current_epoch();
+        let valid = self.cached.as_ref().is_some_and(|entry| {
+            entry.epoch == current_epoch
+                && entry.invalidation_seq == self.invalidation_seq
+                && entry.earliest_expiry.is_none_or(|expiry| now < expiry)
+        });
+        if !valid {
+            self.cached = None;
+            return None;
+        }
+        self.cached.as_ref().map(|entry| &entry.projection)
+    }
+
+    fn store_if_valid(
+        &mut self,
+        projection: EnrollmentProjection,
+        token: (u64, u64),
+        subscription_open: bool,
+        now: DateTime<Utc>,
+    ) {
+        if !subscription_open {
+            return;
+        }
+        let (epoch, inv_seq) = token;
+        if self.current_epoch() != epoch || self.invalidation_seq != inv_seq {
+            return;
+        }
+        let earliest_expiry = earliest_projection_expiry(&projection);
+        if earliest_expiry.is_some_and(|expiry| now >= expiry) {
+            return;
+        }
+        self.cached = Some(CachedEnrollmentProjection {
+            projection,
+            earliest_expiry,
+            epoch,
+            invalidation_seq: inv_seq,
+        });
+    }
+}
+
+fn earliest_projection_expiry(projection: &EnrollmentProjection) -> Option<DateTime<Utc>> {
+    let active = projection.active.iter().map(|entry| {
+        DateTime::parse_from_rfc3339(&entry.revision.authorization_expires_at)
+            .map(|dt| dt.with_timezone(&Utc))
+            .unwrap_or(DateTime::<Utc>::MIN_UTC)
+    });
+    let pending = projection.pending.iter().map(|entry| {
+        DateTime::parse_from_rfc3339(&entry.request.expires_at)
+            .map(|dt| dt.with_timezone(&Utc))
+            .unwrap_or(DateTime::<Utc>::MIN_UTC)
+    });
+    active.chain(pending).min()
+}
+
+struct DrainedEvents {
+    sweep_requested: bool,
+    wakes_renewal: bool,
+}
+
+fn drain_subscription(
+    subscription: &mut gents_store::subscription_source::ChangeSubscription,
+    subscription_open: &mut bool,
+    cache: &mut EnrollmentProjectionCache,
+) -> DrainedEvents {
+    let mut drained = DrainedEvents {
+        sweep_requested: false,
+        wakes_renewal: false,
+    };
+    if !*subscription_open {
+        cache.invalidate();
+        return drained;
+    }
+    loop {
+        match subscription.try_recv() {
+            Ok(batch) => {
+                drained.sweep_requested = true;
+                let (_, wakes_renewal) = cache.observe_batch(&batch);
+                drained.wakes_renewal |= wakes_renewal;
+            }
+            Err(events::TryRecvError::Empty) => break,
+            Err(events::TryRecvError::Disconnected) => {
+                tracing::warn!("enrollment change subscription closed; continuing periodic sweeps");
+                *subscription_open = false;
+                cache.invalidate();
+                break;
+            }
+        }
+    }
+    drained
+}
 
 /// Run the sole durable enrollment projection/effect loop. This loop publishes
 /// its immutable projection and owns `source="enrollment"` data-plane rows.
@@ -365,6 +536,10 @@ pub async fn run_enrollment_reconciler(
     let mut renewal_intent_cursor = None;
     let mut expired_offer_cursor = None;
     let mut member_renewal = super::enrollment_member_renewal::MemberRenewalState::default();
+    let projection_collection_ids =
+        gents_store::subscription_source::collection_ids(&node, ENROLLMENT_PROJECTION_COLLECTIONS)?
+            .into_iter()
+            .collect::<RapidHashSet<_>>();
     let renewal_offer_id = super::resolve_embedded_collection_id(&node, "EnrollmentRenewalOffer")?
         .context("renewal offer collection is unavailable")?;
     let mut subscription = gents_store::subscription_source::subscribe_collections(
@@ -372,16 +547,28 @@ pub async fn run_enrollment_reconciler(
         ENROLLMENT_SWEEP_COLLECTIONS,
     )?;
     let mut subscription_open = true;
+    let mut cache = EnrollmentProjectionCache::new(
+        projection_collection_ids,
+        renewal_offer_id,
+        super::enrollment_store::enrollment_projection_epoch(&node),
+    );
     let mut interval = tokio::time::interval(intervals.pairing_sweep);
     interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
 
     loop {
+        let pre_drain = drain_subscription(&mut subscription, &mut subscription_open, &mut cache);
+        if pre_drain.wakes_renewal {
+            member_renewal.wake();
+        }
+        let cached_for_sweep = cache.get_if_valid(subscription_open, Utc::now()).cloned();
+        let sweep_token = cache.capture_token();
         let sweep = sweep_enrollment(
             &node,
             &identity,
             &store,
             &pairing_admin,
             &owner.sender,
+            cached_for_sweep,
             &mut delivered,
             (
                 &mut renewal_notices,
@@ -390,10 +577,39 @@ pub async fn run_enrollment_reconciler(
                 &mut expired_offer_cursor,
             ),
         );
-        if !serve_authority_during_sweep(sweep, &store, &owner.sender, &mut owner.commands, &cancel)
-            .await
-        {
+        let mut cache_state = CachedAuthorityState {
+            subscription: &mut subscription,
+            subscription_open: &mut subscription_open,
+            cache: &mut cache,
+        };
+        let Some(outcome) = serve_authority_during_sweep_with_cache(
+            sweep,
+            &store,
+            &owner.sender,
+            &mut owner.commands,
+            &mut cache_state,
+            &cancel,
+        )
+        .await
+        else {
             return Ok(());
+        };
+        if let Some(loaded) = outcome.loaded {
+            let post_drain =
+                drain_subscription(&mut subscription, &mut subscription_open, &mut cache);
+            if post_drain.wakes_renewal {
+                member_renewal.wake();
+            }
+            cache.store_if_valid(loaded, sweep_token, subscription_open, Utc::now());
+            if post_drain.sweep_requested {
+                continue;
+            }
+        }
+        if outcome.wakes_renewal {
+            member_renewal.wake();
+        }
+        if outcome.sweep_requested {
+            continue;
         }
         loop {
             tokio::select! {
@@ -402,21 +618,101 @@ pub async fn run_enrollment_reconciler(
                 _ = interval.tick() => break,
                 _ = tokio::time::sleep(member_renewal.wait_duration()) => break,
                 _ = tokio::time::sleep(std::time::Duration::from_millis(250)), if renewal_intent_cursor.is_some() => break,
-                command = owner.commands.recv() => {
-                    let Some(command) = command else { return Ok(()); };
-                    handle_authority_command(&store, &owner.sender, command).await;
-                }
                 batch = subscription.recv(), if subscription_open => {
                     let Some(batch) = batch else {
                         tracing::warn!("enrollment change subscription closed; continuing periodic sweeps");
                         subscription_open = false;
+                        cache.invalidate();
                         continue;
                     };
-                    if batch.resync_required || batch.changes.iter().any(|change| change.collection_id == renewal_offer_id) {
+                    let (_, wakes) = cache.observe_batch(&batch);
+                    if wakes {
                         member_renewal.wake();
                     }
                     break;
                 }
+                command = owner.commands.recv() => {
+                    let Some(command) = command else { return Ok(()); };
+                    let mut cache_state = CachedAuthorityState {
+                        subscription: &mut subscription,
+                        subscription_open: &mut subscription_open,
+                        cache: &mut cache,
+                    };
+                    let drained = handle_authority_command_with_cache(
+                        &store,
+                        &owner.sender,
+                        command,
+                        &mut cache_state,
+                    )
+                    .await;
+                    if drained.wakes_renewal {
+                        member_renewal.wake();
+                    }
+                    if drained.sweep_requested {
+                        break;
+                    }
+                }
+            }
+        }
+    }
+}
+
+struct CachedAuthorityState<'a> {
+    subscription: &'a mut gents_store::subscription_source::ChangeSubscription,
+    subscription_open: &'a mut bool,
+    cache: &'a mut EnrollmentProjectionCache,
+}
+
+struct SweepAuthorityOutcome {
+    loaded: Option<EnrollmentProjection>,
+    sweep_requested: bool,
+    wakes_renewal: bool,
+}
+
+async fn serve_authority_during_sweep_with_cache(
+    sweep: impl std::future::Future<Output = Option<EnrollmentProjection>>,
+    store: &impl EnrollmentProjectionReader,
+    sender: &watch::Sender<EnrollmentAuthorityState>,
+    commands: &mut mpsc::Receiver<EnrollmentAuthorityCommand>,
+    state: &mut CachedAuthorityState<'_>,
+    cancel: &CancellationToken,
+) -> Option<SweepAuthorityOutcome> {
+    tokio::pin!(sweep);
+    let mut sweep_requested = false;
+    let mut wakes_renewal = false;
+    loop {
+        tokio::select! {
+            biased;
+            _ = cancel.cancelled() => return None,
+            loaded = &mut sweep => {
+                return Some(SweepAuthorityOutcome {
+                    loaded,
+                    sweep_requested,
+                    wakes_renewal,
+                });
+            }
+            batch = state.subscription.recv(), if *state.subscription_open => {
+                let Some(batch) = batch else {
+                    tracing::warn!("enrollment change subscription closed; continuing periodic sweeps");
+                    *state.subscription_open = false;
+                    state.cache.invalidate();
+                    continue;
+                };
+                sweep_requested = true;
+                let (_, wakes) = state.cache.observe_batch(&batch);
+                wakes_renewal |= wakes;
+            }
+            command = commands.recv() => {
+                let command = command?;
+                let drained = handle_authority_command_with_cache(
+                    store,
+                    sender,
+                    command,
+                    state,
+                )
+                .await;
+                sweep_requested |= drained.sweep_requested;
+                wakes_renewal |= drained.wakes_renewal;
             }
         }
     }
@@ -424,6 +720,7 @@ pub async fn run_enrollment_reconciler(
 
 /// Network effects can require transport admission through this same authority.
 /// Keep fresh database-backed checks responsive while the sweep awaits those effects.
+#[cfg(test)]
 async fn serve_authority_during_sweep(
     sweep: impl std::future::Future<Output = ()>,
     store: &impl EnrollmentProjectionReader,
@@ -445,10 +742,57 @@ async fn serve_authority_during_sweep(
     }
 }
 
+async fn handle_authority_command_with_cache(
+    store: &impl EnrollmentProjectionReader,
+    sender: &watch::Sender<EnrollmentAuthorityState>,
+    command: EnrollmentAuthorityCommand,
+    state: &mut CachedAuthorityState<'_>,
+) -> DrainedEvents {
+    let mut drained = drain_subscription(state.subscription, state.subscription_open, state.cache);
+    let projection_result = if let Some(cached) = state
+        .cache
+        .get_if_valid(*state.subscription_open, Utc::now())
+    {
+        Ok(cached.clone())
+    } else {
+        let token = state.cache.capture_token();
+        match store.load_authority_projection().await {
+            Ok(projection) => {
+                let post_drain =
+                    drain_subscription(state.subscription, state.subscription_open, state.cache);
+                drained.sweep_requested |= post_drain.sweep_requested;
+                drained.wakes_renewal |= post_drain.wakes_renewal;
+                state.cache.store_if_valid(
+                    projection.clone(),
+                    token,
+                    *state.subscription_open,
+                    Utc::now(),
+                );
+                Ok(projection)
+            }
+            Err(error) => {
+                state.cache.invalidate();
+                Err(error)
+            }
+        }
+    };
+    respond_authority_command(sender, command, projection_result);
+    drained
+}
+
 async fn handle_authority_command(
     store: &impl EnrollmentProjectionReader,
     sender: &watch::Sender<EnrollmentAuthorityState>,
     command: EnrollmentAuthorityCommand,
+) {
+    let projection_result = store.load_authority_projection().await;
+    respond_authority_command(sender, command, projection_result);
+}
+
+fn respond_authority_command(
+    sender: &watch::Sender<EnrollmentAuthorityState>,
+    command: EnrollmentAuthorityCommand,
+    projection_result: Result<EnrollmentProjection>,
 ) {
     match command {
         EnrollmentAuthorityCommand::Authorization {
@@ -456,7 +800,7 @@ async fn handle_authority_command(
             member_peer,
             ack,
         } => {
-            let result = match store.load_authority_projection().await {
+            let result = match projection_result {
                 Ok(projection) => {
                     publish_ready(sender, projection.clone());
                     exact_authorization_fence(&projection, &member_did, &member_peer)
@@ -469,7 +813,7 @@ async fn handle_authority_command(
             let _ = ack.send(result);
         }
         EnrollmentAuthorityCommand::MemberAdmission { member_did, ack } => {
-            let result = match store.load_authority_projection().await {
+            let result = match projection_result {
                 Ok(projection) => {
                     publish_ready(sender, projection.clone());
                     if projection.conflict.is_some() {
@@ -489,7 +833,7 @@ async fn handle_authority_command(
             let _ = ack.send(result);
         }
         EnrollmentAuthorityCommand::PeerAuthorization { member_peer, ack } => {
-            let result = match store.load_authority_projection().await {
+            let result = match projection_result {
                 Ok(projection) => {
                     publish_ready(sender, projection.clone());
                     exact_peer_authorization_fence(&projection, &member_peer)
@@ -502,7 +846,7 @@ async fn handle_authority_command(
             let _ = ack.send(result);
         }
         EnrollmentAuthorityCommand::MemberAuthorization { member_did, ack } => {
-            let result = match store.load_authority_projection().await {
+            let result = match projection_result {
                 Ok(projection) => {
                     publish_ready(sender, projection.clone());
                     exact_member_authorization_fence(&projection, &member_did)
@@ -610,12 +954,14 @@ fn exact_peer_authorization_fence(
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn sweep_enrollment(
     node: &Arc<EmbeddedNode>,
     identity: &Arc<dyn NodeIdentity>,
     store: &GraphqlEnrollmentStore,
     pairing_admin: &EmbeddedRemoteP2pAdmin,
     sender: &watch::Sender<EnrollmentAuthorityState>,
+    cached_projection: Option<EnrollmentProjection>,
     delivered: &mut BTreeSet<String>,
     renewal: (
         &mut super::enrollment_renewal::RenewalNotices,
@@ -623,7 +969,7 @@ async fn sweep_enrollment(
         &mut super::enrollment_member_renewal::MemberRenewalState,
         &mut Option<String>,
     ),
-) {
+) -> Option<EnrollmentProjection> {
     let (renewal_notices, renewal_intent_cursor, member_renewal, expired_offer_cursor) = renewal;
     if let Err(error) = super::enrollment_exchange::prune_expired_offers(
         node,
@@ -634,15 +980,18 @@ async fn sweep_enrollment(
     {
         tracing::warn!(%error, "failed to prune expired renewal offers");
     }
-    let projection = match store.load_projection().await {
-        Ok(projection) => projection,
-        Err(error) => {
-            member_renewal.defer_after_error();
-            *renewal_intent_cursor = None;
-            publish_failed(sender, &error);
-            tracing::warn!(error = %error, "enrollment projection read failed; authority remains fail closed");
-            return;
-        }
+    let (projection, loaded_fresh) = match cached_projection {
+        Some(projection) => (projection, None),
+        None => match store.load_projection().await {
+            Ok(projection) => (projection.clone(), Some(projection)),
+            Err(error) => {
+                member_renewal.defer_after_error();
+                *renewal_intent_cursor = None;
+                publish_failed(sender, &error);
+                tracing::warn!(error = %error, "enrollment projection read failed; authority remains fail closed");
+                return None;
+            }
+        },
     };
     publish_ready(sender, projection.clone());
     if let Err(error) = store
@@ -715,7 +1064,7 @@ async fn sweep_enrollment(
                         .decide_automatic_renewal(&pending.request.request_id)
                         .await
                     {
-                        Ok(_) => return,
+                        Ok(_) => return None,
                         Err(error) => {
                             tracing::debug!(request_id = %pending.request.request_id, error = %error, "automatic enrollment renewal was not approved")
                         }
@@ -745,6 +1094,7 @@ async fn sweep_enrollment(
         tracing::warn!(error = %error, "enrollment route receipt publication failed; will retry");
     }
     retry_terminal_delivery(store, &projection, delivered).await;
+    loaded_fresh
 }
 
 async fn record_applied_route_receipts(
@@ -1625,5 +1975,208 @@ mod tests {
         assert!(handle.current().is_err());
         publish_ready(&owner.sender, EnrollmentProjection::default());
         assert_eq!(*handle.current().unwrap(), EnrollmentProjection::default());
+    }
+
+    #[tokio::test]
+    async fn enrollment_projection_cache_hits_and_selectively_invalidates() {
+        use crate::test_support::doubles::CountingProjectionReader;
+        use events::Bus as _;
+
+        let active = active_enrollment(1, "2099-01-01T00:00:00Z");
+        let member = active.request.candidate_did.clone();
+        let peer = active.request.candidate_peer.clone();
+        let reader = Arc::new(CountingProjectionReader::new(projection_with_active(
+            active.clone(),
+        )));
+        let bus = events::ChannelBus::new();
+        let watched = ENROLLMENT_SWEEP_COLLECTIONS
+            .iter()
+            .map(|name| format!("col_{name}_id"))
+            .collect::<Vec<_>>();
+        let projection_ids = ENROLLMENT_PROJECTION_COLLECTIONS
+            .iter()
+            .map(|name| format!("col_{name}_id"))
+            .collect::<RapidHashSet<_>>();
+        let mut subscription = gents_store::subscription_source::ChangeSubscription::new(
+            bus.subscribe_collection_changes(watched),
+            Some(bus.subscribe(&[events::EventName::AcpCacheInvalidated])),
+        );
+        let mut subscription_open = true;
+        let epoch = Arc::new(AtomicU64::new(0));
+        let mut cache = EnrollmentProjectionCache::new(
+            projection_ids,
+            "col_EnrollmentRenewalOffer_id".to_string(),
+            epoch.clone(),
+        );
+        let (mut owner, handle) = enrollment_authority_channel();
+        let (release, held) = tokio::sync::oneshot::channel();
+        let task_reader = Arc::clone(&reader);
+        let task = tokio::spawn(async move {
+            let mut state = CachedAuthorityState {
+                subscription: &mut subscription,
+                subscription_open: &mut subscription_open,
+                cache: &mut cache,
+            };
+            serve_authority_during_sweep_with_cache(
+                async {
+                    held.await.unwrap();
+                    None
+                },
+                task_reader.as_ref(),
+                &owner.sender,
+                &mut owner.commands,
+                &mut state,
+                &CancellationToken::new(),
+            )
+            .await;
+            (subscription, subscription_open, cache, owner)
+        });
+
+        // Repeated fresh_* calls hit the cache after the first load.
+        assert_eq!(
+            handle
+                .fresh_authorization(&member, &peer)
+                .await
+                .unwrap()
+                .map(|f| f.authorization_sequence),
+            Some(1)
+        );
+        assert_eq!(
+            handle
+                .fresh_member_authorization(&member)
+                .await
+                .unwrap()
+                .map(|f| f.authorization_sequence),
+            Some(1)
+        );
+        assert_eq!(
+            handle
+                .fresh_peer_authorization(&peer)
+                .await
+                .unwrap()
+                .map(|f| f.authorization_sequence),
+            Some(1)
+        );
+        assert!(handle.fresh_member_authorized(&member).await.unwrap());
+        assert_eq!(reader.calls(), 1);
+
+        // Non-projection collections do not invalidate the cache.
+        for non_projection in ["col_PeerPairingApplied_id", "col_EnrollmentRenewalOffer_id"] {
+            let block = non_projection.as_bytes().to_vec();
+            let cid = defra_core::block::generate_cid_from_bytes(&block).unwrap();
+            bus.publish(events::Message::update(events::Update::new(
+                "doc-1".to_owned(),
+                cid,
+                non_projection.to_owned(),
+                block,
+                false,
+                true,
+            )));
+        }
+        assert!(handle
+            .fresh_authorization(&member, &peer)
+            .await
+            .unwrap()
+            .is_some());
+        assert_eq!(reader.calls(), 1);
+
+        // Projection collection change immediately invalidates cache and serves revocation.
+        *reader.projection.lock().unwrap() = projection_with_revoked(&active);
+        let block = b"revocation".to_vec();
+        let cid = defra_core::block::generate_cid_from_bytes(&block).unwrap();
+        bus.publish(events::Message::update(events::Update::new(
+            "rev-doc".to_owned(),
+            cid,
+            "col_NetworkAuthorizationRevision_id".to_owned(),
+            block,
+            false,
+            true,
+        )));
+        assert!(
+            handle
+                .fresh_authorization(&member, &peer)
+                .await
+                .unwrap()
+                .is_none(),
+            "revocation change must invalidate cached projection immediately"
+        );
+        assert_eq!(reader.calls(), 2);
+
+        // AcpCacheInvalidated (resync_required = true) invalidates cache.
+        *reader.projection.lock().unwrap() = projection_with_active(active.clone());
+        bus.publish(events::Message::acp_cache_invalidated(
+            events::AcpCacheInvalidatedData {
+                height: 10,
+                module_state_root: "new".into(),
+                previous_root: "old".into(),
+                entries_invalidated: 1,
+            },
+        ));
+        assert!(handle
+            .fresh_authorization(&member, &peer)
+            .await
+            .unwrap()
+            .is_some());
+        assert_eq!(reader.calls(), 3);
+
+        // Local store write epoch advance invalidates cache with no bus event.
+        epoch.fetch_add(1, Ordering::Release);
+        assert!(handle
+            .fresh_authorization(&member, &peer)
+            .await
+            .unwrap()
+            .is_some());
+        assert_eq!(reader.calls(), 4);
+
+        // Expired authorization lease is never cached across calls.
+        let expired = active_enrollment(2, "2020-01-01T00:00:00Z");
+        *reader.projection.lock().unwrap() = projection_with_active(expired);
+        epoch.fetch_add(1, Ordering::Release);
+        assert!(handle
+            .fresh_authorization(&member, &peer)
+            .await
+            .unwrap()
+            .is_some());
+        assert!(handle
+            .fresh_authorization(&member, &peer)
+            .await
+            .unwrap()
+            .is_some());
+        assert_eq!(reader.calls(), 6);
+
+        // Closing the subscription disables caching.
+        release.send(()).unwrap();
+        let (mut subscription, mut subscription_open, mut cache, mut owner) = task.await.unwrap();
+        drop(bus);
+        *reader.projection.lock().unwrap() = projection_with_active(active);
+        let loop_task = tokio::spawn(async move {
+            let mut state = CachedAuthorityState {
+                subscription: &mut subscription,
+                subscription_open: &mut subscription_open,
+                cache: &mut cache,
+            };
+            while let Some(command) = owner.commands.recv().await {
+                handle_authority_command_with_cache(
+                    reader.as_ref(),
+                    &owner.sender,
+                    command,
+                    &mut state,
+                )
+                .await;
+            }
+            reader.calls()
+        });
+        assert!(handle
+            .fresh_authorization(&member, &peer)
+            .await
+            .unwrap()
+            .is_some());
+        assert!(handle
+            .fresh_authorization(&member, &peer)
+            .await
+            .unwrap()
+            .is_some());
+        drop(handle);
+        assert_eq!(loop_task.await.unwrap(), 8);
     }
 }

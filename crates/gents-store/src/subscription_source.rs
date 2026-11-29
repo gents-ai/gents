@@ -97,6 +97,23 @@ impl ChangeSubscription {
             }
         }
     }
+
+    /// Non-blocking variant of [`Self::recv`].
+    pub fn try_recv(&mut self) -> std::result::Result<DocumentChangeBatch, events::TryRecvError> {
+        if let Some(access) = self.access.as_mut() {
+            match access.try_recv() {
+                Ok(_) => {
+                    while access.try_recv().is_ok() {}
+                    return Ok(access_batch());
+                }
+                Err(events::TryRecvError::Empty) => {}
+                Err(events::TryRecvError::Disconnected) => {
+                    self.access = None;
+                }
+            }
+        }
+        self.rows.try_recv()
+    }
 }
 
 fn access_batch() -> DocumentChangeBatch {

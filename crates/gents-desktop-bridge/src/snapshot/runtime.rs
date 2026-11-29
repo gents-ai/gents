@@ -310,7 +310,7 @@ pub async fn build_runtime_snapshot(core: &ClientRuntime) -> DesktopRuntimeSnaps
         })
         .collect::<Vec<_>>();
 
-    for deployment in &mut deployments {
+    futures::future::join_all(deployments.iter_mut().map(|deployment| async move {
         if let Ok(access) = node_reads(core, &deployment.node_did) {
             super::runtime_tasks::resolve_summary_starters(
                 &access,
@@ -324,7 +324,8 @@ pub async fn build_runtime_snapshot(core: &ClientRuntime) -> DesktopRuntimeSnaps
             &deployment.tasks,
             &deployment.node_did,
         );
-    }
+    }))
+    .await;
     super::runtime_tasks::apply_scoped_originating_tasks(&mut deployments);
     deployments.sort_by(|left, right| left.label.cmp(&right.label));
 

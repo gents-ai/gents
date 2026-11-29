@@ -536,7 +536,8 @@ impl GraphqlEnrollmentStore {
         else {
             return Ok(false);
         };
-        self.runtime_access()?
+        let result = self
+            .runtime_access()?
             .transact_write("p2p.withdraw_enrollment_grant", |txn| {
                 let withdrawal = &withdrawal;
                 Box::pin(async move {
@@ -544,7 +545,9 @@ impl GraphqlEnrollmentStore {
                     Ok::<_, anyhow::Error>(())
                 })
             })
-            .await?;
+            .await;
+        super::bump_enrollment_projection_epoch(&self.node);
+        result?;
         Ok(!withdrawal.owing_doc_ids.is_empty())
     }
 

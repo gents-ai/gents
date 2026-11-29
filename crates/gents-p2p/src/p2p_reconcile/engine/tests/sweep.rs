@@ -298,3 +298,450 @@ async fn peer_reconnect_between_sweeps_replays_on_connection_event() {
         .await
         .expect("cancellation must stop the reconciler");
 }
+
+#[tokio::test]
+async fn sweep_deduplicates_snapshot_active_peers_and_list_replicators_in_steady_state() {
+    let peer_id_1 = "6fe391e1c69d66de633034ca40cda6d39ca1a3c94792f2f510add7d1421ea7b1";
+    let peer_id_2 = "6fe391e1c69d66de633034ca40cda6d39ca1a3c94792f2f510add7d1421ea7b2";
+    let peer_id_3 = "6fe391e1c69d66de633034ca40cda6d39ca1a3c94792f2f510add7d1421ea7b3";
+    let addr_1 = format!("127.0.0.1:56101/p2p/{peer_id_1}");
+    let addr_2 = format!("127.0.0.1:56102/p2p/{peer_id_2}");
+    let addr_3 = format!("127.0.0.1:56103/p2p/{peer_id_3}");
+
+    let desired_for = |addr: &str| PairingDesired {
+        replicator_addresses: set(&[addr]),
+        replicator_collections: set(&["AgentRequest"]),
+        template_ids: set(&["conversation"]),
+        ..Default::default()
+    };
+    let applied_for = |addr: &str| PairingApplied {
+        replicator_addresses: set(&[addr]),
+        ..Default::default()
+    };
+    let store = CountingScopedStore {
+        desired: Mutex::new(BTreeMap::from([
+            ("peer-1".into(), desired_for(&addr_1)),
+            ("peer-2".into(), desired_for(&addr_2)),
+            ("peer-3".into(), desired_for(&addr_3)),
+        ])),
+        applied: Mutex::new(BTreeMap::from([
+            ("peer-1".into(), applied_for(&addr_1)),
+            ("peer-2".into(), applied_for(&addr_2)),
+            ("peer-3".into(), applied_for(&addr_3)),
+        ])),
+        ..Default::default()
+    };
+
+    let mut admin = MockAdmin {
+        active: Mutex::new(vec![
+            peer_id_1.into(),
+            peer_id_2.into(),
+            peer_id_3.into(),
+        ]),
+        ..Default::default()
+    };
+    for (idx, addr) in [&addr_1, &addr_2, &addr_3].iter().enumerate() {
+        admin.replicators.lock().unwrap().insert(
+            (*addr).clone(),
+            RemoteReplicator {
+                id: Some(format!("rep-{idx}")),
+                collections: vec![mock_collection_id("AgentRequest")],
+                address: Some((*addr).clone()),
+                filters: Some(Default::default()),
+            },
+        );
+    }
+
+    let mut replay_connections = BTreeMap::from([
+        ("peer-1".to_string(), true),
+        ("peer-2".to_string(), true),
+        ("peer-3".to_string(), true),
+    ]);
+    let mut failing_peers = BTreeSet::new();
+    let mut dropped = BTreeSet::new();
+
+    sweep_pairings_after_drops(
+        &admin,
+        &store,
+        &mut replay_connections,
+        &mut failing_peers,
+        &mut dropped,
+    )
+    .await
+    .expect("steady-state sweep succeeds");
+
+    assert_eq!(*store.sweep_snapshot_calls.lock().unwrap(), 1);
+    assert_eq!(*store.load_applied_many_calls.lock().unwrap(), 0);
+    assert_eq!(*admin.active_peers_calls.lock().unwrap(), 1);
+    assert_eq!(*admin.list_replicators_calls.lock().unwrap(), 1);
+    assert_eq!(*admin.resolve_collection_name_calls.lock().unwrap(), 1);
+    assert!(admin.emitted.lock().unwrap().is_empty());
+
+    // Mutate peer-1 so one peer performs an op and invalidates the replicator cache.
+    store.desired.lock().unwrap().insert(
+        "peer-1".into(),
+        PairingDesired {
+            replicator_addresses: set(&[&addr_1]),
+            replicator_collections: set(&["AgentRequest", "AgentSession"]),
+            template_ids: set(&["conversation"]),
+            ..Default::default()
+        },
+    );
+    sweep_pairings_after_drops(
+        &admin,
+        &store,
+        &mut replay_connections,
+        &mut failing_peers,
+        &mut dropped,
+    )
+    .await
+    .expect("mutating sweep succeeds");
+
+    assert_eq!(*admin.active_peers_calls.lock().unwrap(), 2);
+    // Initial snapshot (1) + post-op verify on peer-1 (1) + refresh for subsequent peers (1) = 3
+    // additional calls (total 4), never 2 + 3 = 5 or per-peer uncached calls.
+    let total_list_calls = *admin.list_replicators_calls.lock().unwrap();
+    assert!(
+        (3..=4).contains(&total_list_calls),
+        "expected steady-state cache invalidation after mutation, got {total_list_calls} calls"
+    );
+
+    // Unreadable active_peers fails closed once per sweep, not once per peer.
+    admin.fail_active_peers = true;
+    sweep_pairings_after_drops(
+        &admin,
+        &store,
+        &mut replay_connections,
+        &mut failing_peers,
+        &mut dropped,
+    )
+    .await
+    .expect("sweep continues fail-closed when active_peers errors");
+    assert_eq!(*admin.active_peers_calls.lock().unwrap(), 3);
+}
+
+#[tokio::test]
+async fn pairing_batch_scoping_reconciles_changed_peer_preserves_dropped_and_falls_back() {
+    let peer_a_transport = "6fe391e1c69d66de633034ca40cda6d39ca1a3c94792f2f510add7d1421ea7a1";
+    let peer_b_transport = "6fe391e1c69d66de633034ca40cda6d39ca1a3c94792f2f510add7d1421ea7b2";
+    let addr_a = format!("127.0.0.1:56201/p2p/{peer_a_transport}");
+    let addr_b = format!("127.0.0.1:56202/p2p/{peer_b_transport}");
+    let filter_a = one_filter("AgentRequest", "requester_did", "did:key:peer-a");
+    let filter_b = one_filter("AgentRequest", "requester_did", "did:key:peer-b");
+
+    let sweep_completed = Arc::new(tokio::sync::Notify::new());
+    let store = CountingScopedStore {
+        desired: Mutex::new(BTreeMap::from([
+            (
+                "peer-a".into(),
+                PairingDesired {
+                    replicator_addresses: set(&[&addr_a]),
+                    replicator_collections: set(&["AgentRequest"]),
+                    replicator_filter: filter_a.clone(),
+                    template_ids: set(&["agent-target-host"]),
+                },
+            ),
+            (
+                "peer-b".into(),
+                PairingDesired {
+                    replicator_addresses: set(&[&addr_b]),
+                    replicator_collections: set(&["AgentRequest"]),
+                    replicator_filter: filter_b.clone(),
+                    template_ids: set(&["agent-target-host"]),
+                },
+            ),
+        ])),
+        applied: Mutex::new(BTreeMap::from([
+            (
+                "peer-a".into(),
+                PairingApplied {
+                    replicator_addresses: set(&[&addr_a]),
+                    replicator_filter: filter_a.clone(),
+                },
+            ),
+            (
+                "peer-b".into(),
+                PairingApplied {
+                    replicator_addresses: set(&[&addr_b]),
+                    replicator_filter: filter_b.clone(),
+                },
+            ),
+        ])),
+        doc_peers: Mutex::new(rapidhash::RapidHashMap::from_iter([(
+            "doc-peer-a".to_string(),
+            "peer-a".to_string(),
+        )])),
+        data_plane_doc_peers: Mutex::new(Some(rapidhash::RapidHashMap::default())),
+        sweep_completed: Some(sweep_completed.clone()),
+        ..Default::default()
+    };
+
+    let admin = MockAdmin {
+        active: Mutex::new(vec![peer_a_transport.into(), peer_b_transport.into()]),
+        ..Default::default()
+    };
+    admin.replicators.lock().unwrap().insert(
+        addr_a.clone(),
+        RemoteReplicator {
+            id: Some("rep-a".into()),
+            collections: vec![mock_collection_id("AgentRequest")],
+            address: Some(addr_a.clone()),
+            filters: Some(mock_live_filters(&filter_a)),
+        },
+    );
+    admin.replicators.lock().unwrap().insert(
+        addr_b.clone(),
+        RemoteReplicator {
+            id: Some("rep-b".into()),
+            collections: vec![mock_collection_id("AgentRequest")],
+            address: Some(addr_b.clone()),
+            filters: Some(mock_live_filters(&filter_b)),
+        },
+    );
+
+    let event_bus = events::ChannelBus::new();
+    let watched = [
+        mock_collection_id("PeerPairingDesired"),
+        mock_collection_id("DataPlanePairingDesired"),
+        mock_collection_id("PeerPairingApplied"),
+        mock_collection_id("Agent"),
+        mock_collection_id("AgentContext"),
+        mock_collection_id("Tools"),
+    ];
+    let subscription = gents_store::subscription_source::ChangeSubscription::from(
+        event_bus.subscribe_collection_changes(watched.to_vec()),
+    );
+    let connections = event_bus.subscribe(&[events::EventName::PeerConnection]);
+    let cancel = CancellationToken::new();
+    let reconciler = run_pairing_reconciler_loop(
+        &admin,
+        &store,
+        subscription,
+        connections,
+        crate::p2p_reconcile::intervals::DEFAULT_SWEEP,
+        &cancel,
+    );
+    tokio::pin!(reconciler);
+
+    // Wait for initial startup sweep (installs/replays both peers).
+    tokio::time::timeout(gents_store::test_support::STALL_CEILING, async {
+        while *store.completed_sweeps.lock().unwrap() < 1 {
+            tokio::select! {
+                _ = sweep_completed.notified() => {}
+                result = &mut reconciler => panic!("reconciler stopped: {result:?}"),
+            }
+        }
+    })
+    .await
+    .expect("startup sweep finishes");
+
+    // Disconnect both peers (records both in `dropped`, no sweep triggered).
+    for peer in [peer_a_transport, peer_b_transport] {
+        event_bus.publish(events::Message::peer_connection(
+            events::PeerConnectionData {
+                peer_id: peer.into(),
+                connected: false,
+            },
+        ));
+    }
+
+    // Emit Agent change when there are 0 overlays, followed by a scoped PeerPairingDesired change for peer-a.
+    let before_scoped = *store.completed_sweeps.lock().unwrap();
+    store.desired_reads.lock().unwrap().clear();
+    let emit_update = |collection_id: &str, doc_id: &str| {
+        let block = format!("{collection_id}:{doc_id}").into_bytes();
+        let cid = defra_core::block::generate_cid_from_bytes(&block).unwrap();
+        event_bus.publish(events::Message::update(events::Update::new(
+            doc_id.to_owned(),
+            cid,
+            collection_id.to_owned(),
+            block,
+            false,
+            true,
+        )));
+    };
+    emit_update(&mock_collection_id("Agent"), "agent-1");
+    emit_update(&mock_collection_id("PeerPairingDesired"), "doc-peer-a");
+
+    tokio::time::timeout(gents_store::test_support::STALL_CEILING, async {
+        while *store.completed_sweeps.lock().unwrap() <= before_scoped {
+            tokio::select! {
+                _ = sweep_completed.notified() => {}
+                result = &mut reconciler => panic!("reconciler stopped: {result:?}"),
+            }
+        }
+    })
+    .await
+    .expect("scoped sweep runs for peer-a");
+    assert_eq!(
+        *store.desired_reads.lock().unwrap(),
+        vec!["peer-a".to_string()],
+        "only peer-a should be reconciled; Agent with 0 overlays and peer-b must be skipped"
+    );
+
+    // Now peer-b reconnects; its `dropped` entry must have been preserved by peer-a's scoped sweep.
+    let before_reconnect = *store.completed_sweeps.lock().unwrap();
+    let before_reconnect_installs = admin.emitted.lock().unwrap().len();
+    event_bus.publish(events::Message::peer_connection(
+        events::PeerConnectionData {
+            peer_id: peer_b_transport.into(),
+            connected: true,
+        },
+    ));
+    tokio::time::timeout(gents_store::test_support::STALL_CEILING, async {
+        while *store.completed_sweeps.lock().unwrap() <= before_reconnect {
+            tokio::select! {
+                _ = sweep_completed.notified() => {}
+                result = &mut reconciler => panic!("reconciler stopped: {result:?}"),
+            }
+        }
+    })
+    .await
+    .expect("peer-b replays after reconnect because dropped preserved it");
+    assert_eq!(
+        admin.emitted.lock().unwrap().len(),
+        before_reconnect_installs + 1,
+        "peer-b reconnect should replay once"
+    );
+
+    // Unknown deleted doc falls back to full sweep (both peers read).
+    let before_fallback = *store.completed_sweeps.lock().unwrap();
+    store.desired_reads.lock().unwrap().clear();
+    emit_update(&mock_collection_id("PeerPairingDesired"), "unknown-doc");
+    tokio::time::timeout(gents_store::test_support::STALL_CEILING, async {
+        while *store.completed_sweeps.lock().unwrap() <= before_fallback {
+            tokio::select! {
+                _ = sweep_completed.notified() => {}
+                result = &mut reconciler => panic!("reconciler stopped: {result:?}"),
+            }
+        }
+    })
+    .await
+    .expect("unknown deleted doc triggers full sweep");
+    let fallback_reads = store.desired_reads.lock().unwrap().clone();
+    assert_eq!(fallback_reads.len(), 2);
+    assert!(fallback_reads.contains(&"peer-a".to_string()));
+    assert!(fallback_reads.contains(&"peer-b".to_string()));
+
+    cancel.cancel();
+    tokio::time::timeout(gents_store::test_support::STALL_CEILING, &mut reconciler)
+        .await
+        .expect("cancellation must stop the reconciler");
+}
+
+#[tokio::test]
+async fn graphql_pairing_state_store_load_sweep_snapshot_and_lookup_changed_doc_peers() {
+    let dir = tempfile::tempdir().unwrap();
+    let key_path = dir.path().join("node.key");
+    let identity: Arc<dyn gents_store::identity::NodeIdentity> = Arc::new(
+        gents_store::identity::KeyIdentity::load_or_create(key_path, None).unwrap(),
+    );
+    let signing_key = gents_store::identity::load_file_identity(&dir.path().join("node.key"))
+        .unwrap()
+        .private_key_bytes();
+    let node = Arc::new(
+        EmbeddedNode::builder()
+            .with_node_identity_did(identity.did())
+            .with_signing_key(defra_node::SigningKey::Ed25519(signing_key))
+            .with_node_acp_enabled()
+            .build()
+            .await
+            .unwrap(),
+    );
+    gents_store::test_support::acp_policies::install_identity_acp_policies(&node)
+        .await
+        .unwrap();
+    gents_store::schema::ensure_runtime_schemas(&node)
+        .await
+        .unwrap();
+
+    let runtime = ::identity::Did::new(identity.did()).unwrap();
+    let access = gents_store::config_client::ConfigAccess::local_as(node.clone(), runtime.clone());
+    let desired_resp = access
+        .write(
+            "test.sweep_snapshot.desired",
+            &format!(
+                r#"mutation {{ create_PeerPairingDesired(input: {{ peer_id: "peer-one", node_did: "{}", actor_did: "{}", source: "manual", template: "conversation", collections: ["AgentRequest"], replicator_addresses: ["127.0.0.1:4001/p2p/peer-one"], parent_linked: false }}) {{ _docID }} }}"#,
+                gents_store::graphql::escape_graphql_string(identity.did()),
+                gents_store::graphql::escape_graphql_string(identity.did()),
+            ),
+        )
+        .await
+        .unwrap();
+    let desired_doc =
+        gents_store::graphql::created_doc_id(&desired_resp, "PeerPairingDesired").unwrap();
+
+    let overlay_resp = access
+        .write(
+            "test.sweep_snapshot.overlay",
+            &format!(
+                r#"mutation {{ create_DataPlanePairingDesired(input: {{ peer_id: "peer-two", node_did: "{}", actor_did: "did:key:agent-1", source: "overlay", template: "app-collections", collections: ["AgentRequest"], replicator_addresses: ["127.0.0.1:4002/p2p/peer-two"] }}) {{ _docID }} }}"#,
+                gents_store::graphql::escape_graphql_string(identity.did()),
+            ),
+        )
+        .await
+        .unwrap();
+    let overlay_doc =
+        gents_store::graphql::created_doc_id(&overlay_resp, "DataPlanePairingDesired").unwrap();
+
+    let store = GraphqlPairingStateStore::for_explicit_desired(node.clone(), identity.clone());
+    store
+        .persist_applied(
+            "peer-one",
+            &LoadedPairingApplied {
+                state: PairingApplied {
+                    replicator_addresses: set(&["127.0.0.1:4001/p2p/peer-one"]),
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+
+    let snapshot = store.load_sweep_snapshot().await.unwrap();
+    assert_eq!(snapshot.peer_ids, set(&["peer-one", "peer-two"]));
+    assert!(snapshot.applied.contains_key("peer-one"));
+    assert_eq!(
+        snapshot.doc_peers.get(&desired_doc).map(String::as_str),
+        Some("peer-one")
+    );
+    assert_eq!(
+        snapshot.doc_peers.get(&overlay_doc).map(String::as_str),
+        Some("peer-two")
+    );
+    assert_eq!(
+        snapshot
+            .data_plane_doc_peers
+            .as_ref()
+            .and_then(|map| map.get(&overlay_doc))
+            .map(String::as_str),
+        Some("peer-two")
+    );
+
+    let applied_doc = snapshot.applied["peer-one"].doc_id.clone().unwrap();
+    let lookup = store
+        .lookup_changed_doc_peers(
+            std::slice::from_ref(&desired_doc),
+            std::slice::from_ref(&overlay_doc),
+            &[applied_doc.clone(), "missing-doc".to_string()],
+        )
+        .await
+        .unwrap()
+        .expect("GraphQL store supports targeted doc lookup");
+    assert_eq!(
+        lookup.matched.get(&desired_doc).map(String::as_str),
+        Some("peer-one")
+    );
+    assert_eq!(
+        lookup.matched.get(&applied_doc).map(String::as_str),
+        Some("peer-one")
+    );
+    assert_eq!(
+        lookup.data_plane_matched.get(&overlay_doc).map(String::as_str),
+        Some("peer-two")
+    );
+    assert!(!lookup.matched.contains_key("missing-doc"));
+
+    node.shutdown().await.unwrap();
+}

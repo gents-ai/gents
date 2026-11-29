@@ -26,7 +26,9 @@ pub mod registry;
 pub mod templates;
 pub mod trait_def;
 
-pub use collection_resolution::{resolve_embedded_collection_id, resolve_embedded_collection_name};
+pub use collection_resolution::{
+    resolve_embedded_collection_id, resolve_embedded_collection_name, CollectionNameCache,
+};
 pub use diff::{
     compute_owned_pairing_diff, compute_pairing_diff, owned_pairing_live_matches, DiffOp,
     PairingActual, PairingApplied, PairingDesired,

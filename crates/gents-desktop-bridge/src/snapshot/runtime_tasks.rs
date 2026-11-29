@@ -257,20 +257,19 @@ pub(super) fn task_run_histories(
             }
         }
         for task in tasks {
-            let rows = latest.entry(task).or_default();
-            rows.push(request);
-            rows.sort_by(|left, right| {
+            latest.entry(task).or_default().push(request);
+        }
+    }
+    latest
+        .into_iter()
+        .map(|(task, mut requests)| {
+            requests.sort_by(|left, right| {
                 right
                     .created_at
                     .cmp(&left.created_at)
                     .then_with(|| right.request_id.cmp(&left.request_id))
             });
-            rows.truncate(8);
-        }
-    }
-    latest
-        .into_iter()
-        .map(|(task, requests)| {
+            requests.truncate(8);
             let runs = requests
                 .into_iter()
                 .map(|request| TaskRunSummaryView {

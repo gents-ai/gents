@@ -9,8 +9,8 @@ use serde::{Deserialize, Serialize};
 
 use defra_node::Node as EmbeddedNode;
 use gents_p2p::p2p_reconcile::{
-    resolve_embedded_collection_id, resolve_embedded_collection_name, to_replication_filters,
-    PairingFilters, RemoteP2pAdmin, RemoteP2pAdminError, RemoteP2pAdminResult, RemoteReplicator,
+    resolve_embedded_collection_id, to_replication_filters, CollectionNameCache, PairingFilters,
+    RemoteP2pAdmin, RemoteP2pAdminError, RemoteP2pAdminResult, RemoteReplicator,
 };
 
 use gents_store::client_journal::principal_identity::PrincipalIdentity;
@@ -29,6 +29,7 @@ pub struct HttpRemoteP2pAdmin {
     client: Client,
     actor: Option<Arc<PrincipalIdentity>>,
     local_resolver: Option<Arc<EmbeddedNode>>,
+    collection_names: CollectionNameCache,
 }
 
 impl HttpRemoteP2pAdmin {
@@ -45,6 +46,7 @@ impl HttpRemoteP2pAdmin {
 
     pub fn with_local_resolver(mut self, node: Arc<EmbeddedNode>) -> Self {
         self.local_resolver = Some(node);
+        self.collection_names = CollectionNameCache::default();
         self
     }
 
@@ -76,6 +78,7 @@ impl HttpRemoteP2pAdmin {
             client,
             actor,
             local_resolver: None,
+            collection_names: CollectionNameCache::default(),
         })
     }
 
@@ -242,7 +245,7 @@ impl RemoteP2pAdmin for HttpRemoteP2pAdmin {
         let Some(node) = self.local_resolver.as_ref() else {
             return Ok(None);
         };
-        resolve_embedded_collection_name(node, id)
+        self.collection_names.resolve_name(node, id)
     }
 }
 
@@ -574,6 +577,38 @@ mod tests {
                 .await
                 .expect("resolve id token"),
             Some("DesktopResolveThing".to_string())
+        );
+
+        let tempdir_two = tempfile::tempdir().expect("tempdir two");
+        let node_two = Arc::new(
+            EmbeddedNode::builder()
+                .data_path(tempdir_two.path())
+                .build()
+                .await
+                .expect("embedded node two"),
+        );
+        node_two
+            .add_collection("type DesktopResolveOther { name: String }")
+            .await
+            .expect("test schema two");
+        let def_two = node_two
+            .get_collection("DesktopResolveOther")
+            .expect("collection lookup two")
+            .expect("collection definition two");
+        let admin = admin.with_local_resolver(node_two);
+        assert_eq!(
+            admin
+                .resolve_collection_name(&definition.collection_id)
+                .await
+                .expect("old node id cleared"),
+            None
+        );
+        assert_eq!(
+            admin
+                .resolve_collection_name(&def_two.collection_id)
+                .await
+                .expect("new node id resolved"),
+            Some("DesktopResolveOther".to_string())
         );
     }
 }

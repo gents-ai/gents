@@ -127,6 +127,7 @@ async fn load_or_create(
                 &mutation,
             )
             .await?;
+            super::enrollment_store::bump_enrollment_projection_epoch(node);
             Ok(record)
         }
         rows => anyhow::bail!("expected one enrollment Network, found {}", rows.len()),

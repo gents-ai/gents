@@ -144,15 +144,16 @@ async fn local_request_refresh_preserves_projection_boundaries_and_database_trut
     Ok(())
 }
 
-/// A terminal request re-reads its runtime's configuration before the selected
-/// request is published. When that publication is fenced by a concurrent
-/// invalidation, the scoped resync still converges on the runtime's current
-/// `Node`. The desktop's local replica of runtime configuration is deleted:
-/// both the starting value and the recovered value come only from the runtime.
+/// When a terminal request publication is fenced by a concurrent invalidation,
+/// the observer's subscription on `DefaultAgentSelection` still converges on
+/// the runtime's current configuration without a local `Node` replica.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn terminal_operator_request_refreshes_non_replicated_agent_config() -> Result<()> {
-    use wiremock::matchers::{method, path};
-    use wiremock::{Mock, MockServer, ResponseTemplate};
+    use axum::http::{header, HeaderMap, StatusCode};
+    use axum::response::IntoResponse;
+    use axum::routing::{get, post};
+    use futures::StreamExt;
+    use std::sync::atomic::{AtomicBool, Ordering};
 
     let node_key = std::sync::Arc::new(
         tokio::task::spawn_blocking(|| gents_store::test_support::test_identity("hosted-amy"))
@@ -171,7 +172,6 @@ async fn terminal_operator_request_refreshes_non_replicated_agent_config() -> Re
     )
     .await?;
 
-    let server = MockServer::start().await;
     let completed_request = serde_json::json!({
         "_docID": "remote-terminal-request-doc",
         "request_id": REQUEST_ID,
@@ -195,72 +195,116 @@ async fn terminal_operator_request_refreshes_non_replicated_agent_config() -> Re
         "created_at": "2026-07-24T00:00:00Z"
     });
     let served_default = Arc::clone(&runtime_default);
-    let terminal = Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let fencing = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let terminal = Arc::new(AtomicBool::new(false));
+    let fencing = Arc::new(AtomicBool::new(false));
     let (served_terminal, served_fencing) = (Arc::clone(&terminal), Arc::clone(&fencing));
-    Mock::given(method("POST"))
-        .and(path("/api/v0/tx"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-            "id": "selected-request-refresh"
-        })))
-        .mount(&server)
-        .await;
-    Mock::given(method("POST"))
-        .and(path("/api/v0/tx/selected-request-refresh"))
-        .respond_with(ResponseTemplate::new(200))
-        .mount(&server)
-        .await;
-    Mock::given(method("POST"))
-        .and(path("/api/v0/graphql"))
-        .respond_with(move |request: &wiremock::Request| {
-            use std::sync::atomic::Ordering;
-            let body: serde_json::Value = request.body_json().unwrap();
-            let query = body["query"].as_str().unwrap_or_default();
-            // Invalidate the captured read while an owner query of the selected
-            // request is in flight so its patch must be rejected at publication.
-            if served_fencing.load(Ordering::SeqCst) && query.contains(": AgentRequest(") {
-                store.invalidate_projection(true);
-            }
-            let mut rows = serde_json::json!({
-                "Node": [{
-                    "_docID": "remote-node-doc",
-                    "node_did": node_did,
-                    "display_name": "Amy",
-                    "enabled": true
-                }],
-                "DefaultAgentSelection": [{
-                    "_docID": "remote-selection-doc",
-                    "node_did": node_did,
-                    "default_agent_did": *served_default.lock().unwrap()
-                }],
-            });
-            if served_terminal.load(Ordering::SeqCst) {
-                rows["AgentSession"] = serde_json::json!([response_session.clone()]);
-                rows["AgentRequest"] = serde_json::json!([response_request.clone()]);
-            }
-            ResponseTemplate::new(200).set_body_json(
-                gents_store::test_support::wire_database::answer(&rows, query),
-            )
-        })
-        .mount(&server)
-        .await;
-    Mock::given(method("GET"))
-        .and(path("/status"))
-        .respond_with(move |request: &wiremock::Request| {
-            ResponseTemplate::new(200).set_body_json(
-                gents_store::test_support::local_home_status_now(
-                    node_did,
-                    &|payload| node_key.sign_now(payload).unwrap(),
-                    request.url.query(),
-                ),
-            )
-        })
-        .mount(&server)
-        .await;
+    let (selection_changed_tx, selection_changed_rx) = tokio::sync::watch::channel(false);
+    let status_key = Arc::clone(&node_key);
+    let router = axum::Router::new()
+        .route(
+            "/status",
+            get(move |req: axum::extract::RawQuery| {
+                let status_key = Arc::clone(&status_key);
+                async move {
+                    axum::Json(gents_store::test_support::local_home_status_now(
+                        node_did,
+                        &|payload| status_key.sign_now(payload).unwrap(),
+                        req.0.as_deref(),
+                    ))
+                }
+            }),
+        )
+        .route(
+            "/api/v0/tx",
+            post(|| async {
+                axum::Json(serde_json::json!({ "id": "selected-request-refresh" }))
+            }),
+        )
+        .route(
+            "/api/v0/tx/selected-request-refresh",
+            post(|| async { StatusCode::OK }),
+        )
+        .route(
+            "/api/v0/graphql",
+            post(
+                move |headers: HeaderMap, axum::Json(body): axum::Json<serde_json::Value>| {
+                    let query = body["query"].as_str().unwrap_or_default().to_owned();
+                    let accepts_sse = headers
+                        .get(header::ACCEPT)
+                        .and_then(|value| value.to_str().ok())
+                        .is_some_and(|value| {
+                            value.to_ascii_lowercase().contains("text/event-stream")
+                        });
+                    let served_fencing = Arc::clone(&served_fencing);
+                    let served_terminal = Arc::clone(&served_terminal);
+                    let served_default = Arc::clone(&served_default);
+                    let response_session = response_session.clone();
+                    let response_request = response_request.clone();
+                    let store = store.clone();
+                    let mut selection_rx = selection_changed_rx.clone();
+                    async move {
+                        if accepts_sse {
+                            let stream = futures::stream::once(async move {
+                                if query.contains("DefaultAgentSelection")
+                                    && selection_rx.wait_for(|changed| *changed).await.is_ok()
+                                {
+                                    let frame = "event: next\ndata: {\"data\":{\"DefaultAgentSelection\":[{\"_docID\":\"remote-selection-doc\",\"_deleted\":false}]}}\n\n";
+                                    return Ok::<_, std::convert::Infallible>(
+                                        axum::body::Bytes::from_static(frame.as_bytes()),
+                                    );
+                                }
+                                std::future::pending::<()>().await;
+                                Ok(axum::body::Bytes::new())
+                            })
+                            .chain(futures::stream::pending());
+                            return (
+                                [(header::CONTENT_TYPE, "text/event-stream")],
+                                axum::body::Body::from_stream(stream),
+                            )
+                                .into_response();
+                        }
+                        // Invalidate the captured read while an owner query of the selected
+                        // request is in flight so its patch must be rejected at publication.
+                        if served_fencing.load(Ordering::SeqCst)
+                            && query.contains(": AgentRequest(")
+                        {
+                            store.invalidate_projection(true);
+                        }
+                        let mut rows = serde_json::json!({
+                            "Node": [{
+                                "_docID": "remote-node-doc",
+                                "node_did": node_did,
+                                "display_name": "Amy",
+                                "enabled": true
+                            }],
+                            "DefaultAgentSelection": [{
+                                "_docID": "remote-selection-doc",
+                                "node_did": node_did,
+                                "default_agent_did": *served_default.lock().unwrap()
+                            }],
+                        });
+                        if served_terminal.load(Ordering::SeqCst) {
+                            rows["AgentSession"] = serde_json::json!([response_session]);
+                            rows["AgentRequest"] = serde_json::json!([response_request]);
+                        }
+                        axum::Json(gents_store::test_support::wire_database::answer(
+                            &rows, &query,
+                        ))
+                        .into_response()
+                    }
+                },
+            ),
+        );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let graphql = format!("http://{}/api/v0/graphql", listener.local_addr()?);
+    let server_task = tokio::spawn(async move {
+        let _ = axum::serve(listener, router).await;
+    });
+
     core.connect_runtime(gents_protocol::runtime_connection::RuntimeConnection {
         node_did: (node_did).to_string(),
         label: ("Hosted Amy").to_string(),
-        graphql: format!("{}/api/v0/graphql", server.uri()),
+        graphql,
         local_node_home: Some(("/tmp/test-hosted-amy-home").to_string()),
         access_request: None,
         access_state: None,
@@ -277,9 +321,10 @@ async fn terminal_operator_request_refreshes_non_replicated_agent_config() -> Re
 
     // The terminal request changed the runtime's default Agent.
     *runtime_default.lock().unwrap() = "did:test:hosted-amy:research";
-    terminal.store(true, std::sync::atomic::Ordering::SeqCst);
-    fencing.store(true, std::sync::atomic::Ordering::SeqCst);
+    terminal.store(true, Ordering::SeqCst);
+    fencing.store(true, Ordering::SeqCst);
     let mut updates = core.store_updates();
+    let _ = selection_changed_tx.send(true);
     let refreshed = core
         .refresh_local_request(
             node_did,
@@ -289,7 +334,7 @@ async fn terminal_operator_request_refreshes_non_replicated_agent_config() -> Re
             &[],
         )
         .await?;
-    fencing.store(false, std::sync::atomic::Ordering::SeqCst);
+    fencing.store(false, Ordering::SeqCst);
     assert!(
         refreshed.is_none(),
         "the in-flight request-event fence must reject direct publication"
@@ -317,6 +362,7 @@ async fn terminal_operator_request_refreshes_non_replicated_agent_config() -> Re
         .iter()
         .any(|collection| collection.name == "Node"));
 
+    server_task.abort();
     Arc::new(core).shutdown().await?;
     Ok(())
 }

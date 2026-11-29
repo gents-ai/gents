@@ -32,6 +32,7 @@ futures = "0.3"
 identity.workspace = true
 p2p.workspace = true
 query.workspace = true
+rapidhash = { workspace = true }
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
