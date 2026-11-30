@@ -70,6 +70,12 @@ class ScheduledRun(unittest.TestCase):
 
 
 class Selection(unittest.TestCase):
+    def test_ios_simulator_skips_on_linux(self):
+        with mock.patch.object(gate, "keep_core_packs_fresh"), mock.patch.object(gate, "sh") as sh:
+            with mock.patch.object(gate.sys, "platform", "linux"):
+                gate.run({"jobs": ["ios-simulator"]}, "ios-simulator")
+            sh.assert_not_called()
+
     def test_ios_simulator_tracks_rust_and_frontend_changes(self):
         for path in ("crates/gents-loop/src/lib.rs", "apps/gents-desktop/src-tauri/src/lib.rs",
                      "apps/gents-desktop/src/ui/preferences.ts", "Cargo.lock"):

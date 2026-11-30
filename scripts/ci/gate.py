@@ -2114,7 +2114,10 @@ def run(selection, job):
     elif job == "notary-control":
         run_notary_control()
     elif job == "ios-simulator":
-        sh("env -u SDKROOT npm --prefix apps/gents-desktop run tauri -- ios build --debug --target aarch64-sim --ci")
+        if sys.platform != "darwin":
+            print(f"gate: ios-simulator runs only on macOS; skipping on {sys.platform}")
+        else:
+            sh("env -u SDKROOT npm --prefix apps/gents-desktop run tauri -- ios build --debug --target aarch64-sim --ci")
     elif job in TS_JOBS:
         run_ts(job)
     elif job.startswith("test:"):
