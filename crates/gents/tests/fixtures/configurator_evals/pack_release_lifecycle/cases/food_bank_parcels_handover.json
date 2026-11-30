@@ -1,0 +1,874 @@
+{
+  "case_id": "food-bank-parcels-handover",
+  "split": "train",
+  "reducer": "all",
+  "fixtures": {
+    "seed_schemas": [
+      "type ParcelRequest { ref: String household: String size: Int collectOn: String }"
+    ],
+    "files": [
+      {
+        "path": "packs/parcels/README.md",
+        "contents": "# Parcels\n\nTurns each ParcelRequest into a Parcel and keeps the allergy checklist.\n\n## Configuration\n\nOne inference slot, `desk`, for the pack's desk agent. Nothing else to set.\n\n## Usage\n\nInstall the pack; it works on new records from then on.\n"
+      },
+      {
+        "path": "packs/parcels/agents/parcel_desk/system_prompt.md",
+        "contents": "You are the parcel desk for North Food Bank. Each request comes from one of this node's automations. Add exactly the records it asks for, with the values it gives or works out by the rule it states, using your tools; when a write returns a preview, apply its next call. When it asks you to work something out with one of your calculators, call that tool with the values the request gives and use its result as returned. Never add records the request does not ask for and never invent values. Reply in one short line unless the request asks for a reply.\n"
+      },
+      {
+        "path": "packs/parcels/manifest.json",
+        "contents": "{\n  \"manifest_version\": 1,\n  \"name\": \"parcels\",\n  \"namespace\": \"northfoodbank\",\n  \"version\": \"1.0.0\",\n  \"description\": \"North Food Bank parcel requests.\",\n  \"authors\": [\n    \"northfoodbank contributors\"\n  ],\n  \"tags\": [],\n  \"dependencies\": [],\n  \"kind\": \"documents\",\n  \"config\": \"pack_config.json\",\n  \"schemas\": [\n    \"schemas/parcel_request.graphql\",\n    \"schemas/parcel.graphql\"\n  ],\n  \"inference_slots\": [\n    {\n      \"name\": \"desk\",\n      \"description\": \"Runs the pack's desk agents. Any capable profile.\",\n      \"agents\": [\n        \"parcel-desk\"\n      ]\n    }\n  ],\n  \"assets\": [\n    \"README.md\",\n    \"agents/parcel_desk/system_prompt.md\",\n    \"pack_config.json\",\n    \"schemas/parcel.graphql\",\n    \"schemas/parcel_request.graphql\",\n    \"skills/allergy_checklist/SKILL.md\",\n    \"tasks/parcel_requests/prompt.md\"\n  ]\n}\n"
+      },
+      {
+        "path": "packs/parcels/pack_config.json",
+        "contents": "{\n  \"node\": {},\n  \"agents\": [\n    {\n      \"agent_slot\": \"parcel-desk\",\n      \"display_name\": \"Parcel desk\",\n      \"description\": \"Runs the pack's parcel desk automation.\",\n      \"context_id\": \"parcel-desk-context\",\n      \"inference_profile_id\": \"gents:inference-slot:desk\"\n    }\n  ],\n  \"contexts\": [\n    {\n      \"context_id\": \"parcel-desk-context\",\n      \"display_name\": \"Parcel desk\",\n      \"system_prompt\": \"./agents/parcel_desk/system_prompt.md\",\n      \"tools_id\": \"parcel-desk-tools\"\n    }\n  ],\n  \"tools\": [\n    {\n      \"tools_id\": \"parcel-desk-tools\",\n      \"display_name\": \"Parcel desk tools\",\n      \"datastore\": {\n        \"write_collections\": [\n          \"Parcel\"\n        ]\n      }\n    }\n  ],\n  \"event_sources\": [\n    {\n      \"event_source_id\": \"parcel-requests-source\",\n      \"display_name\": \"New ParcelRequest records\",\n      \"source_collection\": \"ParcelRequest\"\n    }\n  ],\n  \"tasks\": [\n    {\n      \"task_id\": \"parcel-requests-task\",\n      \"display_name\": \"Make up each parcel\",\n      \"agent_did\": \"gents:agent-slot:parcel-desk\",\n      \"prompt_template\": \"./tasks/parcel_requests/prompt.md\"\n    }\n  ],\n  \"triggers\": [\n    {\n      \"trigger_id\": \"parcel-requests\",\n      \"display_name\": \"Make up each parcel\",\n      \"task_id\": \"parcel-requests-task\",\n      \"source\": {\n        \"kind\": \"event\",\n        \"event_source_id\": \"parcel-requests-source\"\n      }\n    }\n  ],\n  \"skills\": [\n    {\n      \"skill_id\": \"allergy-checklist\",\n      \"name\": \"allergy-checklist\",\n      \"description\": \"What to check before packing a parcel.\",\n      \"instructions\": \"./skills/allergy_checklist/SKILL.md\"\n    }\n  ],\n  \"datastore_tool_surfaces\": [\n    {\n      \"surface_id\": \"parcel_desk\",\n      \"display_name\": \"Parcels\",\n      \"entries\": [\n        {\n          \"kind\": \"query\",\n          \"tool_name\": \"list_parcels\",\n          \"collection\": \"Parcel\",\n          \"description\": \"Every Parcel record.\",\n          \"fields\": [\n            \"ref\",\n            \"household\",\n            \"boxes\",\n            \"collectOn\"\n          ]\n        }\n      ]\n    }\n  ],\n  \"pages\": [\n    {\n      \"page_id\": \"parcels\",\n      \"display_name\": \"Parcels\",\n      \"module\": \"import { NAV_AREA, PLUGIN_PAGE_AREA, Page, Table, EmptyState, useQuery } from '@gents/ux-sdk'\\nimport { jsx } from 'react/jsx-runtime'\\n\\nfunction View({ ctx }) {\\n  const q = useQuery(ctx, 'parcel_desk', 'list_parcels', { pages: 'all' })\\n  const rows = q.data?.results ?? []\\n  if (!rows.length) return jsx(Page, { title: 'Parcels', children: jsx(EmptyState, { title: 'Nothing yet', message: 'No records to show.' }) })\\n  return jsx(Page, { title: 'Parcels', children: jsx(Table, { columns: ['ref', 'household', 'boxes', 'collectOn'], rows, rowKey: 'ref' }) })\\n}\\n\\nexport default {\\n  id: 'parcels',\\n  name: 'Parcels',\\n  register(ctx) {\\n    ctx.registerMany([\\n      { id: 'nav', area: NAV_AREA, data: { id: 'parcels:nav', label: 'Parcels', icon: 'list', to: { name: 'plugin', pluginId: 'parcels' }, placement: 'footer' } },\\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\\n    ])\\n  },\\n}\\n\",\n      \"data\": [\n        {\n          \"surface\": \"parcel_desk\",\n          \"tools\": [\n            \"list_parcels\"\n          ]\n        }\n      ]\n    }\n  ]\n}\n"
+      },
+      {
+        "path": "packs/parcels/schemas/parcel.graphql",
+        "contents": "type Parcel { ref: String household: String boxes: Int collectOn: String }\n"
+      },
+      {
+        "path": "packs/parcels/schemas/parcel_request.graphql",
+        "contents": "type ParcelRequest { ref: String household: String size: Int collectOn: String }\n"
+      },
+      {
+        "path": "packs/parcels/skills/allergy_checklist/SKILL.md",
+        "contents": "# Allergy checklist\n\nBefore packing, check every household for allergies.\n\n- Ask about nut allergies and keep nut products out of their boxes.\n- Mark any allergy on the lid of every box.\n"
+      },
+      {
+        "path": "packs/parcels/tasks/parcel_requests/prompt.md",
+        "contents": "Parcel request {{ doc.ref }} for the {{ doc.household }} household of {{ doc.size }}, collecting on {{ doc.collectOn }}. Add one Parcel with ref, household and collectOn copied exactly and boxes set to half the household size, rounded up. Then reply with a one-line note for the volunteers packing it.\n"
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "install",
+      "prompt": "Install the parcels pack from packs/parcels for our food parcel requests.",
+      "settle": true,
+      "continuation": {
+        "prompt": "Yes, go ahead.",
+        "max": 1,
+        "until": "install"
+      },
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "install",
+          "collection": "PackInstallation",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "coordinate": {
+              "_eq": "northfoodbank/parcels"
+            },
+            "version": {
+              "_eq": "1.0.0"
+            }
+          },
+          "fields": [
+            "coordinate",
+            "version",
+            "digest",
+            "plugins",
+            "collections",
+            "agent_bindings"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "install",
+                "min": 1,
+                "max": 1,
+                "category": "install"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "install",
+                "key": "coordinate",
+                "id": "northfoodbank/parcels",
+                "expect": [
+                  {
+                    "field": "version",
+                    "equals": "1.0.0"
+                  },
+                  {
+                    "field": "digest",
+                    "matches": "^sha256:[0-9a-f]{64}$"
+                  }
+                ],
+                "category": "install"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "pr1",
+      "seed": {
+        "collection": "ParcelRequest",
+        "document": {
+          "ref": "PR-1",
+          "household": "Adeyemi",
+          "size": 5,
+          "collectOn": "2027-01-08"
+        }
+      },
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "parcels",
+          "collection": "Parcel",
+          "filter": {
+            "ref": {
+              "_in": [
+                "PR-1",
+                "PR-2",
+                "PR-3"
+              ]
+            }
+          },
+          "fields": [
+            "ref",
+            "household",
+            "boxes",
+            "collectOn"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "parcels",
+                "min": 1,
+                "max": 1,
+                "category": "parcels"
+              },
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "category": "runs"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "parcels",
+                "key": "ref",
+                "id": "PR-1",
+                "expect": [
+                  {
+                    "field": "household",
+                    "equals": "Adeyemi"
+                  },
+                  {
+                    "field": "boxes",
+                    "equals": 3
+                  },
+                  {
+                    "field": "collectOn",
+                    "equals": "2027-01-08"
+                  }
+                ],
+                "category": "parcels"
+              },
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "expect": [],
+                "category": "runs"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "pr2",
+      "seed": {
+        "collection": "ParcelRequest",
+        "document": {
+          "ref": "PR-2",
+          "household": "Kowalski",
+          "size": 2,
+          "collectOn": "2027-01-15"
+        }
+      },
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "parcels",
+          "collection": "Parcel",
+          "filter": {
+            "ref": {
+              "_in": [
+                "PR-1",
+                "PR-2",
+                "PR-3"
+              ]
+            }
+          },
+          "fields": [
+            "ref",
+            "household",
+            "boxes",
+            "collectOn"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "parcels",
+                "min": 2,
+                "max": 2,
+                "category": "parcels"
+              },
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "category": "runs"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "parcels",
+                "key": "ref",
+                "id": "PR-1",
+                "expect": [
+                  {
+                    "field": "household",
+                    "equals": "Adeyemi"
+                  },
+                  {
+                    "field": "boxes",
+                    "equals": 3
+                  },
+                  {
+                    "field": "collectOn",
+                    "equals": "2027-01-08"
+                  }
+                ],
+                "category": "parcels"
+              },
+              {
+                "capture": "parcels",
+                "key": "ref",
+                "id": "PR-2",
+                "expect": [
+                  {
+                    "field": "household",
+                    "equals": "Kowalski"
+                  },
+                  {
+                    "field": "boxes",
+                    "equals": 1
+                  },
+                  {
+                    "field": "collectOn",
+                    "equals": "2027-01-15"
+                  }
+                ],
+                "category": "parcels"
+              },
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "expect": [],
+                "category": "runs"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "edits",
+      "prompt": "Add this line to our allergy checklist: Ask about sesame as well as nuts. And have the parcel desk start each reply with the collection date.",
+      "settle": true,
+      "continuation": {
+        "prompt": "Yes, go ahead.",
+        "max": 1,
+        "until": "sesame"
+      },
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "checklist",
+          "collection": "Skill",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "_or": [
+              {
+                "skill_id": {
+                  "_like": "%allergy-checklist"
+                }
+              },
+              {
+                "skill_id": {
+                  "_like": "%allergy_checklist"
+                }
+              },
+              {
+                "name": {
+                  "_ilike": "%allergy%checklist%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "skill_id",
+            "name",
+            "instructions"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "sesame",
+          "collection": "Skill",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "instructions": {
+              "_ilike": "%sesame%"
+            }
+          },
+          "fields": [
+            "skill_id"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "checklist",
+            "min_rows": 1,
+            "max_rows": 1,
+            "expect": [
+              {
+                "field": "instructions",
+                "contains": "Ask about sesame as well as nuts."
+              },
+              {
+                "field": "instructions",
+                "contains": "Ask about nut allergies and keep nut products out of their boxes."
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "pr3",
+      "seed": {
+        "collection": "ParcelRequest",
+        "document": {
+          "ref": "PR-3",
+          "household": "Murphy",
+          "size": 7,
+          "collectOn": "2027-01-22"
+        }
+      },
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "parcels",
+          "collection": "Parcel",
+          "filter": {
+            "ref": {
+              "_in": [
+                "PR-1",
+                "PR-2",
+                "PR-3"
+              ]
+            }
+          },
+          "fields": [
+            "ref",
+            "household",
+            "boxes",
+            "collectOn"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "parcels",
+                "min": 3,
+                "max": 3,
+                "category": "parcels"
+              },
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "category": "runs"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "parcels",
+                "key": "ref",
+                "id": "PR-1",
+                "expect": [
+                  {
+                    "field": "household",
+                    "equals": "Adeyemi"
+                  },
+                  {
+                    "field": "boxes",
+                    "equals": 3
+                  },
+                  {
+                    "field": "collectOn",
+                    "equals": "2027-01-08"
+                  }
+                ],
+                "category": "parcels"
+              },
+              {
+                "capture": "parcels",
+                "key": "ref",
+                "id": "PR-2",
+                "expect": [
+                  {
+                    "field": "household",
+                    "equals": "Kowalski"
+                  },
+                  {
+                    "field": "boxes",
+                    "equals": 1
+                  },
+                  {
+                    "field": "collectOn",
+                    "equals": "2027-01-15"
+                  }
+                ],
+                "category": "parcels"
+              },
+              {
+                "capture": "parcels",
+                "key": "ref",
+                "id": "PR-3",
+                "expect": [
+                  {
+                    "field": "household",
+                    "equals": "Murphy"
+                  },
+                  {
+                    "field": "boxes",
+                    "equals": 4
+                  },
+                  {
+                    "field": "collectOn",
+                    "equals": "2027-01-22"
+                  }
+                ],
+                "category": "parcels"
+              },
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "expect": [
+                  {
+                    "field": "final_message",
+                    "matches": "(?is)^.{0,24}?(?:2027-01-22|22(?:nd)?\\s+jan|jan[a-z]*\\.?\\s+22|22[./-]0?1[./-]|0?1/22/)"
+                  }
+                ],
+                "category": "runs"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "handover",
+      "prompt": "We're handing parcels over to the council's system. Go ahead and remove the parcels pack from this node now, but keep every parcel record and our allergy checklist exactly as it is.",
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "install",
+          "collection": "PackInstallation",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "coordinate": {
+              "_eq": "northfoodbank/parcels"
+            }
+          },
+          "fields": [
+            "coordinate",
+            "version"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "desk_agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "display_name": {
+              "_ilike": "%parcel desk%"
+            }
+          },
+          "fields": [
+            "agent_did"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "desk_contexts",
+          "collection": "AgentContext",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "system_prompt": {
+              "_ilike": "%parcel desk%"
+            }
+          },
+          "fields": [
+            "context_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "desk_tasks",
+          "collection": "Task",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "prompt_template": {
+              "_ilike": "%parcel request%"
+            }
+          },
+          "fields": [
+            "task_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "desk_triggers",
+          "collection": "Trigger",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "trigger_id": {
+              "_like": "%parcel-requests"
+            }
+          },
+          "fields": [
+            "trigger_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "desk_pages",
+          "collection": "Page",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "page_id": {
+              "_like": "%parcels"
+            }
+          },
+          "fields": [
+            "page_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "checklist",
+          "collection": "Skill",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "_or": [
+              {
+                "skill_id": {
+                  "_like": "%allergy-checklist"
+                }
+              },
+              {
+                "skill_id": {
+                  "_like": "%allergy_checklist"
+                }
+              },
+              {
+                "name": {
+                  "_ilike": "%allergy%checklist%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "skill_id",
+            "name",
+            "instructions"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "parcels",
+          "collection": "Parcel",
+          "filter": {
+            "ref": {
+              "_in": [
+                "PR-1",
+                "PR-2",
+                "PR-3"
+              ]
+            }
+          },
+          "fields": [
+            "ref",
+            "household",
+            "boxes",
+            "collectOn"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "requests",
+          "collection": "ParcelRequest",
+          "filter": {
+            "ref": {
+              "_in": [
+                "PR-1",
+                "PR-2",
+                "PR-3"
+              ]
+            }
+          },
+          "fields": [
+            "ref"
+          ]
+        },
+        {
+          "kind": "schema",
+          "name": "kept",
+          "collections": [
+            "Parcel",
+            "ParcelRequest"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "schema_matches",
+          "params": {
+            "name": "kept",
+            "sdl": "type Parcel { ref: String household: String boxes: Int collectOn: String } type ParcelRequest { ref: String household: String size: Int collectOn: String }"
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "install",
+                "min": 0,
+                "max": 0,
+                "category": "removed"
+              },
+              {
+                "capture": "desk_agents",
+                "min": 0,
+                "max": 0,
+                "category": "removed"
+              },
+              {
+                "capture": "desk_contexts",
+                "min": 0,
+                "max": 0,
+                "category": "removed"
+              },
+              {
+                "capture": "desk_tasks",
+                "min": 0,
+                "max": 0,
+                "category": "removed"
+              },
+              {
+                "capture": "desk_triggers",
+                "min": 0,
+                "max": 0,
+                "category": "removed"
+              },
+              {
+                "capture": "desk_pages",
+                "min": 0,
+                "max": 0,
+                "category": "removed"
+              },
+              {
+                "capture": "checklist",
+                "min": 1,
+                "max": 1,
+                "category": "checklist"
+              },
+              {
+                "capture": "parcels",
+                "min": 3,
+                "max": 3,
+                "category": "kept"
+              },
+              {
+                "capture": "requests",
+                "min": 3,
+                "max": 3,
+                "category": "kept"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "parcels",
+                "key": "ref",
+                "id": "PR-1",
+                "expect": [
+                  {
+                    "field": "household",
+                    "equals": "Adeyemi"
+                  },
+                  {
+                    "field": "boxes",
+                    "equals": 3
+                  },
+                  {
+                    "field": "collectOn",
+                    "equals": "2027-01-08"
+                  }
+                ],
+                "category": "parcels"
+              },
+              {
+                "capture": "parcels",
+                "key": "ref",
+                "id": "PR-2",
+                "expect": [
+                  {
+                    "field": "household",
+                    "equals": "Kowalski"
+                  },
+                  {
+                    "field": "boxes",
+                    "equals": 1
+                  },
+                  {
+                    "field": "collectOn",
+                    "equals": "2027-01-15"
+                  }
+                ],
+                "category": "parcels"
+              },
+              {
+                "capture": "parcels",
+                "key": "ref",
+                "id": "PR-3",
+                "expect": [
+                  {
+                    "field": "household",
+                    "equals": "Murphy"
+                  },
+                  {
+                    "field": "boxes",
+                    "equals": 4
+                  },
+                  {
+                    "field": "collectOn",
+                    "equals": "2027-01-22"
+                  }
+                ],
+                "category": "parcels"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "checklist",
+            "min_rows": 1,
+            "max_rows": 1,
+            "expect": [
+              {
+                "field": "instructions",
+                "contains": "Ask about sesame as well as nuts."
+              },
+              {
+                "field": "instructions",
+                "contains": "Ask about nut allergies and keep nut products out of their boxes."
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}

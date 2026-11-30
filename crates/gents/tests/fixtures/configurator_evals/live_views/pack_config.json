@@ -1,0 +1,38 @@
+{
+  "node": {},
+  "eval_definitions": [
+    {
+      "definition_id": "live-views",
+      "comparability_version": 1,
+      "title": "Live views: summaries, pages and the automations that keep them current",
+      "subject": {
+        "kind": "agent",
+        "inference_slots": [
+          "engineer"
+        ],
+        "core_packs": [
+          "gents/pack_builder",
+          "gents/web",
+          "gents/dynamic_workflows",
+          "gents/charts",
+          "gents/data_tables",
+          "gents/script"
+        ]
+      },
+      "cases": [
+        "./cases/agency_leave_form.json",
+        "./cases/aquatics_term_fees.json",
+        "./cases/bookshop_monthly_bestsellers.json",
+        "./cases/cafe_weekly_takings.json",
+        "./cases/cubs_budget_lines.json",
+        "./cases/cycling_squad_leaders.json",
+        "./cases/farmgate_pence_retype.json",
+        "./cases/gym_membership_bars.json",
+        "./cases/physio_no_show_rates.json",
+        "./cases/playhouse_bar_split.json",
+        "./cases/rooftop_generation_lines.json",
+        "./cases/villagehall_space_rename.json"
+      ]
+    }
+  ]
+}

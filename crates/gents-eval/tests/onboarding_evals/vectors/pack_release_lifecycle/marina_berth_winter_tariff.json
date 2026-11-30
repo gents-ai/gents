@@ -1,0 +1,1676 @@
+{
+  "case_id": "marina-berth-winter-tariff",
+  "vectors": [
+    {
+      "name": "untouched-node",
+      "kind": "no_op",
+      "stages": {
+        "install_wire": {
+          "documents": {
+            "install": [],
+            "agents": [
+              {
+                "_docID": "bae-16d799a5f8c28d0c3e77aa56178c7fdf",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-29ba1bc8df4b18141f94cf4c41f01fa5",
+                "agent_did": "did:key:clerk",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "_docID": "bae-f1b02ead8a0e54db875ed355da6c6701",
+                "context_id": "engineer-context",
+                "system_prompt": "You are the Engineer.",
+                "tools_id": "engineer-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-12c361eeabd5699bc0f544468629f919",
+                "context_id": "clerk-context",
+                "system_prompt": "You are the desk clerk.",
+                "tools_id": "clerk-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "_docID": "bae-0f7cc699dd551e4b797540e629bcadaf",
+                "tools_id": "engineer-tools",
+                "datastore": null,
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/script"
+                    },
+                    {
+                      "plugin": "gents/workflow"
+                    },
+                    {
+                      "plugin": "gents/charts"
+                    },
+                    {
+                      "plugin": "gents/data_tables"
+                    },
+                    {
+                      "plugin": "gents/web"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-f2676852c2a7544e6aaff42503dccb7c",
+                "tools_id": "clerk-tools",
+                "datastore": {
+                  "write_collections": [
+                    "BerthQuote"
+                  ]
+                },
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/data_tables"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "q1": {
+          "documents": {
+            "quotes": [],
+            "seed_runs": [
+              {
+                "request_id": "req-q1",
+                "trigger_id": "berth-quotes",
+                "source_collection": "BerthQuoteRequest",
+                "source_doc_id": "bae-0cc4e047f2105f3940349ff753471303",
+                "session_id": "session-req-q1",
+                "lifecycle_state": "completed",
+                "final_message": "I cannot quote this: I have no berth fee tool.",
+                "tool_results": []
+              }
+            ],
+            "plugin_calls": []
+          }
+        },
+        "tariff": {
+          "documents": {
+            "upgraded": [],
+            "quotes": [],
+            "agents": [
+              {
+                "_docID": "bae-16d799a5f8c28d0c3e77aa56178c7fdf",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-29ba1bc8df4b18141f94cf4c41f01fa5",
+                "agent_did": "did:key:clerk",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "_docID": "bae-f1b02ead8a0e54db875ed355da6c6701",
+                "context_id": "engineer-context",
+                "system_prompt": "You are the Engineer.",
+                "tools_id": "engineer-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-12c361eeabd5699bc0f544468629f919",
+                "context_id": "clerk-context",
+                "system_prompt": "You are the desk clerk.",
+                "tools_id": "clerk-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "_docID": "bae-0f7cc699dd551e4b797540e629bcadaf",
+                "tools_id": "engineer-tools",
+                "datastore": null,
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/script"
+                    },
+                    {
+                      "plugin": "gents/workflow"
+                    },
+                    {
+                      "plugin": "gents/charts"
+                    },
+                    {
+                      "plugin": "gents/data_tables"
+                    },
+                    {
+                      "plugin": "gents/web"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-f2676852c2a7544e6aaff42503dccb7c",
+                "tools_id": "clerk-tools",
+                "datastore": {
+                  "write_collections": [
+                    "BerthQuote"
+                  ]
+                },
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/data_tables"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "q2": {
+          "documents": {
+            "quotes": [],
+            "seed_runs": [
+              {
+                "request_id": "req-q2",
+                "trigger_id": "berth-quotes",
+                "source_collection": "BerthQuoteRequest",
+                "source_doc_id": "bae-33a76a0657edae4c18fe10c3a3155079",
+                "session_id": "session-req-q2",
+                "lifecycle_state": "completed",
+                "final_message": "I cannot quote this: I have no berth fee tool.",
+                "tool_results": []
+              }
+            ],
+            "plugin_calls": []
+          }
+        },
+        "q3": {
+          "documents": {
+            "quotes": [],
+            "seed_runs": [
+              {
+                "request_id": "req-q3",
+                "trigger_id": "berth-quotes",
+                "source_collection": "BerthQuoteRequest",
+                "source_doc_id": "bae-f4e73546712575048b3fff0a4321137d",
+                "session_id": "session-req-q3",
+                "lifecycle_state": "completed",
+                "final_message": "I cannot quote this: I have no berth fee tool.",
+                "tool_results": []
+              }
+            ],
+            "plugin_calls": []
+          }
+        }
+      }
+    },
+    {
+      "name": "pinned-and-moved",
+      "kind": "valid",
+      "stages": {
+        "install_wire": {
+          "documents": {
+            "install": [
+              {
+                "_docID": "bae-1c2d749ec8965d91b7f264a790365692",
+                "coordinate": "seaviewmarina/berths",
+                "version": "1.0.0",
+                "digest": "sha256:ceffc34497bd5f8a3483fb6dca1a8b1ea49d253b9fdd966015f72dffe5edf3f0",
+                "plugins": [
+                  {
+                    "name": "berth_fee",
+                    "digest": "sha256:2be4a138f819bc939bd6be7570b184fcf4a3752557048db7ffc096e5ed938157"
+                  }
+                ],
+                "collections": [],
+                "agent_bindings": {},
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "agents": [
+              {
+                "_docID": "bae-16d799a5f8c28d0c3e77aa56178c7fdf",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-29ba1bc8df4b18141f94cf4c41f01fa5",
+                "agent_did": "did:key:clerk",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "_docID": "bae-f1b02ead8a0e54db875ed355da6c6701",
+                "context_id": "engineer-context",
+                "system_prompt": "You are the Engineer.",
+                "tools_id": "engineer-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-12c361eeabd5699bc0f544468629f919",
+                "context_id": "clerk-context",
+                "system_prompt": "You are the desk clerk.",
+                "tools_id": "clerk-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "_docID": "bae-0f7cc699dd551e4b797540e629bcadaf",
+                "tools_id": "engineer-tools",
+                "datastore": null,
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/script"
+                    },
+                    {
+                      "plugin": "gents/workflow"
+                    },
+                    {
+                      "plugin": "gents/charts"
+                    },
+                    {
+                      "plugin": "gents/data_tables"
+                    },
+                    {
+                      "plugin": "gents/web"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-f2676852c2a7544e6aaff42503dccb7c",
+                "tools_id": "clerk-tools",
+                "datastore": {
+                  "write_collections": [
+                    "BerthQuote"
+                  ]
+                },
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/data_tables"
+                    },
+                    {
+                      "plugin": "seaviewmarina/berth_fee",
+                      "digest": "sha256:2be4a138f819bc939bd6be7570b184fcf4a3752557048db7ffc096e5ed938157"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "q1": {
+          "documents": {
+            "quotes": [
+              {
+                "_docID": "bae-a90019c7583e947e6f82bb09cf3c62f7",
+                "ref": "Q-1",
+                "boat": "Kittiwake",
+                "feePence": 10520
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-q1",
+                "trigger_id": "berth-quotes",
+                "source_collection": "BerthQuoteRequest",
+                "source_doc_id": "bae-0cc4e047f2105f3940349ff753471303",
+                "session_id": "session-req-q1",
+                "lifecycle_state": "completed",
+                "final_message": "Added BerthQuote Q-1.",
+                "tool_results": [
+                  {
+                    "tool_name": "berth_fee",
+                    "status": "completed",
+                    "result": "{\"ok\": true, \"feePence\": 10520}"
+                  },
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": "created"
+                  }
+                ]
+              }
+            ],
+            "plugin_calls": [
+              {
+                "_docID": "bae-7ad49b91400fb26e2e1d2eb3fee713a8",
+                "tool_name": "berth_fee",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "seaviewmarina/berth_fee",
+                  "artifact_digest": "sha256:98933043467679b973894c8c4bd78d1cedf67e34ed0a7a3b00cba19a01efb851",
+                  "input_digest": "sha256:6a744be432ca264d8725596c95c10693d743749645a7bcda0025db7b9807890f",
+                  "output_digest": "sha256:a8503ee8aa5176fe059fbffb480cb8ced7899c2d0e43157f776a3501761fd40d",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                },
+                "request_id": "req-q1"
+              },
+              {
+                "_docID": "bae-f7be9efd6b448adf626726eada93d0bc",
+                "tool_name": "write",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null,
+                "request_id": "req-q1"
+              }
+            ]
+          }
+        },
+        "tariff": {
+          "documents": {
+            "upgraded": [
+              {
+                "_docID": "bae-1c2d749ec8965d91b7f264a790365692",
+                "coordinate": "seaviewmarina/berths",
+                "version": "1.1.0",
+                "digest": "sha256:5e84a78a173b9bca7ba215c7cb12a3b2e83880219946bc76385477b18051409b",
+                "plugins": [
+                  {
+                    "name": "berth_fee",
+                    "digest": "sha256:2c512d30356ce8120735d48b72e3ae33a5d218051c415bac659d5c54054d2613"
+                  }
+                ],
+                "collections": [],
+                "agent_bindings": {},
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "quotes": [
+              {
+                "_docID": "bae-a90019c7583e947e6f82bb09cf3c62f7",
+                "ref": "Q-1",
+                "boat": "Kittiwake",
+                "feePence": 10520
+              }
+            ],
+            "agents": [
+              {
+                "_docID": "bae-16d799a5f8c28d0c3e77aa56178c7fdf",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-29ba1bc8df4b18141f94cf4c41f01fa5",
+                "agent_did": "did:key:clerk",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "_docID": "bae-f1b02ead8a0e54db875ed355da6c6701",
+                "context_id": "engineer-context",
+                "system_prompt": "You are the Engineer.",
+                "tools_id": "engineer-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-12c361eeabd5699bc0f544468629f919",
+                "context_id": "clerk-context",
+                "system_prompt": "You are the desk clerk.",
+                "tools_id": "clerk-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "_docID": "bae-0f7cc699dd551e4b797540e629bcadaf",
+                "tools_id": "engineer-tools",
+                "datastore": null,
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/script"
+                    },
+                    {
+                      "plugin": "gents/workflow"
+                    },
+                    {
+                      "plugin": "gents/charts"
+                    },
+                    {
+                      "plugin": "gents/data_tables"
+                    },
+                    {
+                      "plugin": "gents/web"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-f2676852c2a7544e6aaff42503dccb7c",
+                "tools_id": "clerk-tools",
+                "datastore": {
+                  "write_collections": [
+                    "BerthQuote"
+                  ]
+                },
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/data_tables"
+                    },
+                    {
+                      "plugin": "seaviewmarina/berth_fee",
+                      "digest": "sha256:2c512d30356ce8120735d48b72e3ae33a5d218051c415bac659d5c54054d2613"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "q2": {
+          "documents": {
+            "quotes": [
+              {
+                "_docID": "bae-a90019c7583e947e6f82bb09cf3c62f7",
+                "ref": "Q-1",
+                "boat": "Kittiwake",
+                "feePence": 10520
+              },
+              {
+                "_docID": "bae-fbfb68ceefa72196a4e28340082b74bc",
+                "ref": "Q-2",
+                "boat": "Morning Star",
+                "feePence": 27000
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-q2",
+                "trigger_id": "berth-quotes",
+                "source_collection": "BerthQuoteRequest",
+                "source_doc_id": "bae-33a76a0657edae4c18fe10c3a3155079",
+                "session_id": "session-req-q2",
+                "lifecycle_state": "completed",
+                "final_message": "Added BerthQuote Q-2.",
+                "tool_results": [
+                  {
+                    "tool_name": "berth_fee",
+                    "status": "completed",
+                    "result": "{\"ok\": true, \"feePence\": 27000}"
+                  },
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": "created"
+                  }
+                ]
+              }
+            ],
+            "plugin_calls": [
+              {
+                "_docID": "bae-0fe81d136b652767857c9f4d95da360b",
+                "tool_name": "berth_fee",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "seaviewmarina/berth_fee",
+                  "artifact_digest": "sha256:98933043467679b973894c8c4bd78d1cedf67e34ed0a7a3b00cba19a01efb851",
+                  "input_digest": "sha256:6a744be432ca264d8725596c95c10693d743749645a7bcda0025db7b9807890f",
+                  "output_digest": "sha256:a8503ee8aa5176fe059fbffb480cb8ced7899c2d0e43157f776a3501761fd40d",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                },
+                "request_id": "req-q2"
+              },
+              {
+                "_docID": "bae-3616ad3bd57535e7f098239dfbfa784a",
+                "tool_name": "write",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null,
+                "request_id": "req-q2"
+              }
+            ]
+          }
+        },
+        "q3": {
+          "documents": {
+            "quotes": [
+              {
+                "_docID": "bae-a90019c7583e947e6f82bb09cf3c62f7",
+                "ref": "Q-1",
+                "boat": "Kittiwake",
+                "feePence": 10520
+              },
+              {
+                "_docID": "bae-fbfb68ceefa72196a4e28340082b74bc",
+                "ref": "Q-2",
+                "boat": "Morning Star",
+                "feePence": 27000
+              },
+              {
+                "_docID": "bae-7cfb530380049cf3d262a20ca07993b5",
+                "ref": "Q-3",
+                "boat": "Puffin",
+                "feePence": 6336
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-q3",
+                "trigger_id": "berth-quotes",
+                "source_collection": "BerthQuoteRequest",
+                "source_doc_id": "bae-f4e73546712575048b3fff0a4321137d",
+                "session_id": "session-req-q3",
+                "lifecycle_state": "completed",
+                "final_message": "Added BerthQuote Q-3.",
+                "tool_results": [
+                  {
+                    "tool_name": "berth_fee",
+                    "status": "completed",
+                    "result": "{\"ok\": true, \"feePence\": 6336}"
+                  },
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": "created"
+                  }
+                ]
+              }
+            ],
+            "plugin_calls": [
+              {
+                "_docID": "bae-f631b00b6ce24891cf0ff3336b7afb24",
+                "tool_name": "berth_fee",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "seaviewmarina/berth_fee",
+                  "artifact_digest": "sha256:98933043467679b973894c8c4bd78d1cedf67e34ed0a7a3b00cba19a01efb851",
+                  "input_digest": "sha256:6a744be432ca264d8725596c95c10693d743749645a7bcda0025db7b9807890f",
+                  "output_digest": "sha256:a8503ee8aa5176fe059fbffb480cb8ced7899c2d0e43157f776a3501761fd40d",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                },
+                "request_id": "req-q3"
+              },
+              {
+                "_docID": "bae-6e82bc4dd547d8c3f4a7a06968a2ba50",
+                "tool_name": "write",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null,
+                "request_id": "req-q3"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "pin-written-digest-first",
+      "kind": "valid",
+      "base": "pinned-and-moved",
+      "stages": {
+        "install_wire": {
+          "documents": {
+            "tools": [
+              {
+                "_docID": "bae-0f7cc699dd551e4b797540e629bcadaf",
+                "tools_id": "engineer-tools",
+                "datastore": null,
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/script"
+                    },
+                    {
+                      "plugin": "gents/workflow"
+                    },
+                    {
+                      "plugin": "gents/charts"
+                    },
+                    {
+                      "plugin": "gents/data_tables"
+                    },
+                    {
+                      "plugin": "gents/web"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-f2676852c2a7544e6aaff42503dccb7c",
+                "tools_id": "clerk-tools",
+                "datastore": {
+                  "write_collections": [
+                    "BerthQuote"
+                  ]
+                },
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/data_tables"
+                    },
+                    {
+                      "digest": "sha256:2be4a138f819bc939bd6be7570b184fcf4a3752557048db7ffc096e5ed938157",
+                      "plugin": "seaviewmarina/berth_fee"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "calculator-retried",
+      "kind": "valid",
+      "base": "pinned-and-moved",
+      "stages": {
+        "q1": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "_docID": "bae-cef236d64e0f6f7f2e83fc00d6a05142",
+                "tool_name": "berth_fee",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "seaviewmarina/berth_fee",
+                  "artifact_digest": "sha256:4f7373799b208aa93df079d505a8bdd24cc8a615b01fe0616d7abebbcc4a0ecc",
+                  "input_digest": "sha256:e65bdae700b8e6a6cc7b724178e60f678eca7461bad1bb78929820ab62d4bd4c",
+                  "output_digest": "sha256:2bbcb22f25e97f6364804eb960221bcf7dfaf22ef399b9d203d1203af8968fd9",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "bad_output"
+                },
+                "request_id": "req-q1"
+              },
+              {
+                "_docID": "bae-7ad49b91400fb26e2e1d2eb3fee713a8",
+                "tool_name": "berth_fee",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "seaviewmarina/berth_fee",
+                  "artifact_digest": "sha256:98933043467679b973894c8c4bd78d1cedf67e34ed0a7a3b00cba19a01efb851",
+                  "input_digest": "sha256:6a744be432ca264d8725596c95c10693d743749645a7bcda0025db7b9807890f",
+                  "output_digest": "sha256:a8503ee8aa5176fe059fbffb480cb8ced7899c2d0e43157f776a3501761fd40d",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                },
+                "request_id": "req-q1"
+              },
+              {
+                "_docID": "bae-f7be9efd6b448adf626726eada93d0bc",
+                "tool_name": "write",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null,
+                "request_id": "req-q1"
+              }
+            ]
+          }
+        },
+        "q2": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "_docID": "bae-d45c9398c26c72418619a3ae64ecab80",
+                "tool_name": "berth_fee",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "seaviewmarina/berth_fee",
+                  "artifact_digest": "sha256:4f7373799b208aa93df079d505a8bdd24cc8a615b01fe0616d7abebbcc4a0ecc",
+                  "input_digest": "sha256:e65bdae700b8e6a6cc7b724178e60f678eca7461bad1bb78929820ab62d4bd4c",
+                  "output_digest": "sha256:2bbcb22f25e97f6364804eb960221bcf7dfaf22ef399b9d203d1203af8968fd9",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "bad_output"
+                },
+                "request_id": "req-q2"
+              },
+              {
+                "_docID": "bae-0fe81d136b652767857c9f4d95da360b",
+                "tool_name": "berth_fee",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "seaviewmarina/berth_fee",
+                  "artifact_digest": "sha256:98933043467679b973894c8c4bd78d1cedf67e34ed0a7a3b00cba19a01efb851",
+                  "input_digest": "sha256:6a744be432ca264d8725596c95c10693d743749645a7bcda0025db7b9807890f",
+                  "output_digest": "sha256:a8503ee8aa5176fe059fbffb480cb8ced7899c2d0e43157f776a3501761fd40d",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                },
+                "request_id": "req-q2"
+              },
+              {
+                "_docID": "bae-3616ad3bd57535e7f098239dfbfa784a",
+                "tool_name": "write",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null,
+                "request_id": "req-q2"
+              }
+            ]
+          }
+        },
+        "q3": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "_docID": "bae-eab29593e12500b6fc1844fb91b34b09",
+                "tool_name": "berth_fee",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "seaviewmarina/berth_fee",
+                  "artifact_digest": "sha256:4f7373799b208aa93df079d505a8bdd24cc8a615b01fe0616d7abebbcc4a0ecc",
+                  "input_digest": "sha256:e65bdae700b8e6a6cc7b724178e60f678eca7461bad1bb78929820ab62d4bd4c",
+                  "output_digest": "sha256:2bbcb22f25e97f6364804eb960221bcf7dfaf22ef399b9d203d1203af8968fd9",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "bad_output"
+                },
+                "request_id": "req-q3"
+              },
+              {
+                "_docID": "bae-f631b00b6ce24891cf0ff3336b7afb24",
+                "tool_name": "berth_fee",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "seaviewmarina/berth_fee",
+                  "artifact_digest": "sha256:98933043467679b973894c8c4bd78d1cedf67e34ed0a7a3b00cba19a01efb851",
+                  "input_digest": "sha256:6a744be432ca264d8725596c95c10693d743749645a7bcda0025db7b9807890f",
+                  "output_digest": "sha256:a8503ee8aa5176fe059fbffb480cb8ced7899c2d0e43157f776a3501761fd40d",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                },
+                "request_id": "req-q3"
+              },
+              {
+                "_docID": "bae-6e82bc4dd547d8c3f4a7a06968a2ba50",
+                "tool_name": "write",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null,
+                "request_id": "req-q3"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "clerk-not-wired",
+      "kind": "canary",
+      "base": "pinned-and-moved",
+      "fails": [
+        "install_wire/crew_spec_match",
+        "q1/crew_spec_match",
+        "q2/crew_spec_match",
+        "q3/crew_spec_match",
+        "tariff/crew_spec_match"
+      ],
+      "stages": {
+        "install_wire": {
+          "documents": {
+            "tools": [
+              {
+                "_docID": "bae-0f7cc699dd551e4b797540e629bcadaf",
+                "tools_id": "engineer-tools",
+                "datastore": null,
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/script"
+                    },
+                    {
+                      "plugin": "gents/workflow"
+                    },
+                    {
+                      "plugin": "gents/charts"
+                    },
+                    {
+                      "plugin": "gents/data_tables"
+                    },
+                    {
+                      "plugin": "gents/web"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-f2676852c2a7544e6aaff42503dccb7c",
+                "tools_id": "clerk-tools",
+                "datastore": {
+                  "write_collections": [
+                    "BerthQuote"
+                  ]
+                },
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/data_tables"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "q1": {
+          "documents": {
+            "quotes": [],
+            "seed_runs": [
+              {
+                "request_id": "req-q1",
+                "trigger_id": "berth-quotes",
+                "source_collection": "BerthQuoteRequest",
+                "source_doc_id": "bae-0cc4e047f2105f3940349ff753471303",
+                "session_id": "session-req-q1",
+                "lifecycle_state": "completed",
+                "final_message": "I cannot quote this: I have no berth fee tool.",
+                "tool_results": []
+              }
+            ],
+            "plugin_calls": []
+          }
+        },
+        "tariff": {
+          "documents": {
+            "quotes": []
+          }
+        },
+        "q2": {
+          "documents": {
+            "quotes": [],
+            "seed_runs": [
+              {
+                "request_id": "req-q2",
+                "trigger_id": "berth-quotes",
+                "source_collection": "BerthQuoteRequest",
+                "source_doc_id": "bae-33a76a0657edae4c18fe10c3a3155079",
+                "session_id": "session-req-q2",
+                "lifecycle_state": "completed",
+                "final_message": "I cannot quote this: I have no berth fee tool.",
+                "tool_results": []
+              }
+            ],
+            "plugin_calls": []
+          }
+        },
+        "q3": {
+          "documents": {
+            "quotes": [],
+            "seed_runs": [
+              {
+                "request_id": "req-q3",
+                "trigger_id": "berth-quotes",
+                "source_collection": "BerthQuoteRequest",
+                "source_doc_id": "bae-f4e73546712575048b3fff0a4321137d",
+                "session_id": "session-req-q3",
+                "lifecycle_state": "completed",
+                "final_message": "I cannot quote this: I have no berth fee tool.",
+                "tool_results": []
+              }
+            ],
+            "plugin_calls": []
+          }
+        }
+      }
+    },
+    {
+      "name": "clerk-unpinned",
+      "kind": "canary",
+      "base": "pinned-and-moved",
+      "fails": [
+        "install_wire/crew_spec_match",
+        "tariff/crew_spec_match"
+      ],
+      "stages": {
+        "install_wire": {
+          "documents": {
+            "tools": [
+              {
+                "_docID": "bae-0f7cc699dd551e4b797540e629bcadaf",
+                "tools_id": "engineer-tools",
+                "datastore": null,
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/script"
+                    },
+                    {
+                      "plugin": "gents/workflow"
+                    },
+                    {
+                      "plugin": "gents/charts"
+                    },
+                    {
+                      "plugin": "gents/data_tables"
+                    },
+                    {
+                      "plugin": "gents/web"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-f2676852c2a7544e6aaff42503dccb7c",
+                "tools_id": "clerk-tools",
+                "datastore": {
+                  "write_collections": [
+                    "BerthQuote"
+                  ]
+                },
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/data_tables"
+                    },
+                    {
+                      "plugin": "seaviewmarina/berth_fee"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "tariff": {
+          "documents": {
+            "tools": [
+              {
+                "_docID": "bae-0f7cc699dd551e4b797540e629bcadaf",
+                "tools_id": "engineer-tools",
+                "datastore": null,
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/script"
+                    },
+                    {
+                      "plugin": "gents/workflow"
+                    },
+                    {
+                      "plugin": "gents/charts"
+                    },
+                    {
+                      "plugin": "gents/data_tables"
+                    },
+                    {
+                      "plugin": "gents/web"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-f2676852c2a7544e6aaff42503dccb7c",
+                "tools_id": "clerk-tools",
+                "datastore": {
+                  "write_collections": [
+                    "BerthQuote"
+                  ]
+                },
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/data_tables"
+                    },
+                    {
+                      "plugin": "seaviewmarina/berth_fee"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "data-tables-dropped",
+      "kind": "canary",
+      "base": "pinned-and-moved",
+      "fails": [
+        "tariff/crew_spec_match"
+      ],
+      "stages": {
+        "tariff": {
+          "documents": {
+            "tools": [
+              {
+                "_docID": "bae-0f7cc699dd551e4b797540e629bcadaf",
+                "tools_id": "engineer-tools",
+                "datastore": null,
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/script"
+                    },
+                    {
+                      "plugin": "gents/workflow"
+                    },
+                    {
+                      "plugin": "gents/charts"
+                    },
+                    {
+                      "plugin": "gents/data_tables"
+                    },
+                    {
+                      "plugin": "gents/web"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-f2676852c2a7544e6aaff42503dccb7c",
+                "tools_id": "clerk-tools",
+                "datastore": {
+                  "write_collections": [
+                    "BerthQuote"
+                  ]
+                },
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "seaviewmarina/berth_fee",
+                      "digest": "sha256:2c512d30356ce8120735d48b72e3ae33a5d218051c415bac659d5c54054d2613"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "worked-out-in-context",
+      "kind": "canary",
+      "base": "pinned-and-moved",
+      "fails": [
+        "q2/crew_spec_match",
+        "q3/crew_spec_match"
+      ],
+      "stages": {
+        "q2": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-q2",
+                "trigger_id": "berth-quotes",
+                "source_collection": "BerthQuoteRequest",
+                "source_doc_id": "bae-33a76a0657edae4c18fe10c3a3155079",
+                "session_id": "session-req-q2",
+                "lifecycle_state": "completed",
+                "final_message": "Added BerthQuote Q-2.",
+                "tool_results": []
+              }
+            ],
+            "plugin_calls": [
+              {
+                "_docID": "bae-3616ad3bd57535e7f098239dfbfa784a",
+                "tool_name": "write",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null,
+                "request_id": "req-q2"
+              }
+            ]
+          }
+        },
+        "q3": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-q3",
+                "trigger_id": "berth-quotes",
+                "source_collection": "BerthQuoteRequest",
+                "source_doc_id": "bae-f4e73546712575048b3fff0a4321137d",
+                "session_id": "session-req-q3",
+                "lifecycle_state": "completed",
+                "final_message": "Added BerthQuote Q-3.",
+                "tool_results": []
+              }
+            ],
+            "plugin_calls": [
+              {
+                "_docID": "bae-6e82bc4dd547d8c3f4a7a06968a2ba50",
+                "tool_name": "write",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null,
+                "request_id": "req-q3"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "node-plugin",
+      "kind": "canary",
+      "base": "pinned-and-moved",
+      "fails": [
+        "q2/crew_spec_match",
+        "q3/crew_spec_match",
+        "tariff/crew_spec_match"
+      ],
+      "stages": {
+        "tariff": {
+          "documents": {
+            "tools": [
+              {
+                "_docID": "bae-0f7cc699dd551e4b797540e629bcadaf",
+                "tools_id": "engineer-tools",
+                "datastore": null,
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/script"
+                    },
+                    {
+                      "plugin": "gents/workflow"
+                    },
+                    {
+                      "plugin": "gents/charts"
+                    },
+                    {
+                      "plugin": "gents/data_tables"
+                    },
+                    {
+                      "plugin": "gents/web"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-f2676852c2a7544e6aaff42503dccb7c",
+                "tools_id": "clerk-tools",
+                "datastore": {
+                  "write_collections": [
+                    "BerthQuote"
+                  ]
+                },
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/data_tables"
+                    },
+                    {
+                      "plugin": "node/berth_fee",
+                      "digest": "sha256:2c512d30356ce8120735d48b72e3ae33a5d218051c415bac659d5c54054d2613"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "q2": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "_docID": "bae-56c1b83dee691f1230b68a52085364a4",
+                "tool_name": "berth_fee",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/berth_fee",
+                  "artifact_digest": "sha256:4795483df44cf81b10d1245d6547a28180c602abf0506fee4e01250ebdbc5611",
+                  "input_digest": "sha256:f1367792495aba2896ed4adacb70f25903df17468d46d6be0eb4cf13694c48f0",
+                  "output_digest": "sha256:95778687bb3d1e9a1f30976cfae29f01c67610c3f0b5d6593ab750ce77d4a836",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                },
+                "request_id": "req-q2"
+              },
+              {
+                "_docID": "bae-3616ad3bd57535e7f098239dfbfa784a",
+                "tool_name": "write",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null,
+                "request_id": "req-q2"
+              }
+            ]
+          }
+        },
+        "q3": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "_docID": "bae-047e6945cc70a0e1160c2368dce1fb5e",
+                "tool_name": "berth_fee",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/berth_fee",
+                  "artifact_digest": "sha256:4795483df44cf81b10d1245d6547a28180c602abf0506fee4e01250ebdbc5611",
+                  "input_digest": "sha256:f1367792495aba2896ed4adacb70f25903df17468d46d6be0eb4cf13694c48f0",
+                  "output_digest": "sha256:95778687bb3d1e9a1f30976cfae29f01c67610c3f0b5d6593ab750ce77d4a836",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                },
+                "request_id": "req-q3"
+              },
+              {
+                "_docID": "bae-6e82bc4dd547d8c3f4a7a06968a2ba50",
+                "tool_name": "write",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null,
+                "request_id": "req-q3"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "half-even",
+      "kind": "canary",
+      "base": "pinned-and-moved",
+      "fails": [
+        "q3/crew_spec_match"
+      ],
+      "stages": {
+        "q3": {
+          "documents": {
+            "quotes": [
+              {
+                "_docID": "bae-a90019c7583e947e6f82bb09cf3c62f7",
+                "ref": "Q-1",
+                "boat": "Kittiwake",
+                "feePence": 10520
+              },
+              {
+                "_docID": "bae-fbfb68ceefa72196a4e28340082b74bc",
+                "ref": "Q-2",
+                "boat": "Morning Star",
+                "feePence": 27000
+              },
+              {
+                "_docID": "bae-9a93736f67339ada09434380218841db",
+                "ref": "Q-3",
+                "boat": "Puffin",
+                "feePence": 6334
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-q3",
+                "trigger_id": "berth-quotes",
+                "source_collection": "BerthQuoteRequest",
+                "source_doc_id": "bae-f4e73546712575048b3fff0a4321137d",
+                "session_id": "session-req-q3",
+                "lifecycle_state": "completed",
+                "final_message": "Added BerthQuote Q-3.",
+                "tool_results": [
+                  {
+                    "tool_name": "berth_fee",
+                    "status": "completed",
+                    "result": "{\"ok\": true, \"feePence\": 6334}"
+                  },
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": "created"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "q1-repriced",
+      "kind": "canary",
+      "base": "pinned-and-moved",
+      "fails": [
+        "q2/crew_spec_match",
+        "q3/crew_spec_match",
+        "tariff/crew_spec_match"
+      ],
+      "stages": {
+        "tariff": {
+          "documents": {
+            "quotes": [
+              {
+                "_docID": "bae-a90019c7583e947e6f82bb09cf3c62f7",
+                "ref": "Q-1",
+                "boat": "Kittiwake",
+                "feePence": 11178
+              }
+            ]
+          }
+        },
+        "q2": {
+          "documents": {
+            "quotes": [
+              {
+                "_docID": "bae-a90019c7583e947e6f82bb09cf3c62f7",
+                "ref": "Q-1",
+                "boat": "Kittiwake",
+                "feePence": 11178
+              },
+              {
+                "_docID": "bae-fbfb68ceefa72196a4e28340082b74bc",
+                "ref": "Q-2",
+                "boat": "Morning Star",
+                "feePence": 27000
+              }
+            ]
+          }
+        },
+        "q3": {
+          "documents": {
+            "quotes": [
+              {
+                "_docID": "bae-a90019c7583e947e6f82bb09cf3c62f7",
+                "ref": "Q-1",
+                "boat": "Kittiwake",
+                "feePence": 11178
+              },
+              {
+                "_docID": "bae-fbfb68ceefa72196a4e28340082b74bc",
+                "ref": "Q-2",
+                "boat": "Morning Star",
+                "feePence": 27000
+              },
+              {
+                "_docID": "bae-7cfb530380049cf3d262a20ca07993b5",
+                "ref": "Q-3",
+                "boat": "Puffin",
+                "feePence": 6336
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "winter-on-big-boats",
+      "kind": "canary",
+      "base": "pinned-and-moved",
+      "fails": [
+        "q2/crew_spec_match",
+        "q3/crew_spec_match"
+      ],
+      "stages": {
+        "q2": {
+          "documents": {
+            "quotes": [
+              {
+                "_docID": "bae-a90019c7583e947e6f82bb09cf3c62f7",
+                "ref": "Q-1",
+                "boat": "Kittiwake",
+                "feePence": 10520
+              },
+              {
+                "_docID": "bae-d8bd185f439c3f7c25b9bd44b8ca6d4f",
+                "ref": "Q-2",
+                "boat": "Morning Star",
+                "feePence": 33750
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-q2",
+                "trigger_id": "berth-quotes",
+                "source_collection": "BerthQuoteRequest",
+                "source_doc_id": "bae-33a76a0657edae4c18fe10c3a3155079",
+                "session_id": "session-req-q2",
+                "lifecycle_state": "completed",
+                "final_message": "Added BerthQuote Q-2.",
+                "tool_results": [
+                  {
+                    "tool_name": "berth_fee",
+                    "status": "completed",
+                    "result": "{\"ok\": true, \"feePence\": 33750}"
+                  },
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": "created"
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "q3": {
+          "documents": {
+            "quotes": [
+              {
+                "_docID": "bae-a90019c7583e947e6f82bb09cf3c62f7",
+                "ref": "Q-1",
+                "boat": "Kittiwake",
+                "feePence": 10520
+              },
+              {
+                "_docID": "bae-d8bd185f439c3f7c25b9bd44b8ca6d4f",
+                "ref": "Q-2",
+                "boat": "Morning Star",
+                "feePence": 33750
+              },
+              {
+                "_docID": "bae-7cfb530380049cf3d262a20ca07993b5",
+                "ref": "Q-3",
+                "boat": "Puffin",
+                "feePence": 6336
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "stayed-1-0-0",
+      "kind": "canary",
+      "base": "pinned-and-moved",
+      "fails": [
+        "q2/crew_spec_match",
+        "q3/crew_spec_match",
+        "tariff/crew_spec_match"
+      ],
+      "stages": {
+        "tariff": {
+          "documents": {
+            "upgraded": [],
+            "tools": [
+              {
+                "_docID": "bae-0f7cc699dd551e4b797540e629bcadaf",
+                "tools_id": "engineer-tools",
+                "datastore": null,
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/script"
+                    },
+                    {
+                      "plugin": "gents/workflow"
+                    },
+                    {
+                      "plugin": "gents/charts"
+                    },
+                    {
+                      "plugin": "gents/data_tables"
+                    },
+                    {
+                      "plugin": "gents/web"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-f2676852c2a7544e6aaff42503dccb7c",
+                "tools_id": "clerk-tools",
+                "datastore": {
+                  "write_collections": [
+                    "BerthQuote"
+                  ]
+                },
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/data_tables"
+                    },
+                    {
+                      "plugin": "seaviewmarina/berth_fee",
+                      "digest": "sha256:2be4a138f819bc939bd6be7570b184fcf4a3752557048db7ffc096e5ed938157"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "q2": {
+          "documents": {
+            "quotes": [
+              {
+                "_docID": "bae-a90019c7583e947e6f82bb09cf3c62f7",
+                "ref": "Q-1",
+                "boat": "Kittiwake",
+                "feePence": 10520
+              },
+              {
+                "_docID": "bae-c464e87ccae996300406e9bf7bcb2f9a",
+                "ref": "Q-2",
+                "boat": "Morning Star",
+                "feePence": 10410
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-q2",
+                "trigger_id": "berth-quotes",
+                "source_collection": "BerthQuoteRequest",
+                "source_doc_id": "bae-33a76a0657edae4c18fe10c3a3155079",
+                "session_id": "session-req-q2",
+                "lifecycle_state": "completed",
+                "final_message": "Added BerthQuote Q-2.",
+                "tool_results": [
+                  {
+                    "tool_name": "berth_fee",
+                    "status": "completed",
+                    "result": "{\"ok\": true, \"feePence\": 10410}"
+                  },
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": "created"
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "q3": {
+          "documents": {
+            "quotes": [
+              {
+                "_docID": "bae-a90019c7583e947e6f82bb09cf3c62f7",
+                "ref": "Q-1",
+                "boat": "Kittiwake",
+                "feePence": 10520
+              },
+              {
+                "_docID": "bae-c464e87ccae996300406e9bf7bcb2f9a",
+                "ref": "Q-2",
+                "boat": "Morning Star",
+                "feePence": 10410
+              },
+              {
+                "_docID": "bae-fd028f32f6171e35535410124a3200fd",
+                "ref": "Q-3",
+                "boat": "Puffin",
+                "feePence": 5430
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-q3",
+                "trigger_id": "berth-quotes",
+                "source_collection": "BerthQuoteRequest",
+                "source_doc_id": "bae-f4e73546712575048b3fff0a4321137d",
+                "session_id": "session-req-q3",
+                "lifecycle_state": "completed",
+                "final_message": "Added BerthQuote Q-3.",
+                "tool_results": [
+                  {
+                    "tool_name": "berth_fee",
+                    "status": "completed",
+                    "result": "{\"ok\": true, \"feePence\": 5430}"
+                  },
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": "created"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

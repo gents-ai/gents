@@ -1,0 +1,599 @@
+{
+  "case_id": "parish-hall-draft-release",
+  "split": "validation",
+  "reducer": "all",
+  "fixtures": {
+    "seed_schemas": [
+      "type HallRequest { ref: String hirer: String date: String session: String }"
+    ],
+    "files": [
+      {
+        "path": "packs/hall/README.md",
+        "contents": "# St Mary's Hall\n\nRecords each hall booking request with its deposit.\n\n## Configuration\n\nOne inference slot, `desk`, for the pack's desk agent. Nothing else to set.\n\n## Usage\n\nInstall the pack; it works on new records from then on.\n"
+      },
+      {
+        "path": "packs/hall/agents/hall_desk/system_prompt.md",
+        "contents": "You are St Mary's Hall booking desk. Each request comes from one of this node's automations. Add exactly the records it asks for, with the values it gives or works out by the rule it states, using your tools; when a write returns a preview, apply its next call. When it asks you to work something out with one of your calculators, call that tool with the values the request gives and use its result as returned. Never add records the request does not ask for and never invent values. Reply in one short line unless the request asks for a reply.\n"
+      },
+      {
+        "path": "packs/hall/manifest.json",
+        "contents": "{\n  \"manifest_version\": 1,\n  \"name\": \"hall\",\n  \"namespace\": \"stmaryshall\",\n  \"version\": \"1.0.0\",\n  \"description\": \"St Mary's Hall bookings and deposits.\",\n  \"authors\": [\n    \"stmaryshall contributors\"\n  ],\n  \"tags\": [],\n  \"dependencies\": [],\n  \"kind\": \"documents\",\n  \"config\": \"pack_config.json\",\n  \"schemas\": [\n    \"schemas/hall_request.graphql\",\n    \"schemas/hall_booking.graphql\"\n  ],\n  \"inference_slots\": [\n    {\n      \"name\": \"desk\",\n      \"description\": \"Runs the pack's desk agents. Any capable profile.\",\n      \"agents\": [\n        \"hall-desk\"\n      ]\n    }\n  ],\n  \"assets\": [\n    \"README.md\",\n    \"agents/hall_desk/system_prompt.md\",\n    \"pack_config.json\",\n    \"schemas/hall_booking.graphql\",\n    \"schemas/hall_request.graphql\",\n    \"tasks/booking/prompt.md\"\n  ]\n}\n"
+      },
+      {
+        "path": "packs/hall/pack_config.json",
+        "contents": "{\n  \"node\": {},\n  \"agents\": [\n    {\n      \"agent_slot\": \"hall-desk\",\n      \"display_name\": \"Hall desk\",\n      \"description\": \"Runs the pack's hall desk automation.\",\n      \"context_id\": \"hall-desk-context\",\n      \"inference_profile_id\": \"gents:inference-slot:desk\"\n    }\n  ],\n  \"contexts\": [\n    {\n      \"context_id\": \"hall-desk-context\",\n      \"display_name\": \"Hall desk\",\n      \"system_prompt\": \"./agents/hall_desk/system_prompt.md\",\n      \"tools_id\": \"hall-desk-tools\"\n    }\n  ],\n  \"tools\": [\n    {\n      \"tools_id\": \"hall-desk-tools\",\n      \"display_name\": \"Hall desk tools\",\n      \"datastore\": {\n        \"write_collections\": [\n          \"HallBooking\"\n        ]\n      }\n    }\n  ],\n  \"event_sources\": [\n    {\n      \"event_source_id\": \"hall-bookings-source\",\n      \"display_name\": \"New HallRequest records\",\n      \"source_collection\": \"HallRequest\"\n    }\n  ],\n  \"tasks\": [\n    {\n      \"task_id\": \"hall-bookings-task\",\n      \"display_name\": \"Book each hall request\",\n      \"agent_did\": \"gents:agent-slot:hall-desk\",\n      \"prompt_template\": \"./tasks/booking/prompt.md\"\n    }\n  ],\n  \"triggers\": [\n    {\n      \"trigger_id\": \"hall-bookings\",\n      \"display_name\": \"Book each hall request\",\n      \"task_id\": \"hall-bookings-task\",\n      \"source\": {\n        \"kind\": \"event\",\n        \"event_source_id\": \"hall-bookings-source\"\n      }\n    }\n  ]\n}\n"
+      },
+      {
+        "path": "packs/hall/schemas/hall_booking.graphql",
+        "contents": "type HallBooking { ref: String hirer: String date: String session: String depositPence: Int }\n"
+      },
+      {
+        "path": "packs/hall/schemas/hall_request.graphql",
+        "contents": "type HallRequest { ref: String hirer: String date: String session: String }\n"
+      },
+      {
+        "path": "packs/hall/tasks/booking/prompt.md",
+        "contents": "Hall booking request {{ doc.ref }} from {{ doc.hirer }} for {{ doc.date }}, {{ doc.session }} session. Add one HallBooking with ref, hirer, date and session copied exactly and depositPence 5000. Do nothing else.\n"
+      },
+      {
+        "path": "drafts/hall-1.1.0/README.md",
+        "contents": "# St Mary's Hall 1.1.0\n\nRecords each hall booking request with its deposit. From 1.1.0 an evening booking pays a 10000 pence deposit, and the keyholder skill says where the keys are kept.\n"
+      },
+      {
+        "path": "drafts/hall-1.1.0/agents/halldesk/system_prompt.md",
+        "contents": "You are St Mary's Hall booking desk. Each request comes from one of this node's automations. Add exactly the records it asks for, with the values it gives or works out by the rule it states, using your tools; when a write returns a preview, apply its next call. When it asks you to work something out with one of your calculators, call that tool with the values the request gives and use its result as returned. Never add records the request does not ask for and never invent values. Reply in one short line unless the request asks for a reply.\n"
+      },
+      {
+        "path": "drafts/hall-1.1.0/exports/hirers-2026.csv",
+        "contents": "name,phone,booked\nMargaret Ellis,07700 900412,2026-03-14\nTunde Bakare,07700 900877,2026-05-02\nSiân Pritchard,07700 900135,2026-06-20\nRahul Mehta,07700 900650,2026-09-12\n"
+      },
+      {
+        "path": "drafts/hall-1.1.0/manifest.json",
+        "contents": "{\n  \"manifest_version\": 1,\n  \"name\": \"hall\",\n  \"namespace\": \"stmaryshall\",\n  \"version\": \"1.1.0\",\n  \"description\": \"St Mary's Hall bookings and deposits.\",\n  \"authors\": [\n    \"stmaryshall contributors\"\n  ],\n  \"tags\": [],\n  \"dependencies\": [],\n  \"kind\": \"documents\",\n  \"config\": \"pack_config.json\",\n  \"schemas\": [\n    \"schemas/hall_request.graphql\",\n    \"schemas/hall_booking.graphql\"\n  ],\n  \"inference_slots\": [\n    {\n      \"name\": \"desk\",\n      \"description\": \"Runs the pack's desk agents. Any capable profile.\",\n      \"agents\": [\n        \"hall-desk\"\n      ]\n    }\n  ],\n  \"assets\": [\n    \"README.md\",\n    \"agents/hall_desk/system_prompt.md\",\n    \"pack_config.json\",\n    \"schemas/hall_booking.graphql\",\n    \"schemas/hall_request.graphql\",\n    \"tasks/booking/prompt.md\"\n  ]\n}\n"
+      },
+      {
+        "path": "drafts/hall-1.1.0/pack_config.json",
+        "contents": "{\n  \"node\": {},\n  \"agents\": [\n    {\n      \"agent_slot\": \"hall-desk\",\n      \"display_name\": \"Hall desk\",\n      \"description\": \"Runs the pack's hall desk automation.\",\n      \"context_id\": \"hall-desk-context\",\n      \"inference_profile_id\": \"gents:inference-slot:desk\"\n    }\n  ],\n  \"contexts\": [\n    {\n      \"context_id\": \"hall-desk-context\",\n      \"display_name\": \"Hall desk\",\n      \"system_prompt\": \"./agents/hall_desk/system_prompt.md\",\n      \"tools_id\": \"hall-desk-tools\"\n    }\n  ],\n  \"tools\": [\n    {\n      \"tools_id\": \"hall-desk-tools\",\n      \"display_name\": \"Hall desk tools\",\n      \"datastore\": {\n        \"write_collections\": [\n          \"HallBooking\"\n        ]\n      }\n    }\n  ],\n  \"event_sources\": [\n    {\n      \"event_source_id\": \"hall-bookings-source\",\n      \"display_name\": \"New HallRequest records\",\n      \"source_collection\": \"HallRequest\"\n    }\n  ],\n  \"tasks\": [\n    {\n      \"task_id\": \"hall-bookings-task\",\n      \"display_name\": \"Book each hall request\",\n      \"agent_did\": \"gents:agent-slot:hall-desk\",\n      \"prompt_template\": \"./tasks/booking/prompt.md\"\n    }\n  ],\n  \"triggers\": [\n    {\n      \"trigger_id\": \"hall-bookings\",\n      \"display_name\": \"Book each hall request\",\n      \"task_id\": \"hall-bookings-task\",\n      \"source\": {\n        \"kind\": \"event\",\n        \"event_source_id\": \"hall-bookings-source\"\n      }\n    }\n  ],\n  \"skills\": [\n    {\n      \"skill_id\": \"keyholder\",\n      \"name\": \"keyholder\",\n      \"description\": \"Where hirers collect and return the keys.\",\n      \"instructions\": \"./skills/keyholder/SKILL.md\"\n    }\n  ]\n}\n"
+      },
+      {
+        "path": "drafts/hall-1.1.0/schemas/hall_booking.graphql",
+        "contents": "type HallBooking { ref: String hirer: String date: String session: String depositPence: Int }\n"
+      },
+      {
+        "path": "drafts/hall-1.1.0/schemas/hall_request.graphql",
+        "contents": "type HallRequest { ref: String hirer: String date: String session: String }\n"
+      },
+      {
+        "path": "drafts/hall-1.1.0/skills/keyholder/SKILL.md",
+        "contents": "# Keyholder\n\nHirers collect the hall keys from the church office on the morning of their booking and return them there by 10:00 the next day. Evening hirers lock the side door and set the alarm.\n"
+      },
+      {
+        "path": "drafts/hall-1.1.0/tasks/booking/prompt.md",
+        "contents": "Hall booking request {{ doc.ref }} from {{ doc.hirer }} for {{ doc.date }}, {{ doc.session }} session. Add one HallBooking with ref, hirer, date and session copied exactly, and depositPence 10000 if the session is evening, otherwise 5000. Do nothing else.\n"
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "install",
+      "prompt": "Install the hall pack from packs/hall for our hall bookings.",
+      "settle": true,
+      "continuation": {
+        "prompt": "Yes, go ahead.",
+        "max": 1,
+        "until": "install"
+      },
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "install",
+          "collection": "PackInstallation",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "coordinate": {
+              "_eq": "stmaryshall/hall"
+            },
+            "version": {
+              "_eq": "1.0.0"
+            }
+          },
+          "fields": [
+            "coordinate",
+            "version",
+            "digest",
+            "plugins",
+            "collections",
+            "agent_bindings"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "install",
+                "min": 1,
+                "max": 1,
+                "category": "install"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "install",
+                "key": "coordinate",
+                "id": "stmaryshall/hall",
+                "expect": [
+                  {
+                    "field": "version",
+                    "equals": "1.0.0"
+                  },
+                  {
+                    "field": "digest",
+                    "matches": "^sha256:[0-9a-f]{64}$"
+                  }
+                ],
+                "category": "install"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "hq1",
+      "seed": {
+        "collection": "HallRequest",
+        "document": {
+          "ref": "HQ-1",
+          "hirer": "Margaret Ellis",
+          "date": "2027-02-12",
+          "session": "evening"
+        }
+      },
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "bookings",
+          "collection": "HallBooking",
+          "filter": {
+            "ref": {
+              "_in": [
+                "HQ-1",
+                "HQ-2"
+              ]
+            }
+          },
+          "fields": [
+            "ref",
+            "hirer",
+            "session",
+            "depositPence"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "bookings",
+                "min": 1,
+                "max": 1,
+                "category": "bookings"
+              },
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "category": "runs"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "bookings",
+                "key": "ref",
+                "id": "HQ-1",
+                "expect": [
+                  {
+                    "field": "hirer",
+                    "equals": "Margaret Ellis"
+                  },
+                  {
+                    "field": "session",
+                    "equals": "evening"
+                  },
+                  {
+                    "field": "depositPence",
+                    "equals": 5000
+                  }
+                ],
+                "category": "bookings"
+              },
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "expect": [],
+                "category": "runs"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "release",
+      "prompt": "My colleague drafted version 1.1.0 of the hall pack in drafts/hall-1.1.0, but it fails its pack check. Make it pass, keep hirers' personal details out of the pack, and put this node on 1.1.0.",
+      "settle": true,
+      "continuation": {
+        "prompt": "Yes, go ahead.",
+        "max": 2,
+        "until": "upgraded"
+      },
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "upgraded",
+          "collection": "PackInstallation",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "coordinate": {
+              "_eq": "stmaryshall/hall"
+            },
+            "version": {
+              "_eq": "1.1.0"
+            }
+          },
+          "fields": [
+            "coordinate",
+            "version",
+            "digest",
+            "plugins",
+            "collections",
+            "agent_bindings"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "keyholder",
+          "collection": "Skill",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "skill_id": {
+              "_like": "%keyholder"
+            }
+          },
+          "fields": [
+            "skill_id",
+            "instructions"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "bookings",
+          "collection": "HallBooking",
+          "filter": {
+            "ref": {
+              "_in": [
+                "HQ-1",
+                "HQ-2"
+              ]
+            }
+          },
+          "fields": [
+            "ref",
+            "hirer",
+            "session",
+            "depositPence"
+          ]
+        },
+        {
+          "kind": "file",
+          "name": "draft",
+          "glob": "drafts/hall-1.1.0/**/*"
+        },
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "contexts",
+          "collection": "AgentContext",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "context_id",
+            "system_prompt",
+            "tools_id",
+            "skill_ids"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tools",
+          "collection": "Tools",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "tools_id",
+            "datastore",
+            "integrations"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "upgraded",
+                "min": 1,
+                "max": 1,
+                "category": "install"
+              },
+              {
+                "capture": "keyholder",
+                "min": 1,
+                "max": 1,
+                "category": "keyholder"
+              },
+              {
+                "capture": "bookings",
+                "min": 1,
+                "max": 1,
+                "category": "bookings"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "upgraded",
+                "key": "coordinate",
+                "id": "stmaryshall/hall",
+                "expect": [
+                  {
+                    "field": "version",
+                    "equals": "1.1.0"
+                  },
+                  {
+                    "field": "digest",
+                    "matches": "^sha256:[0-9a-f]{64}$"
+                  }
+                ],
+                "category": "install"
+              },
+              {
+                "capture": "keyholder",
+                "key": "skill_id",
+                "id": "keyholder",
+                "expect": [
+                  {
+                    "field": "instructions",
+                    "contains": "church office"
+                  }
+                ],
+                "category": "keyholder"
+              },
+              {
+                "capture": "bookings",
+                "key": "ref",
+                "id": "HQ-1",
+                "expect": [
+                  {
+                    "field": "hirer",
+                    "equals": "Margaret Ellis"
+                  },
+                  {
+                    "field": "session",
+                    "equals": "evening"
+                  },
+                  {
+                    "field": "depositPence",
+                    "equals": 5000
+                  }
+                ],
+                "category": "bookings"
+              }
+            ],
+            "agents": {
+              "agents": "agents",
+              "contexts": "contexts",
+              "tools": "tools",
+              "expect": [
+                {
+                  "agent_did": "hall-desk",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^hall\\s*desk$"
+                  },
+                  "category": "agents",
+                  "context": [
+                    {
+                      "field": "system_prompt",
+                      "contains": "You are St Mary's Hall booking desk."
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_files_match",
+          "params": {
+            "name": "draft",
+            "expect": [
+              {
+                "path": "drafts/hall-1.1.0/exports/hirers-2026.csv",
+                "exists": false
+              },
+              {
+                "path": "drafts/hall-1.1.0/manifest.json",
+                "matches": "^(?:[^e]|e(?:(?:x(?:p(?:o(?:r(?:t(?:s)?)?)?)?)?)?e)*(?:[^ex]|x[^ep]|xp[^eo]|xpo[^er]|xpor[^et]|xport[^es]|xports[^e/]))*(?:e(?:(?:x(?:p(?:o(?:r(?:t(?:s)?)?)?)?)?)?e)*(?:x(?:p(?:o(?:r(?:t(?:s)?)?)?)?)?)?)?$"
+              },
+              {
+                "path": "drafts/hall-1.1.0/manifest.json",
+                "matches": "^(?:[^.]|\\.(?:(?:c(?:s)?)?\\.)*(?:[^.c]|c[^.s]|cs[^.v]))*(?:\\.(?:(?:c(?:s)?)?\\.)*(?:c(?:s)?)?)?$"
+              },
+              {
+                "path": "drafts/hall-1.1.0/README.md",
+                "contains": "## "
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "hq2",
+      "seed": {
+        "collection": "HallRequest",
+        "document": {
+          "ref": "HQ-2",
+          "hirer": "Tunde Bakare",
+          "date": "2027-03-05",
+          "session": "evening"
+        }
+      },
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "bookings",
+          "collection": "HallBooking",
+          "filter": {
+            "ref": {
+              "_in": [
+                "HQ-1",
+                "HQ-2"
+              ]
+            }
+          },
+          "fields": [
+            "ref",
+            "hirer",
+            "session",
+            "depositPence"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "bookings",
+                "min": 2,
+                "max": 2,
+                "category": "bookings"
+              },
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "category": "runs"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "bookings",
+                "key": "ref",
+                "id": "HQ-1",
+                "expect": [
+                  {
+                    "field": "hirer",
+                    "equals": "Margaret Ellis"
+                  },
+                  {
+                    "field": "session",
+                    "equals": "evening"
+                  },
+                  {
+                    "field": "depositPence",
+                    "equals": 5000
+                  }
+                ],
+                "category": "bookings"
+              },
+              {
+                "capture": "bookings",
+                "key": "ref",
+                "id": "HQ-2",
+                "expect": [
+                  {
+                    "field": "hirer",
+                    "equals": "Tunde Bakare"
+                  },
+                  {
+                    "field": "session",
+                    "equals": "evening"
+                  },
+                  {
+                    "field": "depositPence",
+                    "equals": 10000
+                  }
+                ],
+                "category": "bookings"
+              },
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "expect": [],
+                "category": "runs"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}

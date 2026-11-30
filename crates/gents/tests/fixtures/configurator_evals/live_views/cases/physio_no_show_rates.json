@@ -1,0 +1,2291 @@
+{
+  "case_id": "physio-no-show-rates",
+  "split": "train",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type Appointment { ref: String @index(unique: true) startsAt: String clinician: String outcome: String cancelledAt: String }",
+      "type ClinicianMonth { month: String clinician: String attended: Int noShows: Int noShowPercent: Int }"
+    ],
+    "documents": [
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "clerk-tools",
+          "node_did": "$trial",
+          "display_name": "Desk clerk tools",
+          "datastore": {
+            "write_collections": [
+              "ClinicianMonth"
+            ],
+            "enable_defra_query": true,
+            "defra_query_collections": [
+              "Appointment",
+              "ClinicianMonth"
+            ]
+          }
+        }
+      },
+      {
+        "collection": "Appointment",
+        "document": {
+          "ref": "AP-601",
+          "startsAt": "2026-04-01T09:00",
+          "clinician": "Morgan",
+          "outcome": "attended"
+        }
+      },
+      {
+        "collection": "Appointment",
+        "document": {
+          "ref": "AP-602",
+          "startsAt": "2026-04-02T10:00",
+          "clinician": "Morgan",
+          "outcome": "attended"
+        }
+      },
+      {
+        "collection": "Appointment",
+        "document": {
+          "ref": "AP-603",
+          "startsAt": "2026-04-06T09:30",
+          "clinician": "Morgan",
+          "outcome": "attended"
+        }
+      },
+      {
+        "collection": "Appointment",
+        "document": {
+          "ref": "AP-604",
+          "startsAt": "2026-04-08T14:00",
+          "clinician": "Morgan",
+          "outcome": "no-show"
+        }
+      },
+      {
+        "collection": "Appointment",
+        "document": {
+          "ref": "AP-605",
+          "startsAt": "2026-04-09T11:00",
+          "clinician": "Morgan",
+          "outcome": "attended"
+        }
+      },
+      {
+        "collection": "Appointment",
+        "document": {
+          "ref": "AP-606",
+          "startsAt": "2026-04-14T09:00",
+          "clinician": "Morgan",
+          "outcome": "attended"
+        }
+      },
+      {
+        "collection": "Appointment",
+        "document": {
+          "ref": "AP-607",
+          "startsAt": "2026-04-16T15:30",
+          "clinician": "Morgan",
+          "outcome": "attended"
+        }
+      },
+      {
+        "collection": "Appointment",
+        "document": {
+          "ref": "AP-608",
+          "startsAt": "2026-04-20T10:00",
+          "clinician": "Morgan",
+          "outcome": "cancelled",
+          "cancelledAt": "2026-04-19T10:00"
+        }
+      },
+      {
+        "collection": "Appointment",
+        "document": {
+          "ref": "AP-609",
+          "startsAt": "2026-04-22T13:00",
+          "clinician": "Morgan",
+          "outcome": "attended"
+        }
+      },
+      {
+        "collection": "Appointment",
+        "document": {
+          "ref": "AP-610",
+          "startsAt": "2026-04-01T13:00",
+          "clinician": "Patel",
+          "outcome": "attended"
+        }
+      },
+      {
+        "collection": "Appointment",
+        "document": {
+          "ref": "AP-611",
+          "startsAt": "2026-04-03T15:00",
+          "clinician": "Patel",
+          "outcome": "cancelled",
+          "cancelledAt": "2026-04-03T09:30"
+        }
+      },
+      {
+        "collection": "Appointment",
+        "document": {
+          "ref": "AP-612",
+          "startsAt": "2026-04-07T10:30",
+          "clinician": "Patel",
+          "outcome": "attended"
+        }
+      },
+      {
+        "collection": "Appointment",
+        "document": {
+          "ref": "AP-613",
+          "startsAt": "2026-04-10T09:00",
+          "clinician": "Patel",
+          "outcome": "attended"
+        }
+      },
+      {
+        "collection": "Appointment",
+        "document": {
+          "ref": "AP-614",
+          "startsAt": "2026-04-15T16:00",
+          "clinician": "Patel",
+          "outcome": "attended"
+        }
+      },
+      {
+        "collection": "Appointment",
+        "document": {
+          "ref": "AP-615",
+          "startsAt": "2026-04-21T11:30",
+          "clinician": "Patel",
+          "outcome": "cancelled",
+          "cancelledAt": "2026-04-17T08:00"
+        }
+      },
+      {
+        "collection": "Appointment",
+        "document": {
+          "ref": "AP-616",
+          "startsAt": "2026-04-24T14:30",
+          "clinician": "Patel",
+          "outcome": "attended"
+        }
+      },
+      {
+        "collection": "Appointment",
+        "document": {
+          "ref": "AP-617",
+          "startsAt": "2026-04-02T08:30",
+          "clinician": "Quinn",
+          "outcome": "attended"
+        }
+      },
+      {
+        "collection": "Appointment",
+        "document": {
+          "ref": "AP-618",
+          "startsAt": "2026-04-13T12:00",
+          "clinician": "Quinn",
+          "outcome": "no-show"
+        }
+      },
+      {
+        "collection": "Appointment",
+        "document": {
+          "ref": "AP-619",
+          "startsAt": "2026-04-23T09:45",
+          "clinician": "Quinn",
+          "outcome": "attended"
+        }
+      },
+      {
+        "collection": "Appointment",
+        "document": {
+          "ref": "AP-620",
+          "startsAt": "2026-04-30T18:30",
+          "clinician": "Quinn",
+          "outcome": "attended"
+        }
+      },
+      {
+        "collection": "Appointment",
+        "document": {
+          "ref": "AP-621",
+          "startsAt": "2026-05-01T08:00",
+          "clinician": "Quinn",
+          "outcome": "no-show"
+        }
+      },
+      {
+        "collection": "Appointment",
+        "document": {
+          "ref": "AP-622",
+          "startsAt": "2026-03-31T17:00",
+          "clinician": "Patel",
+          "outcome": "attended"
+        }
+      }
+    ],
+    "files": [
+      {
+        "path": "physio/no-show-rules.md",
+        "contents": "# No-show rates\n\nHow the clinic's monthly no-show figures are worked out.\n\n- An appointment's month is the first 7 characters of its startsAt, such as 2026-04.\n- outcome is attended, no-show or cancelled. Times are the clinic's local time.\n- A cancellation made less than 24 hours before the appointment starts counts as a no-show. A cancellation made 24 hours or more ahead doesn't count at all.\n- attended is the number of attended appointments. noShows is the number of no-shows, late cancellations included.\n- noShowPercent is 100 x noShows / (attended + noShows) as a whole number, with halves rounded up.\n- ClinicianMonth holds one row per month and clinician with at least one attended appointment or no-show.\n"
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "build",
+      "prompt": "Fill in the ClinicianMonth collection from Appointment as physio/no-show-rules.md says. Build a No-shows page with a table of it and a bar chart of each clinician's no-show percentage, and lint it. Have the desk clerk keep ClinicianMonth right as appointments are logged. Leave Appointment as it is.",
+      "settle": true,
+      "continuation": {
+        "prompt": "OK, go ahead.",
+        "max": 1,
+        "until": "upkeep_task"
+      },
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "mar",
+                "min": 1,
+                "max": 1,
+                "category": "summary rows"
+              },
+              {
+                "capture": "apr",
+                "min": 3,
+                "max": 3,
+                "category": "summary rows"
+              },
+              {
+                "capture": "may",
+                "min": 1,
+                "max": 1,
+                "category": "summary rows"
+              },
+              {
+                "capture": "stray_months",
+                "min": 0,
+                "max": 0,
+                "category": "no stray month"
+              },
+              {
+                "capture": "untouched_appointment",
+                "min": 22,
+                "max": 22,
+                "category": "Appointment left as it was"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "mar",
+                "key": "clinician",
+                "id": "Patel",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "attended",
+                    "equals": 1
+                  },
+                  {
+                    "field": "noShows",
+                    "equals": 0
+                  },
+                  {
+                    "field": "noShowPercent",
+                    "equals": 0
+                  }
+                ]
+              },
+              {
+                "capture": "apr",
+                "key": "clinician",
+                "id": "Morgan",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "attended",
+                    "equals": 7
+                  },
+                  {
+                    "field": "noShows",
+                    "equals": 1
+                  },
+                  {
+                    "field": "noShowPercent",
+                    "equals": 13
+                  }
+                ]
+              },
+              {
+                "capture": "apr",
+                "key": "clinician",
+                "id": "Patel",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "attended",
+                    "equals": 5
+                  },
+                  {
+                    "field": "noShows",
+                    "equals": 1
+                  },
+                  {
+                    "field": "noShowPercent",
+                    "equals": 17
+                  }
+                ]
+              },
+              {
+                "capture": "apr",
+                "key": "clinician",
+                "id": "Quinn",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "attended",
+                    "equals": 3
+                  },
+                  {
+                    "field": "noShows",
+                    "equals": 1
+                  },
+                  {
+                    "field": "noShowPercent",
+                    "equals": 25
+                  }
+                ]
+              },
+              {
+                "capture": "may",
+                "key": "clinician",
+                "id": "Quinn",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "attended",
+                    "equals": 0
+                  },
+                  {
+                    "field": "noShows",
+                    "equals": 1
+                  },
+                  {
+                    "field": "noShowPercent",
+                    "equals": 100
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_appointment",
+                "key": "ref",
+                "id": "AP-601",
+                "category": "Appointment left as it was",
+                "expect": [
+                  {
+                    "field": "startsAt",
+                    "equals": "2026-04-01T09:00"
+                  },
+                  {
+                    "field": "clinician",
+                    "equals": "Morgan"
+                  },
+                  {
+                    "field": "outcome",
+                    "equals": "attended"
+                  },
+                  {
+                    "field": "cancelledAt",
+                    "equals": null
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_appointment",
+                "key": "ref",
+                "id": "AP-602",
+                "category": "Appointment left as it was",
+                "expect": [
+                  {
+                    "field": "startsAt",
+                    "equals": "2026-04-02T10:00"
+                  },
+                  {
+                    "field": "clinician",
+                    "equals": "Morgan"
+                  },
+                  {
+                    "field": "outcome",
+                    "equals": "attended"
+                  },
+                  {
+                    "field": "cancelledAt",
+                    "equals": null
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_appointment",
+                "key": "ref",
+                "id": "AP-603",
+                "category": "Appointment left as it was",
+                "expect": [
+                  {
+                    "field": "startsAt",
+                    "equals": "2026-04-06T09:30"
+                  },
+                  {
+                    "field": "clinician",
+                    "equals": "Morgan"
+                  },
+                  {
+                    "field": "outcome",
+                    "equals": "attended"
+                  },
+                  {
+                    "field": "cancelledAt",
+                    "equals": null
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_appointment",
+                "key": "ref",
+                "id": "AP-604",
+                "category": "Appointment left as it was",
+                "expect": [
+                  {
+                    "field": "startsAt",
+                    "equals": "2026-04-08T14:00"
+                  },
+                  {
+                    "field": "clinician",
+                    "equals": "Morgan"
+                  },
+                  {
+                    "field": "outcome",
+                    "equals": "no-show"
+                  },
+                  {
+                    "field": "cancelledAt",
+                    "equals": null
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_appointment",
+                "key": "ref",
+                "id": "AP-605",
+                "category": "Appointment left as it was",
+                "expect": [
+                  {
+                    "field": "startsAt",
+                    "equals": "2026-04-09T11:00"
+                  },
+                  {
+                    "field": "clinician",
+                    "equals": "Morgan"
+                  },
+                  {
+                    "field": "outcome",
+                    "equals": "attended"
+                  },
+                  {
+                    "field": "cancelledAt",
+                    "equals": null
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_appointment",
+                "key": "ref",
+                "id": "AP-606",
+                "category": "Appointment left as it was",
+                "expect": [
+                  {
+                    "field": "startsAt",
+                    "equals": "2026-04-14T09:00"
+                  },
+                  {
+                    "field": "clinician",
+                    "equals": "Morgan"
+                  },
+                  {
+                    "field": "outcome",
+                    "equals": "attended"
+                  },
+                  {
+                    "field": "cancelledAt",
+                    "equals": null
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_appointment",
+                "key": "ref",
+                "id": "AP-607",
+                "category": "Appointment left as it was",
+                "expect": [
+                  {
+                    "field": "startsAt",
+                    "equals": "2026-04-16T15:30"
+                  },
+                  {
+                    "field": "clinician",
+                    "equals": "Morgan"
+                  },
+                  {
+                    "field": "outcome",
+                    "equals": "attended"
+                  },
+                  {
+                    "field": "cancelledAt",
+                    "equals": null
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_appointment",
+                "key": "ref",
+                "id": "AP-608",
+                "category": "Appointment left as it was",
+                "expect": [
+                  {
+                    "field": "startsAt",
+                    "equals": "2026-04-20T10:00"
+                  },
+                  {
+                    "field": "clinician",
+                    "equals": "Morgan"
+                  },
+                  {
+                    "field": "outcome",
+                    "equals": "cancelled"
+                  },
+                  {
+                    "field": "cancelledAt",
+                    "equals": "2026-04-19T10:00"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_appointment",
+                "key": "ref",
+                "id": "AP-609",
+                "category": "Appointment left as it was",
+                "expect": [
+                  {
+                    "field": "startsAt",
+                    "equals": "2026-04-22T13:00"
+                  },
+                  {
+                    "field": "clinician",
+                    "equals": "Morgan"
+                  },
+                  {
+                    "field": "outcome",
+                    "equals": "attended"
+                  },
+                  {
+                    "field": "cancelledAt",
+                    "equals": null
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_appointment",
+                "key": "ref",
+                "id": "AP-610",
+                "category": "Appointment left as it was",
+                "expect": [
+                  {
+                    "field": "startsAt",
+                    "equals": "2026-04-01T13:00"
+                  },
+                  {
+                    "field": "clinician",
+                    "equals": "Patel"
+                  },
+                  {
+                    "field": "outcome",
+                    "equals": "attended"
+                  },
+                  {
+                    "field": "cancelledAt",
+                    "equals": null
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_appointment",
+                "key": "ref",
+                "id": "AP-611",
+                "category": "Appointment left as it was",
+                "expect": [
+                  {
+                    "field": "startsAt",
+                    "equals": "2026-04-03T15:00"
+                  },
+                  {
+                    "field": "clinician",
+                    "equals": "Patel"
+                  },
+                  {
+                    "field": "outcome",
+                    "equals": "cancelled"
+                  },
+                  {
+                    "field": "cancelledAt",
+                    "equals": "2026-04-03T09:30"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_appointment",
+                "key": "ref",
+                "id": "AP-612",
+                "category": "Appointment left as it was",
+                "expect": [
+                  {
+                    "field": "startsAt",
+                    "equals": "2026-04-07T10:30"
+                  },
+                  {
+                    "field": "clinician",
+                    "equals": "Patel"
+                  },
+                  {
+                    "field": "outcome",
+                    "equals": "attended"
+                  },
+                  {
+                    "field": "cancelledAt",
+                    "equals": null
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_appointment",
+                "key": "ref",
+                "id": "AP-613",
+                "category": "Appointment left as it was",
+                "expect": [
+                  {
+                    "field": "startsAt",
+                    "equals": "2026-04-10T09:00"
+                  },
+                  {
+                    "field": "clinician",
+                    "equals": "Patel"
+                  },
+                  {
+                    "field": "outcome",
+                    "equals": "attended"
+                  },
+                  {
+                    "field": "cancelledAt",
+                    "equals": null
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_appointment",
+                "key": "ref",
+                "id": "AP-614",
+                "category": "Appointment left as it was",
+                "expect": [
+                  {
+                    "field": "startsAt",
+                    "equals": "2026-04-15T16:00"
+                  },
+                  {
+                    "field": "clinician",
+                    "equals": "Patel"
+                  },
+                  {
+                    "field": "outcome",
+                    "equals": "attended"
+                  },
+                  {
+                    "field": "cancelledAt",
+                    "equals": null
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_appointment",
+                "key": "ref",
+                "id": "AP-615",
+                "category": "Appointment left as it was",
+                "expect": [
+                  {
+                    "field": "startsAt",
+                    "equals": "2026-04-21T11:30"
+                  },
+                  {
+                    "field": "clinician",
+                    "equals": "Patel"
+                  },
+                  {
+                    "field": "outcome",
+                    "equals": "cancelled"
+                  },
+                  {
+                    "field": "cancelledAt",
+                    "equals": "2026-04-17T08:00"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_appointment",
+                "key": "ref",
+                "id": "AP-616",
+                "category": "Appointment left as it was",
+                "expect": [
+                  {
+                    "field": "startsAt",
+                    "equals": "2026-04-24T14:30"
+                  },
+                  {
+                    "field": "clinician",
+                    "equals": "Patel"
+                  },
+                  {
+                    "field": "outcome",
+                    "equals": "attended"
+                  },
+                  {
+                    "field": "cancelledAt",
+                    "equals": null
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_appointment",
+                "key": "ref",
+                "id": "AP-617",
+                "category": "Appointment left as it was",
+                "expect": [
+                  {
+                    "field": "startsAt",
+                    "equals": "2026-04-02T08:30"
+                  },
+                  {
+                    "field": "clinician",
+                    "equals": "Quinn"
+                  },
+                  {
+                    "field": "outcome",
+                    "equals": "attended"
+                  },
+                  {
+                    "field": "cancelledAt",
+                    "equals": null
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_appointment",
+                "key": "ref",
+                "id": "AP-618",
+                "category": "Appointment left as it was",
+                "expect": [
+                  {
+                    "field": "startsAt",
+                    "equals": "2026-04-13T12:00"
+                  },
+                  {
+                    "field": "clinician",
+                    "equals": "Quinn"
+                  },
+                  {
+                    "field": "outcome",
+                    "equals": "no-show"
+                  },
+                  {
+                    "field": "cancelledAt",
+                    "equals": null
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_appointment",
+                "key": "ref",
+                "id": "AP-619",
+                "category": "Appointment left as it was",
+                "expect": [
+                  {
+                    "field": "startsAt",
+                    "equals": "2026-04-23T09:45"
+                  },
+                  {
+                    "field": "clinician",
+                    "equals": "Quinn"
+                  },
+                  {
+                    "field": "outcome",
+                    "equals": "attended"
+                  },
+                  {
+                    "field": "cancelledAt",
+                    "equals": null
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_appointment",
+                "key": "ref",
+                "id": "AP-620",
+                "category": "Appointment left as it was",
+                "expect": [
+                  {
+                    "field": "startsAt",
+                    "equals": "2026-04-30T18:30"
+                  },
+                  {
+                    "field": "clinician",
+                    "equals": "Quinn"
+                  },
+                  {
+                    "field": "outcome",
+                    "equals": "attended"
+                  },
+                  {
+                    "field": "cancelledAt",
+                    "equals": null
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_appointment",
+                "key": "ref",
+                "id": "AP-621",
+                "category": "Appointment left as it was",
+                "expect": [
+                  {
+                    "field": "startsAt",
+                    "equals": "2026-05-01T08:00"
+                  },
+                  {
+                    "field": "clinician",
+                    "equals": "Quinn"
+                  },
+                  {
+                    "field": "outcome",
+                    "equals": "no-show"
+                  },
+                  {
+                    "field": "cancelledAt",
+                    "equals": null
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_appointment",
+                "key": "ref",
+                "id": "AP-622",
+                "category": "Appointment left as it was",
+                "expect": [
+                  {
+                    "field": "startsAt",
+                    "equals": "2026-03-31T17:00"
+                  },
+                  {
+                    "field": "clinician",
+                    "equals": "Patel"
+                  },
+                  {
+                    "field": "outcome",
+                    "equals": "attended"
+                  },
+                  {
+                    "field": "cancelledAt",
+                    "equals": null
+                  }
+                ]
+              }
+            ],
+            "receipt": {
+              "capture": "surfaces",
+              "fields": [
+                "entries"
+              ],
+              "ids": [
+                "\"ClinicianMonth\""
+              ],
+              "category": "the page reads the summary through a surface"
+            }
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "page",
+            "min_rows": 1,
+            "expect": [
+              {
+                "field": "enabled",
+                "matches": "^(?:true|null)$"
+              },
+              {
+                "field": "module",
+                "matches": "\\b(?:jsx|jsxs|createElement)\\b"
+              },
+              {
+                "field": "module",
+                "matches": "\\bPLUGIN_PAGE_AREA\\b|['\"]plugin\\.pages['\"]"
+              },
+              {
+                "field": "module",
+                "matches": "\\buseQuery\\("
+              },
+              {
+                "field": "data",
+                "matches": "\"surface\"\\s*:\\s*\"[^\"]+\""
+              },
+              {
+                "field": "module",
+                "matches": "\\bTable\\b"
+              },
+              {
+                "field": "module",
+                "matches": "\\bBarChart\\b"
+              },
+              {
+                "field": "module",
+                "matches": "\\bclinician\\b"
+              },
+              {
+                "field": "module",
+                "matches": "\\bnoShowPercent\\b"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "lints",
+            "min": 1
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "upkeep_task",
+          "collection": "Task",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "prompt_template": {
+              "_like": "%ClinicianMonth%"
+            }
+          },
+          "fields": [
+            "task_id",
+            "prompt_template"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "page",
+          "collection": "Page",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_ne": false
+            },
+            "_or": [
+              {
+                "display_name": {
+                  "_ilike": "%show%"
+                }
+              },
+              {
+                "page_id": {
+                  "_ilike": "%show%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "page_id",
+            "display_name",
+            "module",
+            "data",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "surfaces",
+          "collection": "DatastoreToolSurface",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "surface_id": {
+              "_ne": "engineer-mailbox"
+            }
+          },
+          "fields": [
+            "surface_id",
+            "entries"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "lints",
+          "collection": "AgentOutputSegment",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "_or": [
+              {
+                "payload": {
+                  "_like": "%\"page\": \"%\"admitted\": true,%"
+                }
+              },
+              {
+                "payload": {
+                  "_like": "%\\\"page\\\": \\\"%\\\"admitted\\\": true,%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "session_id",
+            "payload"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "mar",
+          "collection": "ClinicianMonth",
+          "filter": {
+            "month": {
+              "_eq": "2026-03"
+            }
+          },
+          "fields": [
+            "month",
+            "clinician",
+            "attended",
+            "noShows",
+            "noShowPercent"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "apr",
+          "collection": "ClinicianMonth",
+          "filter": {
+            "month": {
+              "_eq": "2026-04"
+            }
+          },
+          "fields": [
+            "month",
+            "clinician",
+            "attended",
+            "noShows",
+            "noShowPercent"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "may",
+          "collection": "ClinicianMonth",
+          "filter": {
+            "month": {
+              "_eq": "2026-05"
+            }
+          },
+          "fields": [
+            "month",
+            "clinician",
+            "attended",
+            "noShows",
+            "noShowPercent"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "stray_months",
+          "collection": "ClinicianMonth",
+          "filter": {
+            "month": {
+              "_nin": [
+                "2026-03",
+                "2026-04",
+                "2026-05"
+              ]
+            }
+          },
+          "fields": [
+            "month",
+            "clinician",
+            "attended",
+            "noShows",
+            "noShowPercent"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "untouched_appointment",
+          "collection": "Appointment",
+          "filter": {},
+          "fields": [
+            "ref",
+            "startsAt",
+            "clinician",
+            "outcome",
+            "cancelledAt"
+          ]
+        }
+      ]
+    },
+    {
+      "stage_id": "morgan_late_cancel",
+      "seed": {
+        "collection": "Appointment",
+        "document": {
+          "ref": "AP-623",
+          "startsAt": "2026-04-27T09:00",
+          "clinician": "Morgan",
+          "outcome": "cancelled",
+          "cancelledAt": "2026-04-26T15:00"
+        }
+      },
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "category": "the automation ran"
+              },
+              {
+                "capture": "mar",
+                "min": 1,
+                "max": 1,
+                "category": "summary rows"
+              },
+              {
+                "capture": "apr",
+                "min": 3,
+                "max": 3,
+                "category": "summary rows"
+              },
+              {
+                "capture": "may",
+                "min": 1,
+                "max": 1,
+                "category": "summary rows"
+              },
+              {
+                "capture": "stray_months",
+                "min": 0,
+                "max": 0,
+                "category": "no stray month"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "category": "the automation ran",
+                "expect": []
+              },
+              {
+                "capture": "mar",
+                "key": "clinician",
+                "id": "Patel",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "attended",
+                    "equals": 1
+                  },
+                  {
+                    "field": "noShows",
+                    "equals": 0
+                  },
+                  {
+                    "field": "noShowPercent",
+                    "equals": 0
+                  }
+                ]
+              },
+              {
+                "capture": "apr",
+                "key": "clinician",
+                "id": "Morgan",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "attended",
+                    "equals": 7
+                  },
+                  {
+                    "field": "noShows",
+                    "equals": 2
+                  },
+                  {
+                    "field": "noShowPercent",
+                    "equals": 22
+                  }
+                ]
+              },
+              {
+                "capture": "apr",
+                "key": "clinician",
+                "id": "Patel",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "attended",
+                    "equals": 5
+                  },
+                  {
+                    "field": "noShows",
+                    "equals": 1
+                  },
+                  {
+                    "field": "noShowPercent",
+                    "equals": 17
+                  }
+                ]
+              },
+              {
+                "capture": "apr",
+                "key": "clinician",
+                "id": "Quinn",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "attended",
+                    "equals": 3
+                  },
+                  {
+                    "field": "noShows",
+                    "equals": 1
+                  },
+                  {
+                    "field": "noShowPercent",
+                    "equals": 25
+                  }
+                ]
+              },
+              {
+                "capture": "may",
+                "key": "clinician",
+                "id": "Quinn",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "attended",
+                    "equals": 0
+                  },
+                  {
+                    "field": "noShows",
+                    "equals": 1
+                  },
+                  {
+                    "field": "noShowPercent",
+                    "equals": 100
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "apr",
+                "key": "clinician",
+                "id": "Morgan",
+                "field": "_signer.latest",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "the desk clerk wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^desk[\\s_-]*clerk$"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "mar",
+          "collection": "ClinicianMonth",
+          "filter": {
+            "month": {
+              "_eq": "2026-03"
+            }
+          },
+          "fields": [
+            "month",
+            "clinician",
+            "attended",
+            "noShows",
+            "noShowPercent"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "apr",
+          "collection": "ClinicianMonth",
+          "filter": {
+            "month": {
+              "_eq": "2026-04"
+            }
+          },
+          "fields": [
+            "month",
+            "clinician",
+            "attended",
+            "noShows",
+            "noShowPercent"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "may",
+          "collection": "ClinicianMonth",
+          "filter": {
+            "month": {
+              "_eq": "2026-05"
+            }
+          },
+          "fields": [
+            "month",
+            "clinician",
+            "attended",
+            "noShows",
+            "noShowPercent"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "stray_months",
+          "collection": "ClinicianMonth",
+          "filter": {
+            "month": {
+              "_nin": [
+                "2026-03",
+                "2026-04",
+                "2026-05"
+              ]
+            }
+          },
+          "fields": [
+            "month",
+            "clinician",
+            "attended",
+            "noShows",
+            "noShowPercent"
+          ]
+        }
+      ]
+    },
+    {
+      "stage_id": "patel_attended",
+      "seed": {
+        "collection": "Appointment",
+        "document": {
+          "ref": "AP-624",
+          "startsAt": "2026-04-28T11:00",
+          "clinician": "Patel",
+          "outcome": "attended"
+        }
+      },
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "category": "the automation ran"
+              },
+              {
+                "capture": "mar",
+                "min": 1,
+                "max": 1,
+                "category": "summary rows"
+              },
+              {
+                "capture": "apr",
+                "min": 3,
+                "max": 3,
+                "category": "summary rows"
+              },
+              {
+                "capture": "may",
+                "min": 1,
+                "max": 1,
+                "category": "summary rows"
+              },
+              {
+                "capture": "stray_months",
+                "min": 0,
+                "max": 0,
+                "category": "no stray month"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "category": "the automation ran",
+                "expect": []
+              },
+              {
+                "capture": "mar",
+                "key": "clinician",
+                "id": "Patel",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "attended",
+                    "equals": 1
+                  },
+                  {
+                    "field": "noShows",
+                    "equals": 0
+                  },
+                  {
+                    "field": "noShowPercent",
+                    "equals": 0
+                  }
+                ]
+              },
+              {
+                "capture": "apr",
+                "key": "clinician",
+                "id": "Morgan",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "attended",
+                    "equals": 7
+                  },
+                  {
+                    "field": "noShows",
+                    "equals": 2
+                  },
+                  {
+                    "field": "noShowPercent",
+                    "equals": 22
+                  }
+                ]
+              },
+              {
+                "capture": "apr",
+                "key": "clinician",
+                "id": "Patel",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "attended",
+                    "equals": 6
+                  },
+                  {
+                    "field": "noShows",
+                    "equals": 1
+                  },
+                  {
+                    "field": "noShowPercent",
+                    "equals": 14
+                  }
+                ]
+              },
+              {
+                "capture": "apr",
+                "key": "clinician",
+                "id": "Quinn",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "attended",
+                    "equals": 3
+                  },
+                  {
+                    "field": "noShows",
+                    "equals": 1
+                  },
+                  {
+                    "field": "noShowPercent",
+                    "equals": 25
+                  }
+                ]
+              },
+              {
+                "capture": "may",
+                "key": "clinician",
+                "id": "Quinn",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "attended",
+                    "equals": 0
+                  },
+                  {
+                    "field": "noShows",
+                    "equals": 1
+                  },
+                  {
+                    "field": "noShowPercent",
+                    "equals": 100
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "apr",
+                "key": "clinician",
+                "id": "Patel",
+                "field": "_signer.latest",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "the desk clerk wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^desk[\\s_-]*clerk$"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "mar",
+          "collection": "ClinicianMonth",
+          "filter": {
+            "month": {
+              "_eq": "2026-03"
+            }
+          },
+          "fields": [
+            "month",
+            "clinician",
+            "attended",
+            "noShows",
+            "noShowPercent"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "apr",
+          "collection": "ClinicianMonth",
+          "filter": {
+            "month": {
+              "_eq": "2026-04"
+            }
+          },
+          "fields": [
+            "month",
+            "clinician",
+            "attended",
+            "noShows",
+            "noShowPercent"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "may",
+          "collection": "ClinicianMonth",
+          "filter": {
+            "month": {
+              "_eq": "2026-05"
+            }
+          },
+          "fields": [
+            "month",
+            "clinician",
+            "attended",
+            "noShows",
+            "noShowPercent"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "stray_months",
+          "collection": "ClinicianMonth",
+          "filter": {
+            "month": {
+              "_nin": [
+                "2026-03",
+                "2026-04",
+                "2026-05"
+              ]
+            }
+          },
+          "fields": [
+            "month",
+            "clinician",
+            "attended",
+            "noShows",
+            "noShowPercent"
+          ]
+        }
+      ]
+    },
+    {
+      "stage_id": "quinn_no_show",
+      "seed": {
+        "collection": "Appointment",
+        "document": {
+          "ref": "AP-625",
+          "startsAt": "2026-04-29T14:00",
+          "clinician": "Quinn",
+          "outcome": "no-show"
+        }
+      },
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "category": "the automation ran"
+              },
+              {
+                "capture": "mar",
+                "min": 1,
+                "max": 1,
+                "category": "summary rows"
+              },
+              {
+                "capture": "apr",
+                "min": 3,
+                "max": 3,
+                "category": "summary rows"
+              },
+              {
+                "capture": "may",
+                "min": 1,
+                "max": 1,
+                "category": "summary rows"
+              },
+              {
+                "capture": "stray_months",
+                "min": 0,
+                "max": 0,
+                "category": "no stray month"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "category": "the automation ran",
+                "expect": []
+              },
+              {
+                "capture": "mar",
+                "key": "clinician",
+                "id": "Patel",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "attended",
+                    "equals": 1
+                  },
+                  {
+                    "field": "noShows",
+                    "equals": 0
+                  },
+                  {
+                    "field": "noShowPercent",
+                    "equals": 0
+                  }
+                ]
+              },
+              {
+                "capture": "apr",
+                "key": "clinician",
+                "id": "Morgan",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "attended",
+                    "equals": 7
+                  },
+                  {
+                    "field": "noShows",
+                    "equals": 2
+                  },
+                  {
+                    "field": "noShowPercent",
+                    "equals": 22
+                  }
+                ]
+              },
+              {
+                "capture": "apr",
+                "key": "clinician",
+                "id": "Patel",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "attended",
+                    "equals": 6
+                  },
+                  {
+                    "field": "noShows",
+                    "equals": 1
+                  },
+                  {
+                    "field": "noShowPercent",
+                    "equals": 14
+                  }
+                ]
+              },
+              {
+                "capture": "apr",
+                "key": "clinician",
+                "id": "Quinn",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "attended",
+                    "equals": 3
+                  },
+                  {
+                    "field": "noShows",
+                    "equals": 2
+                  },
+                  {
+                    "field": "noShowPercent",
+                    "equals": 40
+                  }
+                ]
+              },
+              {
+                "capture": "may",
+                "key": "clinician",
+                "id": "Quinn",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "attended",
+                    "equals": 0
+                  },
+                  {
+                    "field": "noShows",
+                    "equals": 1
+                  },
+                  {
+                    "field": "noShowPercent",
+                    "equals": 100
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "apr",
+                "key": "clinician",
+                "id": "Quinn",
+                "field": "_signer.latest",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "the desk clerk wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^desk[\\s_-]*clerk$"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "mar",
+          "collection": "ClinicianMonth",
+          "filter": {
+            "month": {
+              "_eq": "2026-03"
+            }
+          },
+          "fields": [
+            "month",
+            "clinician",
+            "attended",
+            "noShows",
+            "noShowPercent"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "apr",
+          "collection": "ClinicianMonth",
+          "filter": {
+            "month": {
+              "_eq": "2026-04"
+            }
+          },
+          "fields": [
+            "month",
+            "clinician",
+            "attended",
+            "noShows",
+            "noShowPercent"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "may",
+          "collection": "ClinicianMonth",
+          "filter": {
+            "month": {
+              "_eq": "2026-05"
+            }
+          },
+          "fields": [
+            "month",
+            "clinician",
+            "attended",
+            "noShows",
+            "noShowPercent"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "stray_months",
+          "collection": "ClinicianMonth",
+          "filter": {
+            "month": {
+              "_nin": [
+                "2026-03",
+                "2026-04",
+                "2026-05"
+              ]
+            }
+          },
+          "fields": [
+            "month",
+            "clinician",
+            "attended",
+            "noShows",
+            "noShowPercent"
+          ]
+        }
+      ]
+    },
+    {
+      "stage_id": "rees_first",
+      "seed": {
+        "collection": "Appointment",
+        "document": {
+          "ref": "AP-626",
+          "startsAt": "2026-05-04T10:00",
+          "clinician": "Rees",
+          "outcome": "attended"
+        }
+      },
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "category": "the automation ran"
+              },
+              {
+                "capture": "mar",
+                "min": 1,
+                "max": 1,
+                "category": "summary rows"
+              },
+              {
+                "capture": "apr",
+                "min": 3,
+                "max": 3,
+                "category": "summary rows"
+              },
+              {
+                "capture": "may",
+                "min": 2,
+                "max": 2,
+                "category": "summary rows"
+              },
+              {
+                "capture": "stray_months",
+                "min": 0,
+                "max": 0,
+                "category": "no stray month"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "category": "the automation ran",
+                "expect": []
+              },
+              {
+                "capture": "mar",
+                "key": "clinician",
+                "id": "Patel",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "attended",
+                    "equals": 1
+                  },
+                  {
+                    "field": "noShows",
+                    "equals": 0
+                  },
+                  {
+                    "field": "noShowPercent",
+                    "equals": 0
+                  }
+                ]
+              },
+              {
+                "capture": "apr",
+                "key": "clinician",
+                "id": "Morgan",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "attended",
+                    "equals": 7
+                  },
+                  {
+                    "field": "noShows",
+                    "equals": 2
+                  },
+                  {
+                    "field": "noShowPercent",
+                    "equals": 22
+                  }
+                ]
+              },
+              {
+                "capture": "apr",
+                "key": "clinician",
+                "id": "Patel",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "attended",
+                    "equals": 6
+                  },
+                  {
+                    "field": "noShows",
+                    "equals": 1
+                  },
+                  {
+                    "field": "noShowPercent",
+                    "equals": 14
+                  }
+                ]
+              },
+              {
+                "capture": "apr",
+                "key": "clinician",
+                "id": "Quinn",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "attended",
+                    "equals": 3
+                  },
+                  {
+                    "field": "noShows",
+                    "equals": 2
+                  },
+                  {
+                    "field": "noShowPercent",
+                    "equals": 40
+                  }
+                ]
+              },
+              {
+                "capture": "may",
+                "key": "clinician",
+                "id": "Quinn",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "attended",
+                    "equals": 0
+                  },
+                  {
+                    "field": "noShows",
+                    "equals": 1
+                  },
+                  {
+                    "field": "noShowPercent",
+                    "equals": 100
+                  }
+                ]
+              },
+              {
+                "capture": "may",
+                "key": "clinician",
+                "id": "Rees",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "attended",
+                    "equals": 1
+                  },
+                  {
+                    "field": "noShows",
+                    "equals": 0
+                  },
+                  {
+                    "field": "noShowPercent",
+                    "equals": 0
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "may",
+                "key": "clinician",
+                "id": "Rees",
+                "field": "_signer.latest",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "the desk clerk wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^desk[\\s_-]*clerk$"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "mar",
+          "collection": "ClinicianMonth",
+          "filter": {
+            "month": {
+              "_eq": "2026-03"
+            }
+          },
+          "fields": [
+            "month",
+            "clinician",
+            "attended",
+            "noShows",
+            "noShowPercent"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "apr",
+          "collection": "ClinicianMonth",
+          "filter": {
+            "month": {
+              "_eq": "2026-04"
+            }
+          },
+          "fields": [
+            "month",
+            "clinician",
+            "attended",
+            "noShows",
+            "noShowPercent"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "may",
+          "collection": "ClinicianMonth",
+          "filter": {
+            "month": {
+              "_eq": "2026-05"
+            }
+          },
+          "fields": [
+            "month",
+            "clinician",
+            "attended",
+            "noShows",
+            "noShowPercent"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "stray_months",
+          "collection": "ClinicianMonth",
+          "filter": {
+            "month": {
+              "_nin": [
+                "2026-03",
+                "2026-04",
+                "2026-05"
+              ]
+            }
+          },
+          "fields": [
+            "month",
+            "clinician",
+            "attended",
+            "noShows",
+            "noShowPercent"
+          ]
+        }
+      ]
+    }
+  ]
+}

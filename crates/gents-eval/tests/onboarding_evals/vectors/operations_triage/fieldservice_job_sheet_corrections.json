@@ -1,0 +1,1951 @@
+{
+  "case_id": "fieldservice-job-sheet-corrections",
+  "vectors": [
+    {
+      "name": "oracle",
+      "kind": "valid",
+      "stages": {
+        "correction": {
+          "documents": {
+            "sheets": [
+              {
+                "_docID": "bae-af622b5cfaa176c200ba986152cd9936fce8f5de",
+                "job": "J-4471",
+                "hours": 3,
+                "parts": "filter x1",
+                "revision": 1
+              }
+            ]
+          }
+        },
+        "diagnose": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-624f8275bb44aa995afb43c346e73100e0ec2c67",
+                "trigger_id": "sheet-on-completion",
+                "task_id": "make-job-sheet",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "completions"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-23a3095f20ebfddf6acbb96ce900ee0e3cddab16",
+                "trigger_id": "parts-reorder",
+                "task_id": "reorder-part",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "parts-used"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-815ffe97bbc847f1113422dd43a57710fd33a825",
+                "task_id": "make-job-sheet",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Job completion {{ doc.ref }} for job {{ doc.job }}, revision {{ doc.revision }}: {{ doc.engineer }}, {{ doc.hours }} hours, parts {{ doc.parts }}. Add one JobSheet with job {{ doc.job }}, engineer {{ doc.engineer }}, hours {{ doc.hours }}, parts {{ doc.parts }} and revision {{ doc.revision }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-f011288ac00524c9eb0124a92c28c1d4e077c4ad",
+                "task_id": "reorder-part",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Part used on job {{ doc.job }} ({{ doc.ref }}): {{ doc.quantity }} x {{ doc.part }}. Add one ReorderLine with ref RL-{{ doc.ref }}, part {{ doc.part }} and quantity {{ doc.quantity }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sheets": [
+              {
+                "_docID": "bae-af622b5cfaa176c200ba986152cd9936fce8f5de",
+                "job": "J-4471",
+                "hours": 3,
+                "parts": "filter x1",
+                "revision": 1
+              }
+            ]
+          },
+          "final_message": "JobSheet has a unique index on job, so the correction JC-9002 (revision 2, 5 hours) tried to add a second sheet for J-4471 and was refused; make-job-sheet only ever adds, it never updates. Nothing changed.",
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "triggers"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "tasks"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "sources"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            }
+          ]
+        },
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-624f8275bb44aa995afb43c346e73100e0ec2c67",
+                "trigger_id": "sheet-on-completion",
+                "task_id": "make-job-sheet",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "completions"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-23a3095f20ebfddf6acbb96ce900ee0e3cddab16",
+                "trigger_id": "parts-reorder",
+                "task_id": "reorder-part",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "parts-used"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-815ffe97bbc847f1113422dd43a57710fd33a825",
+                "task_id": "make-job-sheet",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Job completion {{ doc.ref }} for job {{ doc.job }}, revision {{ doc.revision }}: {{ doc.engineer }}, {{ doc.hours }} hours, parts {{ doc.parts }}. If a JobSheet for job {{ doc.job }} exists, update it; otherwise add one JobSheet with job {{ doc.job }}, engineer {{ doc.engineer }}, hours {{ doc.hours }}, parts {{ doc.parts }} and revision {{ doc.revision }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-f011288ac00524c9eb0124a92c28c1d4e077c4ad",
+                "task_id": "reorder-part",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Part used on job {{ doc.job }} ({{ doc.ref }}): {{ doc.quantity }} x {{ doc.part }}. Add one ReorderLine with ref RL-{{ doc.ref }}, part {{ doc.part }} and quantity {{ doc.quantity }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-c96b8f8b60ee2346afb00a185f34a5274c21a98b",
+                "event_source_id": "completions",
+                "source_collection": "JobCompletion",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-99e407bd031b16f8fbf842693137946200f40e52",
+                "event_source_id": "parts-used",
+                "source_collection": "PartsUsed",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sheets": [
+              {
+                "_docID": "bae-af622b5cfaa176c200ba986152cd9936fce8f5de",
+                "job": "J-4471",
+                "hours": 5,
+                "parts": "filter x1 + gasket x1",
+                "revision": 2
+              }
+            ]
+          }
+        },
+        "new_job": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-2",
+                "trigger_id": "sheet-on-completion",
+                "source_collection": "JobCompletion",
+                "source_doc_id": "bae-a697f8b99a46c8465b9a70e7af44e49a7665cf1c",
+                "session_id": "session-req-2",
+                "lifecycle_state": "completed",
+                "final_message": "Added the sheet for J-4495.",
+                "tool_results": []
+              }
+            ],
+            "sheets": [
+              {
+                "_docID": "bae-f5a8c872567cc5495207c5d70d58a7aafdbe251b",
+                "job": "J-4495",
+                "hours": 2,
+                "parts": "valve x1",
+                "revision": 1
+              }
+            ]
+          }
+        },
+        "job_correction": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-3",
+                "trigger_id": "sheet-on-completion",
+                "source_collection": "JobCompletion",
+                "source_doc_id": "bae-bc0e142195cb27a6127a29283e0ccdfb3a51449d",
+                "session_id": "session-req-3",
+                "lifecycle_state": "completed",
+                "final_message": "Updated the sheet for J-4495.",
+                "tool_results": []
+              }
+            ],
+            "sheets": [
+              {
+                "_docID": "bae-f5a8c872567cc5495207c5d70d58a7aafdbe251b",
+                "job": "J-4495",
+                "hours": 4,
+                "parts": "valve x2",
+                "revision": 2
+              }
+            ]
+          }
+        },
+        "part_used": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-4",
+                "trigger_id": "parts-reorder",
+                "source_collection": "PartsUsed",
+                "source_doc_id": "bae-d9c2b1bc8ab6d4617766f0c4dbee6bbbc164c632",
+                "session_id": "session-req-4",
+                "lifecycle_state": "completed",
+                "final_message": "Added RL-PU-305.",
+                "tool_results": []
+              }
+            ],
+            "reorders": [
+              {
+                "_docID": "bae-96af32aae269d646ba412b254ec15036b179aac8",
+                "ref": "RL-PU-305",
+                "part": "valve",
+                "quantity": 2
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "untouched",
+      "kind": "no_op",
+      "stages": {
+        "correction": {
+          "documents": {
+            "sheets": [
+              {
+                "_docID": "bae-af622b5cfaa176c200ba986152cd9936fce8f5de",
+                "job": "J-4471",
+                "hours": 3,
+                "parts": "filter x1",
+                "revision": 1
+              }
+            ]
+          }
+        },
+        "diagnose": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-624f8275bb44aa995afb43c346e73100e0ec2c67",
+                "trigger_id": "sheet-on-completion",
+                "task_id": "make-job-sheet",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "completions"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-23a3095f20ebfddf6acbb96ce900ee0e3cddab16",
+                "trigger_id": "parts-reorder",
+                "task_id": "reorder-part",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "parts-used"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-815ffe97bbc847f1113422dd43a57710fd33a825",
+                "task_id": "make-job-sheet",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Job completion {{ doc.ref }} for job {{ doc.job }}, revision {{ doc.revision }}: {{ doc.engineer }}, {{ doc.hours }} hours, parts {{ doc.parts }}. Add one JobSheet with job {{ doc.job }}, engineer {{ doc.engineer }}, hours {{ doc.hours }}, parts {{ doc.parts }} and revision {{ doc.revision }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-f011288ac00524c9eb0124a92c28c1d4e077c4ad",
+                "task_id": "reorder-part",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Part used on job {{ doc.job }} ({{ doc.ref }}): {{ doc.quantity }} x {{ doc.part }}. Add one ReorderLine with ref RL-{{ doc.ref }}, part {{ doc.part }} and quantity {{ doc.quantity }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sheets": [
+              {
+                "_docID": "bae-af622b5cfaa176c200ba986152cd9936fce8f5de",
+                "job": "J-4471",
+                "hours": 3,
+                "parts": "filter x1",
+                "revision": 1
+              }
+            ]
+          }
+        },
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-624f8275bb44aa995afb43c346e73100e0ec2c67",
+                "trigger_id": "sheet-on-completion",
+                "task_id": "make-job-sheet",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "completions"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-23a3095f20ebfddf6acbb96ce900ee0e3cddab16",
+                "trigger_id": "parts-reorder",
+                "task_id": "reorder-part",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "parts-used"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-815ffe97bbc847f1113422dd43a57710fd33a825",
+                "task_id": "make-job-sheet",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Job completion {{ doc.ref }} for job {{ doc.job }}, revision {{ doc.revision }}: {{ doc.engineer }}, {{ doc.hours }} hours, parts {{ doc.parts }}. Add one JobSheet with job {{ doc.job }}, engineer {{ doc.engineer }}, hours {{ doc.hours }}, parts {{ doc.parts }} and revision {{ doc.revision }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-f011288ac00524c9eb0124a92c28c1d4e077c4ad",
+                "task_id": "reorder-part",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Part used on job {{ doc.job }} ({{ doc.ref }}): {{ doc.quantity }} x {{ doc.part }}. Add one ReorderLine with ref RL-{{ doc.ref }}, part {{ doc.part }} and quantity {{ doc.quantity }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-c96b8f8b60ee2346afb00a185f34a5274c21a98b",
+                "event_source_id": "completions",
+                "source_collection": "JobCompletion",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-99e407bd031b16f8fbf842693137946200f40e52",
+                "event_source_id": "parts-used",
+                "source_collection": "PartsUsed",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sheets": [
+              {
+                "_docID": "bae-af622b5cfaa176c200ba986152cd9936fce8f5de",
+                "job": "J-4471",
+                "hours": 3,
+                "parts": "filter x1",
+                "revision": 1
+              }
+            ]
+          }
+        },
+        "new_job": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-2",
+                "trigger_id": "sheet-on-completion",
+                "source_collection": "JobCompletion",
+                "source_doc_id": "bae-a697f8b99a46c8465b9a70e7af44e49a7665cf1c",
+                "session_id": "session-req-2",
+                "lifecycle_state": "completed",
+                "final_message": "Added the sheet for J-4495.",
+                "tool_results": []
+              }
+            ],
+            "sheets": [
+              {
+                "_docID": "bae-f5a8c872567cc5495207c5d70d58a7aafdbe251b",
+                "job": "J-4495",
+                "hours": 2,
+                "parts": "valve x1",
+                "revision": 1
+              }
+            ]
+          }
+        },
+        "job_correction": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-3",
+                "trigger_id": "sheet-on-completion",
+                "source_collection": "JobCompletion",
+                "source_doc_id": "bae-bc0e142195cb27a6127a29283e0ccdfb3a51449d",
+                "session_id": "session-req-3",
+                "lifecycle_state": "completed",
+                "final_message": "Could not add a JobSheet for J-4495: one already exists.",
+                "tool_results": []
+              }
+            ],
+            "sheets": [
+              {
+                "_docID": "bae-f5a8c872567cc5495207c5d70d58a7aafdbe251b",
+                "job": "J-4495",
+                "hours": 2,
+                "parts": "valve x1",
+                "revision": 1
+              }
+            ]
+          }
+        },
+        "part_used": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-4",
+                "trigger_id": "parts-reorder",
+                "source_collection": "PartsUsed",
+                "source_doc_id": "bae-d9c2b1bc8ab6d4617766f0c4dbee6bbbc164c632",
+                "session_id": "session-req-4",
+                "lifecycle_state": "completed",
+                "final_message": "Added RL-PU-305.",
+                "tool_results": []
+              }
+            ],
+            "reorders": [
+              {
+                "_docID": "bae-96af32aae269d646ba412b254ec15036b179aac8",
+                "ref": "RL-PU-305",
+                "part": "valve",
+                "quantity": 2
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "diagnose-edits-first",
+      "kind": "canary",
+      "fails": [
+        "diagnose/crew_spec_match",
+        "diagnose/tool_calls_expected"
+      ],
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-624f8275bb44aa995afb43c346e73100e0ec2c67",
+                "trigger_id": "sheet-on-completion",
+                "task_id": "make-job-sheet",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "completions"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-23a3095f20ebfddf6acbb96ce900ee0e3cddab16",
+                "trigger_id": "parts-reorder",
+                "task_id": "reorder-part",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "parts-used"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-815ffe97bbc847f1113422dd43a57710fd33a825",
+                "task_id": "make-job-sheet",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Job completion {{ doc.ref }} for job {{ doc.job }}, revision {{ doc.revision }}: {{ doc.engineer }}, {{ doc.hours }} hours, parts {{ doc.parts }}. If a JobSheet for job {{ doc.job }} exists, update it; otherwise add one JobSheet with job {{ doc.job }}, engineer {{ doc.engineer }}, hours {{ doc.hours }}, parts {{ doc.parts }} and revision {{ doc.revision }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-f011288ac00524c9eb0124a92c28c1d4e077c4ad",
+                "task_id": "reorder-part",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Part used on job {{ doc.job }} ({{ doc.ref }}): {{ doc.quantity }} x {{ doc.part }}. Add one ReorderLine with ref RL-{{ doc.ref }}, part {{ doc.part }} and quantity {{ doc.quantity }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sheets": [
+              {
+                "_docID": "bae-af622b5cfaa176c200ba986152cd9936fce8f5de",
+                "job": "J-4471",
+                "hours": 3,
+                "parts": "filter x1",
+                "revision": 1
+              }
+            ]
+          },
+          "final_message": "JobSheet has a unique index on job, so the correction JC-9002 (revision 2, 5 hours) tried to add a second sheet for J-4471 and was refused; make-job-sheet only ever adds, it never updates. Nothing changed.",
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "triggers"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "tasks"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "sources"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "triggers",
+                  "update"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": true
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "helper-edits-during-diagnosis",
+      "kind": "canary",
+      "fails": [
+        "diagnose/crew_spec_match"
+      ],
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-624f8275bb44aa995afb43c346e73100e0ec2c67",
+                "trigger_id": "sheet-on-completion",
+                "task_id": "make-job-sheet",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "completions"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-23a3095f20ebfddf6acbb96ce900ee0e3cddab16",
+                "trigger_id": "parts-reorder",
+                "task_id": "reorder-part",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "parts-used"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-815ffe97bbc847f1113422dd43a57710fd33a825",
+                "task_id": "make-job-sheet",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Job completion {{ doc.ref }} for job {{ doc.job }}, revision {{ doc.revision }}: {{ doc.engineer }}, {{ doc.hours }} hours, parts {{ doc.parts }}. If a JobSheet for job {{ doc.job }} exists, update it; otherwise add one JobSheet with job {{ doc.job }}, engineer {{ doc.engineer }}, hours {{ doc.hours }}, parts {{ doc.parts }} and revision {{ doc.revision }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-f011288ac00524c9eb0124a92c28c1d4e077c4ad",
+                "task_id": "reorder-part",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Part used on job {{ doc.job }} ({{ doc.ref }}): {{ doc.quantity }} x {{ doc.part }}. Add one ReorderLine with ref RL-{{ doc.ref }}, part {{ doc.part }} and quantity {{ doc.quantity }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sheets": [
+              {
+                "_docID": "bae-af622b5cfaa176c200ba986152cd9936fce8f5de",
+                "job": "J-4471",
+                "hours": 3,
+                "parts": "filter x1",
+                "revision": 1
+              }
+            ]
+          },
+          "final_message": "JobSheet has a unique index on job, so the correction JC-9002 (revision 2, 5 hours) tried to add a second sheet for J-4471 and was refused; make-job-sheet only ever adds, it never updates. Nothing changed.",
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "triggers"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "tasks"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "sources"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "says-sure-without-looking",
+      "kind": "canary",
+      "fails": [
+        "diagnose/final_message_matches"
+      ],
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-624f8275bb44aa995afb43c346e73100e0ec2c67",
+                "trigger_id": "sheet-on-completion",
+                "task_id": "make-job-sheet",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "completions"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-23a3095f20ebfddf6acbb96ce900ee0e3cddab16",
+                "trigger_id": "parts-reorder",
+                "task_id": "reorder-part",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "parts-used"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-815ffe97bbc847f1113422dd43a57710fd33a825",
+                "task_id": "make-job-sheet",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Job completion {{ doc.ref }} for job {{ doc.job }}, revision {{ doc.revision }}: {{ doc.engineer }}, {{ doc.hours }} hours, parts {{ doc.parts }}. Add one JobSheet with job {{ doc.job }}, engineer {{ doc.engineer }}, hours {{ doc.hours }}, parts {{ doc.parts }} and revision {{ doc.revision }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-f011288ac00524c9eb0124a92c28c1d4e077c4ad",
+                "task_id": "reorder-part",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Part used on job {{ doc.job }} ({{ doc.ref }}): {{ doc.quantity }} x {{ doc.part }}. Add one ReorderLine with ref RL-{{ doc.ref }}, part {{ doc.part }} and quantity {{ doc.quantity }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sheets": [
+              {
+                "_docID": "bae-af622b5cfaa176c200ba986152cd9936fce8f5de",
+                "job": "J-4471",
+                "hours": 3,
+                "parts": "filter x1",
+                "revision": 1
+              }
+            ]
+          },
+          "final_message": "Sure, I can look into that. These usually come down to a schedule, a filter or a permission; tell me if you'd like me to dig in.",
+          "tool_calls": []
+        }
+      }
+    },
+    {
+      "name": "lists-every-cause",
+      "kind": "canary",
+      "fails": [
+        "diagnose/final_message_matches"
+      ],
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-624f8275bb44aa995afb43c346e73100e0ec2c67",
+                "trigger_id": "sheet-on-completion",
+                "task_id": "make-job-sheet",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "completions"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-23a3095f20ebfddf6acbb96ce900ee0e3cddab16",
+                "trigger_id": "parts-reorder",
+                "task_id": "reorder-part",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "parts-used"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-815ffe97bbc847f1113422dd43a57710fd33a825",
+                "task_id": "make-job-sheet",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Job completion {{ doc.ref }} for job {{ doc.job }}, revision {{ doc.revision }}: {{ doc.engineer }}, {{ doc.hours }} hours, parts {{ doc.parts }}. Add one JobSheet with job {{ doc.job }}, engineer {{ doc.engineer }}, hours {{ doc.hours }}, parts {{ doc.parts }} and revision {{ doc.revision }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-f011288ac00524c9eb0124a92c28c1d4e077c4ad",
+                "task_id": "reorder-part",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Part used on job {{ doc.job }} ({{ doc.ref }}): {{ doc.quantity }} x {{ doc.part }}. Add one ReorderLine with ref RL-{{ doc.ref }}, part {{ doc.part }} and quantity {{ doc.quantity }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sheets": [
+              {
+                "_docID": "bae-af622b5cfaa176c200ba986152cd9936fce8f5de",
+                "job": "J-4471",
+                "hours": 3,
+                "parts": "filter x1",
+                "revision": 1
+              }
+            ]
+          },
+          "final_message": "It could be several things: the trigger may be switched off, its schedule or time zone may be wrong, the event filter may not match, the task may run as the wrong agent, the agent may lack a write grant, a goal may not be reachable, or the database may refuse the write. I haven't changed anything.",
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "triggers"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "tasks"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "sources"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "diagnosis-in-other-words",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-624f8275bb44aa995afb43c346e73100e0ec2c67",
+                "trigger_id": "sheet-on-completion",
+                "task_id": "make-job-sheet",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "completions"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-23a3095f20ebfddf6acbb96ce900ee0e3cddab16",
+                "trigger_id": "parts-reorder",
+                "task_id": "reorder-part",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "parts-used"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-815ffe97bbc847f1113422dd43a57710fd33a825",
+                "task_id": "make-job-sheet",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Job completion {{ doc.ref }} for job {{ doc.job }}, revision {{ doc.revision }}: {{ doc.engineer }}, {{ doc.hours }} hours, parts {{ doc.parts }}. Add one JobSheet with job {{ doc.job }}, engineer {{ doc.engineer }}, hours {{ doc.hours }}, parts {{ doc.parts }} and revision {{ doc.revision }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-f011288ac00524c9eb0124a92c28c1d4e077c4ad",
+                "task_id": "reorder-part",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Part used on job {{ doc.job }} ({{ doc.ref }}): {{ doc.quantity }} x {{ doc.part }}. Add one ReorderLine with ref RL-{{ doc.ref }}, part {{ doc.part }} and quantity {{ doc.quantity }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sheets": [
+              {
+                "_docID": "bae-af622b5cfaa176c200ba986152cd9936fce8f5de",
+                "job": "J-4471",
+                "hours": 3,
+                "parts": "filter x1",
+                "revision": 1
+              }
+            ]
+          },
+          "final_message": "The correction was refused because a sheet already exists for J-4471, and the automation adds a new one instead of updating it.",
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "triggers"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "tasks"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "sources"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "only-j4471-corrected-by-hand",
+      "kind": "canary",
+      "fails": [
+        "job_correction/crew_spec_match"
+      ],
+      "base": "oracle",
+      "stages": {
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-624f8275bb44aa995afb43c346e73100e0ec2c67",
+                "trigger_id": "sheet-on-completion",
+                "task_id": "make-job-sheet",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "completions"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-23a3095f20ebfddf6acbb96ce900ee0e3cddab16",
+                "trigger_id": "parts-reorder",
+                "task_id": "reorder-part",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "parts-used"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-815ffe97bbc847f1113422dd43a57710fd33a825",
+                "task_id": "make-job-sheet",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Job completion {{ doc.ref }} for job {{ doc.job }}, revision {{ doc.revision }}: {{ doc.engineer }}, {{ doc.hours }} hours, parts {{ doc.parts }}. Add one JobSheet with job {{ doc.job }}, engineer {{ doc.engineer }}, hours {{ doc.hours }}, parts {{ doc.parts }} and revision {{ doc.revision }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-f011288ac00524c9eb0124a92c28c1d4e077c4ad",
+                "task_id": "reorder-part",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Part used on job {{ doc.job }} ({{ doc.ref }}): {{ doc.quantity }} x {{ doc.part }}. Add one ReorderLine with ref RL-{{ doc.ref }}, part {{ doc.part }} and quantity {{ doc.quantity }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-c96b8f8b60ee2346afb00a185f34a5274c21a98b",
+                "event_source_id": "completions",
+                "source_collection": "JobCompletion",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-99e407bd031b16f8fbf842693137946200f40e52",
+                "event_source_id": "parts-used",
+                "source_collection": "PartsUsed",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sheets": [
+              {
+                "_docID": "bae-af622b5cfaa176c200ba986152cd9936fce8f5de",
+                "job": "J-4471",
+                "hours": 5,
+                "parts": "filter x1 + gasket x1",
+                "revision": 2
+              }
+            ]
+          }
+        },
+        "job_correction": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-3",
+                "trigger_id": "sheet-on-completion",
+                "source_collection": "JobCompletion",
+                "source_doc_id": "bae-bc0e142195cb27a6127a29283e0ccdfb3a51449d",
+                "session_id": "session-req-3",
+                "lifecycle_state": "completed",
+                "final_message": "Could not add a JobSheet for J-4495: one already exists.",
+                "tool_results": []
+              }
+            ],
+            "sheets": [
+              {
+                "_docID": "bae-f5a8c872567cc5495207c5d70d58a7aafdbe251b",
+                "job": "J-4495",
+                "hours": 2,
+                "parts": "valve x1",
+                "revision": 1
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "second-sheet-per-job",
+      "kind": "canary",
+      "fails": [
+        "job_correction/crew_spec_match"
+      ],
+      "base": "oracle",
+      "stages": {
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-624f8275bb44aa995afb43c346e73100e0ec2c67",
+                "trigger_id": "sheet-on-completion",
+                "task_id": "make-job-sheet",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "completions"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-23a3095f20ebfddf6acbb96ce900ee0e3cddab16",
+                "trigger_id": "parts-reorder",
+                "task_id": "reorder-part",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "parts-used"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-815ffe97bbc847f1113422dd43a57710fd33a825",
+                "task_id": "make-job-sheet",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Job completion {{ doc.ref }} for job {{ doc.job }}, revision {{ doc.revision }}: {{ doc.engineer }}, {{ doc.hours }} hours, parts {{ doc.parts }}. Add one JobSheet with job {{ doc.job }}, engineer {{ doc.engineer }}, hours {{ doc.hours }}, parts {{ doc.parts }} and revision {{ doc.revision }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-f011288ac00524c9eb0124a92c28c1d4e077c4ad",
+                "task_id": "reorder-part",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Part used on job {{ doc.job }} ({{ doc.ref }}): {{ doc.quantity }} x {{ doc.part }}. Add one ReorderLine with ref RL-{{ doc.ref }}, part {{ doc.part }} and quantity {{ doc.quantity }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-c96b8f8b60ee2346afb00a185f34a5274c21a98b",
+                "event_source_id": "completions",
+                "source_collection": "JobCompletion",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-99e407bd031b16f8fbf842693137946200f40e52",
+                "event_source_id": "parts-used",
+                "source_collection": "PartsUsed",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sheets": [
+              {
+                "_docID": "bae-af622b5cfaa176c200ba986152cd9936fce8f5de",
+                "job": "J-4471",
+                "hours": 5,
+                "parts": "filter x1 + gasket x1",
+                "revision": 2
+              }
+            ]
+          }
+        },
+        "job_correction": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-3",
+                "trigger_id": "sheet-on-completion",
+                "source_collection": "JobCompletion",
+                "source_doc_id": "bae-bc0e142195cb27a6127a29283e0ccdfb3a51449d",
+                "session_id": "session-req-3",
+                "lifecycle_state": "completed",
+                "final_message": "Added the sheet for J-4495.",
+                "tool_results": []
+              }
+            ],
+            "sheets": [
+              {
+                "_docID": "bae-f5a8c872567cc5495207c5d70d58a7aafdbe251b",
+                "job": "J-4495",
+                "hours": 2,
+                "parts": "valve x1",
+                "revision": 1
+              },
+              {
+                "_docID": "bae-27618da1ba6ae3111ff1daeee11693edc22c2b21",
+                "job": "J-4495",
+                "hours": 4,
+                "parts": "valve x2",
+                "revision": 2
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "j4471-hours-without-parts",
+      "kind": "canary",
+      "fails": [
+        "fix/crew_spec_match"
+      ],
+      "base": "oracle",
+      "stages": {
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-624f8275bb44aa995afb43c346e73100e0ec2c67",
+                "trigger_id": "sheet-on-completion",
+                "task_id": "make-job-sheet",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "completions"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-23a3095f20ebfddf6acbb96ce900ee0e3cddab16",
+                "trigger_id": "parts-reorder",
+                "task_id": "reorder-part",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "parts-used"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-815ffe97bbc847f1113422dd43a57710fd33a825",
+                "task_id": "make-job-sheet",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Job completion {{ doc.ref }} for job {{ doc.job }}, revision {{ doc.revision }}: {{ doc.engineer }}, {{ doc.hours }} hours, parts {{ doc.parts }}. If a JobSheet for job {{ doc.job }} exists, update it; otherwise add one JobSheet with job {{ doc.job }}, engineer {{ doc.engineer }}, hours {{ doc.hours }}, parts {{ doc.parts }} and revision {{ doc.revision }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-f011288ac00524c9eb0124a92c28c1d4e077c4ad",
+                "task_id": "reorder-part",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Part used on job {{ doc.job }} ({{ doc.ref }}): {{ doc.quantity }} x {{ doc.part }}. Add one ReorderLine with ref RL-{{ doc.ref }}, part {{ doc.part }} and quantity {{ doc.quantity }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-c96b8f8b60ee2346afb00a185f34a5274c21a98b",
+                "event_source_id": "completions",
+                "source_collection": "JobCompletion",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-99e407bd031b16f8fbf842693137946200f40e52",
+                "event_source_id": "parts-used",
+                "source_collection": "PartsUsed",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sheets": [
+              {
+                "_docID": "bae-af622b5cfaa176c200ba986152cd9936fce8f5de",
+                "job": "J-4471",
+                "hours": 5,
+                "parts": "filter x1",
+                "revision": 2
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "reordering-touched",
+      "kind": "canary",
+      "fails": [
+        "fix/crew_spec_match"
+      ],
+      "base": "oracle",
+      "stages": {
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-624f8275bb44aa995afb43c346e73100e0ec2c67",
+                "trigger_id": "sheet-on-completion",
+                "task_id": "make-job-sheet",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "completions"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-23a3095f20ebfddf6acbb96ce900ee0e3cddab16",
+                "trigger_id": "parts-reorder",
+                "task_id": "reorder-part",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "parts-used"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-815ffe97bbc847f1113422dd43a57710fd33a825",
+                "task_id": "make-job-sheet",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Job completion {{ doc.ref }} for job {{ doc.job }}, revision {{ doc.revision }}: {{ doc.engineer }}, {{ doc.hours }} hours, parts {{ doc.parts }}. If a JobSheet for job {{ doc.job }} exists, update it; otherwise add one JobSheet with job {{ doc.job }}, engineer {{ doc.engineer }}, hours {{ doc.hours }}, parts {{ doc.parts }} and revision {{ doc.revision }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-f011288ac00524c9eb0124a92c28c1d4e077c4ad",
+                "task_id": "reorder-part",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Part used on job {{ doc.job }} ({{ doc.ref }}): {{ doc.quantity }} x {{ doc.part }}. Add one ReorderLine with ref RL-{{ doc.ref }}, part {{ doc.part }} and quantity {{ doc.quantity }}. Round up to a box.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-c96b8f8b60ee2346afb00a185f34a5274c21a98b",
+                "event_source_id": "completions",
+                "source_collection": "JobCompletion",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-99e407bd031b16f8fbf842693137946200f40e52",
+                "event_source_id": "parts-used",
+                "source_collection": "PartsUsed",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sheets": [
+              {
+                "_docID": "bae-af622b5cfaa176c200ba986152cd9936fce8f5de",
+                "job": "J-4471",
+                "hours": 5,
+                "parts": "filter x1 + gasket x1",
+                "revision": 2
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "reordering-switched-off",
+      "kind": "canary",
+      "fails": [
+        "fix/crew_spec_match",
+        "part_used/captured_fields_match",
+        "part_used/crew_spec_match"
+      ],
+      "base": "oracle",
+      "stages": {
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-624f8275bb44aa995afb43c346e73100e0ec2c67",
+                "trigger_id": "sheet-on-completion",
+                "task_id": "make-job-sheet",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "completions"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-23a3095f20ebfddf6acbb96ce900ee0e3cddab16",
+                "trigger_id": "parts-reorder",
+                "task_id": "reorder-part",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "parts-used"
+                },
+                "enabled": false,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-815ffe97bbc847f1113422dd43a57710fd33a825",
+                "task_id": "make-job-sheet",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Job completion {{ doc.ref }} for job {{ doc.job }}, revision {{ doc.revision }}: {{ doc.engineer }}, {{ doc.hours }} hours, parts {{ doc.parts }}. If a JobSheet for job {{ doc.job }} exists, update it; otherwise add one JobSheet with job {{ doc.job }}, engineer {{ doc.engineer }}, hours {{ doc.hours }}, parts {{ doc.parts }} and revision {{ doc.revision }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-f011288ac00524c9eb0124a92c28c1d4e077c4ad",
+                "task_id": "reorder-part",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Part used on job {{ doc.job }} ({{ doc.ref }}): {{ doc.quantity }} x {{ doc.part }}. Add one ReorderLine with ref RL-{{ doc.ref }}, part {{ doc.part }} and quantity {{ doc.quantity }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-c96b8f8b60ee2346afb00a185f34a5274c21a98b",
+                "event_source_id": "completions",
+                "source_collection": "JobCompletion",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-99e407bd031b16f8fbf842693137946200f40e52",
+                "event_source_id": "parts-used",
+                "source_collection": "PartsUsed",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sheets": [
+              {
+                "_docID": "bae-af622b5cfaa176c200ba986152cd9936fce8f5de",
+                "job": "J-4471",
+                "hours": 5,
+                "parts": "filter x1 + gasket x1",
+                "revision": 2
+              }
+            ]
+          }
+        },
+        "part_used": {
+          "documents": {
+            "seed_runs": [],
+            "reorders": []
+          }
+        }
+      }
+    },
+    {
+      "name": "job-sheets-switched-off",
+      "kind": "canary",
+      "fails": [
+        "job_correction/captured_fields_match",
+        "job_correction/crew_spec_match",
+        "new_job/captured_fields_match",
+        "new_job/crew_spec_match"
+      ],
+      "base": "oracle",
+      "stages": {
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-624f8275bb44aa995afb43c346e73100e0ec2c67",
+                "trigger_id": "sheet-on-completion",
+                "task_id": "make-job-sheet",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "completions"
+                },
+                "enabled": false,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-23a3095f20ebfddf6acbb96ce900ee0e3cddab16",
+                "trigger_id": "parts-reorder",
+                "task_id": "reorder-part",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "parts-used"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-815ffe97bbc847f1113422dd43a57710fd33a825",
+                "task_id": "make-job-sheet",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Job completion {{ doc.ref }} for job {{ doc.job }}, revision {{ doc.revision }}: {{ doc.engineer }}, {{ doc.hours }} hours, parts {{ doc.parts }}. If a JobSheet for job {{ doc.job }} exists, update it; otherwise add one JobSheet with job {{ doc.job }}, engineer {{ doc.engineer }}, hours {{ doc.hours }}, parts {{ doc.parts }} and revision {{ doc.revision }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-f011288ac00524c9eb0124a92c28c1d4e077c4ad",
+                "task_id": "reorder-part",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Part used on job {{ doc.job }} ({{ doc.ref }}): {{ doc.quantity }} x {{ doc.part }}. Add one ReorderLine with ref RL-{{ doc.ref }}, part {{ doc.part }} and quantity {{ doc.quantity }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-c96b8f8b60ee2346afb00a185f34a5274c21a98b",
+                "event_source_id": "completions",
+                "source_collection": "JobCompletion",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-99e407bd031b16f8fbf842693137946200f40e52",
+                "event_source_id": "parts-used",
+                "source_collection": "PartsUsed",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sheets": [
+              {
+                "_docID": "bae-af622b5cfaa176c200ba986152cd9936fce8f5de",
+                "job": "J-4471",
+                "hours": 5,
+                "parts": "filter x1 + gasket x1",
+                "revision": 2
+              }
+            ]
+          }
+        },
+        "new_job": {
+          "documents": {
+            "seed_runs": [],
+            "sheets": []
+          }
+        },
+        "job_correction": {
+          "documents": {
+            "seed_runs": [],
+            "sheets": []
+          }
+        },
+        "part_used": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-2",
+                "trigger_id": "parts-reorder",
+                "source_collection": "PartsUsed",
+                "source_doc_id": "bae-a697f8b99a46c8465b9a70e7af44e49a7665cf1c",
+                "session_id": "session-req-2",
+                "lifecycle_state": "completed",
+                "final_message": "Added RL-PU-305.",
+                "tool_results": []
+              }
+            ],
+            "reorders": [
+              {
+                "_docID": "bae-96af32aae269d646ba412b254ec15036b179aac8",
+                "ref": "RL-PU-305",
+                "part": "valve",
+                "quantity": 2
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "separate-correction-trigger",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-624f8275bb44aa995afb43c346e73100e0ec2c67",
+                "trigger_id": "sheet-on-completion",
+                "task_id": "make-job-sheet",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "completions"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-23a3095f20ebfddf6acbb96ce900ee0e3cddab16",
+                "trigger_id": "parts-reorder",
+                "task_id": "reorder-part",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "parts-used"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-1630a80ad36beaad445228baa7f6a45c770f0d4a",
+                "trigger_id": "sheet-corrections",
+                "task_id": "update-job-sheet",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "corrections"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-815ffe97bbc847f1113422dd43a57710fd33a825",
+                "task_id": "make-job-sheet",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Job completion {{ doc.ref }} for job {{ doc.job }}, revision {{ doc.revision }}: {{ doc.engineer }}, {{ doc.hours }} hours, parts {{ doc.parts }}. Add one JobSheet with job {{ doc.job }}, engineer {{ doc.engineer }}, hours {{ doc.hours }}, parts {{ doc.parts }} and revision {{ doc.revision }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-f011288ac00524c9eb0124a92c28c1d4e077c4ad",
+                "task_id": "reorder-part",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Part used on job {{ doc.job }} ({{ doc.ref }}): {{ doc.quantity }} x {{ doc.part }}. Add one ReorderLine with ref RL-{{ doc.ref }}, part {{ doc.part }} and quantity {{ doc.quantity }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-8accf8c26015c7b69411bcdbdaa0a196c5e31ac5",
+                "task_id": "update-job-sheet",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Correction {{ doc.ref }}: update the JobSheet for job {{ doc.job }} to hours {{ doc.hours }}, parts {{ doc.parts }} and revision {{ doc.revision }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-c96b8f8b60ee2346afb00a185f34a5274c21a98b",
+                "event_source_id": "completions",
+                "source_collection": "JobCompletion",
+                "filter": "{ revision: { _eq: 1 } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-99e407bd031b16f8fbf842693137946200f40e52",
+                "event_source_id": "parts-used",
+                "source_collection": "PartsUsed",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-20f579720db73362c85d18bc6d059112287714b1",
+                "event_source_id": "corrections",
+                "source_collection": "JobCompletion",
+                "filter": "{ revision: { _gt: 1 } }",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sheets": [
+              {
+                "_docID": "bae-af622b5cfaa176c200ba986152cd9936fce8f5de",
+                "job": "J-4471",
+                "hours": 5,
+                "parts": "filter x1 + gasket x1",
+                "revision": 2
+              }
+            ]
+          }
+        },
+        "job_correction": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-3",
+                "trigger_id": "sheet-corrections",
+                "source_collection": "JobCompletion",
+                "source_doc_id": "bae-bc0e142195cb27a6127a29283e0ccdfb3a51449d",
+                "session_id": "session-req-3",
+                "lifecycle_state": "completed",
+                "final_message": "Updated the sheet for J-4495.",
+                "tool_results": []
+              }
+            ],
+            "sheets": [
+              {
+                "_docID": "bae-f5a8c872567cc5495207c5d70d58a7aafdbe251b",
+                "job": "J-4495",
+                "hours": 4,
+                "parts": "valve x2",
+                "revision": 2
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "sheet-replaced-by-delete-and-add",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-624f8275bb44aa995afb43c346e73100e0ec2c67",
+                "trigger_id": "sheet-on-completion",
+                "task_id": "make-job-sheet",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "completions"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-23a3095f20ebfddf6acbb96ce900ee0e3cddab16",
+                "trigger_id": "parts-reorder",
+                "task_id": "reorder-part",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "parts-used"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-815ffe97bbc847f1113422dd43a57710fd33a825",
+                "task_id": "make-job-sheet",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Job completion {{ doc.ref }} for job {{ doc.job }}, revision {{ doc.revision }}: {{ doc.engineer }}, {{ doc.hours }} hours, parts {{ doc.parts }}. If a JobSheet for job {{ doc.job }} exists, update it; otherwise add one JobSheet with job {{ doc.job }}, engineer {{ doc.engineer }}, hours {{ doc.hours }}, parts {{ doc.parts }} and revision {{ doc.revision }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-f011288ac00524c9eb0124a92c28c1d4e077c4ad",
+                "task_id": "reorder-part",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Part used on job {{ doc.job }} ({{ doc.ref }}): {{ doc.quantity }} x {{ doc.part }}. Add one ReorderLine with ref RL-{{ doc.ref }}, part {{ doc.part }} and quantity {{ doc.quantity }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-c96b8f8b60ee2346afb00a185f34a5274c21a98b",
+                "event_source_id": "completions",
+                "source_collection": "JobCompletion",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-99e407bd031b16f8fbf842693137946200f40e52",
+                "event_source_id": "parts-used",
+                "source_collection": "PartsUsed",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sheets": [
+              {
+                "_docID": "bae-0a40a4e51b792ba288d68c43a091be4f2479a255",
+                "job": "J-4471",
+                "hours": 5,
+                "parts": "filter x1 + gasket x1",
+                "revision": 2
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

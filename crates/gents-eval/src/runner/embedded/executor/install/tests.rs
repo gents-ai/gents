@@ -1229,9 +1229,16 @@ async fn configuration_fixtures_are_readable_and_editable_by_the_engineer() {
         "an outsider must not read fixture Page documents"
     );
 
-    for rel in ["add_chart_keep_css.json", "fix_stale_calibrations.json"] {
+    for rel in [
+        "hygiene_smoke/cases/add_chart_keep_css.json",
+        "hygiene_smoke/cases/fix_stale_calibrations.json",
+        "live_views/cases/agency_leave_form.json",
+        "live_views/cases/farmgate_pence_retype.json",
+        "live_views/cases/playhouse_bar_split.json",
+        "live_views/cases/villagehall_space_rename.json",
+    ] {
         let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../gents/tests/fixtures/configurator_evals/hygiene_smoke/cases")
+            .join("../gents/tests/fixtures/configurator_evals")
             .join(rel);
         let case: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
         for doc in case["fixtures"]["documents"].as_array().unwrap() {

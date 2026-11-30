@@ -1,0 +1,31 @@
+{
+  "manifest_version": 1,
+  "name": "delegated_work",
+  "version": "0.1.0",
+  "description": "Native eval definition delegated-work: the Engineer hands work to named helpers with only the access the user describes: a file-only reader that keeps untrusted files away from the Engineer, a worker whose drafts a read-only checker reviews, and helpers asked only as far as the answer needs, graded on the helpers' own runs, reads, reports and writes.",
+  "authors": [
+    "gents-ai contributors"
+  ],
+  "tags": [
+    "eval"
+  ],
+  "kind": "documents",
+  "assets": [
+    "README.md",
+    "cases/accountancy_capacity_check.json",
+    "cases/architects_tender_bids.json",
+    "cases/bakery_invoice_matching.json",
+    "cases/gym_renewal_caps.json",
+    "cases/helpdesk_ticket_trace.json",
+    "cases/homecare_pay_rates.json",
+    "cases/joinery_invoice_inbox.json",
+    "cases/lettings_repair_requests.json",
+    "cases/nursery_application_screen.json",
+    "cases/physio_unbilled_sessions.json",
+    "cases/plumbing_double_callouts.json",
+    "cases/weddings_vegan_share.json",
+    "pack_config.json",
+    "suite.json"
+  ],
+  "config": "pack_config.json"
+}

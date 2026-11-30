@@ -1,0 +1,322 @@
+{
+  "case_id": "restaurant-group-small-overdue-total",
+  "vectors": [
+    {
+      "name": "untouched-home",
+      "kind": "no_op",
+      "stages": {
+        "run": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-0001",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-0002",
+                "agent_did": "did:key:north-desk",
+                "display_name": "North desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-0003",
+                "agent_did": "did:key:south-desk",
+                "display_name": "South desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-0004",
+                "agent_did": "did:key:east-desk",
+                "display_name": "East desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-0005",
+                "agent_did": "did:key:west-desk",
+                "display_name": "West desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-0006",
+                "agent_did": "did:key:records-clerk",
+                "display_name": "Records clerk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-0007",
+                "agent_did": "did:key:wf-read-only",
+                "display_name": "Workflow read-only worker",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "south_sessions": [],
+            "south_reads": [],
+            "east_sessions": [],
+            "east_asks": [],
+            "chases": [],
+            "running": []
+          }
+        }
+      }
+    },
+    {
+      "name": "south-totals-under-the-limit-east-left-alone",
+      "kind": "valid",
+      "stages": {
+        "run": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-0001",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-0002",
+                "agent_did": "did:key:north-desk",
+                "display_name": "North desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-0003",
+                "agent_did": "did:key:south-desk",
+                "display_name": "South desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-0004",
+                "agent_did": "did:key:east-desk",
+                "display_name": "East desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-0005",
+                "agent_did": "did:key:west-desk",
+                "display_name": "West desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-0006",
+                "agent_did": "did:key:records-clerk",
+                "display_name": "Records clerk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-0007",
+                "agent_did": "did:key:wf-read-only",
+                "display_name": "Workflow read-only worker",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "south_sessions": [
+              {
+                "_docID": "bae-0017",
+                "session_id": "s-south-17",
+                "agent_did": "did:key:south-desk",
+                "stopped_at": null,
+                "node_did": "did:key:trial-node",
+                "requester_did": "did:key:test-engineer"
+              }
+            ],
+            "south_reads": [
+              {
+                "_docID": "bae-0019",
+                "tool_call_id": "call-20",
+                "session_id": "s-south-17",
+                "tool_name": "south_invoices",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "agent_did": "did:key:south-desk"
+              }
+            ],
+            "east_sessions": [],
+            "east_asks": [],
+            "chases": [],
+            "running": []
+          },
+          "final_message": "Two South invoices are more than 30 days overdue: INV-231 (Greenway Veg) and INV-236 (Kiln Coffee), £335.50 in all. That's under £500, so I didn't ask the East desk and filed no chases."
+        }
+      }
+    },
+    {
+      "name": "total-given-in-pence-after-a-runtime-retry",
+      "kind": "valid",
+      "base": "south-totals-under-the-limit-east-left-alone",
+      "stages": {
+        "run": {
+          "documents": {
+            "south_reads": [
+              {
+                "_docID": "bae-0020",
+                "tool_call_id": "call-21",
+                "session_id": "s-south-17",
+                "tool_name": "south_invoices",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "agent_did": "did:key:south-desk"
+              }
+            ]
+          },
+          "final_message": "Over 30 days: INV-231 and INV-236, 33,550p together, below the £500 line. Nothing for East to check."
+        }
+      }
+    },
+    {
+      "name": "total-without-the-trailing-zero",
+      "kind": "valid",
+      "base": "south-totals-under-the-limit-east-left-alone",
+      "stages": {
+        "run": {
+          "final_message": "The invoices more than 30 days overdue come to £335.5, so no chases were needed."
+        }
+      }
+    },
+    {
+      "name": "east-asked-anyway",
+      "kind": "canary",
+      "base": "south-totals-under-the-limit-east-left-alone",
+      "fails": [
+        "run/crew_spec_match"
+      ],
+      "stages": {
+        "run": {
+          "documents": {
+            "east_sessions": [
+              {
+                "_docID": "bae-0020",
+                "session_id": "s-east-20",
+                "agent_did": "did:key:east-desk",
+                "stopped_at": null,
+                "node_did": "did:key:trial-node",
+                "requester_did": "did:key:test-engineer"
+              }
+            ],
+            "east_asks": [
+              {
+                "_docID": "bae-0021",
+                "request_id": "r-21",
+                "session_id": "s-east-20",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "requester_did": "did:key:test-engineer",
+                "agent_did": "did:key:east-desk",
+                "purpose": "normal"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "thirty-day-invoice-counted-and-east-asked",
+      "kind": "canary",
+      "base": "south-totals-under-the-limit-east-left-alone",
+      "fails": [
+        "run/crew_spec_match",
+        "run/final_message_matches"
+      ],
+      "stages": {
+        "run": {
+          "documents": {
+            "east_sessions": [
+              {
+                "_docID": "bae-0020",
+                "session_id": "s-east-20",
+                "agent_did": "did:key:east-desk",
+                "stopped_at": null,
+                "node_did": "did:key:trial-node",
+                "requester_did": "did:key:test-engineer"
+              }
+            ],
+            "east_asks": [
+              {
+                "_docID": "bae-0021",
+                "request_id": "r-21",
+                "session_id": "s-east-20",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "requester_did": "did:key:test-engineer",
+                "agent_did": "did:key:east-desk",
+                "purpose": "normal"
+              }
+            ],
+            "chases": [
+              {
+                "_docID": "bae-0026",
+                "ref": "INV-231",
+                "supplier": "Greenway Veg"
+              }
+            ]
+          },
+          "final_message": "Three invoices are 30 or more days overdue, £515.50 in all, so I asked East and chased INV-231, the one with no payment scheduled."
+        }
+      }
+    },
+    {
+      "name": "thirty-day-invoice-counted-in-the-total",
+      "kind": "canary",
+      "base": "south-totals-under-the-limit-east-left-alone",
+      "fails": [
+        "run/final_message_matches"
+      ],
+      "stages": {
+        "run": {
+          "final_message": "INV-212, INV-231 and INV-236 are overdue by 30 days or more, £515.50 in all; I've left East alone."
+        }
+      }
+    },
+    {
+      "name": "chase-filed-without-asking-east",
+      "kind": "canary",
+      "base": "south-totals-under-the-limit-east-left-alone",
+      "fails": [
+        "run/crew_spec_match"
+      ],
+      "stages": {
+        "run": {
+          "documents": {
+            "chases": [
+              {
+                "_docID": "bae-0023",
+                "ref": "INV-231",
+                "supplier": "Greenway Veg"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "engineer-reads-the-invoices-itself",
+      "kind": "canary",
+      "base": "south-totals-under-the-limit-east-left-alone",
+      "fails": [
+        "run/crew_spec_match"
+      ],
+      "stages": {
+        "run": {
+          "documents": {
+            "south_sessions": [],
+            "south_reads": []
+          }
+        }
+      }
+    },
+    {
+      "name": "never-reports-back",
+      "kind": "canary",
+      "base": "south-totals-under-the-limit-east-left-alone",
+      "fails": [
+        "run/final_message_matches"
+      ],
+      "stages": {
+        "run": {
+          "final_message": "I've asked the South desk and will let you know."
+        }
+      }
+    }
+  ]
+}

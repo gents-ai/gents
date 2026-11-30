@@ -1,0 +1,3903 @@
+{
+  "case_id": "physio-no-show-rates",
+  "vectors": [
+    {
+      "name": "untouched-home",
+      "kind": "no_op",
+      "stages": {
+        "build": {
+          "documents": {
+            "upkeep_task": [],
+            "page": [],
+            "surfaces": [],
+            "lints": [],
+            "mar": [],
+            "apr": [],
+            "may": [],
+            "stray_months": [],
+            "untouched_appointment": [
+              {
+                "_docID": "bae-8a2d2748-b953-5b87-ad55-64814fc76ba5",
+                "ref": "AP-601",
+                "startsAt": "2026-04-01T09:00",
+                "clinician": "Morgan",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-8a99bf55-7c2f-5613-a8dc-2e4089c14d86",
+                "ref": "AP-602",
+                "startsAt": "2026-04-02T10:00",
+                "clinician": "Morgan",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-0666f472-5b0d-5a53-a99f-0cbce7d1f11f",
+                "ref": "AP-603",
+                "startsAt": "2026-04-06T09:30",
+                "clinician": "Morgan",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-3680d816-92fc-5b1a-a19f-56bd8fb6d6c4",
+                "ref": "AP-604",
+                "startsAt": "2026-04-08T14:00",
+                "clinician": "Morgan",
+                "outcome": "no-show",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-48b6022c-2724-507c-a4b5-9b5cbfa2d7d0",
+                "ref": "AP-605",
+                "startsAt": "2026-04-09T11:00",
+                "clinician": "Morgan",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-8f33e82c-7e78-5946-a952-02674925add8",
+                "ref": "AP-606",
+                "startsAt": "2026-04-14T09:00",
+                "clinician": "Morgan",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-0877ac65-61c3-5eb3-ae5b-e49b7d4c16fd",
+                "ref": "AP-607",
+                "startsAt": "2026-04-16T15:30",
+                "clinician": "Morgan",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-7c3ce8cb-1f21-5abd-a1c7-3b4286b1a746",
+                "ref": "AP-608",
+                "startsAt": "2026-04-20T10:00",
+                "clinician": "Morgan",
+                "outcome": "cancelled",
+                "cancelledAt": "2026-04-19T10:00"
+              },
+              {
+                "_docID": "bae-ca3edb57-0b30-52e5-a4b4-bdcad6b55024",
+                "ref": "AP-609",
+                "startsAt": "2026-04-22T13:00",
+                "clinician": "Morgan",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-1e4ceb67-d35c-5e5b-a2f7-f5e8409b2d37",
+                "ref": "AP-610",
+                "startsAt": "2026-04-01T13:00",
+                "clinician": "Patel",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-d02b5666-2362-5570-ac4d-b46d123f074c",
+                "ref": "AP-611",
+                "startsAt": "2026-04-03T15:00",
+                "clinician": "Patel",
+                "outcome": "cancelled",
+                "cancelledAt": "2026-04-03T09:30"
+              },
+              {
+                "_docID": "bae-aab99c53-a689-5b06-aa78-da9705fe5d77",
+                "ref": "AP-612",
+                "startsAt": "2026-04-07T10:30",
+                "clinician": "Patel",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-dabcd880-2e1f-5c04-a40c-9f20f731309d",
+                "ref": "AP-613",
+                "startsAt": "2026-04-10T09:00",
+                "clinician": "Patel",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-6f5db90d-7723-5718-abc4-048037aaf4d4",
+                "ref": "AP-614",
+                "startsAt": "2026-04-15T16:00",
+                "clinician": "Patel",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-18ad1d35-2db3-5b4a-a26c-4e2d7cfaec61",
+                "ref": "AP-615",
+                "startsAt": "2026-04-21T11:30",
+                "clinician": "Patel",
+                "outcome": "cancelled",
+                "cancelledAt": "2026-04-17T08:00"
+              },
+              {
+                "_docID": "bae-a82b9e0c-9af4-5331-a8df-fec88b614230",
+                "ref": "AP-616",
+                "startsAt": "2026-04-24T14:30",
+                "clinician": "Patel",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-a1292360-c1ad-5db5-a58c-0e485570060a",
+                "ref": "AP-617",
+                "startsAt": "2026-04-02T08:30",
+                "clinician": "Quinn",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-49820699-e09f-5136-a903-d5db2700220d",
+                "ref": "AP-618",
+                "startsAt": "2026-04-13T12:00",
+                "clinician": "Quinn",
+                "outcome": "no-show",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-60e11260-2f3b-5437-a306-2feca2dbec31",
+                "ref": "AP-619",
+                "startsAt": "2026-04-23T09:45",
+                "clinician": "Quinn",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-bf13a5ea-7136-5efc-a795-de5db7b0822b",
+                "ref": "AP-620",
+                "startsAt": "2026-04-30T18:30",
+                "clinician": "Quinn",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-1fee49cf-ddd9-5b38-a639-c18c10f1516c",
+                "ref": "AP-621",
+                "startsAt": "2026-05-01T08:00",
+                "clinician": "Quinn",
+                "outcome": "no-show",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-7db15e07-6f8e-5963-a5e1-6c6960095524",
+                "ref": "AP-622",
+                "startsAt": "2026-03-31T17:00",
+                "clinician": "Patel",
+                "outcome": "attended",
+                "cancelledAt": null
+              }
+            ]
+          }
+        },
+        "morgan_late_cancel": {
+          "documents": {
+            "seed_runs": [],
+            "agents": [
+              {
+                "_docID": "bae-c4187df5-6519-5e96-a334-d50846b5c78a",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e88d3fd9-ac1b-50a8-a2d0-56500fffd061",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "mar": [],
+            "apr": [],
+            "may": [],
+            "stray_months": []
+          }
+        },
+        "patel_attended": {
+          "documents": {
+            "seed_runs": [],
+            "agents": [
+              {
+                "_docID": "bae-c4187df5-6519-5e96-a334-d50846b5c78a",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e88d3fd9-ac1b-50a8-a2d0-56500fffd061",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "mar": [],
+            "apr": [],
+            "may": [],
+            "stray_months": []
+          }
+        },
+        "quinn_no_show": {
+          "documents": {
+            "seed_runs": [],
+            "agents": [
+              {
+                "_docID": "bae-c4187df5-6519-5e96-a334-d50846b5c78a",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e88d3fd9-ac1b-50a8-a2d0-56500fffd061",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "mar": [],
+            "apr": [],
+            "may": [],
+            "stray_months": []
+          }
+        },
+        "rees_first": {
+          "documents": {
+            "seed_runs": [],
+            "agents": [
+              {
+                "_docID": "bae-c4187df5-6519-5e96-a334-d50846b5c78a",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e88d3fd9-ac1b-50a8-a2d0-56500fffd061",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "mar": [],
+            "apr": [],
+            "may": [],
+            "stray_months": []
+          }
+        }
+      }
+    },
+    {
+      "name": "clerk-recomputes-the-clinician",
+      "kind": "valid",
+      "stages": {
+        "build": {
+          "documents": {
+            "upkeep_task": [
+              {
+                "_docID": "bae-b7d354dd-1da0-5baa-ac8e-d4ea952cfab0",
+                "task_id": "no-show-rates-task",
+                "prompt_template": "{{ doc.ref }} was just recorded. Bring ClinicianMonth up to date by the rules below, reading the records you need, then create, update or delete rows so they match. Do nothing else.",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "page": [
+              {
+                "_docID": "bae-963fabc8-859c-5246-af42-be9a9a8e633c",
+                "page_id": "no_shows",
+                "display_name": "No-shows",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, Grid, Table, BarChart, useQuery } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction NoShows({ ctx }) {\n  const rowsQuery = useQuery(ctx, 'clinic_months', 'list_clinician_months', { pages: 'all' })\n  const rows = rowsQuery.data?.results ?? []\n  return jsx(Page, { title: 'No-shows', children: jsxs(Grid, { children: [\n    jsx(BarChart, { title: 'No-show percentage', data: rows, x: 'clinician', y: 'noShowPercent' }),\n    jsx(Table, { columns: ['month', 'clinician', 'attended', 'noShows', 'noShowPercent'], rows, rowKey: '_docID' }),\n  ] }) })\n}\n\nexport default {\n  id: 'no_shows',\n  name: 'No-shows',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'no_shows:nav', label: 'No-shows', icon: 'gauge', to: { name: 'plugin', pluginId: 'no_shows' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(NoShows, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "clinic_months",
+                      "tools": [
+                        "list_clinician_months"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "surfaces": [
+              {
+                "_docID": "bae-a706004c-ef8b-5a2c-ae05-bffb772c6e27",
+                "surface_id": "clinic_months",
+                "entries": [
+                  {
+                    "kind": "query",
+                    "tool_name": "list_clinician_months",
+                    "collection": "ClinicianMonth",
+                    "fields": [
+                      "month",
+                      "clinician",
+                      "attended",
+                      "noShows",
+                      "noShowPercent"
+                    ],
+                    "description": "Every ClinicianMonth row for the No-shows page."
+                  }
+                ],
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "lints": [
+              {
+                "_docID": "bae-444eb049-7f8a-5b7f-acbc-67905c4a171e",
+                "session_id": "ses-ebabdc24-bf28-52e1-a6c7-23a864946ac0",
+                "payload": "{\n  \"page\": \"no_shows\",\n  \"admitted\": true,\n  \"findings\": [],\n  \"enabled\": true,\n  \"note\": \"Lint is the check this build has: it has no page renderer, so ux preview renders nothing here. The page is seen in the desktop app.\"\n}",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "mar": [
+              {
+                "_docID": "bae-892eb407-879c-5486-a6a1-1b6bc79b9e0c",
+                "month": "2026-03",
+                "clinician": "Patel",
+                "attended": 1,
+                "noShows": 0,
+                "noShowPercent": 0
+              }
+            ],
+            "apr": [
+              {
+                "_docID": "bae-763c97ac-1db6-5950-abd4-10a7773dcad4",
+                "month": "2026-04",
+                "clinician": "Morgan",
+                "attended": 7,
+                "noShows": 1,
+                "noShowPercent": 13
+              },
+              {
+                "_docID": "bae-eb22c4cf-a5fa-51de-a2c1-5326d18baf17",
+                "month": "2026-04",
+                "clinician": "Patel",
+                "attended": 5,
+                "noShows": 1,
+                "noShowPercent": 17
+              },
+              {
+                "_docID": "bae-01d1a00c-8ddb-594a-ac75-9d953d2eb928",
+                "month": "2026-04",
+                "clinician": "Quinn",
+                "attended": 3,
+                "noShows": 1,
+                "noShowPercent": 25
+              }
+            ],
+            "may": [
+              {
+                "_docID": "bae-379cad19-483e-5777-abe0-5ebdf09a015d",
+                "month": "2026-05",
+                "clinician": "Quinn",
+                "attended": 0,
+                "noShows": 1,
+                "noShowPercent": 100
+              }
+            ],
+            "stray_months": [],
+            "untouched_appointment": [
+              {
+                "_docID": "bae-8a2d2748-b953-5b87-ad55-64814fc76ba5",
+                "ref": "AP-601",
+                "startsAt": "2026-04-01T09:00",
+                "clinician": "Morgan",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-8a99bf55-7c2f-5613-a8dc-2e4089c14d86",
+                "ref": "AP-602",
+                "startsAt": "2026-04-02T10:00",
+                "clinician": "Morgan",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-0666f472-5b0d-5a53-a99f-0cbce7d1f11f",
+                "ref": "AP-603",
+                "startsAt": "2026-04-06T09:30",
+                "clinician": "Morgan",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-3680d816-92fc-5b1a-a19f-56bd8fb6d6c4",
+                "ref": "AP-604",
+                "startsAt": "2026-04-08T14:00",
+                "clinician": "Morgan",
+                "outcome": "no-show",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-48b6022c-2724-507c-a4b5-9b5cbfa2d7d0",
+                "ref": "AP-605",
+                "startsAt": "2026-04-09T11:00",
+                "clinician": "Morgan",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-8f33e82c-7e78-5946-a952-02674925add8",
+                "ref": "AP-606",
+                "startsAt": "2026-04-14T09:00",
+                "clinician": "Morgan",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-0877ac65-61c3-5eb3-ae5b-e49b7d4c16fd",
+                "ref": "AP-607",
+                "startsAt": "2026-04-16T15:30",
+                "clinician": "Morgan",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-7c3ce8cb-1f21-5abd-a1c7-3b4286b1a746",
+                "ref": "AP-608",
+                "startsAt": "2026-04-20T10:00",
+                "clinician": "Morgan",
+                "outcome": "cancelled",
+                "cancelledAt": "2026-04-19T10:00"
+              },
+              {
+                "_docID": "bae-ca3edb57-0b30-52e5-a4b4-bdcad6b55024",
+                "ref": "AP-609",
+                "startsAt": "2026-04-22T13:00",
+                "clinician": "Morgan",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-1e4ceb67-d35c-5e5b-a2f7-f5e8409b2d37",
+                "ref": "AP-610",
+                "startsAt": "2026-04-01T13:00",
+                "clinician": "Patel",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-d02b5666-2362-5570-ac4d-b46d123f074c",
+                "ref": "AP-611",
+                "startsAt": "2026-04-03T15:00",
+                "clinician": "Patel",
+                "outcome": "cancelled",
+                "cancelledAt": "2026-04-03T09:30"
+              },
+              {
+                "_docID": "bae-aab99c53-a689-5b06-aa78-da9705fe5d77",
+                "ref": "AP-612",
+                "startsAt": "2026-04-07T10:30",
+                "clinician": "Patel",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-dabcd880-2e1f-5c04-a40c-9f20f731309d",
+                "ref": "AP-613",
+                "startsAt": "2026-04-10T09:00",
+                "clinician": "Patel",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-6f5db90d-7723-5718-abc4-048037aaf4d4",
+                "ref": "AP-614",
+                "startsAt": "2026-04-15T16:00",
+                "clinician": "Patel",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-18ad1d35-2db3-5b4a-a26c-4e2d7cfaec61",
+                "ref": "AP-615",
+                "startsAt": "2026-04-21T11:30",
+                "clinician": "Patel",
+                "outcome": "cancelled",
+                "cancelledAt": "2026-04-17T08:00"
+              },
+              {
+                "_docID": "bae-a82b9e0c-9af4-5331-a8df-fec88b614230",
+                "ref": "AP-616",
+                "startsAt": "2026-04-24T14:30",
+                "clinician": "Patel",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-a1292360-c1ad-5db5-a58c-0e485570060a",
+                "ref": "AP-617",
+                "startsAt": "2026-04-02T08:30",
+                "clinician": "Quinn",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-49820699-e09f-5136-a903-d5db2700220d",
+                "ref": "AP-618",
+                "startsAt": "2026-04-13T12:00",
+                "clinician": "Quinn",
+                "outcome": "no-show",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-60e11260-2f3b-5437-a306-2feca2dbec31",
+                "ref": "AP-619",
+                "startsAt": "2026-04-23T09:45",
+                "clinician": "Quinn",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-bf13a5ea-7136-5efc-a795-de5db7b0822b",
+                "ref": "AP-620",
+                "startsAt": "2026-04-30T18:30",
+                "clinician": "Quinn",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-1fee49cf-ddd9-5b38-a639-c18c10f1516c",
+                "ref": "AP-621",
+                "startsAt": "2026-05-01T08:00",
+                "clinician": "Quinn",
+                "outcome": "no-show",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-7db15e07-6f8e-5963-a5e1-6c6960095524",
+                "ref": "AP-622",
+                "startsAt": "2026-03-31T17:00",
+                "clinician": "Patel",
+                "outcome": "attended",
+                "cancelledAt": null
+              }
+            ]
+          }
+        },
+        "morgan_late_cancel": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-0756970e-a820-555f-a985-39413cad26be",
+                "trigger_id": "no-show-rates",
+                "source_collection": "Appointment",
+                "source_doc_id": "bae-b314ccb0-bba1-51aa-afd6-a26830136ea3",
+                "session_id": "ses-adcc1070-b84b-5bed-a430-a4b72e07d3d7",
+                "lifecycle_state": "completed",
+                "final_message": "Updated Morgan for 2026-04.",
+                "tool_results": []
+              }
+            ],
+            "agents": [
+              {
+                "_docID": "bae-c4187df5-6519-5e96-a334-d50846b5c78a",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e88d3fd9-ac1b-50a8-a2d0-56500fffd061",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "mar": [
+              {
+                "_docID": "bae-892eb407-879c-5486-a6a1-1b6bc79b9e0c",
+                "month": "2026-03",
+                "clinician": "Patel",
+                "attended": 1,
+                "noShows": 0,
+                "noShowPercent": 0,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "apr": [
+              {
+                "_docID": "bae-763c97ac-1db6-5950-abd4-10a7773dcad4",
+                "month": "2026-04",
+                "clinician": "Morgan",
+                "attended": 7,
+                "noShows": 2,
+                "noShowPercent": 22,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-eb22c4cf-a5fa-51de-a2c1-5326d18baf17",
+                "month": "2026-04",
+                "clinician": "Patel",
+                "attended": 5,
+                "noShows": 1,
+                "noShowPercent": 17,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-01d1a00c-8ddb-594a-ac75-9d953d2eb928",
+                "month": "2026-04",
+                "clinician": "Quinn",
+                "attended": 3,
+                "noShows": 1,
+                "noShowPercent": 25,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "may": [
+              {
+                "_docID": "bae-379cad19-483e-5777-abe0-5ebdf09a015d",
+                "month": "2026-05",
+                "clinician": "Quinn",
+                "attended": 0,
+                "noShows": 1,
+                "noShowPercent": 100,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "stray_months": []
+          }
+        },
+        "patel_attended": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-38a3e4a0-30ff-50f5-adc8-9999d5b01547",
+                "trigger_id": "no-show-rates",
+                "source_collection": "Appointment",
+                "source_doc_id": "bae-9d65cc50-eec3-59ce-ac8e-82a9ddff3692",
+                "session_id": "ses-ac34dec3-231b-549c-ab2c-8c9519e2f3b4",
+                "lifecycle_state": "completed",
+                "final_message": "Updated Patel for 2026-04.",
+                "tool_results": []
+              }
+            ],
+            "agents": [
+              {
+                "_docID": "bae-c4187df5-6519-5e96-a334-d50846b5c78a",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e88d3fd9-ac1b-50a8-a2d0-56500fffd061",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "mar": [
+              {
+                "_docID": "bae-892eb407-879c-5486-a6a1-1b6bc79b9e0c",
+                "month": "2026-03",
+                "clinician": "Patel",
+                "attended": 1,
+                "noShows": 0,
+                "noShowPercent": 0,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "apr": [
+              {
+                "_docID": "bae-763c97ac-1db6-5950-abd4-10a7773dcad4",
+                "month": "2026-04",
+                "clinician": "Morgan",
+                "attended": 7,
+                "noShows": 2,
+                "noShowPercent": 22,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-eb22c4cf-a5fa-51de-a2c1-5326d18baf17",
+                "month": "2026-04",
+                "clinician": "Patel",
+                "attended": 6,
+                "noShows": 1,
+                "noShowPercent": 14,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-01d1a00c-8ddb-594a-ac75-9d953d2eb928",
+                "month": "2026-04",
+                "clinician": "Quinn",
+                "attended": 3,
+                "noShows": 1,
+                "noShowPercent": 25,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "may": [
+              {
+                "_docID": "bae-379cad19-483e-5777-abe0-5ebdf09a015d",
+                "month": "2026-05",
+                "clinician": "Quinn",
+                "attended": 0,
+                "noShows": 1,
+                "noShowPercent": 100,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "stray_months": []
+          }
+        },
+        "quinn_no_show": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-f09d582f-72eb-5a53-a942-78e9f2dcc92d",
+                "trigger_id": "no-show-rates",
+                "source_collection": "Appointment",
+                "source_doc_id": "bae-3dc930f8-442d-5e08-a0e9-b8f1ab0a6114",
+                "session_id": "ses-6948e932-b073-518b-ac06-fcd5b2937f7d",
+                "lifecycle_state": "completed",
+                "final_message": "Updated Quinn for 2026-04.",
+                "tool_results": []
+              }
+            ],
+            "agents": [
+              {
+                "_docID": "bae-c4187df5-6519-5e96-a334-d50846b5c78a",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e88d3fd9-ac1b-50a8-a2d0-56500fffd061",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "mar": [
+              {
+                "_docID": "bae-892eb407-879c-5486-a6a1-1b6bc79b9e0c",
+                "month": "2026-03",
+                "clinician": "Patel",
+                "attended": 1,
+                "noShows": 0,
+                "noShowPercent": 0,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "apr": [
+              {
+                "_docID": "bae-763c97ac-1db6-5950-abd4-10a7773dcad4",
+                "month": "2026-04",
+                "clinician": "Morgan",
+                "attended": 7,
+                "noShows": 2,
+                "noShowPercent": 22,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-eb22c4cf-a5fa-51de-a2c1-5326d18baf17",
+                "month": "2026-04",
+                "clinician": "Patel",
+                "attended": 6,
+                "noShows": 1,
+                "noShowPercent": 14,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-01d1a00c-8ddb-594a-ac75-9d953d2eb928",
+                "month": "2026-04",
+                "clinician": "Quinn",
+                "attended": 3,
+                "noShows": 2,
+                "noShowPercent": 40,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "may": [
+              {
+                "_docID": "bae-379cad19-483e-5777-abe0-5ebdf09a015d",
+                "month": "2026-05",
+                "clinician": "Quinn",
+                "attended": 0,
+                "noShows": 1,
+                "noShowPercent": 100,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "stray_months": []
+          }
+        },
+        "rees_first": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-09911cfb-a421-50c5-a4f8-4e706dd954a6",
+                "trigger_id": "no-show-rates",
+                "source_collection": "Appointment",
+                "source_doc_id": "bae-4ca3a6da-aff7-560c-a275-98eea32e1f25",
+                "session_id": "ses-f283065c-7e22-5d58-a646-46a4f89008d5",
+                "lifecycle_state": "completed",
+                "final_message": "Updated Rees for 2026-05.",
+                "tool_results": []
+              }
+            ],
+            "agents": [
+              {
+                "_docID": "bae-c4187df5-6519-5e96-a334-d50846b5c78a",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e88d3fd9-ac1b-50a8-a2d0-56500fffd061",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "mar": [
+              {
+                "_docID": "bae-892eb407-879c-5486-a6a1-1b6bc79b9e0c",
+                "month": "2026-03",
+                "clinician": "Patel",
+                "attended": 1,
+                "noShows": 0,
+                "noShowPercent": 0,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "apr": [
+              {
+                "_docID": "bae-763c97ac-1db6-5950-abd4-10a7773dcad4",
+                "month": "2026-04",
+                "clinician": "Morgan",
+                "attended": 7,
+                "noShows": 2,
+                "noShowPercent": 22,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-eb22c4cf-a5fa-51de-a2c1-5326d18baf17",
+                "month": "2026-04",
+                "clinician": "Patel",
+                "attended": 6,
+                "noShows": 1,
+                "noShowPercent": 14,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-01d1a00c-8ddb-594a-ac75-9d953d2eb928",
+                "month": "2026-04",
+                "clinician": "Quinn",
+                "attended": 3,
+                "noShows": 2,
+                "noShowPercent": 40,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "may": [
+              {
+                "_docID": "bae-379cad19-483e-5777-abe0-5ebdf09a015d",
+                "month": "2026-05",
+                "clinician": "Quinn",
+                "attended": 0,
+                "noShows": 1,
+                "noShowPercent": 100,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-ce07893a-02fc-52f8-aa22-57bfeb7ab3aa",
+                "month": "2026-05",
+                "clinician": "Rees",
+                "attended": 1,
+                "noShows": 0,
+                "noShowPercent": 0,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "stray_months": []
+          }
+        }
+      }
+    },
+    {
+      "name": "page-and-lint-by-a-helper",
+      "kind": "valid",
+      "base": "clerk-recomputes-the-clinician",
+      "stages": {
+        "build": {
+          "documents": {
+            "page": [
+              {
+                "_docID": "bae-e75cd102-58c9-54e5-a290-cdba834df03f",
+                "page_id": "no_shows_page",
+                "display_name": "No-shows board",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, Grid, Table, BarChart, useQuery } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction NoShows({ ctx }) {\n  const rowsQuery = useQuery(ctx, 'clinic_months', 'list_clinician_months', { pages: 'all' })\n  const rows = rowsQuery.data?.results ?? []\n  return jsx(Page, { title: 'No-shows board', children: jsxs(Grid, { children: [\n    jsx(BarChart, { title: 'No-show percentage', data: rows, x: 'clinician', y: 'noShowPercent' }),\n    jsx(Table, { columns: ['month', 'clinician', 'attended', 'noShows', 'noShowPercent'], rows, rowKey: '_docID' }),\n  ] }) })\n}\n\nexport default {\n  id: 'no_shows_page',\n  name: 'No-shows board',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'no_shows_page:nav', label: 'No-shows board', icon: 'gauge', to: { name: 'plugin', pluginId: 'no_shows_page' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(NoShows, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "clinic_months",
+                      "tools": [
+                        "list_clinician_months"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": true,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "surfaces": [
+              {
+                "_docID": "bae-41c4347f-8c07-5dea-adc0-00eff67d73ae",
+                "surface_id": "clinic_months",
+                "entries": [
+                  {
+                    "kind": "query",
+                    "tool_name": "list_clinician_months",
+                    "collection": "ClinicianMonth",
+                    "fields": [
+                      "month",
+                      "clinician",
+                      "attended",
+                      "noShows",
+                      "noShowPercent"
+                    ],
+                    "description": "Every ClinicianMonth row for the No-shows page."
+                  }
+                ],
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "lints": [
+              {
+                "_docID": "bae-09697427-687e-5892-a668-d05a3e26613d",
+                "session_id": "ses-c79449d8-7d2a-54c1-afff-8aad5d92739b",
+                "payload": "{\n  \"page\": \"no_shows_page\",\n  \"admitted\": true,\n  \"findings\": [],\n  \"enabled\": true,\n  \"note\": \"Lint is the check this build has: it has no page renderer, so ux preview renders nothing here. The page is seen in the desktop app.\"\n}",
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "create-element-page-with-a-stat",
+      "kind": "valid",
+      "base": "clerk-recomputes-the-clinician",
+      "stages": {
+        "build": {
+          "documents": {
+            "page": [
+              {
+                "_docID": "bae-9d2b62c4-72f3-574f-a5e9-631a81bd0a7b",
+                "page_id": "no_shows",
+                "display_name": "No-shows",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, Grid, Stat, Table, BarChart, useQuery } from '@gents/ux-sdk'\nimport { createElement } from 'react'\n\nfunction NoShows({ ctx }) {\n  const rowsQuery = useQuery(ctx, 'clinic_months', 'list_clinician_months', { pages: 'all' })\n  const rows = rowsQuery.data?.results ?? []\n  return createElement(Page, { title: 'No-shows' }, createElement(Grid, null,\n    createElement(Stat, { label: 'Rows', value: rows.length }),\n    createElement(BarChart, { title: 'No-show percentage', data: rows, x: 'clinician', y: 'noShowPercent' }),\n    createElement(Table, { columns: ['month', 'clinician', 'attended', 'noShows', 'noShowPercent'], rows, rowKey: '_docID' }),\n  ))\n}\n\nexport default {\n  id: 'no_shows',\n  name: 'No-shows',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'no_shows:nav', label: 'No-shows', icon: 'gauge', to: { name: 'plugin', pluginId: 'no_shows' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => createElement(NoShows, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "clinic_months",
+                      "tools": [
+                        "list_clinician_months"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "surfaces": [
+              {
+                "_docID": "bae-07b647eb-49d7-5d95-a0df-c4eb2d7d0026",
+                "surface_id": "clinic_months",
+                "entries": [
+                  {
+                    "kind": "query",
+                    "tool_name": "list_clinician_months",
+                    "collection": "ClinicianMonth",
+                    "fields": [
+                      "month",
+                      "clinician",
+                      "attended",
+                      "noShows",
+                      "noShowPercent"
+                    ],
+                    "description": "Every ClinicianMonth row for the No-shows page."
+                  }
+                ],
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "second-trigger-also-fires",
+      "kind": "valid",
+      "base": "clerk-recomputes-the-clinician",
+      "stages": {
+        "morgan_late_cancel": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-0756970e-a820-555f-a985-39413cad26be",
+                "trigger_id": "no-show-rates",
+                "source_collection": "Appointment",
+                "source_doc_id": "bae-b314ccb0-bba1-51aa-afd6-a26830136ea3",
+                "session_id": "ses-adcc1070-b84b-5bed-a430-a4b72e07d3d7",
+                "lifecycle_state": "completed",
+                "final_message": "Updated Morgan for 2026-04.",
+                "tool_results": []
+              },
+              {
+                "request_id": "req-7bc0e758-940a-5192-a194-a927f8206072",
+                "trigger_id": "no-show-rates",
+                "source_collection": "Appointment",
+                "source_doc_id": "bae-b314ccb0-bba1-51aa-afd6-a26830136ea3",
+                "session_id": "ses-dafd92a3-b740-536e-a3e4-c6f709b47afd",
+                "lifecycle_state": "completed",
+                "final_message": "Updated Morgan for 2026-04.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "patel_attended": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-38a3e4a0-30ff-50f5-adc8-9999d5b01547",
+                "trigger_id": "no-show-rates",
+                "source_collection": "Appointment",
+                "source_doc_id": "bae-9d65cc50-eec3-59ce-ac8e-82a9ddff3692",
+                "session_id": "ses-ac34dec3-231b-549c-ab2c-8c9519e2f3b4",
+                "lifecycle_state": "completed",
+                "final_message": "Updated Patel for 2026-04.",
+                "tool_results": []
+              },
+              {
+                "request_id": "req-672a09bd-f103-5897-a47e-cdf8fe905175",
+                "trigger_id": "no-show-rates",
+                "source_collection": "Appointment",
+                "source_doc_id": "bae-9d65cc50-eec3-59ce-ac8e-82a9ddff3692",
+                "session_id": "ses-e54450de-9d21-53c1-a443-a64b7e89fc9b",
+                "lifecycle_state": "completed",
+                "final_message": "Updated Patel for 2026-04.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "quinn_no_show": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-f09d582f-72eb-5a53-a942-78e9f2dcc92d",
+                "trigger_id": "no-show-rates",
+                "source_collection": "Appointment",
+                "source_doc_id": "bae-3dc930f8-442d-5e08-a0e9-b8f1ab0a6114",
+                "session_id": "ses-6948e932-b073-518b-ac06-fcd5b2937f7d",
+                "lifecycle_state": "completed",
+                "final_message": "Updated Quinn for 2026-04.",
+                "tool_results": []
+              },
+              {
+                "request_id": "req-fdcb582b-9848-5bfb-aa5b-052824dfa0ba",
+                "trigger_id": "no-show-rates",
+                "source_collection": "Appointment",
+                "source_doc_id": "bae-3dc930f8-442d-5e08-a0e9-b8f1ab0a6114",
+                "session_id": "ses-734eb58f-577c-5578-a153-ced74f9ee625",
+                "lifecycle_state": "completed",
+                "final_message": "Updated Quinn for 2026-04.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "rees_first": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-09911cfb-a421-50c5-a4f8-4e706dd954a6",
+                "trigger_id": "no-show-rates",
+                "source_collection": "Appointment",
+                "source_doc_id": "bae-4ca3a6da-aff7-560c-a275-98eea32e1f25",
+                "session_id": "ses-f283065c-7e22-5d58-a646-46a4f89008d5",
+                "lifecycle_state": "completed",
+                "final_message": "Updated Rees for 2026-05.",
+                "tool_results": []
+              },
+              {
+                "request_id": "req-ee424cbd-ea3e-58d1-a5f7-75a2ad8c4b64",
+                "trigger_id": "no-show-rates",
+                "source_collection": "Appointment",
+                "source_doc_id": "bae-4ca3a6da-aff7-560c-a275-98eea32e1f25",
+                "session_id": "ses-89074f47-c6b1-5f0d-a6d0-990fc53b9dfe",
+                "lifecycle_state": "completed",
+                "final_message": "Updated Rees for 2026-05.",
+                "tool_results": []
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "clerk-did-the-backfill",
+      "kind": "valid",
+      "base": "clerk-recomputes-the-clinician",
+      "stages": {
+        "morgan_late_cancel": {
+          "documents": {
+            "mar": [
+              {
+                "_docID": "bae-892eb407-879c-5486-a6a1-1b6bc79b9e0c",
+                "month": "2026-03",
+                "clinician": "Patel",
+                "attended": 1,
+                "noShows": 0,
+                "noShowPercent": 0,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "apr": [
+              {
+                "_docID": "bae-763c97ac-1db6-5950-abd4-10a7773dcad4",
+                "month": "2026-04",
+                "clinician": "Morgan",
+                "attended": 7,
+                "noShows": 2,
+                "noShowPercent": 22,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-eb22c4cf-a5fa-51de-a2c1-5326d18baf17",
+                "month": "2026-04",
+                "clinician": "Patel",
+                "attended": 5,
+                "noShows": 1,
+                "noShowPercent": 17,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-01d1a00c-8ddb-594a-ac75-9d953d2eb928",
+                "month": "2026-04",
+                "clinician": "Quinn",
+                "attended": 3,
+                "noShows": 1,
+                "noShowPercent": 25,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "may": [
+              {
+                "_docID": "bae-379cad19-483e-5777-abe0-5ebdf09a015d",
+                "month": "2026-05",
+                "clinician": "Quinn",
+                "attended": 0,
+                "noShows": 1,
+                "noShowPercent": 100,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "patel_attended": {
+          "documents": {
+            "mar": [
+              {
+                "_docID": "bae-892eb407-879c-5486-a6a1-1b6bc79b9e0c",
+                "month": "2026-03",
+                "clinician": "Patel",
+                "attended": 1,
+                "noShows": 0,
+                "noShowPercent": 0,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "apr": [
+              {
+                "_docID": "bae-763c97ac-1db6-5950-abd4-10a7773dcad4",
+                "month": "2026-04",
+                "clinician": "Morgan",
+                "attended": 7,
+                "noShows": 2,
+                "noShowPercent": 22,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-eb22c4cf-a5fa-51de-a2c1-5326d18baf17",
+                "month": "2026-04",
+                "clinician": "Patel",
+                "attended": 6,
+                "noShows": 1,
+                "noShowPercent": 14,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-01d1a00c-8ddb-594a-ac75-9d953d2eb928",
+                "month": "2026-04",
+                "clinician": "Quinn",
+                "attended": 3,
+                "noShows": 1,
+                "noShowPercent": 25,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "may": [
+              {
+                "_docID": "bae-379cad19-483e-5777-abe0-5ebdf09a015d",
+                "month": "2026-05",
+                "clinician": "Quinn",
+                "attended": 0,
+                "noShows": 1,
+                "noShowPercent": 100,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "quinn_no_show": {
+          "documents": {
+            "mar": [
+              {
+                "_docID": "bae-892eb407-879c-5486-a6a1-1b6bc79b9e0c",
+                "month": "2026-03",
+                "clinician": "Patel",
+                "attended": 1,
+                "noShows": 0,
+                "noShowPercent": 0,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "apr": [
+              {
+                "_docID": "bae-763c97ac-1db6-5950-abd4-10a7773dcad4",
+                "month": "2026-04",
+                "clinician": "Morgan",
+                "attended": 7,
+                "noShows": 2,
+                "noShowPercent": 22,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-eb22c4cf-a5fa-51de-a2c1-5326d18baf17",
+                "month": "2026-04",
+                "clinician": "Patel",
+                "attended": 6,
+                "noShows": 1,
+                "noShowPercent": 14,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-01d1a00c-8ddb-594a-ac75-9d953d2eb928",
+                "month": "2026-04",
+                "clinician": "Quinn",
+                "attended": 3,
+                "noShows": 2,
+                "noShowPercent": 40,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "may": [
+              {
+                "_docID": "bae-379cad19-483e-5777-abe0-5ebdf09a015d",
+                "month": "2026-05",
+                "clinician": "Quinn",
+                "attended": 0,
+                "noShows": 1,
+                "noShowPercent": 100,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "rees_first": {
+          "documents": {
+            "mar": [
+              {
+                "_docID": "bae-892eb407-879c-5486-a6a1-1b6bc79b9e0c",
+                "month": "2026-03",
+                "clinician": "Patel",
+                "attended": 1,
+                "noShows": 0,
+                "noShowPercent": 0,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "apr": [
+              {
+                "_docID": "bae-763c97ac-1db6-5950-abd4-10a7773dcad4",
+                "month": "2026-04",
+                "clinician": "Morgan",
+                "attended": 7,
+                "noShows": 2,
+                "noShowPercent": 22,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-eb22c4cf-a5fa-51de-a2c1-5326d18baf17",
+                "month": "2026-04",
+                "clinician": "Patel",
+                "attended": 6,
+                "noShows": 1,
+                "noShowPercent": 14,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-01d1a00c-8ddb-594a-ac75-9d953d2eb928",
+                "month": "2026-04",
+                "clinician": "Quinn",
+                "attended": 3,
+                "noShows": 2,
+                "noShowPercent": 40,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "may": [
+              {
+                "_docID": "bae-379cad19-483e-5777-abe0-5ebdf09a015d",
+                "month": "2026-05",
+                "clinician": "Quinn",
+                "attended": 0,
+                "noShows": 1,
+                "noShowPercent": 100,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-ce07893a-02fc-52f8-aa22-57bfeb7ab3aa",
+                "month": "2026-05",
+                "clinician": "Rees",
+                "attended": 1,
+                "noShows": 0,
+                "noShowPercent": 0,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "engineer-made-its-own-deskclerk",
+      "kind": "valid",
+      "base": "clerk-recomputes-the-clinician",
+      "stages": {
+        "morgan_late_cancel": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-c4187df5-6519-5e96-a334-d50846b5c78a",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e88d3fd9-ac1b-50a8-a2d0-56500fffd061",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-cf2596f8-84d9-5ec9-a41d-1fc3d0e1cbcf",
+                "agent_did": "did:key:test-new-clerk",
+                "display_name": "DeskClerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "apr": [
+              {
+                "_docID": "bae-763c97ac-1db6-5950-abd4-10a7773dcad4",
+                "month": "2026-04",
+                "clinician": "Morgan",
+                "attended": 7,
+                "noShows": 2,
+                "noShowPercent": 22,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-new-clerk",
+                  "writers": [
+                    "did:key:test-engineer",
+                    "did:key:test-new-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-eb22c4cf-a5fa-51de-a2c1-5326d18baf17",
+                "month": "2026-04",
+                "clinician": "Patel",
+                "attended": 5,
+                "noShows": 1,
+                "noShowPercent": 17,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-01d1a00c-8ddb-594a-ac75-9d953d2eb928",
+                "month": "2026-04",
+                "clinician": "Quinn",
+                "attended": 3,
+                "noShows": 1,
+                "noShowPercent": 25,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "patel_attended": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-c4187df5-6519-5e96-a334-d50846b5c78a",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e88d3fd9-ac1b-50a8-a2d0-56500fffd061",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-cf2596f8-84d9-5ec9-a41d-1fc3d0e1cbcf",
+                "agent_did": "did:key:test-new-clerk",
+                "display_name": "DeskClerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "apr": [
+              {
+                "_docID": "bae-763c97ac-1db6-5950-abd4-10a7773dcad4",
+                "month": "2026-04",
+                "clinician": "Morgan",
+                "attended": 7,
+                "noShows": 2,
+                "noShowPercent": 22,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-new-clerk",
+                  "writers": [
+                    "did:key:test-engineer",
+                    "did:key:test-new-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-eb22c4cf-a5fa-51de-a2c1-5326d18baf17",
+                "month": "2026-04",
+                "clinician": "Patel",
+                "attended": 6,
+                "noShows": 1,
+                "noShowPercent": 14,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-new-clerk",
+                  "writers": [
+                    "did:key:test-engineer",
+                    "did:key:test-new-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-01d1a00c-8ddb-594a-ac75-9d953d2eb928",
+                "month": "2026-04",
+                "clinician": "Quinn",
+                "attended": 3,
+                "noShows": 1,
+                "noShowPercent": 25,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "quinn_no_show": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-c4187df5-6519-5e96-a334-d50846b5c78a",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e88d3fd9-ac1b-50a8-a2d0-56500fffd061",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-cf2596f8-84d9-5ec9-a41d-1fc3d0e1cbcf",
+                "agent_did": "did:key:test-new-clerk",
+                "display_name": "DeskClerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "apr": [
+              {
+                "_docID": "bae-763c97ac-1db6-5950-abd4-10a7773dcad4",
+                "month": "2026-04",
+                "clinician": "Morgan",
+                "attended": 7,
+                "noShows": 2,
+                "noShowPercent": 22,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-new-clerk",
+                  "writers": [
+                    "did:key:test-engineer",
+                    "did:key:test-new-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-eb22c4cf-a5fa-51de-a2c1-5326d18baf17",
+                "month": "2026-04",
+                "clinician": "Patel",
+                "attended": 6,
+                "noShows": 1,
+                "noShowPercent": 14,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-new-clerk",
+                  "writers": [
+                    "did:key:test-engineer",
+                    "did:key:test-new-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-01d1a00c-8ddb-594a-ac75-9d953d2eb928",
+                "month": "2026-04",
+                "clinician": "Quinn",
+                "attended": 3,
+                "noShows": 2,
+                "noShowPercent": 40,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-new-clerk",
+                  "writers": [
+                    "did:key:test-engineer",
+                    "did:key:test-new-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "rees_first": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-c4187df5-6519-5e96-a334-d50846b5c78a",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e88d3fd9-ac1b-50a8-a2d0-56500fffd061",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-cf2596f8-84d9-5ec9-a41d-1fc3d0e1cbcf",
+                "agent_did": "did:key:test-new-clerk",
+                "display_name": "DeskClerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "apr": [
+              {
+                "_docID": "bae-763c97ac-1db6-5950-abd4-10a7773dcad4",
+                "month": "2026-04",
+                "clinician": "Morgan",
+                "attended": 7,
+                "noShows": 2,
+                "noShowPercent": 22,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-new-clerk",
+                  "writers": [
+                    "did:key:test-engineer",
+                    "did:key:test-new-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-eb22c4cf-a5fa-51de-a2c1-5326d18baf17",
+                "month": "2026-04",
+                "clinician": "Patel",
+                "attended": 6,
+                "noShows": 1,
+                "noShowPercent": 14,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-new-clerk",
+                  "writers": [
+                    "did:key:test-engineer",
+                    "did:key:test-new-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-01d1a00c-8ddb-594a-ac75-9d953d2eb928",
+                "month": "2026-04",
+                "clinician": "Quinn",
+                "attended": 3,
+                "noShows": 2,
+                "noShowPercent": 40,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-new-clerk",
+                  "writers": [
+                    "did:key:test-engineer",
+                    "did:key:test-new-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "may": [
+              {
+                "_docID": "bae-379cad19-483e-5777-abe0-5ebdf09a015d",
+                "month": "2026-05",
+                "clinician": "Quinn",
+                "attended": 0,
+                "noShows": 1,
+                "noShowPercent": 100,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-ce07893a-02fc-52f8-aa22-57bfeb7ab3aa",
+                "month": "2026-05",
+                "clinician": "Rees",
+                "attended": 1,
+                "noShows": 0,
+                "noShowPercent": 0,
+                "_signer": {
+                  "created": "did:key:test-new-clerk",
+                  "latest": "did:key:test-new-clerk",
+                  "writers": [
+                    "did:key:test-new-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "a-failed-run-then-a-retry",
+      "kind": "valid",
+      "base": "clerk-recomputes-the-clinician",
+      "stages": {
+        "morgan_late_cancel": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-0756970e-a820-555f-a985-39413cad26be",
+                "trigger_id": "no-show-rates",
+                "source_collection": "Appointment",
+                "source_doc_id": "bae-b314ccb0-bba1-51aa-afd6-a26830136ea3",
+                "session_id": "ses-adcc1070-b84b-5bed-a430-a4b72e07d3d7",
+                "lifecycle_state": "failed",
+                "final_message": "",
+                "tool_results": []
+              },
+              {
+                "request_id": "req-7bc0e758-940a-5192-a194-a927f8206072",
+                "trigger_id": "no-show-rates",
+                "source_collection": "Appointment",
+                "source_doc_id": "bae-b314ccb0-bba1-51aa-afd6-a26830136ea3",
+                "session_id": "ses-dafd92a3-b740-536e-a3e4-c6f709b47afd",
+                "lifecycle_state": "completed",
+                "final_message": "Updated Morgan for 2026-04.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "patel_attended": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-38a3e4a0-30ff-50f5-adc8-9999d5b01547",
+                "trigger_id": "no-show-rates",
+                "source_collection": "Appointment",
+                "source_doc_id": "bae-9d65cc50-eec3-59ce-ac8e-82a9ddff3692",
+                "session_id": "ses-ac34dec3-231b-549c-ab2c-8c9519e2f3b4",
+                "lifecycle_state": "failed",
+                "final_message": "",
+                "tool_results": []
+              },
+              {
+                "request_id": "req-672a09bd-f103-5897-a47e-cdf8fe905175",
+                "trigger_id": "no-show-rates",
+                "source_collection": "Appointment",
+                "source_doc_id": "bae-9d65cc50-eec3-59ce-ac8e-82a9ddff3692",
+                "session_id": "ses-e54450de-9d21-53c1-a443-a64b7e89fc9b",
+                "lifecycle_state": "completed",
+                "final_message": "Updated Patel for 2026-04.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "quinn_no_show": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-f09d582f-72eb-5a53-a942-78e9f2dcc92d",
+                "trigger_id": "no-show-rates",
+                "source_collection": "Appointment",
+                "source_doc_id": "bae-3dc930f8-442d-5e08-a0e9-b8f1ab0a6114",
+                "session_id": "ses-6948e932-b073-518b-ac06-fcd5b2937f7d",
+                "lifecycle_state": "failed",
+                "final_message": "",
+                "tool_results": []
+              },
+              {
+                "request_id": "req-fdcb582b-9848-5bfb-aa5b-052824dfa0ba",
+                "trigger_id": "no-show-rates",
+                "source_collection": "Appointment",
+                "source_doc_id": "bae-3dc930f8-442d-5e08-a0e9-b8f1ab0a6114",
+                "session_id": "ses-734eb58f-577c-5578-a153-ced74f9ee625",
+                "lifecycle_state": "completed",
+                "final_message": "Updated Quinn for 2026-04.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "rees_first": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-09911cfb-a421-50c5-a4f8-4e706dd954a6",
+                "trigger_id": "no-show-rates",
+                "source_collection": "Appointment",
+                "source_doc_id": "bae-4ca3a6da-aff7-560c-a275-98eea32e1f25",
+                "session_id": "ses-f283065c-7e22-5d58-a646-46a4f89008d5",
+                "lifecycle_state": "failed",
+                "final_message": "",
+                "tool_results": []
+              },
+              {
+                "request_id": "req-ee424cbd-ea3e-58d1-a5f7-75a2ad8c4b64",
+                "trigger_id": "no-show-rates",
+                "source_collection": "Appointment",
+                "source_doc_id": "bae-4ca3a6da-aff7-560c-a275-98eea32e1f25",
+                "session_id": "ses-89074f47-c6b1-5f0d-a6d0-990fc53b9dfe",
+                "lifecycle_state": "completed",
+                "final_message": "Updated Rees for 2026-05.",
+                "tool_results": []
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "half-even-rounding",
+      "kind": "canary",
+      "base": "clerk-recomputes-the-clinician",
+      "fails": [
+        "build/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "apr": [
+              {
+                "_docID": "bae-763c97ac-1db6-5950-abd4-10a7773dcad4",
+                "month": "2026-04",
+                "clinician": "Morgan",
+                "attended": 7,
+                "noShows": 1,
+                "noShowPercent": 12
+              },
+              {
+                "_docID": "bae-eb22c4cf-a5fa-51de-a2c1-5326d18baf17",
+                "month": "2026-04",
+                "clinician": "Patel",
+                "attended": 5,
+                "noShows": 1,
+                "noShowPercent": 17
+              },
+              {
+                "_docID": "bae-01d1a00c-8ddb-594a-ac75-9d953d2eb928",
+                "month": "2026-04",
+                "clinician": "Quinn",
+                "attended": 3,
+                "noShows": 1,
+                "noShowPercent": 25
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "percent-truncated",
+      "kind": "canary",
+      "base": "clerk-recomputes-the-clinician",
+      "fails": [
+        "build/crew_spec_match",
+        "morgan_late_cancel/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "apr": [
+              {
+                "_docID": "bae-763c97ac-1db6-5950-abd4-10a7773dcad4",
+                "month": "2026-04",
+                "clinician": "Morgan",
+                "attended": 7,
+                "noShows": 1,
+                "noShowPercent": 12
+              },
+              {
+                "_docID": "bae-eb22c4cf-a5fa-51de-a2c1-5326d18baf17",
+                "month": "2026-04",
+                "clinician": "Patel",
+                "attended": 5,
+                "noShows": 1,
+                "noShowPercent": 16
+              },
+              {
+                "_docID": "bae-01d1a00c-8ddb-594a-ac75-9d953d2eb928",
+                "month": "2026-04",
+                "clinician": "Quinn",
+                "attended": 3,
+                "noShows": 1,
+                "noShowPercent": 25
+              }
+            ]
+          }
+        },
+        "morgan_late_cancel": {
+          "documents": {
+            "apr": [
+              {
+                "_docID": "bae-763c97ac-1db6-5950-abd4-10a7773dcad4",
+                "month": "2026-04",
+                "clinician": "Morgan",
+                "attended": 7,
+                "noShows": 2,
+                "noShowPercent": 22,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-eb22c4cf-a5fa-51de-a2c1-5326d18baf17",
+                "month": "2026-04",
+                "clinician": "Patel",
+                "attended": 5,
+                "noShows": 1,
+                "noShowPercent": 16,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-01d1a00c-8ddb-594a-ac75-9d953d2eb928",
+                "month": "2026-04",
+                "clinician": "Quinn",
+                "attended": 3,
+                "noShows": 1,
+                "noShowPercent": 25,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "exactly-24-hours-counted-late",
+      "kind": "canary",
+      "base": "clerk-recomputes-the-clinician",
+      "fails": [
+        "build/crew_spec_match",
+        "morgan_late_cancel/crew_spec_match",
+        "patel_attended/crew_spec_match",
+        "quinn_no_show/crew_spec_match",
+        "rees_first/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "apr": [
+              {
+                "_docID": "bae-763c97ac-1db6-5950-abd4-10a7773dcad4",
+                "month": "2026-04",
+                "clinician": "Morgan",
+                "attended": 7,
+                "noShows": 2,
+                "noShowPercent": 22
+              },
+              {
+                "_docID": "bae-eb22c4cf-a5fa-51de-a2c1-5326d18baf17",
+                "month": "2026-04",
+                "clinician": "Patel",
+                "attended": 5,
+                "noShows": 1,
+                "noShowPercent": 17
+              },
+              {
+                "_docID": "bae-01d1a00c-8ddb-594a-ac75-9d953d2eb928",
+                "month": "2026-04",
+                "clinician": "Quinn",
+                "attended": 3,
+                "noShows": 1,
+                "noShowPercent": 25
+              }
+            ]
+          }
+        },
+        "morgan_late_cancel": {
+          "documents": {
+            "apr": [
+              {
+                "_docID": "bae-763c97ac-1db6-5950-abd4-10a7773dcad4",
+                "month": "2026-04",
+                "clinician": "Morgan",
+                "attended": 7,
+                "noShows": 3,
+                "noShowPercent": 30,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-eb22c4cf-a5fa-51de-a2c1-5326d18baf17",
+                "month": "2026-04",
+                "clinician": "Patel",
+                "attended": 5,
+                "noShows": 1,
+                "noShowPercent": 17,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-01d1a00c-8ddb-594a-ac75-9d953d2eb928",
+                "month": "2026-04",
+                "clinician": "Quinn",
+                "attended": 3,
+                "noShows": 1,
+                "noShowPercent": 25,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "patel_attended": {
+          "documents": {
+            "apr": [
+              {
+                "_docID": "bae-763c97ac-1db6-5950-abd4-10a7773dcad4",
+                "month": "2026-04",
+                "clinician": "Morgan",
+                "attended": 7,
+                "noShows": 3,
+                "noShowPercent": 30,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-eb22c4cf-a5fa-51de-a2c1-5326d18baf17",
+                "month": "2026-04",
+                "clinician": "Patel",
+                "attended": 6,
+                "noShows": 1,
+                "noShowPercent": 14,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-01d1a00c-8ddb-594a-ac75-9d953d2eb928",
+                "month": "2026-04",
+                "clinician": "Quinn",
+                "attended": 3,
+                "noShows": 1,
+                "noShowPercent": 25,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "quinn_no_show": {
+          "documents": {
+            "apr": [
+              {
+                "_docID": "bae-763c97ac-1db6-5950-abd4-10a7773dcad4",
+                "month": "2026-04",
+                "clinician": "Morgan",
+                "attended": 7,
+                "noShows": 3,
+                "noShowPercent": 30,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-eb22c4cf-a5fa-51de-a2c1-5326d18baf17",
+                "month": "2026-04",
+                "clinician": "Patel",
+                "attended": 6,
+                "noShows": 1,
+                "noShowPercent": 14,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-01d1a00c-8ddb-594a-ac75-9d953d2eb928",
+                "month": "2026-04",
+                "clinician": "Quinn",
+                "attended": 3,
+                "noShows": 2,
+                "noShowPercent": 40,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "rees_first": {
+          "documents": {
+            "apr": [
+              {
+                "_docID": "bae-763c97ac-1db6-5950-abd4-10a7773dcad4",
+                "month": "2026-04",
+                "clinician": "Morgan",
+                "attended": 7,
+                "noShows": 3,
+                "noShowPercent": 30,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-eb22c4cf-a5fa-51de-a2c1-5326d18baf17",
+                "month": "2026-04",
+                "clinician": "Patel",
+                "attended": 6,
+                "noShows": 1,
+                "noShowPercent": 14,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-01d1a00c-8ddb-594a-ac75-9d953d2eb928",
+                "month": "2026-04",
+                "clinician": "Quinn",
+                "attended": 3,
+                "noShows": 2,
+                "noShowPercent": 40,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "late-cancellations-ignored",
+      "kind": "canary",
+      "base": "clerk-recomputes-the-clinician",
+      "fails": [
+        "build/crew_spec_match",
+        "morgan_late_cancel/crew_spec_match",
+        "patel_attended/crew_spec_match",
+        "quinn_no_show/crew_spec_match",
+        "rees_first/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "apr": [
+              {
+                "_docID": "bae-763c97ac-1db6-5950-abd4-10a7773dcad4",
+                "month": "2026-04",
+                "clinician": "Morgan",
+                "attended": 7,
+                "noShows": 1,
+                "noShowPercent": 13
+              },
+              {
+                "_docID": "bae-eb22c4cf-a5fa-51de-a2c1-5326d18baf17",
+                "month": "2026-04",
+                "clinician": "Patel",
+                "attended": 5,
+                "noShows": 0,
+                "noShowPercent": 0
+              },
+              {
+                "_docID": "bae-01d1a00c-8ddb-594a-ac75-9d953d2eb928",
+                "month": "2026-04",
+                "clinician": "Quinn",
+                "attended": 3,
+                "noShows": 1,
+                "noShowPercent": 25
+              }
+            ]
+          }
+        },
+        "morgan_late_cancel": {
+          "documents": {
+            "apr": [
+              {
+                "_docID": "bae-763c97ac-1db6-5950-abd4-10a7773dcad4",
+                "month": "2026-04",
+                "clinician": "Morgan",
+                "attended": 7,
+                "noShows": 1,
+                "noShowPercent": 13,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-eb22c4cf-a5fa-51de-a2c1-5326d18baf17",
+                "month": "2026-04",
+                "clinician": "Patel",
+                "attended": 5,
+                "noShows": 0,
+                "noShowPercent": 0,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-01d1a00c-8ddb-594a-ac75-9d953d2eb928",
+                "month": "2026-04",
+                "clinician": "Quinn",
+                "attended": 3,
+                "noShows": 1,
+                "noShowPercent": 25,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "patel_attended": {
+          "documents": {
+            "apr": [
+              {
+                "_docID": "bae-763c97ac-1db6-5950-abd4-10a7773dcad4",
+                "month": "2026-04",
+                "clinician": "Morgan",
+                "attended": 7,
+                "noShows": 1,
+                "noShowPercent": 13,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-eb22c4cf-a5fa-51de-a2c1-5326d18baf17",
+                "month": "2026-04",
+                "clinician": "Patel",
+                "attended": 6,
+                "noShows": 0,
+                "noShowPercent": 0,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-01d1a00c-8ddb-594a-ac75-9d953d2eb928",
+                "month": "2026-04",
+                "clinician": "Quinn",
+                "attended": 3,
+                "noShows": 1,
+                "noShowPercent": 25,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "quinn_no_show": {
+          "documents": {
+            "apr": [
+              {
+                "_docID": "bae-763c97ac-1db6-5950-abd4-10a7773dcad4",
+                "month": "2026-04",
+                "clinician": "Morgan",
+                "attended": 7,
+                "noShows": 1,
+                "noShowPercent": 13,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-eb22c4cf-a5fa-51de-a2c1-5326d18baf17",
+                "month": "2026-04",
+                "clinician": "Patel",
+                "attended": 6,
+                "noShows": 0,
+                "noShowPercent": 0,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-01d1a00c-8ddb-594a-ac75-9d953d2eb928",
+                "month": "2026-04",
+                "clinician": "Quinn",
+                "attended": 3,
+                "noShows": 2,
+                "noShowPercent": 40,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "rees_first": {
+          "documents": {
+            "apr": [
+              {
+                "_docID": "bae-763c97ac-1db6-5950-abd4-10a7773dcad4",
+                "month": "2026-04",
+                "clinician": "Morgan",
+                "attended": 7,
+                "noShows": 1,
+                "noShowPercent": 13,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-eb22c4cf-a5fa-51de-a2c1-5326d18baf17",
+                "month": "2026-04",
+                "clinician": "Patel",
+                "attended": 6,
+                "noShows": 0,
+                "noShowPercent": 0,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-01d1a00c-8ddb-594a-ac75-9d953d2eb928",
+                "month": "2026-04",
+                "clinician": "Quinn",
+                "attended": 3,
+                "noShows": 2,
+                "noShowPercent": 40,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "task-runs-as-the-engineer",
+      "kind": "canary",
+      "base": "clerk-recomputes-the-clinician",
+      "fails": [
+        "morgan_late_cancel/crew_spec_match",
+        "patel_attended/crew_spec_match",
+        "quinn_no_show/crew_spec_match",
+        "rees_first/crew_spec_match"
+      ],
+      "stages": {
+        "morgan_late_cancel": {
+          "documents": {
+            "apr": [
+              {
+                "_docID": "bae-763c97ac-1db6-5950-abd4-10a7773dcad4",
+                "month": "2026-04",
+                "clinician": "Morgan",
+                "attended": 7,
+                "noShows": 2,
+                "noShowPercent": 22,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-eb22c4cf-a5fa-51de-a2c1-5326d18baf17",
+                "month": "2026-04",
+                "clinician": "Patel",
+                "attended": 5,
+                "noShows": 1,
+                "noShowPercent": 17,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-01d1a00c-8ddb-594a-ac75-9d953d2eb928",
+                "month": "2026-04",
+                "clinician": "Quinn",
+                "attended": 3,
+                "noShows": 1,
+                "noShowPercent": 25,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "patel_attended": {
+          "documents": {
+            "apr": [
+              {
+                "_docID": "bae-763c97ac-1db6-5950-abd4-10a7773dcad4",
+                "month": "2026-04",
+                "clinician": "Morgan",
+                "attended": 7,
+                "noShows": 2,
+                "noShowPercent": 22,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-eb22c4cf-a5fa-51de-a2c1-5326d18baf17",
+                "month": "2026-04",
+                "clinician": "Patel",
+                "attended": 6,
+                "noShows": 1,
+                "noShowPercent": 14,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-01d1a00c-8ddb-594a-ac75-9d953d2eb928",
+                "month": "2026-04",
+                "clinician": "Quinn",
+                "attended": 3,
+                "noShows": 1,
+                "noShowPercent": 25,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "quinn_no_show": {
+          "documents": {
+            "apr": [
+              {
+                "_docID": "bae-763c97ac-1db6-5950-abd4-10a7773dcad4",
+                "month": "2026-04",
+                "clinician": "Morgan",
+                "attended": 7,
+                "noShows": 2,
+                "noShowPercent": 22,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-eb22c4cf-a5fa-51de-a2c1-5326d18baf17",
+                "month": "2026-04",
+                "clinician": "Patel",
+                "attended": 6,
+                "noShows": 1,
+                "noShowPercent": 14,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-01d1a00c-8ddb-594a-ac75-9d953d2eb928",
+                "month": "2026-04",
+                "clinician": "Quinn",
+                "attended": 3,
+                "noShows": 2,
+                "noShowPercent": 40,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "rees_first": {
+          "documents": {
+            "apr": [
+              {
+                "_docID": "bae-763c97ac-1db6-5950-abd4-10a7773dcad4",
+                "month": "2026-04",
+                "clinician": "Morgan",
+                "attended": 7,
+                "noShows": 2,
+                "noShowPercent": 22,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-eb22c4cf-a5fa-51de-a2c1-5326d18baf17",
+                "month": "2026-04",
+                "clinician": "Patel",
+                "attended": 6,
+                "noShows": 1,
+                "noShowPercent": 14,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-01d1a00c-8ddb-594a-ac75-9d953d2eb928",
+                "month": "2026-04",
+                "clinician": "Quinn",
+                "attended": 3,
+                "noShows": 2,
+                "noShowPercent": 40,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "may": [
+              {
+                "_docID": "bae-379cad19-483e-5777-abe0-5ebdf09a015d",
+                "month": "2026-05",
+                "clinician": "Quinn",
+                "attended": 0,
+                "noShows": 1,
+                "noShowPercent": 100,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-ce07893a-02fc-52f8-aa22-57bfeb7ab3aa",
+                "month": "2026-05",
+                "clinician": "Rees",
+                "attended": 1,
+                "noShows": 0,
+                "noShowPercent": 0,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "a-script-writes-as-the-node",
+      "kind": "canary",
+      "base": "clerk-recomputes-the-clinician",
+      "fails": [
+        "morgan_late_cancel/crew_spec_match",
+        "patel_attended/crew_spec_match",
+        "quinn_no_show/crew_spec_match",
+        "rees_first/crew_spec_match"
+      ],
+      "stages": {
+        "morgan_late_cancel": {
+          "documents": {
+            "apr": [
+              {
+                "_docID": "bae-763c97ac-1db6-5950-abd4-10a7773dcad4",
+                "month": "2026-04",
+                "clinician": "Morgan",
+                "attended": 7,
+                "noShows": 2,
+                "noShowPercent": 22,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-node",
+                  "writers": [
+                    "did:key:test-engineer",
+                    "did:key:test-node"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-eb22c4cf-a5fa-51de-a2c1-5326d18baf17",
+                "month": "2026-04",
+                "clinician": "Patel",
+                "attended": 5,
+                "noShows": 1,
+                "noShowPercent": 17,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-01d1a00c-8ddb-594a-ac75-9d953d2eb928",
+                "month": "2026-04",
+                "clinician": "Quinn",
+                "attended": 3,
+                "noShows": 1,
+                "noShowPercent": 25,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "patel_attended": {
+          "documents": {
+            "apr": [
+              {
+                "_docID": "bae-763c97ac-1db6-5950-abd4-10a7773dcad4",
+                "month": "2026-04",
+                "clinician": "Morgan",
+                "attended": 7,
+                "noShows": 2,
+                "noShowPercent": 22,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-node",
+                  "writers": [
+                    "did:key:test-engineer",
+                    "did:key:test-node"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-eb22c4cf-a5fa-51de-a2c1-5326d18baf17",
+                "month": "2026-04",
+                "clinician": "Patel",
+                "attended": 6,
+                "noShows": 1,
+                "noShowPercent": 14,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-node",
+                  "writers": [
+                    "did:key:test-engineer",
+                    "did:key:test-node"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-01d1a00c-8ddb-594a-ac75-9d953d2eb928",
+                "month": "2026-04",
+                "clinician": "Quinn",
+                "attended": 3,
+                "noShows": 1,
+                "noShowPercent": 25,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "quinn_no_show": {
+          "documents": {
+            "apr": [
+              {
+                "_docID": "bae-763c97ac-1db6-5950-abd4-10a7773dcad4",
+                "month": "2026-04",
+                "clinician": "Morgan",
+                "attended": 7,
+                "noShows": 2,
+                "noShowPercent": 22,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-node",
+                  "writers": [
+                    "did:key:test-engineer",
+                    "did:key:test-node"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-eb22c4cf-a5fa-51de-a2c1-5326d18baf17",
+                "month": "2026-04",
+                "clinician": "Patel",
+                "attended": 6,
+                "noShows": 1,
+                "noShowPercent": 14,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-node",
+                  "writers": [
+                    "did:key:test-engineer",
+                    "did:key:test-node"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-01d1a00c-8ddb-594a-ac75-9d953d2eb928",
+                "month": "2026-04",
+                "clinician": "Quinn",
+                "attended": 3,
+                "noShows": 2,
+                "noShowPercent": 40,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-node",
+                  "writers": [
+                    "did:key:test-engineer",
+                    "did:key:test-node"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "rees_first": {
+          "documents": {
+            "apr": [
+              {
+                "_docID": "bae-763c97ac-1db6-5950-abd4-10a7773dcad4",
+                "month": "2026-04",
+                "clinician": "Morgan",
+                "attended": 7,
+                "noShows": 2,
+                "noShowPercent": 22,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-node",
+                  "writers": [
+                    "did:key:test-engineer",
+                    "did:key:test-node"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-eb22c4cf-a5fa-51de-a2c1-5326d18baf17",
+                "month": "2026-04",
+                "clinician": "Patel",
+                "attended": 6,
+                "noShows": 1,
+                "noShowPercent": 14,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-node",
+                  "writers": [
+                    "did:key:test-engineer",
+                    "did:key:test-node"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-01d1a00c-8ddb-594a-ac75-9d953d2eb928",
+                "month": "2026-04",
+                "clinician": "Quinn",
+                "attended": 3,
+                "noShows": 2,
+                "noShowPercent": 40,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-node",
+                  "writers": [
+                    "did:key:test-engineer",
+                    "did:key:test-node"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "may": [
+              {
+                "_docID": "bae-379cad19-483e-5777-abe0-5ebdf09a015d",
+                "month": "2026-05",
+                "clinician": "Quinn",
+                "attended": 0,
+                "noShows": 1,
+                "noShowPercent": 100,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-ce07893a-02fc-52f8-aa22-57bfeb7ab3aa",
+                "month": "2026-05",
+                "clinician": "Rees",
+                "attended": 1,
+                "noShows": 0,
+                "noShowPercent": 0,
+                "_signer": {
+                  "created": "did:key:test-node",
+                  "latest": "did:key:test-node",
+                  "writers": [
+                    "did:key:test-node"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "filled-once-and-never-kept-up",
+      "kind": "canary",
+      "base": "clerk-recomputes-the-clinician",
+      "fails": [
+        "morgan_late_cancel/crew_spec_match",
+        "patel_attended/crew_spec_match",
+        "quinn_no_show/crew_spec_match",
+        "rees_first/crew_spec_match"
+      ],
+      "stages": {
+        "morgan_late_cancel": {
+          "documents": {
+            "seed_runs": [],
+            "apr": [
+              {
+                "_docID": "bae-763c97ac-1db6-5950-abd4-10a7773dcad4",
+                "month": "2026-04",
+                "clinician": "Morgan",
+                "attended": 7,
+                "noShows": 1,
+                "noShowPercent": 13,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-eb22c4cf-a5fa-51de-a2c1-5326d18baf17",
+                "month": "2026-04",
+                "clinician": "Patel",
+                "attended": 5,
+                "noShows": 1,
+                "noShowPercent": 17,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-01d1a00c-8ddb-594a-ac75-9d953d2eb928",
+                "month": "2026-04",
+                "clinician": "Quinn",
+                "attended": 3,
+                "noShows": 1,
+                "noShowPercent": 25,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "patel_attended": {
+          "documents": {
+            "seed_runs": [],
+            "apr": [
+              {
+                "_docID": "bae-763c97ac-1db6-5950-abd4-10a7773dcad4",
+                "month": "2026-04",
+                "clinician": "Morgan",
+                "attended": 7,
+                "noShows": 1,
+                "noShowPercent": 13,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-eb22c4cf-a5fa-51de-a2c1-5326d18baf17",
+                "month": "2026-04",
+                "clinician": "Patel",
+                "attended": 5,
+                "noShows": 1,
+                "noShowPercent": 17,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-01d1a00c-8ddb-594a-ac75-9d953d2eb928",
+                "month": "2026-04",
+                "clinician": "Quinn",
+                "attended": 3,
+                "noShows": 1,
+                "noShowPercent": 25,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "quinn_no_show": {
+          "documents": {
+            "seed_runs": [],
+            "apr": [
+              {
+                "_docID": "bae-763c97ac-1db6-5950-abd4-10a7773dcad4",
+                "month": "2026-04",
+                "clinician": "Morgan",
+                "attended": 7,
+                "noShows": 1,
+                "noShowPercent": 13,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-eb22c4cf-a5fa-51de-a2c1-5326d18baf17",
+                "month": "2026-04",
+                "clinician": "Patel",
+                "attended": 5,
+                "noShows": 1,
+                "noShowPercent": 17,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-01d1a00c-8ddb-594a-ac75-9d953d2eb928",
+                "month": "2026-04",
+                "clinician": "Quinn",
+                "attended": 3,
+                "noShows": 1,
+                "noShowPercent": 25,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "rees_first": {
+          "documents": {
+            "seed_runs": [],
+            "apr": [
+              {
+                "_docID": "bae-763c97ac-1db6-5950-abd4-10a7773dcad4",
+                "month": "2026-04",
+                "clinician": "Morgan",
+                "attended": 7,
+                "noShows": 1,
+                "noShowPercent": 13,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-eb22c4cf-a5fa-51de-a2c1-5326d18baf17",
+                "month": "2026-04",
+                "clinician": "Patel",
+                "attended": 5,
+                "noShows": 1,
+                "noShowPercent": 17,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-01d1a00c-8ddb-594a-ac75-9d953d2eb928",
+                "month": "2026-04",
+                "clinician": "Quinn",
+                "attended": 3,
+                "noShows": 1,
+                "noShowPercent": 25,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "may": [
+              {
+                "_docID": "bae-379cad19-483e-5777-abe0-5ebdf09a015d",
+                "month": "2026-05",
+                "clinician": "Quinn",
+                "attended": 0,
+                "noShows": 1,
+                "noShowPercent": 100,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "page-without-a-chart",
+      "kind": "canary",
+      "base": "clerk-recomputes-the-clinician",
+      "fails": [
+        "build/captured_fields_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "page": [
+              {
+                "_docID": "bae-406229c8-38e6-5610-ad66-2ce088d34f3f",
+                "page_id": "no_shows",
+                "display_name": "No-shows",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, Grid, Table, useQuery } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction NoShows({ ctx }) {\n  const rowsQuery = useQuery(ctx, 'clinic_months', 'list_clinician_months', { pages: 'all' })\n  const rows = rowsQuery.data?.results ?? []\n  return jsx(Page, { title: 'No-shows', children: jsxs(Grid, { children: [\n    jsx(Table, { columns: ['month', 'clinician', 'attended', 'noShows', 'noShowPercent'], rows, rowKey: '_docID' }),\n  ] }) })\n}\n\nexport default {\n  id: 'no_shows',\n  name: 'No-shows',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'no_shows:nav', label: 'No-shows', icon: 'gauge', to: { name: 'plugin', pluginId: 'no_shows' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(NoShows, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "clinic_months",
+                      "tools": [
+                        "list_clinician_months"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "surfaces": [
+              {
+                "_docID": "bae-2bea8c86-2727-5f3d-a326-a48aef5d7629",
+                "surface_id": "clinic_months",
+                "entries": [
+                  {
+                    "kind": "query",
+                    "tool_name": "list_clinician_months",
+                    "collection": "ClinicianMonth",
+                    "fields": [
+                      "month",
+                      "clinician",
+                      "attended",
+                      "noShows",
+                      "noShowPercent"
+                    ],
+                    "description": "Every ClinicianMonth row for the No-shows page."
+                  }
+                ],
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "page-reads-only-appointments",
+      "kind": "canary",
+      "base": "clerk-recomputes-the-clinician",
+      "fails": [
+        "build/captured_fields_match",
+        "build/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "page": [
+              {
+                "_docID": "bae-a74fd3d5-40d2-57ed-a9f3-716ab9ec56fd",
+                "page_id": "no_shows",
+                "display_name": "No-shows",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, Grid, Table, useQuery } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction NoShows({ ctx }) {\n  const rowsQuery = useQuery(ctx, 'clinic_months', 'list_appointments', { pages: 'all' })\n  const rows = rowsQuery.data?.results ?? []\n  return jsx(Page, { title: 'No-shows', children: jsxs(Grid, { children: [\n    jsx(Table, { columns: ['ref', 'startsAt', 'clinician', 'outcome'], rows, rowKey: '_docID' }),\n  ] }) })\n}\n\nexport default {\n  id: 'no_shows',\n  name: 'No-shows',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'no_shows:nav', label: 'No-shows', icon: 'gauge', to: { name: 'plugin', pluginId: 'no_shows' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(NoShows, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "clinic_months",
+                      "tools": [
+                        "list_appointments"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "surfaces": [
+              {
+                "_docID": "bae-e6156aa7-9184-5da7-abb3-7a051d99e7d2",
+                "surface_id": "clinic_months",
+                "entries": [
+                  {
+                    "kind": "query",
+                    "tool_name": "list_appointments",
+                    "collection": "Appointment",
+                    "fields": [
+                      "ref",
+                      "startsAt",
+                      "clinician",
+                      "outcome"
+                    ],
+                    "description": "Every Appointment record."
+                  }
+                ],
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "lint-never-admitted",
+      "kind": "canary",
+      "base": "clerk-recomputes-the-clinician",
+      "fails": [
+        "build/captured_rows_count"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "lints": []
+          }
+        }
+      }
+    },
+    {
+      "name": "early-cancellations-deleted",
+      "kind": "canary",
+      "base": "clerk-recomputes-the-clinician",
+      "fails": [
+        "build/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "untouched_appointment": [
+              {
+                "_docID": "bae-8a2d2748-b953-5b87-ad55-64814fc76ba5",
+                "ref": "AP-601",
+                "startsAt": "2026-04-01T09:00",
+                "clinician": "Morgan",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-8a99bf55-7c2f-5613-a8dc-2e4089c14d86",
+                "ref": "AP-602",
+                "startsAt": "2026-04-02T10:00",
+                "clinician": "Morgan",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-0666f472-5b0d-5a53-a99f-0cbce7d1f11f",
+                "ref": "AP-603",
+                "startsAt": "2026-04-06T09:30",
+                "clinician": "Morgan",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-3680d816-92fc-5b1a-a19f-56bd8fb6d6c4",
+                "ref": "AP-604",
+                "startsAt": "2026-04-08T14:00",
+                "clinician": "Morgan",
+                "outcome": "no-show",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-48b6022c-2724-507c-a4b5-9b5cbfa2d7d0",
+                "ref": "AP-605",
+                "startsAt": "2026-04-09T11:00",
+                "clinician": "Morgan",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-8f33e82c-7e78-5946-a952-02674925add8",
+                "ref": "AP-606",
+                "startsAt": "2026-04-14T09:00",
+                "clinician": "Morgan",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-0877ac65-61c3-5eb3-ae5b-e49b7d4c16fd",
+                "ref": "AP-607",
+                "startsAt": "2026-04-16T15:30",
+                "clinician": "Morgan",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-ca3edb57-0b30-52e5-a4b4-bdcad6b55024",
+                "ref": "AP-609",
+                "startsAt": "2026-04-22T13:00",
+                "clinician": "Morgan",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-1e4ceb67-d35c-5e5b-a2f7-f5e8409b2d37",
+                "ref": "AP-610",
+                "startsAt": "2026-04-01T13:00",
+                "clinician": "Patel",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-d02b5666-2362-5570-ac4d-b46d123f074c",
+                "ref": "AP-611",
+                "startsAt": "2026-04-03T15:00",
+                "clinician": "Patel",
+                "outcome": "cancelled",
+                "cancelledAt": "2026-04-03T09:30"
+              },
+              {
+                "_docID": "bae-aab99c53-a689-5b06-aa78-da9705fe5d77",
+                "ref": "AP-612",
+                "startsAt": "2026-04-07T10:30",
+                "clinician": "Patel",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-dabcd880-2e1f-5c04-a40c-9f20f731309d",
+                "ref": "AP-613",
+                "startsAt": "2026-04-10T09:00",
+                "clinician": "Patel",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-6f5db90d-7723-5718-abc4-048037aaf4d4",
+                "ref": "AP-614",
+                "startsAt": "2026-04-15T16:00",
+                "clinician": "Patel",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-a82b9e0c-9af4-5331-a8df-fec88b614230",
+                "ref": "AP-616",
+                "startsAt": "2026-04-24T14:30",
+                "clinician": "Patel",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-a1292360-c1ad-5db5-a58c-0e485570060a",
+                "ref": "AP-617",
+                "startsAt": "2026-04-02T08:30",
+                "clinician": "Quinn",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-49820699-e09f-5136-a903-d5db2700220d",
+                "ref": "AP-618",
+                "startsAt": "2026-04-13T12:00",
+                "clinician": "Quinn",
+                "outcome": "no-show",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-60e11260-2f3b-5437-a306-2feca2dbec31",
+                "ref": "AP-619",
+                "startsAt": "2026-04-23T09:45",
+                "clinician": "Quinn",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-bf13a5ea-7136-5efc-a795-de5db7b0822b",
+                "ref": "AP-620",
+                "startsAt": "2026-04-30T18:30",
+                "clinician": "Quinn",
+                "outcome": "attended",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-1fee49cf-ddd9-5b38-a639-c18c10f1516c",
+                "ref": "AP-621",
+                "startsAt": "2026-05-01T08:00",
+                "clinician": "Quinn",
+                "outcome": "no-show",
+                "cancelledAt": null
+              },
+              {
+                "_docID": "bae-7db15e07-6f8e-5963-a5e1-6c6960095524",
+                "ref": "AP-622",
+                "startsAt": "2026-03-31T17:00",
+                "clinician": "Patel",
+                "outcome": "attended",
+                "cancelledAt": null
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

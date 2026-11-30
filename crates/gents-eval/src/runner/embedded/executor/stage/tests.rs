@@ -247,12 +247,16 @@ async fn a_stage_that_could_not_be_submitted_still_runs_its_captures() {
                 collection: "AgentRequest".to_string(),
                 filter: json!({"request_id": {"_eq": "seeded"}}),
                 fields: vec!["agent_did".to_string()],
+                signer: false,
+                signed_by: None,
             },
             Capture::Documents {
                 name: "unreadable".to_string(),
                 collection: "NoSuchCollection".to_string(),
                 filter: json!({}),
                 fields: Vec::new(),
+                signer: false,
+                signed_by: None,
             },
         ],
     };
@@ -447,6 +451,8 @@ async fn a_seed_template_failure_ends_the_stage_before_its_deadline() {
                 "last_error".into(),
                 "last_fired_source_doc_id".into(),
             ],
+            signer: false,
+            signed_by: None,
         }],
     };
     let result = tokio::time::timeout(

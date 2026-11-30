@@ -87,6 +87,8 @@ async fn a_slots_live_snapshot_is_in_progress_and_its_last_is_kept_with_its_evid
         collection: "Finding".into(),
         filter: json!({}),
         fields: Vec::new(),
+        signer: false,
+        signed_by: None,
     }];
     let run_dir = launching.runs_dir().join("run-live");
     let executor = ReportsLive {

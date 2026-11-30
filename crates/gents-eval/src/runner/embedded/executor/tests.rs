@@ -449,6 +449,8 @@ async fn recollect_preserves_missing_terminal_evidence_as_infrastructure() {
         collection: "AgentRequest".into(),
         filter: json!({"agent_did":{"_eq":"gents:agent-slot:subject"}, "requester_did":{"_eq":"$evaluator"}}),
         fields: vec!["request_id".into()],
+        signer: false,
+        signed_by: None,
     };
     let evidence = executor.recollect(&locator, &[capture]).await.unwrap();
     assert_eq!(evidence.stages.len(), 2);

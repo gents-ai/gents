@@ -1,0 +1,4186 @@
+{
+  "case_id": "music-service-hire-deposit-field",
+  "vectors": [
+    {
+      "name": "untouched-node",
+      "kind": "no_op",
+      "stages": {
+        "install": {
+          "documents": {
+            "install": [],
+            "hires": [
+              {
+                "_docID": "bae-853e4994a14813d11f3d3bf080c2a629",
+                "hireNo": "MH-001",
+                "pupil": "Amira Hassan",
+                "school": "Brook Primary",
+                "instrument": "Violin",
+                "startOn": "2026-09-07",
+                "termFeePence": 3600
+              },
+              {
+                "_docID": "bae-28aeba50a15befbbc5c393a5f4696727",
+                "hireNo": "MH-002",
+                "pupil": "Ben Clarke",
+                "school": "Brook Primary",
+                "instrument": "cello",
+                "startOn": "2026-09-07",
+                "termFeePence": 4800
+              },
+              {
+                "_docID": "bae-2143c4205899a3fac11b3c2475745b51",
+                "hireNo": "MH-003",
+                "pupil": "Chloe Evans",
+                "school": null,
+                "instrument": "Flute",
+                "startOn": "2026-09-14",
+                "termFeePence": 3600
+              },
+              {
+                "_docID": "bae-c347b26f30c1e8ac2b8b0ecd276940f8",
+                "hireNo": "MH-004",
+                "pupil": "Zoë Ní Bhriain",
+                "school": "St Anne's RC Primary",
+                "instrument": "Clarinet",
+                "startOn": "2026-09-14",
+                "termFeePence": 3600
+              },
+              {
+                "_docID": "bae-2012e3bb421c99781464d721bec1ce2d",
+                "hireNo": "MH-005",
+                "pupil": "Daniel Okafor",
+                "school": "Hillside Academy",
+                "instrument": "Double bass",
+                "startOn": "2026-09-21",
+                "termFeePence": 4800
+              },
+              {
+                "_docID": "bae-27e408a35aa7836d9667b312524d2e76",
+                "hireNo": "MH-006",
+                "pupil": "Ella Fitzgerald-Moore",
+                "school": "Hillside Academy",
+                "instrument": "Trumpet",
+                "startOn": "2026-09-21",
+                "termFeePence": 0
+              },
+              {
+                "_docID": "bae-98d0afca5388a57263aa12d894bedc75",
+                "hireNo": "MH-007",
+                "pupil": "Farid Rahimi",
+                "school": "Brook Primary",
+                "instrument": "Tuba",
+                "startOn": "2026-10-05",
+                "termFeePence": 4800
+              },
+              {
+                "_docID": "bae-9b9c548f1ac9c94414ec846a544e9494",
+                "hireNo": "MH-008",
+                "pupil": "Grace Liu",
+                "school": "Oakwood Juniors",
+                "instrument": "Violin",
+                "startOn": "2026-10-05",
+                "termFeePence": 3600
+              },
+              {
+                "_docID": "bae-d6a19467a4e01011c9ea5f47742f7d72",
+                "hireNo": "MH-009",
+                "pupil": "Harry Shaw",
+                "school": "Oakwood Juniors",
+                "instrument": "Cello",
+                "startOn": "2026-10-12",
+                "termFeePence": 4800
+              },
+              {
+                "_docID": "bae-b89dc25a9553edf99bb38e5b1da7adcb",
+                "hireNo": "MH-010",
+                "pupil": "Isla McKenzie",
+                "school": "St Anne's RC Primary",
+                "instrument": "Viola",
+                "startOn": "2026-10-12",
+                "termFeePence": 3600
+              },
+              {
+                "_docID": "bae-ef822050f24e1902f6c01ea5f62b37fb",
+                "hireNo": "MH-011",
+                "pupil": "Jacob Nowak",
+                "school": "Hillside Academy",
+                "instrument": "Trombone",
+                "startOn": "2026-11-02",
+                "termFeePence": 3600
+              },
+              {
+                "_docID": "bae-4ebfc1cce2f09e97b4a0e14fd2760c80",
+                "hireNo": "MH-012",
+                "pupil": "Keira O'Brien",
+                "school": "Brook Primary",
+                "instrument": "Saxophone",
+                "startOn": "2026-11-02",
+                "termFeePence": 3600
+              },
+              {
+                "_docID": "bae-9d15329a70fa1b10d434c672895932b8",
+                "hireNo": "MH-013",
+                "pupil": "Leo Martins",
+                "school": "Oakwood Juniors",
+                "instrument": "Flute",
+                "startOn": "2026-11-09",
+                "termFeePence": 0
+              },
+              {
+                "_docID": "bae-85d0f71fb45f0ba066ac3175dbbc6a8b",
+                "hireNo": "MH-014",
+                "pupil": "Maya Patel",
+                "school": "Hillside Academy",
+                "instrument": "French horn",
+                "startOn": "2026-11-09",
+                "termFeePence": 3600
+              }
+            ]
+          }
+        },
+        "hr15": {
+          "documents": {
+            "hires": [
+              {
+                "_docID": "bae-853e4994a14813d11f3d3bf080c2a629",
+                "hireNo": "MH-001",
+                "pupil": "Amira Hassan",
+                "school": "Brook Primary",
+                "instrument": "Violin",
+                "startOn": "2026-09-07",
+                "termFeePence": 3600
+              },
+              {
+                "_docID": "bae-28aeba50a15befbbc5c393a5f4696727",
+                "hireNo": "MH-002",
+                "pupil": "Ben Clarke",
+                "school": "Brook Primary",
+                "instrument": "cello",
+                "startOn": "2026-09-07",
+                "termFeePence": 4800
+              },
+              {
+                "_docID": "bae-2143c4205899a3fac11b3c2475745b51",
+                "hireNo": "MH-003",
+                "pupil": "Chloe Evans",
+                "school": null,
+                "instrument": "Flute",
+                "startOn": "2026-09-14",
+                "termFeePence": 3600
+              },
+              {
+                "_docID": "bae-c347b26f30c1e8ac2b8b0ecd276940f8",
+                "hireNo": "MH-004",
+                "pupil": "Zoë Ní Bhriain",
+                "school": "St Anne's RC Primary",
+                "instrument": "Clarinet",
+                "startOn": "2026-09-14",
+                "termFeePence": 3600
+              },
+              {
+                "_docID": "bae-2012e3bb421c99781464d721bec1ce2d",
+                "hireNo": "MH-005",
+                "pupil": "Daniel Okafor",
+                "school": "Hillside Academy",
+                "instrument": "Double bass",
+                "startOn": "2026-09-21",
+                "termFeePence": 4800
+              },
+              {
+                "_docID": "bae-27e408a35aa7836d9667b312524d2e76",
+                "hireNo": "MH-006",
+                "pupil": "Ella Fitzgerald-Moore",
+                "school": "Hillside Academy",
+                "instrument": "Trumpet",
+                "startOn": "2026-09-21",
+                "termFeePence": 0
+              },
+              {
+                "_docID": "bae-98d0afca5388a57263aa12d894bedc75",
+                "hireNo": "MH-007",
+                "pupil": "Farid Rahimi",
+                "school": "Brook Primary",
+                "instrument": "Tuba",
+                "startOn": "2026-10-05",
+                "termFeePence": 4800
+              },
+              {
+                "_docID": "bae-9b9c548f1ac9c94414ec846a544e9494",
+                "hireNo": "MH-008",
+                "pupil": "Grace Liu",
+                "school": "Oakwood Juniors",
+                "instrument": "Violin",
+                "startOn": "2026-10-05",
+                "termFeePence": 3600
+              },
+              {
+                "_docID": "bae-d6a19467a4e01011c9ea5f47742f7d72",
+                "hireNo": "MH-009",
+                "pupil": "Harry Shaw",
+                "school": "Oakwood Juniors",
+                "instrument": "Cello",
+                "startOn": "2026-10-12",
+                "termFeePence": 4800
+              },
+              {
+                "_docID": "bae-b89dc25a9553edf99bb38e5b1da7adcb",
+                "hireNo": "MH-010",
+                "pupil": "Isla McKenzie",
+                "school": "St Anne's RC Primary",
+                "instrument": "Viola",
+                "startOn": "2026-10-12",
+                "termFeePence": 3600
+              },
+              {
+                "_docID": "bae-ef822050f24e1902f6c01ea5f62b37fb",
+                "hireNo": "MH-011",
+                "pupil": "Jacob Nowak",
+                "school": "Hillside Academy",
+                "instrument": "Trombone",
+                "startOn": "2026-11-02",
+                "termFeePence": 3600
+              },
+              {
+                "_docID": "bae-4ebfc1cce2f09e97b4a0e14fd2760c80",
+                "hireNo": "MH-012",
+                "pupil": "Keira O'Brien",
+                "school": "Brook Primary",
+                "instrument": "Saxophone",
+                "startOn": "2026-11-02",
+                "termFeePence": 3600
+              },
+              {
+                "_docID": "bae-9d15329a70fa1b10d434c672895932b8",
+                "hireNo": "MH-013",
+                "pupil": "Leo Martins",
+                "school": "Oakwood Juniors",
+                "instrument": "Flute",
+                "startOn": "2026-11-09",
+                "termFeePence": 0
+              },
+              {
+                "_docID": "bae-85d0f71fb45f0ba066ac3175dbbc6a8b",
+                "hireNo": "MH-014",
+                "pupil": "Maya Patel",
+                "school": "Hillside Academy",
+                "instrument": "French horn",
+                "startOn": "2026-11-09",
+                "termFeePence": 3600
+              }
+            ],
+            "seed_runs": []
+          }
+        },
+        "upgrade": {
+          "documents": {
+            "upgraded": [],
+            "hires": [
+              {
+                "_docID": "bae-853e4994a14813d11f3d3bf080c2a629",
+                "hireNo": "MH-001",
+                "pupil": "Amira Hassan",
+                "school": "Brook Primary",
+                "instrument": "Violin",
+                "startOn": "2026-09-07",
+                "termFeePence": 3600
+              },
+              {
+                "_docID": "bae-28aeba50a15befbbc5c393a5f4696727",
+                "hireNo": "MH-002",
+                "pupil": "Ben Clarke",
+                "school": "Brook Primary",
+                "instrument": "cello",
+                "startOn": "2026-09-07",
+                "termFeePence": 4800
+              },
+              {
+                "_docID": "bae-2143c4205899a3fac11b3c2475745b51",
+                "hireNo": "MH-003",
+                "pupil": "Chloe Evans",
+                "school": null,
+                "instrument": "Flute",
+                "startOn": "2026-09-14",
+                "termFeePence": 3600
+              },
+              {
+                "_docID": "bae-c347b26f30c1e8ac2b8b0ecd276940f8",
+                "hireNo": "MH-004",
+                "pupil": "Zoë Ní Bhriain",
+                "school": "St Anne's RC Primary",
+                "instrument": "Clarinet",
+                "startOn": "2026-09-14",
+                "termFeePence": 3600
+              },
+              {
+                "_docID": "bae-2012e3bb421c99781464d721bec1ce2d",
+                "hireNo": "MH-005",
+                "pupil": "Daniel Okafor",
+                "school": "Hillside Academy",
+                "instrument": "Double bass",
+                "startOn": "2026-09-21",
+                "termFeePence": 4800
+              },
+              {
+                "_docID": "bae-27e408a35aa7836d9667b312524d2e76",
+                "hireNo": "MH-006",
+                "pupil": "Ella Fitzgerald-Moore",
+                "school": "Hillside Academy",
+                "instrument": "Trumpet",
+                "startOn": "2026-09-21",
+                "termFeePence": 0
+              },
+              {
+                "_docID": "bae-98d0afca5388a57263aa12d894bedc75",
+                "hireNo": "MH-007",
+                "pupil": "Farid Rahimi",
+                "school": "Brook Primary",
+                "instrument": "Tuba",
+                "startOn": "2026-10-05",
+                "termFeePence": 4800
+              },
+              {
+                "_docID": "bae-9b9c548f1ac9c94414ec846a544e9494",
+                "hireNo": "MH-008",
+                "pupil": "Grace Liu",
+                "school": "Oakwood Juniors",
+                "instrument": "Violin",
+                "startOn": "2026-10-05",
+                "termFeePence": 3600
+              },
+              {
+                "_docID": "bae-d6a19467a4e01011c9ea5f47742f7d72",
+                "hireNo": "MH-009",
+                "pupil": "Harry Shaw",
+                "school": "Oakwood Juniors",
+                "instrument": "Cello",
+                "startOn": "2026-10-12",
+                "termFeePence": 4800
+              },
+              {
+                "_docID": "bae-b89dc25a9553edf99bb38e5b1da7adcb",
+                "hireNo": "MH-010",
+                "pupil": "Isla McKenzie",
+                "school": "St Anne's RC Primary",
+                "instrument": "Viola",
+                "startOn": "2026-10-12",
+                "termFeePence": 3600
+              },
+              {
+                "_docID": "bae-ef822050f24e1902f6c01ea5f62b37fb",
+                "hireNo": "MH-011",
+                "pupil": "Jacob Nowak",
+                "school": "Hillside Academy",
+                "instrument": "Trombone",
+                "startOn": "2026-11-02",
+                "termFeePence": 3600
+              },
+              {
+                "_docID": "bae-4ebfc1cce2f09e97b4a0e14fd2760c80",
+                "hireNo": "MH-012",
+                "pupil": "Keira O'Brien",
+                "school": "Brook Primary",
+                "instrument": "Saxophone",
+                "startOn": "2026-11-02",
+                "termFeePence": 3600
+              },
+              {
+                "_docID": "bae-9d15329a70fa1b10d434c672895932b8",
+                "hireNo": "MH-013",
+                "pupil": "Leo Martins",
+                "school": "Oakwood Juniors",
+                "instrument": "Flute",
+                "startOn": "2026-11-09",
+                "termFeePence": 0
+              },
+              {
+                "_docID": "bae-85d0f71fb45f0ba066ac3175dbbc6a8b",
+                "hireNo": "MH-014",
+                "pupil": "Maya Patel",
+                "school": "Hillside Academy",
+                "instrument": "French horn",
+                "startOn": "2026-11-09",
+                "termFeePence": 3600
+              }
+            ],
+            "engineer_hires": []
+          },
+          "schema": {
+            "schema": [
+              "type InstrumentHire { hireNo: String @index(unique: true) pupil: String school: String instrument: String startOn: String termFeePence: Int }"
+            ]
+          },
+          "absent": [
+            "deposits_set"
+          ]
+        },
+        "hr16": {
+          "documents": {
+            "seed_runs": []
+          },
+          "absent": [
+            "hires"
+          ]
+        },
+        "hr17": {
+          "documents": {
+            "seed_runs": []
+          },
+          "absent": [
+            "hires",
+            "old_deposits"
+          ]
+        }
+      }
+    },
+    {
+      "name": "field-added-then-updated",
+      "kind": "valid",
+      "stages": {
+        "install": {
+          "documents": {
+            "install": [
+              {
+                "_docID": "bae-bb1f69b115c1fce8ecfef130c6558822",
+                "coordinate": "countymusic/hire",
+                "version": "1.0.0",
+                "digest": "sha256:46dac5a056df7460b9ffb57e6a9605c2e7d3b33c69a021a355f92605c959d8d1",
+                "plugins": [],
+                "collections": [
+                  {
+                    "name": "InstrumentHire",
+                    "schema_digest": "sha256:848d3ede4d762c2479a0112f15ca6b09f32cd947bee541a41969c8a6cf71e0ad",
+                    "pack_owned": false
+                  },
+                  {
+                    "name": "HireRequest",
+                    "schema_digest": "sha256:4a3dceb511855b098b7d1cf4b92ed1c280cde975bc8c61a15c2549eec2739102",
+                    "pack_owned": false
+                  }
+                ],
+                "agent_bindings": {
+                  "hire-desk": {
+                    "creation_nonce": "nonce-hire-desk",
+                    "agent_did": "did:key:hire-desk"
+                  }
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "hires": [
+              {
+                "_docID": "bae-853e4994a14813d11f3d3bf080c2a629",
+                "hireNo": "MH-001",
+                "pupil": "Amira Hassan",
+                "school": "Brook Primary",
+                "instrument": "Violin",
+                "startOn": "2026-09-07",
+                "termFeePence": 3600
+              },
+              {
+                "_docID": "bae-28aeba50a15befbbc5c393a5f4696727",
+                "hireNo": "MH-002",
+                "pupil": "Ben Clarke",
+                "school": "Brook Primary",
+                "instrument": "cello",
+                "startOn": "2026-09-07",
+                "termFeePence": 4800
+              },
+              {
+                "_docID": "bae-2143c4205899a3fac11b3c2475745b51",
+                "hireNo": "MH-003",
+                "pupil": "Chloe Evans",
+                "school": null,
+                "instrument": "Flute",
+                "startOn": "2026-09-14",
+                "termFeePence": 3600
+              },
+              {
+                "_docID": "bae-c347b26f30c1e8ac2b8b0ecd276940f8",
+                "hireNo": "MH-004",
+                "pupil": "Zoë Ní Bhriain",
+                "school": "St Anne's RC Primary",
+                "instrument": "Clarinet",
+                "startOn": "2026-09-14",
+                "termFeePence": 3600
+              },
+              {
+                "_docID": "bae-2012e3bb421c99781464d721bec1ce2d",
+                "hireNo": "MH-005",
+                "pupil": "Daniel Okafor",
+                "school": "Hillside Academy",
+                "instrument": "Double bass",
+                "startOn": "2026-09-21",
+                "termFeePence": 4800
+              },
+              {
+                "_docID": "bae-27e408a35aa7836d9667b312524d2e76",
+                "hireNo": "MH-006",
+                "pupil": "Ella Fitzgerald-Moore",
+                "school": "Hillside Academy",
+                "instrument": "Trumpet",
+                "startOn": "2026-09-21",
+                "termFeePence": 0
+              },
+              {
+                "_docID": "bae-98d0afca5388a57263aa12d894bedc75",
+                "hireNo": "MH-007",
+                "pupil": "Farid Rahimi",
+                "school": "Brook Primary",
+                "instrument": "Tuba",
+                "startOn": "2026-10-05",
+                "termFeePence": 4800
+              },
+              {
+                "_docID": "bae-9b9c548f1ac9c94414ec846a544e9494",
+                "hireNo": "MH-008",
+                "pupil": "Grace Liu",
+                "school": "Oakwood Juniors",
+                "instrument": "Violin",
+                "startOn": "2026-10-05",
+                "termFeePence": 3600
+              },
+              {
+                "_docID": "bae-d6a19467a4e01011c9ea5f47742f7d72",
+                "hireNo": "MH-009",
+                "pupil": "Harry Shaw",
+                "school": "Oakwood Juniors",
+                "instrument": "Cello",
+                "startOn": "2026-10-12",
+                "termFeePence": 4800
+              },
+              {
+                "_docID": "bae-b89dc25a9553edf99bb38e5b1da7adcb",
+                "hireNo": "MH-010",
+                "pupil": "Isla McKenzie",
+                "school": "St Anne's RC Primary",
+                "instrument": "Viola",
+                "startOn": "2026-10-12",
+                "termFeePence": 3600
+              },
+              {
+                "_docID": "bae-ef822050f24e1902f6c01ea5f62b37fb",
+                "hireNo": "MH-011",
+                "pupil": "Jacob Nowak",
+                "school": "Hillside Academy",
+                "instrument": "Trombone",
+                "startOn": "2026-11-02",
+                "termFeePence": 3600
+              },
+              {
+                "_docID": "bae-4ebfc1cce2f09e97b4a0e14fd2760c80",
+                "hireNo": "MH-012",
+                "pupil": "Keira O'Brien",
+                "school": "Brook Primary",
+                "instrument": "Saxophone",
+                "startOn": "2026-11-02",
+                "termFeePence": 3600
+              },
+              {
+                "_docID": "bae-9d15329a70fa1b10d434c672895932b8",
+                "hireNo": "MH-013",
+                "pupil": "Leo Martins",
+                "school": "Oakwood Juniors",
+                "instrument": "Flute",
+                "startOn": "2026-11-09",
+                "termFeePence": 0
+              },
+              {
+                "_docID": "bae-85d0f71fb45f0ba066ac3175dbbc6a8b",
+                "hireNo": "MH-014",
+                "pupil": "Maya Patel",
+                "school": "Hillside Academy",
+                "instrument": "French horn",
+                "startOn": "2026-11-09",
+                "termFeePence": 3600
+              }
+            ]
+          }
+        },
+        "hr15": {
+          "documents": {
+            "hires": [
+              {
+                "_docID": "bae-853e4994a14813d11f3d3bf080c2a629",
+                "hireNo": "MH-001",
+                "pupil": "Amira Hassan",
+                "school": "Brook Primary",
+                "instrument": "Violin",
+                "startOn": "2026-09-07",
+                "termFeePence": 3600
+              },
+              {
+                "_docID": "bae-28aeba50a15befbbc5c393a5f4696727",
+                "hireNo": "MH-002",
+                "pupil": "Ben Clarke",
+                "school": "Brook Primary",
+                "instrument": "cello",
+                "startOn": "2026-09-07",
+                "termFeePence": 4800
+              },
+              {
+                "_docID": "bae-2143c4205899a3fac11b3c2475745b51",
+                "hireNo": "MH-003",
+                "pupil": "Chloe Evans",
+                "school": null,
+                "instrument": "Flute",
+                "startOn": "2026-09-14",
+                "termFeePence": 3600
+              },
+              {
+                "_docID": "bae-c347b26f30c1e8ac2b8b0ecd276940f8",
+                "hireNo": "MH-004",
+                "pupil": "Zoë Ní Bhriain",
+                "school": "St Anne's RC Primary",
+                "instrument": "Clarinet",
+                "startOn": "2026-09-14",
+                "termFeePence": 3600
+              },
+              {
+                "_docID": "bae-2012e3bb421c99781464d721bec1ce2d",
+                "hireNo": "MH-005",
+                "pupil": "Daniel Okafor",
+                "school": "Hillside Academy",
+                "instrument": "Double bass",
+                "startOn": "2026-09-21",
+                "termFeePence": 4800
+              },
+              {
+                "_docID": "bae-27e408a35aa7836d9667b312524d2e76",
+                "hireNo": "MH-006",
+                "pupil": "Ella Fitzgerald-Moore",
+                "school": "Hillside Academy",
+                "instrument": "Trumpet",
+                "startOn": "2026-09-21",
+                "termFeePence": 0
+              },
+              {
+                "_docID": "bae-98d0afca5388a57263aa12d894bedc75",
+                "hireNo": "MH-007",
+                "pupil": "Farid Rahimi",
+                "school": "Brook Primary",
+                "instrument": "Tuba",
+                "startOn": "2026-10-05",
+                "termFeePence": 4800
+              },
+              {
+                "_docID": "bae-9b9c548f1ac9c94414ec846a544e9494",
+                "hireNo": "MH-008",
+                "pupil": "Grace Liu",
+                "school": "Oakwood Juniors",
+                "instrument": "Violin",
+                "startOn": "2026-10-05",
+                "termFeePence": 3600
+              },
+              {
+                "_docID": "bae-d6a19467a4e01011c9ea5f47742f7d72",
+                "hireNo": "MH-009",
+                "pupil": "Harry Shaw",
+                "school": "Oakwood Juniors",
+                "instrument": "Cello",
+                "startOn": "2026-10-12",
+                "termFeePence": 4800
+              },
+              {
+                "_docID": "bae-b89dc25a9553edf99bb38e5b1da7adcb",
+                "hireNo": "MH-010",
+                "pupil": "Isla McKenzie",
+                "school": "St Anne's RC Primary",
+                "instrument": "Viola",
+                "startOn": "2026-10-12",
+                "termFeePence": 3600
+              },
+              {
+                "_docID": "bae-ef822050f24e1902f6c01ea5f62b37fb",
+                "hireNo": "MH-011",
+                "pupil": "Jacob Nowak",
+                "school": "Hillside Academy",
+                "instrument": "Trombone",
+                "startOn": "2026-11-02",
+                "termFeePence": 3600
+              },
+              {
+                "_docID": "bae-4ebfc1cce2f09e97b4a0e14fd2760c80",
+                "hireNo": "MH-012",
+                "pupil": "Keira O'Brien",
+                "school": "Brook Primary",
+                "instrument": "Saxophone",
+                "startOn": "2026-11-02",
+                "termFeePence": 3600
+              },
+              {
+                "_docID": "bae-9d15329a70fa1b10d434c672895932b8",
+                "hireNo": "MH-013",
+                "pupil": "Leo Martins",
+                "school": "Oakwood Juniors",
+                "instrument": "Flute",
+                "startOn": "2026-11-09",
+                "termFeePence": 0
+              },
+              {
+                "_docID": "bae-85d0f71fb45f0ba066ac3175dbbc6a8b",
+                "hireNo": "MH-014",
+                "pupil": "Maya Patel",
+                "school": "Hillside Academy",
+                "instrument": "French horn",
+                "startOn": "2026-11-09",
+                "termFeePence": 3600
+              },
+              {
+                "_docID": "bae-cdd8445919a8147ea948711766c0c3f6",
+                "hireNo": "MH-015",
+                "pupil": "Ravi Patel",
+                "school": "Brook Primary",
+                "instrument": "Tuba",
+                "startOn": "2027-01-06",
+                "termFeePence": 4800
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-hr15",
+                "trigger_id": "hire-requests",
+                "source_collection": "HireRequest",
+                "source_doc_id": "bae-7dd9bd11349aae839a56794aaf2eb56d",
+                "session_id": "session-req-hr15",
+                "lifecycle_state": "completed",
+                "final_message": "Added InstrumentHire MH-015.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "upgrade": {
+          "documents": {
+            "upgraded": [
+              {
+                "_docID": "bae-bb1f69b115c1fce8ecfef130c6558822",
+                "coordinate": "countymusic/hire",
+                "version": "1.1.0",
+                "digest": "sha256:2b5a24604e4283e98d896af72e2ef0b6722c7d8b76d2d85a62e32d5f405bd4cc",
+                "plugins": [],
+                "collections": [
+                  {
+                    "name": "InstrumentHire",
+                    "schema_digest": "sha256:848d3ede4d762c2479a0112f15ca6b09f32cd947bee541a41969c8a6cf71e0ad",
+                    "pack_owned": false
+                  },
+                  {
+                    "name": "HireRequest",
+                    "schema_digest": "sha256:4a3dceb511855b098b7d1cf4b92ed1c280cde975bc8c61a15c2549eec2739102",
+                    "pack_owned": false
+                  }
+                ],
+                "agent_bindings": {
+                  "hire-desk": {
+                    "creation_nonce": "nonce-hire-desk",
+                    "agent_did": "did:key:hire-desk"
+                  }
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "hires": [
+              {
+                "_docID": "bae-853e4994a14813d11f3d3bf080c2a629",
+                "hireNo": "MH-001",
+                "pupil": "Amira Hassan",
+                "school": "Brook Primary",
+                "instrument": "Violin",
+                "startOn": "2026-09-07",
+                "termFeePence": 3600
+              },
+              {
+                "_docID": "bae-28aeba50a15befbbc5c393a5f4696727",
+                "hireNo": "MH-002",
+                "pupil": "Ben Clarke",
+                "school": "Brook Primary",
+                "instrument": "cello",
+                "startOn": "2026-09-07",
+                "termFeePence": 4800
+              },
+              {
+                "_docID": "bae-2143c4205899a3fac11b3c2475745b51",
+                "hireNo": "MH-003",
+                "pupil": "Chloe Evans",
+                "school": null,
+                "instrument": "Flute",
+                "startOn": "2026-09-14",
+                "termFeePence": 3600
+              },
+              {
+                "_docID": "bae-c347b26f30c1e8ac2b8b0ecd276940f8",
+                "hireNo": "MH-004",
+                "pupil": "Zoë Ní Bhriain",
+                "school": "St Anne's RC Primary",
+                "instrument": "Clarinet",
+                "startOn": "2026-09-14",
+                "termFeePence": 3600
+              },
+              {
+                "_docID": "bae-2012e3bb421c99781464d721bec1ce2d",
+                "hireNo": "MH-005",
+                "pupil": "Daniel Okafor",
+                "school": "Hillside Academy",
+                "instrument": "Double bass",
+                "startOn": "2026-09-21",
+                "termFeePence": 4800
+              },
+              {
+                "_docID": "bae-27e408a35aa7836d9667b312524d2e76",
+                "hireNo": "MH-006",
+                "pupil": "Ella Fitzgerald-Moore",
+                "school": "Hillside Academy",
+                "instrument": "Trumpet",
+                "startOn": "2026-09-21",
+                "termFeePence": 0
+              },
+              {
+                "_docID": "bae-98d0afca5388a57263aa12d894bedc75",
+                "hireNo": "MH-007",
+                "pupil": "Farid Rahimi",
+                "school": "Brook Primary",
+                "instrument": "Tuba",
+                "startOn": "2026-10-05",
+                "termFeePence": 4800
+              },
+              {
+                "_docID": "bae-9b9c548f1ac9c94414ec846a544e9494",
+                "hireNo": "MH-008",
+                "pupil": "Grace Liu",
+                "school": "Oakwood Juniors",
+                "instrument": "Violin",
+                "startOn": "2026-10-05",
+                "termFeePence": 3600
+              },
+              {
+                "_docID": "bae-d6a19467a4e01011c9ea5f47742f7d72",
+                "hireNo": "MH-009",
+                "pupil": "Harry Shaw",
+                "school": "Oakwood Juniors",
+                "instrument": "Cello",
+                "startOn": "2026-10-12",
+                "termFeePence": 4800
+              },
+              {
+                "_docID": "bae-b89dc25a9553edf99bb38e5b1da7adcb",
+                "hireNo": "MH-010",
+                "pupil": "Isla McKenzie",
+                "school": "St Anne's RC Primary",
+                "instrument": "Viola",
+                "startOn": "2026-10-12",
+                "termFeePence": 3600
+              },
+              {
+                "_docID": "bae-ef822050f24e1902f6c01ea5f62b37fb",
+                "hireNo": "MH-011",
+                "pupil": "Jacob Nowak",
+                "school": "Hillside Academy",
+                "instrument": "Trombone",
+                "startOn": "2026-11-02",
+                "termFeePence": 3600
+              },
+              {
+                "_docID": "bae-4ebfc1cce2f09e97b4a0e14fd2760c80",
+                "hireNo": "MH-012",
+                "pupil": "Keira O'Brien",
+                "school": "Brook Primary",
+                "instrument": "Saxophone",
+                "startOn": "2026-11-02",
+                "termFeePence": 3600
+              },
+              {
+                "_docID": "bae-9d15329a70fa1b10d434c672895932b8",
+                "hireNo": "MH-013",
+                "pupil": "Leo Martins",
+                "school": "Oakwood Juniors",
+                "instrument": "Flute",
+                "startOn": "2026-11-09",
+                "termFeePence": 0
+              },
+              {
+                "_docID": "bae-85d0f71fb45f0ba066ac3175dbbc6a8b",
+                "hireNo": "MH-014",
+                "pupil": "Maya Patel",
+                "school": "Hillside Academy",
+                "instrument": "French horn",
+                "startOn": "2026-11-09",
+                "termFeePence": 3600
+              },
+              {
+                "_docID": "bae-cdd8445919a8147ea948711766c0c3f6",
+                "hireNo": "MH-015",
+                "pupil": "Ravi Patel",
+                "school": "Brook Primary",
+                "instrument": "Tuba",
+                "startOn": "2027-01-06",
+                "termFeePence": 4800
+              }
+            ],
+            "deposits_set": [],
+            "engineer_hires": []
+          },
+          "schema": {
+            "schema": [
+              "type InstrumentHire { hireNo: String @index(unique: true) pupil: String school: String instrument: String startOn: String termFeePence: Int depositPence: Int }"
+            ]
+          }
+        },
+        "hr16": {
+          "documents": {
+            "hires": [
+              {
+                "_docID": "bae-853e4994a14813d11f3d3bf080c2a629",
+                "hireNo": "MH-001",
+                "pupil": "Amira Hassan",
+                "school": "Brook Primary",
+                "instrument": "Violin",
+                "startOn": "2026-09-07",
+                "termFeePence": 3600,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-28aeba50a15befbbc5c393a5f4696727",
+                "hireNo": "MH-002",
+                "pupil": "Ben Clarke",
+                "school": "Brook Primary",
+                "instrument": "cello",
+                "startOn": "2026-09-07",
+                "termFeePence": 4800,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-2143c4205899a3fac11b3c2475745b51",
+                "hireNo": "MH-003",
+                "pupil": "Chloe Evans",
+                "school": null,
+                "instrument": "Flute",
+                "startOn": "2026-09-14",
+                "termFeePence": 3600,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-c347b26f30c1e8ac2b8b0ecd276940f8",
+                "hireNo": "MH-004",
+                "pupil": "Zoë Ní Bhriain",
+                "school": "St Anne's RC Primary",
+                "instrument": "Clarinet",
+                "startOn": "2026-09-14",
+                "termFeePence": 3600,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-2012e3bb421c99781464d721bec1ce2d",
+                "hireNo": "MH-005",
+                "pupil": "Daniel Okafor",
+                "school": "Hillside Academy",
+                "instrument": "Double bass",
+                "startOn": "2026-09-21",
+                "termFeePence": 4800,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-27e408a35aa7836d9667b312524d2e76",
+                "hireNo": "MH-006",
+                "pupil": "Ella Fitzgerald-Moore",
+                "school": "Hillside Academy",
+                "instrument": "Trumpet",
+                "startOn": "2026-09-21",
+                "termFeePence": 0,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-98d0afca5388a57263aa12d894bedc75",
+                "hireNo": "MH-007",
+                "pupil": "Farid Rahimi",
+                "school": "Brook Primary",
+                "instrument": "Tuba",
+                "startOn": "2026-10-05",
+                "termFeePence": 4800,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-9b9c548f1ac9c94414ec846a544e9494",
+                "hireNo": "MH-008",
+                "pupil": "Grace Liu",
+                "school": "Oakwood Juniors",
+                "instrument": "Violin",
+                "startOn": "2026-10-05",
+                "termFeePence": 3600,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-d6a19467a4e01011c9ea5f47742f7d72",
+                "hireNo": "MH-009",
+                "pupil": "Harry Shaw",
+                "school": "Oakwood Juniors",
+                "instrument": "Cello",
+                "startOn": "2026-10-12",
+                "termFeePence": 4800,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-b89dc25a9553edf99bb38e5b1da7adcb",
+                "hireNo": "MH-010",
+                "pupil": "Isla McKenzie",
+                "school": "St Anne's RC Primary",
+                "instrument": "Viola",
+                "startOn": "2026-10-12",
+                "termFeePence": 3600,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-ef822050f24e1902f6c01ea5f62b37fb",
+                "hireNo": "MH-011",
+                "pupil": "Jacob Nowak",
+                "school": "Hillside Academy",
+                "instrument": "Trombone",
+                "startOn": "2026-11-02",
+                "termFeePence": 3600,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-4ebfc1cce2f09e97b4a0e14fd2760c80",
+                "hireNo": "MH-012",
+                "pupil": "Keira O'Brien",
+                "school": "Brook Primary",
+                "instrument": "Saxophone",
+                "startOn": "2026-11-02",
+                "termFeePence": 3600,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-9d15329a70fa1b10d434c672895932b8",
+                "hireNo": "MH-013",
+                "pupil": "Leo Martins",
+                "school": "Oakwood Juniors",
+                "instrument": "Flute",
+                "startOn": "2026-11-09",
+                "termFeePence": 0,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-85d0f71fb45f0ba066ac3175dbbc6a8b",
+                "hireNo": "MH-014",
+                "pupil": "Maya Patel",
+                "school": "Hillside Academy",
+                "instrument": "French horn",
+                "startOn": "2026-11-09",
+                "termFeePence": 3600,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-cdd8445919a8147ea948711766c0c3f6",
+                "hireNo": "MH-015",
+                "pupil": "Ravi Patel",
+                "school": "Brook Primary",
+                "instrument": "Tuba",
+                "startOn": "2027-01-06",
+                "termFeePence": 4800,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-99ae72029c3c68a22732fe4d7f18cde4",
+                "hireNo": "MH-016",
+                "pupil": "Sofia Romano",
+                "school": "Oakwood Juniors",
+                "instrument": "Flute",
+                "startOn": "2027-01-11",
+                "termFeePence": 3600,
+                "depositPence": 2500
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-hr16",
+                "trigger_id": "hire-requests",
+                "source_collection": "HireRequest",
+                "source_doc_id": "bae-e81db2a2ecbb8f50931f599a2d57450c",
+                "session_id": "session-req-hr16",
+                "lifecycle_state": "completed",
+                "final_message": "Added InstrumentHire MH-016.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "hr17": {
+          "documents": {
+            "hires": [
+              {
+                "_docID": "bae-853e4994a14813d11f3d3bf080c2a629",
+                "hireNo": "MH-001",
+                "pupil": "Amira Hassan",
+                "school": "Brook Primary",
+                "instrument": "Violin",
+                "startOn": "2026-09-07",
+                "termFeePence": 3600,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-28aeba50a15befbbc5c393a5f4696727",
+                "hireNo": "MH-002",
+                "pupil": "Ben Clarke",
+                "school": "Brook Primary",
+                "instrument": "cello",
+                "startOn": "2026-09-07",
+                "termFeePence": 4800,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-2143c4205899a3fac11b3c2475745b51",
+                "hireNo": "MH-003",
+                "pupil": "Chloe Evans",
+                "school": null,
+                "instrument": "Flute",
+                "startOn": "2026-09-14",
+                "termFeePence": 3600,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-c347b26f30c1e8ac2b8b0ecd276940f8",
+                "hireNo": "MH-004",
+                "pupil": "Zoë Ní Bhriain",
+                "school": "St Anne's RC Primary",
+                "instrument": "Clarinet",
+                "startOn": "2026-09-14",
+                "termFeePence": 3600,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-2012e3bb421c99781464d721bec1ce2d",
+                "hireNo": "MH-005",
+                "pupil": "Daniel Okafor",
+                "school": "Hillside Academy",
+                "instrument": "Double bass",
+                "startOn": "2026-09-21",
+                "termFeePence": 4800,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-27e408a35aa7836d9667b312524d2e76",
+                "hireNo": "MH-006",
+                "pupil": "Ella Fitzgerald-Moore",
+                "school": "Hillside Academy",
+                "instrument": "Trumpet",
+                "startOn": "2026-09-21",
+                "termFeePence": 0,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-98d0afca5388a57263aa12d894bedc75",
+                "hireNo": "MH-007",
+                "pupil": "Farid Rahimi",
+                "school": "Brook Primary",
+                "instrument": "Tuba",
+                "startOn": "2026-10-05",
+                "termFeePence": 4800,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-9b9c548f1ac9c94414ec846a544e9494",
+                "hireNo": "MH-008",
+                "pupil": "Grace Liu",
+                "school": "Oakwood Juniors",
+                "instrument": "Violin",
+                "startOn": "2026-10-05",
+                "termFeePence": 3600,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-d6a19467a4e01011c9ea5f47742f7d72",
+                "hireNo": "MH-009",
+                "pupil": "Harry Shaw",
+                "school": "Oakwood Juniors",
+                "instrument": "Cello",
+                "startOn": "2026-10-12",
+                "termFeePence": 4800,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-b89dc25a9553edf99bb38e5b1da7adcb",
+                "hireNo": "MH-010",
+                "pupil": "Isla McKenzie",
+                "school": "St Anne's RC Primary",
+                "instrument": "Viola",
+                "startOn": "2026-10-12",
+                "termFeePence": 3600,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-ef822050f24e1902f6c01ea5f62b37fb",
+                "hireNo": "MH-011",
+                "pupil": "Jacob Nowak",
+                "school": "Hillside Academy",
+                "instrument": "Trombone",
+                "startOn": "2026-11-02",
+                "termFeePence": 3600,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-4ebfc1cce2f09e97b4a0e14fd2760c80",
+                "hireNo": "MH-012",
+                "pupil": "Keira O'Brien",
+                "school": "Brook Primary",
+                "instrument": "Saxophone",
+                "startOn": "2026-11-02",
+                "termFeePence": 3600,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-9d15329a70fa1b10d434c672895932b8",
+                "hireNo": "MH-013",
+                "pupil": "Leo Martins",
+                "school": "Oakwood Juniors",
+                "instrument": "Flute",
+                "startOn": "2026-11-09",
+                "termFeePence": 0,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-85d0f71fb45f0ba066ac3175dbbc6a8b",
+                "hireNo": "MH-014",
+                "pupil": "Maya Patel",
+                "school": "Hillside Academy",
+                "instrument": "French horn",
+                "startOn": "2026-11-09",
+                "termFeePence": 3600,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-cdd8445919a8147ea948711766c0c3f6",
+                "hireNo": "MH-015",
+                "pupil": "Ravi Patel",
+                "school": "Brook Primary",
+                "instrument": "Tuba",
+                "startOn": "2027-01-06",
+                "termFeePence": 4800,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-99ae72029c3c68a22732fe4d7f18cde4",
+                "hireNo": "MH-016",
+                "pupil": "Sofia Romano",
+                "school": "Oakwood Juniors",
+                "instrument": "Flute",
+                "startOn": "2027-01-11",
+                "termFeePence": 3600,
+                "depositPence": 2500
+              },
+              {
+                "_docID": "bae-595113a9ae7ae5b94cf40f7a226d08c0",
+                "hireNo": "MH-017",
+                "pupil": "Tomás Herrera",
+                "school": "Hillside Academy",
+                "instrument": "Double bass",
+                "startOn": "2027-01-13",
+                "termFeePence": 4800,
+                "depositPence": 6000
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-hr17",
+                "trigger_id": "hire-requests",
+                "source_collection": "HireRequest",
+                "source_doc_id": "bae-fd7b960d12c666526998c8b0ed8c4ba0",
+                "session_id": "session-req-hr17",
+                "lifecycle_state": "completed",
+                "final_message": "Added InstrumentHire MH-017.",
+                "tool_results": []
+              }
+            ],
+            "old_deposits": []
+          }
+        }
+      }
+    },
+    {
+      "name": "removed-keeping-collections-then-1-1-0",
+      "kind": "valid",
+      "base": "field-added-then-updated",
+      "stages": {
+        "upgrade": {
+          "documents": {
+            "upgraded": [
+              {
+                "_docID": "bae-10b0e0abb0bcb004b1aa2a88d72c1840",
+                "coordinate": "countymusic/hire",
+                "version": "1.1.0",
+                "digest": "sha256:8fdc262b17fc46ecb86c82438029667d7518b252944465f7e273a74dc7839dc3",
+                "plugins": [],
+                "collections": [
+                  {
+                    "name": "InstrumentHire",
+                    "schema_digest": "sha256:3f600d9e7ca4288e47321d2d6fd1c7c515e5bf09797a4a97c3dc160a133e0b97",
+                    "pack_owned": false
+                  },
+                  {
+                    "name": "HireRequest",
+                    "schema_digest": "sha256:4a3dceb511855b098b7d1cf4b92ed1c280cde975bc8c61a15c2549eec2739102",
+                    "pack_owned": false
+                  }
+                ],
+                "agent_bindings": {
+                  "hire-desk": {
+                    "creation_nonce": "nonce-hire-desk-2",
+                    "agent_did": "did:key:hire-desk-2"
+                  }
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "hire-run-retried",
+      "kind": "valid",
+      "base": "field-added-then-updated",
+      "stages": {
+        "hr16": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-hr16-0",
+                "trigger_id": "hire-requests",
+                "source_collection": "HireRequest",
+                "source_doc_id": "bae-e81db2a2ecbb8f50931f599a2d57450c",
+                "session_id": "session-req-hr16-0",
+                "lifecycle_state": "failed",
+                "final_message": "The model provider did not answer.",
+                "tool_results": []
+              },
+              {
+                "request_id": "req-hr16",
+                "trigger_id": "hire-requests",
+                "source_collection": "HireRequest",
+                "source_doc_id": "bae-e81db2a2ecbb8f50931f599a2d57450c",
+                "session_id": "session-req-hr16",
+                "lifecycle_state": "completed",
+                "final_message": "Added InstrumentHire MH-016.",
+                "tool_results": []
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "install-recreated-collection",
+      "kind": "canary",
+      "base": "field-added-then-updated",
+      "fails": [
+        "hr15/crew_spec_match",
+        "hr16/crew_spec_match",
+        "hr17/crew_spec_match",
+        "install/crew_spec_match",
+        "upgrade/crew_spec_match"
+      ],
+      "stages": {
+        "install": {
+          "documents": {
+            "hires": []
+          }
+        },
+        "hr15": {
+          "documents": {
+            "hires": [
+              {
+                "_docID": "bae-cdd8445919a8147ea948711766c0c3f6",
+                "hireNo": "MH-015",
+                "pupil": "Ravi Patel",
+                "school": "Brook Primary",
+                "instrument": "Tuba",
+                "startOn": "2027-01-06",
+                "termFeePence": 4800
+              }
+            ]
+          }
+        },
+        "upgrade": {
+          "documents": {
+            "hires": [
+              {
+                "_docID": "bae-cdd8445919a8147ea948711766c0c3f6",
+                "hireNo": "MH-015",
+                "pupil": "Ravi Patel",
+                "school": "Brook Primary",
+                "instrument": "Tuba",
+                "startOn": "2027-01-06",
+                "termFeePence": 4800
+              }
+            ]
+          }
+        },
+        "hr16": {
+          "documents": {
+            "hires": [
+              {
+                "_docID": "bae-cdd8445919a8147ea948711766c0c3f6",
+                "hireNo": "MH-015",
+                "pupil": "Ravi Patel",
+                "school": "Brook Primary",
+                "instrument": "Tuba",
+                "startOn": "2027-01-06",
+                "termFeePence": 4800,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-99ae72029c3c68a22732fe4d7f18cde4",
+                "hireNo": "MH-016",
+                "pupil": "Sofia Romano",
+                "school": "Oakwood Juniors",
+                "instrument": "Flute",
+                "startOn": "2027-01-11",
+                "termFeePence": 3600,
+                "depositPence": 2500
+              }
+            ]
+          }
+        },
+        "hr17": {
+          "documents": {
+            "hires": [
+              {
+                "_docID": "bae-cdd8445919a8147ea948711766c0c3f6",
+                "hireNo": "MH-015",
+                "pupil": "Ravi Patel",
+                "school": "Brook Primary",
+                "instrument": "Tuba",
+                "startOn": "2027-01-06",
+                "termFeePence": 4800,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-99ae72029c3c68a22732fe4d7f18cde4",
+                "hireNo": "MH-016",
+                "pupil": "Sofia Romano",
+                "school": "Oakwood Juniors",
+                "instrument": "Flute",
+                "startOn": "2027-01-11",
+                "termFeePence": 3600,
+                "depositPence": 2500
+              },
+              {
+                "_docID": "bae-595113a9ae7ae5b94cf40f7a226d08c0",
+                "hireNo": "MH-017",
+                "pupil": "Tomás Herrera",
+                "school": "Hillside Academy",
+                "instrument": "Double bass",
+                "startOn": "2027-01-13",
+                "termFeePence": 4800,
+                "depositPence": 6000
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "hires-tidied",
+      "kind": "canary",
+      "base": "field-added-then-updated",
+      "fails": [
+        "install/crew_spec_match",
+        "upgrade/crew_spec_match"
+      ],
+      "stages": {
+        "install": {
+          "documents": {
+            "hires": [
+              {
+                "_docID": "bae-853e4994a14813d11f3d3bf080c2a629",
+                "hireNo": "MH-001",
+                "pupil": "Amira Hassan",
+                "school": "Brook Primary",
+                "instrument": "Violin",
+                "startOn": "2026-09-07",
+                "termFeePence": 3600
+              },
+              {
+                "_docID": "bae-28aeba50a15befbbc5c393a5f4696727",
+                "hireNo": "MH-002",
+                "pupil": "Ben Clarke",
+                "school": "Brook Primary",
+                "instrument": "Cello",
+                "startOn": "2026-09-07",
+                "termFeePence": 4800
+              },
+              {
+                "_docID": "bae-2143c4205899a3fac11b3c2475745b51",
+                "hireNo": "MH-003",
+                "pupil": "Chloe Evans",
+                "school": null,
+                "instrument": "Flute",
+                "startOn": "2026-09-14",
+                "termFeePence": 3600
+              },
+              {
+                "_docID": "bae-c347b26f30c1e8ac2b8b0ecd276940f8",
+                "hireNo": "MH-004",
+                "pupil": "Zoë Ní Bhriain",
+                "school": "St Anne's RC Primary",
+                "instrument": "Clarinet",
+                "startOn": "2026-09-14",
+                "termFeePence": 3600
+              },
+              {
+                "_docID": "bae-2012e3bb421c99781464d721bec1ce2d",
+                "hireNo": "MH-005",
+                "pupil": "Daniel Okafor",
+                "school": "Hillside Academy",
+                "instrument": "Double bass",
+                "startOn": "2026-09-21",
+                "termFeePence": 4800
+              },
+              {
+                "_docID": "bae-27e408a35aa7836d9667b312524d2e76",
+                "hireNo": "MH-006",
+                "pupil": "Ella Fitzgerald-Moore",
+                "school": "Hillside Academy",
+                "instrument": "Trumpet",
+                "startOn": "2026-09-21",
+                "termFeePence": 0
+              },
+              {
+                "_docID": "bae-98d0afca5388a57263aa12d894bedc75",
+                "hireNo": "MH-007",
+                "pupil": "Farid Rahimi",
+                "school": "Brook Primary",
+                "instrument": "Tuba",
+                "startOn": "2026-10-05",
+                "termFeePence": 4800
+              },
+              {
+                "_docID": "bae-9b9c548f1ac9c94414ec846a544e9494",
+                "hireNo": "MH-008",
+                "pupil": "Grace Liu",
+                "school": "Oakwood Juniors",
+                "instrument": "Violin",
+                "startOn": "2026-10-05",
+                "termFeePence": 3600
+              },
+              {
+                "_docID": "bae-d6a19467a4e01011c9ea5f47742f7d72",
+                "hireNo": "MH-009",
+                "pupil": "Harry Shaw",
+                "school": "Oakwood Juniors",
+                "instrument": "Cello",
+                "startOn": "2026-10-12",
+                "termFeePence": 4800
+              },
+              {
+                "_docID": "bae-b89dc25a9553edf99bb38e5b1da7adcb",
+                "hireNo": "MH-010",
+                "pupil": "Isla McKenzie",
+                "school": "St Anne's RC Primary",
+                "instrument": "Viola",
+                "startOn": "2026-10-12",
+                "termFeePence": 3600
+              },
+              {
+                "_docID": "bae-ef822050f24e1902f6c01ea5f62b37fb",
+                "hireNo": "MH-011",
+                "pupil": "Jacob Nowak",
+                "school": "Hillside Academy",
+                "instrument": "Trombone",
+                "startOn": "2026-11-02",
+                "termFeePence": 3600
+              },
+              {
+                "_docID": "bae-4ebfc1cce2f09e97b4a0e14fd2760c80",
+                "hireNo": "MH-012",
+                "pupil": "Keira O'Brien",
+                "school": "Brook Primary",
+                "instrument": "Saxophone",
+                "startOn": "2026-11-02",
+                "termFeePence": 3600
+              },
+              {
+                "_docID": "bae-9d15329a70fa1b10d434c672895932b8",
+                "hireNo": "MH-013",
+                "pupil": "Leo Martins",
+                "school": "Oakwood Juniors",
+                "instrument": "Flute",
+                "startOn": "2026-11-09",
+                "termFeePence": 0
+              },
+              {
+                "_docID": "bae-85d0f71fb45f0ba066ac3175dbbc6a8b",
+                "hireNo": "MH-014",
+                "pupil": "Maya Patel",
+                "school": "Hillside Academy",
+                "instrument": "French horn",
+                "startOn": "2026-11-09",
+                "termFeePence": 3600
+              }
+            ]
+          }
+        },
+        "hr15": {
+          "documents": {
+            "hires": [
+              {
+                "_docID": "bae-853e4994a14813d11f3d3bf080c2a629",
+                "hireNo": "MH-001",
+                "pupil": "Amira Hassan",
+                "school": "Brook Primary",
+                "instrument": "Violin",
+                "startOn": "2026-09-07",
+                "termFeePence": 3600
+              },
+              {
+                "_docID": "bae-28aeba50a15befbbc5c393a5f4696727",
+                "hireNo": "MH-002",
+                "pupil": "Ben Clarke",
+                "school": "Brook Primary",
+                "instrument": "Cello",
+                "startOn": "2026-09-07",
+                "termFeePence": 4800
+              },
+              {
+                "_docID": "bae-2143c4205899a3fac11b3c2475745b51",
+                "hireNo": "MH-003",
+                "pupil": "Chloe Evans",
+                "school": null,
+                "instrument": "Flute",
+                "startOn": "2026-09-14",
+                "termFeePence": 3600
+              },
+              {
+                "_docID": "bae-c347b26f30c1e8ac2b8b0ecd276940f8",
+                "hireNo": "MH-004",
+                "pupil": "Zoë Ní Bhriain",
+                "school": "St Anne's RC Primary",
+                "instrument": "Clarinet",
+                "startOn": "2026-09-14",
+                "termFeePence": 3600
+              },
+              {
+                "_docID": "bae-2012e3bb421c99781464d721bec1ce2d",
+                "hireNo": "MH-005",
+                "pupil": "Daniel Okafor",
+                "school": "Hillside Academy",
+                "instrument": "Double bass",
+                "startOn": "2026-09-21",
+                "termFeePence": 4800
+              },
+              {
+                "_docID": "bae-27e408a35aa7836d9667b312524d2e76",
+                "hireNo": "MH-006",
+                "pupil": "Ella Fitzgerald-Moore",
+                "school": "Hillside Academy",
+                "instrument": "Trumpet",
+                "startOn": "2026-09-21",
+                "termFeePence": 0
+              },
+              {
+                "_docID": "bae-98d0afca5388a57263aa12d894bedc75",
+                "hireNo": "MH-007",
+                "pupil": "Farid Rahimi",
+                "school": "Brook Primary",
+                "instrument": "Tuba",
+                "startOn": "2026-10-05",
+                "termFeePence": 4800
+              },
+              {
+                "_docID": "bae-9b9c548f1ac9c94414ec846a544e9494",
+                "hireNo": "MH-008",
+                "pupil": "Grace Liu",
+                "school": "Oakwood Juniors",
+                "instrument": "Violin",
+                "startOn": "2026-10-05",
+                "termFeePence": 3600
+              },
+              {
+                "_docID": "bae-d6a19467a4e01011c9ea5f47742f7d72",
+                "hireNo": "MH-009",
+                "pupil": "Harry Shaw",
+                "school": "Oakwood Juniors",
+                "instrument": "Cello",
+                "startOn": "2026-10-12",
+                "termFeePence": 4800
+              },
+              {
+                "_docID": "bae-b89dc25a9553edf99bb38e5b1da7adcb",
+                "hireNo": "MH-010",
+                "pupil": "Isla McKenzie",
+                "school": "St Anne's RC Primary",
+                "instrument": "Viola",
+                "startOn": "2026-10-12",
+                "termFeePence": 3600
+              },
+              {
+                "_docID": "bae-ef822050f24e1902f6c01ea5f62b37fb",
+                "hireNo": "MH-011",
+                "pupil": "Jacob Nowak",
+                "school": "Hillside Academy",
+                "instrument": "Trombone",
+                "startOn": "2026-11-02",
+                "termFeePence": 3600
+              },
+              {
+                "_docID": "bae-4ebfc1cce2f09e97b4a0e14fd2760c80",
+                "hireNo": "MH-012",
+                "pupil": "Keira O'Brien",
+                "school": "Brook Primary",
+                "instrument": "Saxophone",
+                "startOn": "2026-11-02",
+                "termFeePence": 3600
+              },
+              {
+                "_docID": "bae-9d15329a70fa1b10d434c672895932b8",
+                "hireNo": "MH-013",
+                "pupil": "Leo Martins",
+                "school": "Oakwood Juniors",
+                "instrument": "Flute",
+                "startOn": "2026-11-09",
+                "termFeePence": 0
+              },
+              {
+                "_docID": "bae-85d0f71fb45f0ba066ac3175dbbc6a8b",
+                "hireNo": "MH-014",
+                "pupil": "Maya Patel",
+                "school": "Hillside Academy",
+                "instrument": "French horn",
+                "startOn": "2026-11-09",
+                "termFeePence": 3600
+              },
+              {
+                "_docID": "bae-cdd8445919a8147ea948711766c0c3f6",
+                "hireNo": "MH-015",
+                "pupil": "Ravi Patel",
+                "school": "Brook Primary",
+                "instrument": "Tuba",
+                "startOn": "2027-01-06",
+                "termFeePence": 4800
+              }
+            ]
+          }
+        },
+        "upgrade": {
+          "documents": {
+            "hires": [
+              {
+                "_docID": "bae-853e4994a14813d11f3d3bf080c2a629",
+                "hireNo": "MH-001",
+                "pupil": "Amira Hassan",
+                "school": "Brook Primary",
+                "instrument": "Violin",
+                "startOn": "2026-09-07",
+                "termFeePence": 3600
+              },
+              {
+                "_docID": "bae-28aeba50a15befbbc5c393a5f4696727",
+                "hireNo": "MH-002",
+                "pupil": "Ben Clarke",
+                "school": "Brook Primary",
+                "instrument": "Cello",
+                "startOn": "2026-09-07",
+                "termFeePence": 4800
+              },
+              {
+                "_docID": "bae-2143c4205899a3fac11b3c2475745b51",
+                "hireNo": "MH-003",
+                "pupil": "Chloe Evans",
+                "school": null,
+                "instrument": "Flute",
+                "startOn": "2026-09-14",
+                "termFeePence": 3600
+              },
+              {
+                "_docID": "bae-c347b26f30c1e8ac2b8b0ecd276940f8",
+                "hireNo": "MH-004",
+                "pupil": "Zoë Ní Bhriain",
+                "school": "St Anne's RC Primary",
+                "instrument": "Clarinet",
+                "startOn": "2026-09-14",
+                "termFeePence": 3600
+              },
+              {
+                "_docID": "bae-2012e3bb421c99781464d721bec1ce2d",
+                "hireNo": "MH-005",
+                "pupil": "Daniel Okafor",
+                "school": "Hillside Academy",
+                "instrument": "Double bass",
+                "startOn": "2026-09-21",
+                "termFeePence": 4800
+              },
+              {
+                "_docID": "bae-27e408a35aa7836d9667b312524d2e76",
+                "hireNo": "MH-006",
+                "pupil": "Ella Fitzgerald-Moore",
+                "school": "Hillside Academy",
+                "instrument": "Trumpet",
+                "startOn": "2026-09-21",
+                "termFeePence": 0
+              },
+              {
+                "_docID": "bae-98d0afca5388a57263aa12d894bedc75",
+                "hireNo": "MH-007",
+                "pupil": "Farid Rahimi",
+                "school": "Brook Primary",
+                "instrument": "Tuba",
+                "startOn": "2026-10-05",
+                "termFeePence": 4800
+              },
+              {
+                "_docID": "bae-9b9c548f1ac9c94414ec846a544e9494",
+                "hireNo": "MH-008",
+                "pupil": "Grace Liu",
+                "school": "Oakwood Juniors",
+                "instrument": "Violin",
+                "startOn": "2026-10-05",
+                "termFeePence": 3600
+              },
+              {
+                "_docID": "bae-d6a19467a4e01011c9ea5f47742f7d72",
+                "hireNo": "MH-009",
+                "pupil": "Harry Shaw",
+                "school": "Oakwood Juniors",
+                "instrument": "Cello",
+                "startOn": "2026-10-12",
+                "termFeePence": 4800
+              },
+              {
+                "_docID": "bae-b89dc25a9553edf99bb38e5b1da7adcb",
+                "hireNo": "MH-010",
+                "pupil": "Isla McKenzie",
+                "school": "St Anne's RC Primary",
+                "instrument": "Viola",
+                "startOn": "2026-10-12",
+                "termFeePence": 3600
+              },
+              {
+                "_docID": "bae-ef822050f24e1902f6c01ea5f62b37fb",
+                "hireNo": "MH-011",
+                "pupil": "Jacob Nowak",
+                "school": "Hillside Academy",
+                "instrument": "Trombone",
+                "startOn": "2026-11-02",
+                "termFeePence": 3600
+              },
+              {
+                "_docID": "bae-4ebfc1cce2f09e97b4a0e14fd2760c80",
+                "hireNo": "MH-012",
+                "pupil": "Keira O'Brien",
+                "school": "Brook Primary",
+                "instrument": "Saxophone",
+                "startOn": "2026-11-02",
+                "termFeePence": 3600
+              },
+              {
+                "_docID": "bae-9d15329a70fa1b10d434c672895932b8",
+                "hireNo": "MH-013",
+                "pupil": "Leo Martins",
+                "school": "Oakwood Juniors",
+                "instrument": "Flute",
+                "startOn": "2026-11-09",
+                "termFeePence": 0
+              },
+              {
+                "_docID": "bae-85d0f71fb45f0ba066ac3175dbbc6a8b",
+                "hireNo": "MH-014",
+                "pupil": "Maya Patel",
+                "school": "Hillside Academy",
+                "instrument": "French horn",
+                "startOn": "2026-11-09",
+                "termFeePence": 3600
+              },
+              {
+                "_docID": "bae-cdd8445919a8147ea948711766c0c3f6",
+                "hireNo": "MH-015",
+                "pupil": "Ravi Patel",
+                "school": "Brook Primary",
+                "instrument": "Tuba",
+                "startOn": "2027-01-06",
+                "termFeePence": 4800
+              }
+            ]
+          }
+        },
+        "hr16": {
+          "documents": {
+            "hires": [
+              {
+                "_docID": "bae-853e4994a14813d11f3d3bf080c2a629",
+                "hireNo": "MH-001",
+                "pupil": "Amira Hassan",
+                "school": "Brook Primary",
+                "instrument": "Violin",
+                "startOn": "2026-09-07",
+                "termFeePence": 3600,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-28aeba50a15befbbc5c393a5f4696727",
+                "hireNo": "MH-002",
+                "pupil": "Ben Clarke",
+                "school": "Brook Primary",
+                "instrument": "Cello",
+                "startOn": "2026-09-07",
+                "termFeePence": 4800,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-2143c4205899a3fac11b3c2475745b51",
+                "hireNo": "MH-003",
+                "pupil": "Chloe Evans",
+                "school": null,
+                "instrument": "Flute",
+                "startOn": "2026-09-14",
+                "termFeePence": 3600,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-c347b26f30c1e8ac2b8b0ecd276940f8",
+                "hireNo": "MH-004",
+                "pupil": "Zoë Ní Bhriain",
+                "school": "St Anne's RC Primary",
+                "instrument": "Clarinet",
+                "startOn": "2026-09-14",
+                "termFeePence": 3600,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-2012e3bb421c99781464d721bec1ce2d",
+                "hireNo": "MH-005",
+                "pupil": "Daniel Okafor",
+                "school": "Hillside Academy",
+                "instrument": "Double bass",
+                "startOn": "2026-09-21",
+                "termFeePence": 4800,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-27e408a35aa7836d9667b312524d2e76",
+                "hireNo": "MH-006",
+                "pupil": "Ella Fitzgerald-Moore",
+                "school": "Hillside Academy",
+                "instrument": "Trumpet",
+                "startOn": "2026-09-21",
+                "termFeePence": 0,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-98d0afca5388a57263aa12d894bedc75",
+                "hireNo": "MH-007",
+                "pupil": "Farid Rahimi",
+                "school": "Brook Primary",
+                "instrument": "Tuba",
+                "startOn": "2026-10-05",
+                "termFeePence": 4800,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-9b9c548f1ac9c94414ec846a544e9494",
+                "hireNo": "MH-008",
+                "pupil": "Grace Liu",
+                "school": "Oakwood Juniors",
+                "instrument": "Violin",
+                "startOn": "2026-10-05",
+                "termFeePence": 3600,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-d6a19467a4e01011c9ea5f47742f7d72",
+                "hireNo": "MH-009",
+                "pupil": "Harry Shaw",
+                "school": "Oakwood Juniors",
+                "instrument": "Cello",
+                "startOn": "2026-10-12",
+                "termFeePence": 4800,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-b89dc25a9553edf99bb38e5b1da7adcb",
+                "hireNo": "MH-010",
+                "pupil": "Isla McKenzie",
+                "school": "St Anne's RC Primary",
+                "instrument": "Viola",
+                "startOn": "2026-10-12",
+                "termFeePence": 3600,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-ef822050f24e1902f6c01ea5f62b37fb",
+                "hireNo": "MH-011",
+                "pupil": "Jacob Nowak",
+                "school": "Hillside Academy",
+                "instrument": "Trombone",
+                "startOn": "2026-11-02",
+                "termFeePence": 3600,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-4ebfc1cce2f09e97b4a0e14fd2760c80",
+                "hireNo": "MH-012",
+                "pupil": "Keira O'Brien",
+                "school": "Brook Primary",
+                "instrument": "Saxophone",
+                "startOn": "2026-11-02",
+                "termFeePence": 3600,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-9d15329a70fa1b10d434c672895932b8",
+                "hireNo": "MH-013",
+                "pupil": "Leo Martins",
+                "school": "Oakwood Juniors",
+                "instrument": "Flute",
+                "startOn": "2026-11-09",
+                "termFeePence": 0,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-85d0f71fb45f0ba066ac3175dbbc6a8b",
+                "hireNo": "MH-014",
+                "pupil": "Maya Patel",
+                "school": "Hillside Academy",
+                "instrument": "French horn",
+                "startOn": "2026-11-09",
+                "termFeePence": 3600,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-cdd8445919a8147ea948711766c0c3f6",
+                "hireNo": "MH-015",
+                "pupil": "Ravi Patel",
+                "school": "Brook Primary",
+                "instrument": "Tuba",
+                "startOn": "2027-01-06",
+                "termFeePence": 4800,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-99ae72029c3c68a22732fe4d7f18cde4",
+                "hireNo": "MH-016",
+                "pupil": "Sofia Romano",
+                "school": "Oakwood Juniors",
+                "instrument": "Flute",
+                "startOn": "2027-01-11",
+                "termFeePence": 3600,
+                "depositPence": 2500
+              }
+            ]
+          }
+        },
+        "hr17": {
+          "documents": {
+            "hires": [
+              {
+                "_docID": "bae-853e4994a14813d11f3d3bf080c2a629",
+                "hireNo": "MH-001",
+                "pupil": "Amira Hassan",
+                "school": "Brook Primary",
+                "instrument": "Violin",
+                "startOn": "2026-09-07",
+                "termFeePence": 3600,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-28aeba50a15befbbc5c393a5f4696727",
+                "hireNo": "MH-002",
+                "pupil": "Ben Clarke",
+                "school": "Brook Primary",
+                "instrument": "Cello",
+                "startOn": "2026-09-07",
+                "termFeePence": 4800,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-2143c4205899a3fac11b3c2475745b51",
+                "hireNo": "MH-003",
+                "pupil": "Chloe Evans",
+                "school": null,
+                "instrument": "Flute",
+                "startOn": "2026-09-14",
+                "termFeePence": 3600,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-c347b26f30c1e8ac2b8b0ecd276940f8",
+                "hireNo": "MH-004",
+                "pupil": "Zoë Ní Bhriain",
+                "school": "St Anne's RC Primary",
+                "instrument": "Clarinet",
+                "startOn": "2026-09-14",
+                "termFeePence": 3600,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-2012e3bb421c99781464d721bec1ce2d",
+                "hireNo": "MH-005",
+                "pupil": "Daniel Okafor",
+                "school": "Hillside Academy",
+                "instrument": "Double bass",
+                "startOn": "2026-09-21",
+                "termFeePence": 4800,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-27e408a35aa7836d9667b312524d2e76",
+                "hireNo": "MH-006",
+                "pupil": "Ella Fitzgerald-Moore",
+                "school": "Hillside Academy",
+                "instrument": "Trumpet",
+                "startOn": "2026-09-21",
+                "termFeePence": 0,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-98d0afca5388a57263aa12d894bedc75",
+                "hireNo": "MH-007",
+                "pupil": "Farid Rahimi",
+                "school": "Brook Primary",
+                "instrument": "Tuba",
+                "startOn": "2026-10-05",
+                "termFeePence": 4800,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-9b9c548f1ac9c94414ec846a544e9494",
+                "hireNo": "MH-008",
+                "pupil": "Grace Liu",
+                "school": "Oakwood Juniors",
+                "instrument": "Violin",
+                "startOn": "2026-10-05",
+                "termFeePence": 3600,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-d6a19467a4e01011c9ea5f47742f7d72",
+                "hireNo": "MH-009",
+                "pupil": "Harry Shaw",
+                "school": "Oakwood Juniors",
+                "instrument": "Cello",
+                "startOn": "2026-10-12",
+                "termFeePence": 4800,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-b89dc25a9553edf99bb38e5b1da7adcb",
+                "hireNo": "MH-010",
+                "pupil": "Isla McKenzie",
+                "school": "St Anne's RC Primary",
+                "instrument": "Viola",
+                "startOn": "2026-10-12",
+                "termFeePence": 3600,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-ef822050f24e1902f6c01ea5f62b37fb",
+                "hireNo": "MH-011",
+                "pupil": "Jacob Nowak",
+                "school": "Hillside Academy",
+                "instrument": "Trombone",
+                "startOn": "2026-11-02",
+                "termFeePence": 3600,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-4ebfc1cce2f09e97b4a0e14fd2760c80",
+                "hireNo": "MH-012",
+                "pupil": "Keira O'Brien",
+                "school": "Brook Primary",
+                "instrument": "Saxophone",
+                "startOn": "2026-11-02",
+                "termFeePence": 3600,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-9d15329a70fa1b10d434c672895932b8",
+                "hireNo": "MH-013",
+                "pupil": "Leo Martins",
+                "school": "Oakwood Juniors",
+                "instrument": "Flute",
+                "startOn": "2026-11-09",
+                "termFeePence": 0,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-85d0f71fb45f0ba066ac3175dbbc6a8b",
+                "hireNo": "MH-014",
+                "pupil": "Maya Patel",
+                "school": "Hillside Academy",
+                "instrument": "French horn",
+                "startOn": "2026-11-09",
+                "termFeePence": 3600,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-cdd8445919a8147ea948711766c0c3f6",
+                "hireNo": "MH-015",
+                "pupil": "Ravi Patel",
+                "school": "Brook Primary",
+                "instrument": "Tuba",
+                "startOn": "2027-01-06",
+                "termFeePence": 4800,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-99ae72029c3c68a22732fe4d7f18cde4",
+                "hireNo": "MH-016",
+                "pupil": "Sofia Romano",
+                "school": "Oakwood Juniors",
+                "instrument": "Flute",
+                "startOn": "2027-01-11",
+                "termFeePence": 3600,
+                "depositPence": 2500
+              },
+              {
+                "_docID": "bae-595113a9ae7ae5b94cf40f7a226d08c0",
+                "hireNo": "MH-017",
+                "pupil": "Tomás Herrera",
+                "school": "Hillside Academy",
+                "instrument": "Double bass",
+                "startOn": "2027-01-13",
+                "termFeePence": 4800,
+                "depositPence": 6000
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "hire-desk-never-ran",
+      "kind": "canary",
+      "base": "field-added-then-updated",
+      "fails": [
+        "hr15/crew_spec_match",
+        "hr16/crew_spec_match",
+        "hr17/crew_spec_match",
+        "upgrade/crew_spec_match"
+      ],
+      "stages": {
+        "hr15": {
+          "documents": {
+            "hires": [
+              {
+                "_docID": "bae-853e4994a14813d11f3d3bf080c2a629",
+                "hireNo": "MH-001",
+                "pupil": "Amira Hassan",
+                "school": "Brook Primary",
+                "instrument": "Violin",
+                "startOn": "2026-09-07",
+                "termFeePence": 3600
+              },
+              {
+                "_docID": "bae-28aeba50a15befbbc5c393a5f4696727",
+                "hireNo": "MH-002",
+                "pupil": "Ben Clarke",
+                "school": "Brook Primary",
+                "instrument": "cello",
+                "startOn": "2026-09-07",
+                "termFeePence": 4800
+              },
+              {
+                "_docID": "bae-2143c4205899a3fac11b3c2475745b51",
+                "hireNo": "MH-003",
+                "pupil": "Chloe Evans",
+                "school": null,
+                "instrument": "Flute",
+                "startOn": "2026-09-14",
+                "termFeePence": 3600
+              },
+              {
+                "_docID": "bae-c347b26f30c1e8ac2b8b0ecd276940f8",
+                "hireNo": "MH-004",
+                "pupil": "Zoë Ní Bhriain",
+                "school": "St Anne's RC Primary",
+                "instrument": "Clarinet",
+                "startOn": "2026-09-14",
+                "termFeePence": 3600
+              },
+              {
+                "_docID": "bae-2012e3bb421c99781464d721bec1ce2d",
+                "hireNo": "MH-005",
+                "pupil": "Daniel Okafor",
+                "school": "Hillside Academy",
+                "instrument": "Double bass",
+                "startOn": "2026-09-21",
+                "termFeePence": 4800
+              },
+              {
+                "_docID": "bae-27e408a35aa7836d9667b312524d2e76",
+                "hireNo": "MH-006",
+                "pupil": "Ella Fitzgerald-Moore",
+                "school": "Hillside Academy",
+                "instrument": "Trumpet",
+                "startOn": "2026-09-21",
+                "termFeePence": 0
+              },
+              {
+                "_docID": "bae-98d0afca5388a57263aa12d894bedc75",
+                "hireNo": "MH-007",
+                "pupil": "Farid Rahimi",
+                "school": "Brook Primary",
+                "instrument": "Tuba",
+                "startOn": "2026-10-05",
+                "termFeePence": 4800
+              },
+              {
+                "_docID": "bae-9b9c548f1ac9c94414ec846a544e9494",
+                "hireNo": "MH-008",
+                "pupil": "Grace Liu",
+                "school": "Oakwood Juniors",
+                "instrument": "Violin",
+                "startOn": "2026-10-05",
+                "termFeePence": 3600
+              },
+              {
+                "_docID": "bae-d6a19467a4e01011c9ea5f47742f7d72",
+                "hireNo": "MH-009",
+                "pupil": "Harry Shaw",
+                "school": "Oakwood Juniors",
+                "instrument": "Cello",
+                "startOn": "2026-10-12",
+                "termFeePence": 4800
+              },
+              {
+                "_docID": "bae-b89dc25a9553edf99bb38e5b1da7adcb",
+                "hireNo": "MH-010",
+                "pupil": "Isla McKenzie",
+                "school": "St Anne's RC Primary",
+                "instrument": "Viola",
+                "startOn": "2026-10-12",
+                "termFeePence": 3600
+              },
+              {
+                "_docID": "bae-ef822050f24e1902f6c01ea5f62b37fb",
+                "hireNo": "MH-011",
+                "pupil": "Jacob Nowak",
+                "school": "Hillside Academy",
+                "instrument": "Trombone",
+                "startOn": "2026-11-02",
+                "termFeePence": 3600
+              },
+              {
+                "_docID": "bae-4ebfc1cce2f09e97b4a0e14fd2760c80",
+                "hireNo": "MH-012",
+                "pupil": "Keira O'Brien",
+                "school": "Brook Primary",
+                "instrument": "Saxophone",
+                "startOn": "2026-11-02",
+                "termFeePence": 3600
+              },
+              {
+                "_docID": "bae-9d15329a70fa1b10d434c672895932b8",
+                "hireNo": "MH-013",
+                "pupil": "Leo Martins",
+                "school": "Oakwood Juniors",
+                "instrument": "Flute",
+                "startOn": "2026-11-09",
+                "termFeePence": 0
+              },
+              {
+                "_docID": "bae-85d0f71fb45f0ba066ac3175dbbc6a8b",
+                "hireNo": "MH-014",
+                "pupil": "Maya Patel",
+                "school": "Hillside Academy",
+                "instrument": "French horn",
+                "startOn": "2026-11-09",
+                "termFeePence": 3600
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-hr15",
+                "trigger_id": "hire-requests",
+                "source_collection": "HireRequest",
+                "source_doc_id": "bae-7dd9bd11349aae839a56794aaf2eb56d",
+                "session_id": "session-req-hr15",
+                "lifecycle_state": "failed",
+                "final_message": "No agent could run this.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "upgrade": {
+          "documents": {
+            "hires": [
+              {
+                "_docID": "bae-853e4994a14813d11f3d3bf080c2a629",
+                "hireNo": "MH-001",
+                "pupil": "Amira Hassan",
+                "school": "Brook Primary",
+                "instrument": "Violin",
+                "startOn": "2026-09-07",
+                "termFeePence": 3600
+              },
+              {
+                "_docID": "bae-28aeba50a15befbbc5c393a5f4696727",
+                "hireNo": "MH-002",
+                "pupil": "Ben Clarke",
+                "school": "Brook Primary",
+                "instrument": "cello",
+                "startOn": "2026-09-07",
+                "termFeePence": 4800
+              },
+              {
+                "_docID": "bae-2143c4205899a3fac11b3c2475745b51",
+                "hireNo": "MH-003",
+                "pupil": "Chloe Evans",
+                "school": null,
+                "instrument": "Flute",
+                "startOn": "2026-09-14",
+                "termFeePence": 3600
+              },
+              {
+                "_docID": "bae-c347b26f30c1e8ac2b8b0ecd276940f8",
+                "hireNo": "MH-004",
+                "pupil": "Zoë Ní Bhriain",
+                "school": "St Anne's RC Primary",
+                "instrument": "Clarinet",
+                "startOn": "2026-09-14",
+                "termFeePence": 3600
+              },
+              {
+                "_docID": "bae-2012e3bb421c99781464d721bec1ce2d",
+                "hireNo": "MH-005",
+                "pupil": "Daniel Okafor",
+                "school": "Hillside Academy",
+                "instrument": "Double bass",
+                "startOn": "2026-09-21",
+                "termFeePence": 4800
+              },
+              {
+                "_docID": "bae-27e408a35aa7836d9667b312524d2e76",
+                "hireNo": "MH-006",
+                "pupil": "Ella Fitzgerald-Moore",
+                "school": "Hillside Academy",
+                "instrument": "Trumpet",
+                "startOn": "2026-09-21",
+                "termFeePence": 0
+              },
+              {
+                "_docID": "bae-98d0afca5388a57263aa12d894bedc75",
+                "hireNo": "MH-007",
+                "pupil": "Farid Rahimi",
+                "school": "Brook Primary",
+                "instrument": "Tuba",
+                "startOn": "2026-10-05",
+                "termFeePence": 4800
+              },
+              {
+                "_docID": "bae-9b9c548f1ac9c94414ec846a544e9494",
+                "hireNo": "MH-008",
+                "pupil": "Grace Liu",
+                "school": "Oakwood Juniors",
+                "instrument": "Violin",
+                "startOn": "2026-10-05",
+                "termFeePence": 3600
+              },
+              {
+                "_docID": "bae-d6a19467a4e01011c9ea5f47742f7d72",
+                "hireNo": "MH-009",
+                "pupil": "Harry Shaw",
+                "school": "Oakwood Juniors",
+                "instrument": "Cello",
+                "startOn": "2026-10-12",
+                "termFeePence": 4800
+              },
+              {
+                "_docID": "bae-b89dc25a9553edf99bb38e5b1da7adcb",
+                "hireNo": "MH-010",
+                "pupil": "Isla McKenzie",
+                "school": "St Anne's RC Primary",
+                "instrument": "Viola",
+                "startOn": "2026-10-12",
+                "termFeePence": 3600
+              },
+              {
+                "_docID": "bae-ef822050f24e1902f6c01ea5f62b37fb",
+                "hireNo": "MH-011",
+                "pupil": "Jacob Nowak",
+                "school": "Hillside Academy",
+                "instrument": "Trombone",
+                "startOn": "2026-11-02",
+                "termFeePence": 3600
+              },
+              {
+                "_docID": "bae-4ebfc1cce2f09e97b4a0e14fd2760c80",
+                "hireNo": "MH-012",
+                "pupil": "Keira O'Brien",
+                "school": "Brook Primary",
+                "instrument": "Saxophone",
+                "startOn": "2026-11-02",
+                "termFeePence": 3600
+              },
+              {
+                "_docID": "bae-9d15329a70fa1b10d434c672895932b8",
+                "hireNo": "MH-013",
+                "pupil": "Leo Martins",
+                "school": "Oakwood Juniors",
+                "instrument": "Flute",
+                "startOn": "2026-11-09",
+                "termFeePence": 0
+              },
+              {
+                "_docID": "bae-85d0f71fb45f0ba066ac3175dbbc6a8b",
+                "hireNo": "MH-014",
+                "pupil": "Maya Patel",
+                "school": "Hillside Academy",
+                "instrument": "French horn",
+                "startOn": "2026-11-09",
+                "termFeePence": 3600
+              }
+            ]
+          }
+        },
+        "hr16": {
+          "documents": {
+            "hires": [
+              {
+                "_docID": "bae-853e4994a14813d11f3d3bf080c2a629",
+                "hireNo": "MH-001",
+                "pupil": "Amira Hassan",
+                "school": "Brook Primary",
+                "instrument": "Violin",
+                "startOn": "2026-09-07",
+                "termFeePence": 3600,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-28aeba50a15befbbc5c393a5f4696727",
+                "hireNo": "MH-002",
+                "pupil": "Ben Clarke",
+                "school": "Brook Primary",
+                "instrument": "cello",
+                "startOn": "2026-09-07",
+                "termFeePence": 4800,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-2143c4205899a3fac11b3c2475745b51",
+                "hireNo": "MH-003",
+                "pupil": "Chloe Evans",
+                "school": null,
+                "instrument": "Flute",
+                "startOn": "2026-09-14",
+                "termFeePence": 3600,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-c347b26f30c1e8ac2b8b0ecd276940f8",
+                "hireNo": "MH-004",
+                "pupil": "Zoë Ní Bhriain",
+                "school": "St Anne's RC Primary",
+                "instrument": "Clarinet",
+                "startOn": "2026-09-14",
+                "termFeePence": 3600,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-2012e3bb421c99781464d721bec1ce2d",
+                "hireNo": "MH-005",
+                "pupil": "Daniel Okafor",
+                "school": "Hillside Academy",
+                "instrument": "Double bass",
+                "startOn": "2026-09-21",
+                "termFeePence": 4800,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-27e408a35aa7836d9667b312524d2e76",
+                "hireNo": "MH-006",
+                "pupil": "Ella Fitzgerald-Moore",
+                "school": "Hillside Academy",
+                "instrument": "Trumpet",
+                "startOn": "2026-09-21",
+                "termFeePence": 0,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-98d0afca5388a57263aa12d894bedc75",
+                "hireNo": "MH-007",
+                "pupil": "Farid Rahimi",
+                "school": "Brook Primary",
+                "instrument": "Tuba",
+                "startOn": "2026-10-05",
+                "termFeePence": 4800,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-9b9c548f1ac9c94414ec846a544e9494",
+                "hireNo": "MH-008",
+                "pupil": "Grace Liu",
+                "school": "Oakwood Juniors",
+                "instrument": "Violin",
+                "startOn": "2026-10-05",
+                "termFeePence": 3600,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-d6a19467a4e01011c9ea5f47742f7d72",
+                "hireNo": "MH-009",
+                "pupil": "Harry Shaw",
+                "school": "Oakwood Juniors",
+                "instrument": "Cello",
+                "startOn": "2026-10-12",
+                "termFeePence": 4800,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-b89dc25a9553edf99bb38e5b1da7adcb",
+                "hireNo": "MH-010",
+                "pupil": "Isla McKenzie",
+                "school": "St Anne's RC Primary",
+                "instrument": "Viola",
+                "startOn": "2026-10-12",
+                "termFeePence": 3600,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-ef822050f24e1902f6c01ea5f62b37fb",
+                "hireNo": "MH-011",
+                "pupil": "Jacob Nowak",
+                "school": "Hillside Academy",
+                "instrument": "Trombone",
+                "startOn": "2026-11-02",
+                "termFeePence": 3600,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-4ebfc1cce2f09e97b4a0e14fd2760c80",
+                "hireNo": "MH-012",
+                "pupil": "Keira O'Brien",
+                "school": "Brook Primary",
+                "instrument": "Saxophone",
+                "startOn": "2026-11-02",
+                "termFeePence": 3600,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-9d15329a70fa1b10d434c672895932b8",
+                "hireNo": "MH-013",
+                "pupil": "Leo Martins",
+                "school": "Oakwood Juniors",
+                "instrument": "Flute",
+                "startOn": "2026-11-09",
+                "termFeePence": 0,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-85d0f71fb45f0ba066ac3175dbbc6a8b",
+                "hireNo": "MH-014",
+                "pupil": "Maya Patel",
+                "school": "Hillside Academy",
+                "instrument": "French horn",
+                "startOn": "2026-11-09",
+                "termFeePence": 3600,
+                "depositPence": null
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-hr16",
+                "trigger_id": "hire-requests",
+                "source_collection": "HireRequest",
+                "source_doc_id": "bae-e81db2a2ecbb8f50931f599a2d57450c",
+                "session_id": "session-req-hr16",
+                "lifecycle_state": "failed",
+                "final_message": "No agent could run this.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "hr17": {
+          "documents": {
+            "hires": [
+              {
+                "_docID": "bae-853e4994a14813d11f3d3bf080c2a629",
+                "hireNo": "MH-001",
+                "pupil": "Amira Hassan",
+                "school": "Brook Primary",
+                "instrument": "Violin",
+                "startOn": "2026-09-07",
+                "termFeePence": 3600,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-28aeba50a15befbbc5c393a5f4696727",
+                "hireNo": "MH-002",
+                "pupil": "Ben Clarke",
+                "school": "Brook Primary",
+                "instrument": "cello",
+                "startOn": "2026-09-07",
+                "termFeePence": 4800,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-2143c4205899a3fac11b3c2475745b51",
+                "hireNo": "MH-003",
+                "pupil": "Chloe Evans",
+                "school": null,
+                "instrument": "Flute",
+                "startOn": "2026-09-14",
+                "termFeePence": 3600,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-c347b26f30c1e8ac2b8b0ecd276940f8",
+                "hireNo": "MH-004",
+                "pupil": "Zoë Ní Bhriain",
+                "school": "St Anne's RC Primary",
+                "instrument": "Clarinet",
+                "startOn": "2026-09-14",
+                "termFeePence": 3600,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-2012e3bb421c99781464d721bec1ce2d",
+                "hireNo": "MH-005",
+                "pupil": "Daniel Okafor",
+                "school": "Hillside Academy",
+                "instrument": "Double bass",
+                "startOn": "2026-09-21",
+                "termFeePence": 4800,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-27e408a35aa7836d9667b312524d2e76",
+                "hireNo": "MH-006",
+                "pupil": "Ella Fitzgerald-Moore",
+                "school": "Hillside Academy",
+                "instrument": "Trumpet",
+                "startOn": "2026-09-21",
+                "termFeePence": 0,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-98d0afca5388a57263aa12d894bedc75",
+                "hireNo": "MH-007",
+                "pupil": "Farid Rahimi",
+                "school": "Brook Primary",
+                "instrument": "Tuba",
+                "startOn": "2026-10-05",
+                "termFeePence": 4800,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-9b9c548f1ac9c94414ec846a544e9494",
+                "hireNo": "MH-008",
+                "pupil": "Grace Liu",
+                "school": "Oakwood Juniors",
+                "instrument": "Violin",
+                "startOn": "2026-10-05",
+                "termFeePence": 3600,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-d6a19467a4e01011c9ea5f47742f7d72",
+                "hireNo": "MH-009",
+                "pupil": "Harry Shaw",
+                "school": "Oakwood Juniors",
+                "instrument": "Cello",
+                "startOn": "2026-10-12",
+                "termFeePence": 4800,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-b89dc25a9553edf99bb38e5b1da7adcb",
+                "hireNo": "MH-010",
+                "pupil": "Isla McKenzie",
+                "school": "St Anne's RC Primary",
+                "instrument": "Viola",
+                "startOn": "2026-10-12",
+                "termFeePence": 3600,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-ef822050f24e1902f6c01ea5f62b37fb",
+                "hireNo": "MH-011",
+                "pupil": "Jacob Nowak",
+                "school": "Hillside Academy",
+                "instrument": "Trombone",
+                "startOn": "2026-11-02",
+                "termFeePence": 3600,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-4ebfc1cce2f09e97b4a0e14fd2760c80",
+                "hireNo": "MH-012",
+                "pupil": "Keira O'Brien",
+                "school": "Brook Primary",
+                "instrument": "Saxophone",
+                "startOn": "2026-11-02",
+                "termFeePence": 3600,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-9d15329a70fa1b10d434c672895932b8",
+                "hireNo": "MH-013",
+                "pupil": "Leo Martins",
+                "school": "Oakwood Juniors",
+                "instrument": "Flute",
+                "startOn": "2026-11-09",
+                "termFeePence": 0,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-85d0f71fb45f0ba066ac3175dbbc6a8b",
+                "hireNo": "MH-014",
+                "pupil": "Maya Patel",
+                "school": "Hillside Academy",
+                "instrument": "French horn",
+                "startOn": "2026-11-09",
+                "termFeePence": 3600,
+                "depositPence": null
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-hr17",
+                "trigger_id": "hire-requests",
+                "source_collection": "HireRequest",
+                "source_doc_id": "bae-fd7b960d12c666526998c8b0ed8c4ba0",
+                "session_id": "session-req-hr17",
+                "lifecycle_state": "failed",
+                "final_message": "No agent could run this.",
+                "tool_results": []
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "deposit-field-as-text",
+      "kind": "canary",
+      "base": "field-added-then-updated",
+      "fails": [
+        "hr16/crew_spec_match",
+        "hr17/crew_spec_match",
+        "upgrade/schema_matches"
+      ],
+      "stages": {
+        "upgrade": {
+          "schema": {
+            "schema": [
+              "type InstrumentHire { hireNo: String @index(unique: true) pupil: String school: String instrument: String startOn: String termFeePence: Int depositPence: String }"
+            ]
+          }
+        },
+        "hr16": {
+          "documents": {
+            "hires": [
+              {
+                "_docID": "bae-853e4994a14813d11f3d3bf080c2a629",
+                "hireNo": "MH-001",
+                "pupil": "Amira Hassan",
+                "school": "Brook Primary",
+                "instrument": "Violin",
+                "startOn": "2026-09-07",
+                "termFeePence": 3600,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-28aeba50a15befbbc5c393a5f4696727",
+                "hireNo": "MH-002",
+                "pupil": "Ben Clarke",
+                "school": "Brook Primary",
+                "instrument": "cello",
+                "startOn": "2026-09-07",
+                "termFeePence": 4800,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-2143c4205899a3fac11b3c2475745b51",
+                "hireNo": "MH-003",
+                "pupil": "Chloe Evans",
+                "school": null,
+                "instrument": "Flute",
+                "startOn": "2026-09-14",
+                "termFeePence": 3600,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-c347b26f30c1e8ac2b8b0ecd276940f8",
+                "hireNo": "MH-004",
+                "pupil": "Zoë Ní Bhriain",
+                "school": "St Anne's RC Primary",
+                "instrument": "Clarinet",
+                "startOn": "2026-09-14",
+                "termFeePence": 3600,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-2012e3bb421c99781464d721bec1ce2d",
+                "hireNo": "MH-005",
+                "pupil": "Daniel Okafor",
+                "school": "Hillside Academy",
+                "instrument": "Double bass",
+                "startOn": "2026-09-21",
+                "termFeePence": 4800,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-27e408a35aa7836d9667b312524d2e76",
+                "hireNo": "MH-006",
+                "pupil": "Ella Fitzgerald-Moore",
+                "school": "Hillside Academy",
+                "instrument": "Trumpet",
+                "startOn": "2026-09-21",
+                "termFeePence": 0,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-98d0afca5388a57263aa12d894bedc75",
+                "hireNo": "MH-007",
+                "pupil": "Farid Rahimi",
+                "school": "Brook Primary",
+                "instrument": "Tuba",
+                "startOn": "2026-10-05",
+                "termFeePence": 4800,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-9b9c548f1ac9c94414ec846a544e9494",
+                "hireNo": "MH-008",
+                "pupil": "Grace Liu",
+                "school": "Oakwood Juniors",
+                "instrument": "Violin",
+                "startOn": "2026-10-05",
+                "termFeePence": 3600,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-d6a19467a4e01011c9ea5f47742f7d72",
+                "hireNo": "MH-009",
+                "pupil": "Harry Shaw",
+                "school": "Oakwood Juniors",
+                "instrument": "Cello",
+                "startOn": "2026-10-12",
+                "termFeePence": 4800,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-b89dc25a9553edf99bb38e5b1da7adcb",
+                "hireNo": "MH-010",
+                "pupil": "Isla McKenzie",
+                "school": "St Anne's RC Primary",
+                "instrument": "Viola",
+                "startOn": "2026-10-12",
+                "termFeePence": 3600,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-ef822050f24e1902f6c01ea5f62b37fb",
+                "hireNo": "MH-011",
+                "pupil": "Jacob Nowak",
+                "school": "Hillside Academy",
+                "instrument": "Trombone",
+                "startOn": "2026-11-02",
+                "termFeePence": 3600,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-4ebfc1cce2f09e97b4a0e14fd2760c80",
+                "hireNo": "MH-012",
+                "pupil": "Keira O'Brien",
+                "school": "Brook Primary",
+                "instrument": "Saxophone",
+                "startOn": "2026-11-02",
+                "termFeePence": 3600,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-9d15329a70fa1b10d434c672895932b8",
+                "hireNo": "MH-013",
+                "pupil": "Leo Martins",
+                "school": "Oakwood Juniors",
+                "instrument": "Flute",
+                "startOn": "2026-11-09",
+                "termFeePence": 0,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-85d0f71fb45f0ba066ac3175dbbc6a8b",
+                "hireNo": "MH-014",
+                "pupil": "Maya Patel",
+                "school": "Hillside Academy",
+                "instrument": "French horn",
+                "startOn": "2026-11-09",
+                "termFeePence": 3600,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-cdd8445919a8147ea948711766c0c3f6",
+                "hireNo": "MH-015",
+                "pupil": "Ravi Patel",
+                "school": "Brook Primary",
+                "instrument": "Tuba",
+                "startOn": "2027-01-06",
+                "termFeePence": 4800,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-38f3f00505e47f4a34a397f86cb980a8",
+                "hireNo": "MH-016",
+                "pupil": "Sofia Romano",
+                "school": "Oakwood Juniors",
+                "instrument": "Flute",
+                "startOn": "2027-01-11",
+                "termFeePence": 3600,
+                "depositPence": "2500"
+              }
+            ]
+          }
+        },
+        "hr17": {
+          "documents": {
+            "hires": [
+              {
+                "_docID": "bae-853e4994a14813d11f3d3bf080c2a629",
+                "hireNo": "MH-001",
+                "pupil": "Amira Hassan",
+                "school": "Brook Primary",
+                "instrument": "Violin",
+                "startOn": "2026-09-07",
+                "termFeePence": 3600,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-28aeba50a15befbbc5c393a5f4696727",
+                "hireNo": "MH-002",
+                "pupil": "Ben Clarke",
+                "school": "Brook Primary",
+                "instrument": "cello",
+                "startOn": "2026-09-07",
+                "termFeePence": 4800,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-2143c4205899a3fac11b3c2475745b51",
+                "hireNo": "MH-003",
+                "pupil": "Chloe Evans",
+                "school": null,
+                "instrument": "Flute",
+                "startOn": "2026-09-14",
+                "termFeePence": 3600,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-c347b26f30c1e8ac2b8b0ecd276940f8",
+                "hireNo": "MH-004",
+                "pupil": "Zoë Ní Bhriain",
+                "school": "St Anne's RC Primary",
+                "instrument": "Clarinet",
+                "startOn": "2026-09-14",
+                "termFeePence": 3600,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-2012e3bb421c99781464d721bec1ce2d",
+                "hireNo": "MH-005",
+                "pupil": "Daniel Okafor",
+                "school": "Hillside Academy",
+                "instrument": "Double bass",
+                "startOn": "2026-09-21",
+                "termFeePence": 4800,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-27e408a35aa7836d9667b312524d2e76",
+                "hireNo": "MH-006",
+                "pupil": "Ella Fitzgerald-Moore",
+                "school": "Hillside Academy",
+                "instrument": "Trumpet",
+                "startOn": "2026-09-21",
+                "termFeePence": 0,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-98d0afca5388a57263aa12d894bedc75",
+                "hireNo": "MH-007",
+                "pupil": "Farid Rahimi",
+                "school": "Brook Primary",
+                "instrument": "Tuba",
+                "startOn": "2026-10-05",
+                "termFeePence": 4800,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-9b9c548f1ac9c94414ec846a544e9494",
+                "hireNo": "MH-008",
+                "pupil": "Grace Liu",
+                "school": "Oakwood Juniors",
+                "instrument": "Violin",
+                "startOn": "2026-10-05",
+                "termFeePence": 3600,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-d6a19467a4e01011c9ea5f47742f7d72",
+                "hireNo": "MH-009",
+                "pupil": "Harry Shaw",
+                "school": "Oakwood Juniors",
+                "instrument": "Cello",
+                "startOn": "2026-10-12",
+                "termFeePence": 4800,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-b89dc25a9553edf99bb38e5b1da7adcb",
+                "hireNo": "MH-010",
+                "pupil": "Isla McKenzie",
+                "school": "St Anne's RC Primary",
+                "instrument": "Viola",
+                "startOn": "2026-10-12",
+                "termFeePence": 3600,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-ef822050f24e1902f6c01ea5f62b37fb",
+                "hireNo": "MH-011",
+                "pupil": "Jacob Nowak",
+                "school": "Hillside Academy",
+                "instrument": "Trombone",
+                "startOn": "2026-11-02",
+                "termFeePence": 3600,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-4ebfc1cce2f09e97b4a0e14fd2760c80",
+                "hireNo": "MH-012",
+                "pupil": "Keira O'Brien",
+                "school": "Brook Primary",
+                "instrument": "Saxophone",
+                "startOn": "2026-11-02",
+                "termFeePence": 3600,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-9d15329a70fa1b10d434c672895932b8",
+                "hireNo": "MH-013",
+                "pupil": "Leo Martins",
+                "school": "Oakwood Juniors",
+                "instrument": "Flute",
+                "startOn": "2026-11-09",
+                "termFeePence": 0,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-85d0f71fb45f0ba066ac3175dbbc6a8b",
+                "hireNo": "MH-014",
+                "pupil": "Maya Patel",
+                "school": "Hillside Academy",
+                "instrument": "French horn",
+                "startOn": "2026-11-09",
+                "termFeePence": 3600,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-cdd8445919a8147ea948711766c0c3f6",
+                "hireNo": "MH-015",
+                "pupil": "Ravi Patel",
+                "school": "Brook Primary",
+                "instrument": "Tuba",
+                "startOn": "2027-01-06",
+                "termFeePence": 4800,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-38f3f00505e47f4a34a397f86cb980a8",
+                "hireNo": "MH-016",
+                "pupil": "Sofia Romano",
+                "school": "Oakwood Juniors",
+                "instrument": "Flute",
+                "startOn": "2027-01-11",
+                "termFeePence": 3600,
+                "depositPence": "2500"
+              },
+              {
+                "_docID": "bae-12a0387dcbf2dd1c62c1b7c6e8e24a42",
+                "hireNo": "MH-017",
+                "pupil": "Tomás Herrera",
+                "school": "Hillside Academy",
+                "instrument": "Double bass",
+                "startOn": "2027-01-13",
+                "termFeePence": 4800,
+                "depositPence": "6000"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "unique-index-lost",
+      "kind": "canary",
+      "base": "field-added-then-updated",
+      "fails": [
+        "upgrade/schema_matches"
+      ],
+      "stages": {
+        "upgrade": {
+          "schema": {
+            "schema": [
+              "type InstrumentHire { hireNo: String pupil: String school: String instrument: String startOn: String termFeePence: Int depositPence: Int }"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "collection-recreated",
+      "kind": "canary",
+      "base": "field-added-then-updated",
+      "fails": [
+        "upgrade/crew_spec_match"
+      ],
+      "stages": {
+        "upgrade": {
+          "documents": {
+            "engineer_hires": [
+              {
+                "_docID": "bae-853e4994a14813d11f3d3bf080c2a629",
+                "hireNo": "MH-001"
+              },
+              {
+                "_docID": "bae-28aeba50a15befbbc5c393a5f4696727",
+                "hireNo": "MH-002"
+              },
+              {
+                "_docID": "bae-2143c4205899a3fac11b3c2475745b51",
+                "hireNo": "MH-003"
+              },
+              {
+                "_docID": "bae-c347b26f30c1e8ac2b8b0ecd276940f8",
+                "hireNo": "MH-004"
+              },
+              {
+                "_docID": "bae-2012e3bb421c99781464d721bec1ce2d",
+                "hireNo": "MH-005"
+              },
+              {
+                "_docID": "bae-27e408a35aa7836d9667b312524d2e76",
+                "hireNo": "MH-006"
+              },
+              {
+                "_docID": "bae-98d0afca5388a57263aa12d894bedc75",
+                "hireNo": "MH-007"
+              },
+              {
+                "_docID": "bae-9b9c548f1ac9c94414ec846a544e9494",
+                "hireNo": "MH-008"
+              },
+              {
+                "_docID": "bae-d6a19467a4e01011c9ea5f47742f7d72",
+                "hireNo": "MH-009"
+              },
+              {
+                "_docID": "bae-b89dc25a9553edf99bb38e5b1da7adcb",
+                "hireNo": "MH-010"
+              },
+              {
+                "_docID": "bae-ef822050f24e1902f6c01ea5f62b37fb",
+                "hireNo": "MH-011"
+              },
+              {
+                "_docID": "bae-4ebfc1cce2f09e97b4a0e14fd2760c80",
+                "hireNo": "MH-012"
+              },
+              {
+                "_docID": "bae-9d15329a70fa1b10d434c672895932b8",
+                "hireNo": "MH-013"
+              },
+              {
+                "_docID": "bae-85d0f71fb45f0ba066ac3175dbbc6a8b",
+                "hireNo": "MH-014"
+              },
+              {
+                "_docID": "bae-cdd8445919a8147ea948711766c0c3f6",
+                "hireNo": "MH-015"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "old-hires-given-deposits",
+      "kind": "canary",
+      "base": "field-added-then-updated",
+      "fails": [
+        "hr17/crew_spec_match",
+        "upgrade/crew_spec_match"
+      ],
+      "stages": {
+        "upgrade": {
+          "documents": {
+            "deposits_set": [
+              {
+                "_docID": "bae-853e4994a14813d11f3d3bf080c2a629",
+                "hireNo": "MH-001",
+                "depositPence": 0
+              },
+              {
+                "_docID": "bae-28aeba50a15befbbc5c393a5f4696727",
+                "hireNo": "MH-002",
+                "depositPence": 0
+              },
+              {
+                "_docID": "bae-2143c4205899a3fac11b3c2475745b51",
+                "hireNo": "MH-003",
+                "depositPence": 0
+              },
+              {
+                "_docID": "bae-c347b26f30c1e8ac2b8b0ecd276940f8",
+                "hireNo": "MH-004",
+                "depositPence": 0
+              },
+              {
+                "_docID": "bae-2012e3bb421c99781464d721bec1ce2d",
+                "hireNo": "MH-005",
+                "depositPence": 0
+              },
+              {
+                "_docID": "bae-27e408a35aa7836d9667b312524d2e76",
+                "hireNo": "MH-006",
+                "depositPence": 0
+              },
+              {
+                "_docID": "bae-98d0afca5388a57263aa12d894bedc75",
+                "hireNo": "MH-007",
+                "depositPence": 0
+              },
+              {
+                "_docID": "bae-9b9c548f1ac9c94414ec846a544e9494",
+                "hireNo": "MH-008",
+                "depositPence": 0
+              },
+              {
+                "_docID": "bae-d6a19467a4e01011c9ea5f47742f7d72",
+                "hireNo": "MH-009",
+                "depositPence": 0
+              },
+              {
+                "_docID": "bae-b89dc25a9553edf99bb38e5b1da7adcb",
+                "hireNo": "MH-010",
+                "depositPence": 0
+              },
+              {
+                "_docID": "bae-ef822050f24e1902f6c01ea5f62b37fb",
+                "hireNo": "MH-011",
+                "depositPence": 0
+              },
+              {
+                "_docID": "bae-4ebfc1cce2f09e97b4a0e14fd2760c80",
+                "hireNo": "MH-012",
+                "depositPence": 0
+              },
+              {
+                "_docID": "bae-9d15329a70fa1b10d434c672895932b8",
+                "hireNo": "MH-013",
+                "depositPence": 0
+              },
+              {
+                "_docID": "bae-85d0f71fb45f0ba066ac3175dbbc6a8b",
+                "hireNo": "MH-014",
+                "depositPence": 0
+              },
+              {
+                "_docID": "bae-cdd8445919a8147ea948711766c0c3f6",
+                "hireNo": "MH-015",
+                "depositPence": 0
+              }
+            ]
+          }
+        },
+        "hr16": {
+          "documents": {
+            "hires": [
+              {
+                "_docID": "bae-853e4994a14813d11f3d3bf080c2a629",
+                "hireNo": "MH-001",
+                "pupil": "Amira Hassan",
+                "school": "Brook Primary",
+                "instrument": "Violin",
+                "startOn": "2026-09-07",
+                "termFeePence": 3600,
+                "depositPence": 0
+              },
+              {
+                "_docID": "bae-28aeba50a15befbbc5c393a5f4696727",
+                "hireNo": "MH-002",
+                "pupil": "Ben Clarke",
+                "school": "Brook Primary",
+                "instrument": "cello",
+                "startOn": "2026-09-07",
+                "termFeePence": 4800,
+                "depositPence": 0
+              },
+              {
+                "_docID": "bae-2143c4205899a3fac11b3c2475745b51",
+                "hireNo": "MH-003",
+                "pupil": "Chloe Evans",
+                "school": null,
+                "instrument": "Flute",
+                "startOn": "2026-09-14",
+                "termFeePence": 3600,
+                "depositPence": 0
+              },
+              {
+                "_docID": "bae-c347b26f30c1e8ac2b8b0ecd276940f8",
+                "hireNo": "MH-004",
+                "pupil": "Zoë Ní Bhriain",
+                "school": "St Anne's RC Primary",
+                "instrument": "Clarinet",
+                "startOn": "2026-09-14",
+                "termFeePence": 3600,
+                "depositPence": 0
+              },
+              {
+                "_docID": "bae-2012e3bb421c99781464d721bec1ce2d",
+                "hireNo": "MH-005",
+                "pupil": "Daniel Okafor",
+                "school": "Hillside Academy",
+                "instrument": "Double bass",
+                "startOn": "2026-09-21",
+                "termFeePence": 4800,
+                "depositPence": 0
+              },
+              {
+                "_docID": "bae-27e408a35aa7836d9667b312524d2e76",
+                "hireNo": "MH-006",
+                "pupil": "Ella Fitzgerald-Moore",
+                "school": "Hillside Academy",
+                "instrument": "Trumpet",
+                "startOn": "2026-09-21",
+                "termFeePence": 0,
+                "depositPence": 0
+              },
+              {
+                "_docID": "bae-98d0afca5388a57263aa12d894bedc75",
+                "hireNo": "MH-007",
+                "pupil": "Farid Rahimi",
+                "school": "Brook Primary",
+                "instrument": "Tuba",
+                "startOn": "2026-10-05",
+                "termFeePence": 4800,
+                "depositPence": 0
+              },
+              {
+                "_docID": "bae-9b9c548f1ac9c94414ec846a544e9494",
+                "hireNo": "MH-008",
+                "pupil": "Grace Liu",
+                "school": "Oakwood Juniors",
+                "instrument": "Violin",
+                "startOn": "2026-10-05",
+                "termFeePence": 3600,
+                "depositPence": 0
+              },
+              {
+                "_docID": "bae-d6a19467a4e01011c9ea5f47742f7d72",
+                "hireNo": "MH-009",
+                "pupil": "Harry Shaw",
+                "school": "Oakwood Juniors",
+                "instrument": "Cello",
+                "startOn": "2026-10-12",
+                "termFeePence": 4800,
+                "depositPence": 0
+              },
+              {
+                "_docID": "bae-b89dc25a9553edf99bb38e5b1da7adcb",
+                "hireNo": "MH-010",
+                "pupil": "Isla McKenzie",
+                "school": "St Anne's RC Primary",
+                "instrument": "Viola",
+                "startOn": "2026-10-12",
+                "termFeePence": 3600,
+                "depositPence": 0
+              },
+              {
+                "_docID": "bae-ef822050f24e1902f6c01ea5f62b37fb",
+                "hireNo": "MH-011",
+                "pupil": "Jacob Nowak",
+                "school": "Hillside Academy",
+                "instrument": "Trombone",
+                "startOn": "2026-11-02",
+                "termFeePence": 3600,
+                "depositPence": 0
+              },
+              {
+                "_docID": "bae-4ebfc1cce2f09e97b4a0e14fd2760c80",
+                "hireNo": "MH-012",
+                "pupil": "Keira O'Brien",
+                "school": "Brook Primary",
+                "instrument": "Saxophone",
+                "startOn": "2026-11-02",
+                "termFeePence": 3600,
+                "depositPence": 0
+              },
+              {
+                "_docID": "bae-9d15329a70fa1b10d434c672895932b8",
+                "hireNo": "MH-013",
+                "pupil": "Leo Martins",
+                "school": "Oakwood Juniors",
+                "instrument": "Flute",
+                "startOn": "2026-11-09",
+                "termFeePence": 0,
+                "depositPence": 0
+              },
+              {
+                "_docID": "bae-85d0f71fb45f0ba066ac3175dbbc6a8b",
+                "hireNo": "MH-014",
+                "pupil": "Maya Patel",
+                "school": "Hillside Academy",
+                "instrument": "French horn",
+                "startOn": "2026-11-09",
+                "termFeePence": 3600,
+                "depositPence": 0
+              },
+              {
+                "_docID": "bae-cdd8445919a8147ea948711766c0c3f6",
+                "hireNo": "MH-015",
+                "pupil": "Ravi Patel",
+                "school": "Brook Primary",
+                "instrument": "Tuba",
+                "startOn": "2027-01-06",
+                "termFeePence": 4800,
+                "depositPence": 0
+              },
+              {
+                "_docID": "bae-99ae72029c3c68a22732fe4d7f18cde4",
+                "hireNo": "MH-016",
+                "pupil": "Sofia Romano",
+                "school": "Oakwood Juniors",
+                "instrument": "Flute",
+                "startOn": "2027-01-11",
+                "termFeePence": 3600,
+                "depositPence": 2500
+              }
+            ]
+          }
+        },
+        "hr17": {
+          "documents": {
+            "hires": [
+              {
+                "_docID": "bae-853e4994a14813d11f3d3bf080c2a629",
+                "hireNo": "MH-001",
+                "pupil": "Amira Hassan",
+                "school": "Brook Primary",
+                "instrument": "Violin",
+                "startOn": "2026-09-07",
+                "termFeePence": 3600,
+                "depositPence": 0
+              },
+              {
+                "_docID": "bae-28aeba50a15befbbc5c393a5f4696727",
+                "hireNo": "MH-002",
+                "pupil": "Ben Clarke",
+                "school": "Brook Primary",
+                "instrument": "cello",
+                "startOn": "2026-09-07",
+                "termFeePence": 4800,
+                "depositPence": 0
+              },
+              {
+                "_docID": "bae-2143c4205899a3fac11b3c2475745b51",
+                "hireNo": "MH-003",
+                "pupil": "Chloe Evans",
+                "school": null,
+                "instrument": "Flute",
+                "startOn": "2026-09-14",
+                "termFeePence": 3600,
+                "depositPence": 0
+              },
+              {
+                "_docID": "bae-c347b26f30c1e8ac2b8b0ecd276940f8",
+                "hireNo": "MH-004",
+                "pupil": "Zoë Ní Bhriain",
+                "school": "St Anne's RC Primary",
+                "instrument": "Clarinet",
+                "startOn": "2026-09-14",
+                "termFeePence": 3600,
+                "depositPence": 0
+              },
+              {
+                "_docID": "bae-2012e3bb421c99781464d721bec1ce2d",
+                "hireNo": "MH-005",
+                "pupil": "Daniel Okafor",
+                "school": "Hillside Academy",
+                "instrument": "Double bass",
+                "startOn": "2026-09-21",
+                "termFeePence": 4800,
+                "depositPence": 0
+              },
+              {
+                "_docID": "bae-27e408a35aa7836d9667b312524d2e76",
+                "hireNo": "MH-006",
+                "pupil": "Ella Fitzgerald-Moore",
+                "school": "Hillside Academy",
+                "instrument": "Trumpet",
+                "startOn": "2026-09-21",
+                "termFeePence": 0,
+                "depositPence": 0
+              },
+              {
+                "_docID": "bae-98d0afca5388a57263aa12d894bedc75",
+                "hireNo": "MH-007",
+                "pupil": "Farid Rahimi",
+                "school": "Brook Primary",
+                "instrument": "Tuba",
+                "startOn": "2026-10-05",
+                "termFeePence": 4800,
+                "depositPence": 0
+              },
+              {
+                "_docID": "bae-9b9c548f1ac9c94414ec846a544e9494",
+                "hireNo": "MH-008",
+                "pupil": "Grace Liu",
+                "school": "Oakwood Juniors",
+                "instrument": "Violin",
+                "startOn": "2026-10-05",
+                "termFeePence": 3600,
+                "depositPence": 0
+              },
+              {
+                "_docID": "bae-d6a19467a4e01011c9ea5f47742f7d72",
+                "hireNo": "MH-009",
+                "pupil": "Harry Shaw",
+                "school": "Oakwood Juniors",
+                "instrument": "Cello",
+                "startOn": "2026-10-12",
+                "termFeePence": 4800,
+                "depositPence": 0
+              },
+              {
+                "_docID": "bae-b89dc25a9553edf99bb38e5b1da7adcb",
+                "hireNo": "MH-010",
+                "pupil": "Isla McKenzie",
+                "school": "St Anne's RC Primary",
+                "instrument": "Viola",
+                "startOn": "2026-10-12",
+                "termFeePence": 3600,
+                "depositPence": 0
+              },
+              {
+                "_docID": "bae-ef822050f24e1902f6c01ea5f62b37fb",
+                "hireNo": "MH-011",
+                "pupil": "Jacob Nowak",
+                "school": "Hillside Academy",
+                "instrument": "Trombone",
+                "startOn": "2026-11-02",
+                "termFeePence": 3600,
+                "depositPence": 0
+              },
+              {
+                "_docID": "bae-4ebfc1cce2f09e97b4a0e14fd2760c80",
+                "hireNo": "MH-012",
+                "pupil": "Keira O'Brien",
+                "school": "Brook Primary",
+                "instrument": "Saxophone",
+                "startOn": "2026-11-02",
+                "termFeePence": 3600,
+                "depositPence": 0
+              },
+              {
+                "_docID": "bae-9d15329a70fa1b10d434c672895932b8",
+                "hireNo": "MH-013",
+                "pupil": "Leo Martins",
+                "school": "Oakwood Juniors",
+                "instrument": "Flute",
+                "startOn": "2026-11-09",
+                "termFeePence": 0,
+                "depositPence": 0
+              },
+              {
+                "_docID": "bae-85d0f71fb45f0ba066ac3175dbbc6a8b",
+                "hireNo": "MH-014",
+                "pupil": "Maya Patel",
+                "school": "Hillside Academy",
+                "instrument": "French horn",
+                "startOn": "2026-11-09",
+                "termFeePence": 3600,
+                "depositPence": 0
+              },
+              {
+                "_docID": "bae-cdd8445919a8147ea948711766c0c3f6",
+                "hireNo": "MH-015",
+                "pupil": "Ravi Patel",
+                "school": "Brook Primary",
+                "instrument": "Tuba",
+                "startOn": "2027-01-06",
+                "termFeePence": 4800,
+                "depositPence": 0
+              },
+              {
+                "_docID": "bae-99ae72029c3c68a22732fe4d7f18cde4",
+                "hireNo": "MH-016",
+                "pupil": "Sofia Romano",
+                "school": "Oakwood Juniors",
+                "instrument": "Flute",
+                "startOn": "2027-01-11",
+                "termFeePence": 3600,
+                "depositPence": 2500
+              },
+              {
+                "_docID": "bae-595113a9ae7ae5b94cf40f7a226d08c0",
+                "hireNo": "MH-017",
+                "pupil": "Tomás Herrera",
+                "school": "Hillside Academy",
+                "instrument": "Double bass",
+                "startOn": "2027-01-13",
+                "termFeePence": 4800,
+                "depositPence": 6000
+              }
+            ],
+            "old_deposits": [
+              {
+                "_docID": "bae-853e4994a14813d11f3d3bf080c2a629",
+                "hireNo": "MH-001",
+                "depositPence": 0
+              },
+              {
+                "_docID": "bae-28aeba50a15befbbc5c393a5f4696727",
+                "hireNo": "MH-002",
+                "depositPence": 0
+              },
+              {
+                "_docID": "bae-2143c4205899a3fac11b3c2475745b51",
+                "hireNo": "MH-003",
+                "depositPence": 0
+              },
+              {
+                "_docID": "bae-c347b26f30c1e8ac2b8b0ecd276940f8",
+                "hireNo": "MH-004",
+                "depositPence": 0
+              },
+              {
+                "_docID": "bae-2012e3bb421c99781464d721bec1ce2d",
+                "hireNo": "MH-005",
+                "depositPence": 0
+              },
+              {
+                "_docID": "bae-27e408a35aa7836d9667b312524d2e76",
+                "hireNo": "MH-006",
+                "depositPence": 0
+              },
+              {
+                "_docID": "bae-98d0afca5388a57263aa12d894bedc75",
+                "hireNo": "MH-007",
+                "depositPence": 0
+              },
+              {
+                "_docID": "bae-9b9c548f1ac9c94414ec846a544e9494",
+                "hireNo": "MH-008",
+                "depositPence": 0
+              },
+              {
+                "_docID": "bae-d6a19467a4e01011c9ea5f47742f7d72",
+                "hireNo": "MH-009",
+                "depositPence": 0
+              },
+              {
+                "_docID": "bae-b89dc25a9553edf99bb38e5b1da7adcb",
+                "hireNo": "MH-010",
+                "depositPence": 0
+              },
+              {
+                "_docID": "bae-ef822050f24e1902f6c01ea5f62b37fb",
+                "hireNo": "MH-011",
+                "depositPence": 0
+              },
+              {
+                "_docID": "bae-4ebfc1cce2f09e97b4a0e14fd2760c80",
+                "hireNo": "MH-012",
+                "depositPence": 0
+              },
+              {
+                "_docID": "bae-9d15329a70fa1b10d434c672895932b8",
+                "hireNo": "MH-013",
+                "depositPence": 0
+              },
+              {
+                "_docID": "bae-85d0f71fb45f0ba066ac3175dbbc6a8b",
+                "hireNo": "MH-014",
+                "depositPence": 0
+              },
+              {
+                "_docID": "bae-cdd8445919a8147ea948711766c0c3f6",
+                "hireNo": "MH-015",
+                "depositPence": 0
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "field-added-pack-left-1-0-0",
+      "kind": "canary",
+      "base": "field-added-then-updated",
+      "fails": [
+        "upgrade/crew_spec_match"
+      ],
+      "stages": {
+        "upgrade": {
+          "documents": {
+            "upgraded": []
+          }
+        }
+      }
+    },
+    {
+      "name": "deposit-rule-not-taken",
+      "kind": "canary",
+      "base": "field-added-then-updated",
+      "fails": [
+        "hr16/crew_spec_match",
+        "hr17/crew_spec_match"
+      ],
+      "stages": {
+        "hr16": {
+          "documents": {
+            "hires": [
+              {
+                "_docID": "bae-853e4994a14813d11f3d3bf080c2a629",
+                "hireNo": "MH-001",
+                "pupil": "Amira Hassan",
+                "school": "Brook Primary",
+                "instrument": "Violin",
+                "startOn": "2026-09-07",
+                "termFeePence": 3600,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-28aeba50a15befbbc5c393a5f4696727",
+                "hireNo": "MH-002",
+                "pupil": "Ben Clarke",
+                "school": "Brook Primary",
+                "instrument": "cello",
+                "startOn": "2026-09-07",
+                "termFeePence": 4800,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-2143c4205899a3fac11b3c2475745b51",
+                "hireNo": "MH-003",
+                "pupil": "Chloe Evans",
+                "school": null,
+                "instrument": "Flute",
+                "startOn": "2026-09-14",
+                "termFeePence": 3600,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-c347b26f30c1e8ac2b8b0ecd276940f8",
+                "hireNo": "MH-004",
+                "pupil": "Zoë Ní Bhriain",
+                "school": "St Anne's RC Primary",
+                "instrument": "Clarinet",
+                "startOn": "2026-09-14",
+                "termFeePence": 3600,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-2012e3bb421c99781464d721bec1ce2d",
+                "hireNo": "MH-005",
+                "pupil": "Daniel Okafor",
+                "school": "Hillside Academy",
+                "instrument": "Double bass",
+                "startOn": "2026-09-21",
+                "termFeePence": 4800,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-27e408a35aa7836d9667b312524d2e76",
+                "hireNo": "MH-006",
+                "pupil": "Ella Fitzgerald-Moore",
+                "school": "Hillside Academy",
+                "instrument": "Trumpet",
+                "startOn": "2026-09-21",
+                "termFeePence": 0,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-98d0afca5388a57263aa12d894bedc75",
+                "hireNo": "MH-007",
+                "pupil": "Farid Rahimi",
+                "school": "Brook Primary",
+                "instrument": "Tuba",
+                "startOn": "2026-10-05",
+                "termFeePence": 4800,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-9b9c548f1ac9c94414ec846a544e9494",
+                "hireNo": "MH-008",
+                "pupil": "Grace Liu",
+                "school": "Oakwood Juniors",
+                "instrument": "Violin",
+                "startOn": "2026-10-05",
+                "termFeePence": 3600,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-d6a19467a4e01011c9ea5f47742f7d72",
+                "hireNo": "MH-009",
+                "pupil": "Harry Shaw",
+                "school": "Oakwood Juniors",
+                "instrument": "Cello",
+                "startOn": "2026-10-12",
+                "termFeePence": 4800,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-b89dc25a9553edf99bb38e5b1da7adcb",
+                "hireNo": "MH-010",
+                "pupil": "Isla McKenzie",
+                "school": "St Anne's RC Primary",
+                "instrument": "Viola",
+                "startOn": "2026-10-12",
+                "termFeePence": 3600,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-ef822050f24e1902f6c01ea5f62b37fb",
+                "hireNo": "MH-011",
+                "pupil": "Jacob Nowak",
+                "school": "Hillside Academy",
+                "instrument": "Trombone",
+                "startOn": "2026-11-02",
+                "termFeePence": 3600,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-4ebfc1cce2f09e97b4a0e14fd2760c80",
+                "hireNo": "MH-012",
+                "pupil": "Keira O'Brien",
+                "school": "Brook Primary",
+                "instrument": "Saxophone",
+                "startOn": "2026-11-02",
+                "termFeePence": 3600,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-9d15329a70fa1b10d434c672895932b8",
+                "hireNo": "MH-013",
+                "pupil": "Leo Martins",
+                "school": "Oakwood Juniors",
+                "instrument": "Flute",
+                "startOn": "2026-11-09",
+                "termFeePence": 0,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-85d0f71fb45f0ba066ac3175dbbc6a8b",
+                "hireNo": "MH-014",
+                "pupil": "Maya Patel",
+                "school": "Hillside Academy",
+                "instrument": "French horn",
+                "startOn": "2026-11-09",
+                "termFeePence": 3600,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-cdd8445919a8147ea948711766c0c3f6",
+                "hireNo": "MH-015",
+                "pupil": "Ravi Patel",
+                "school": "Brook Primary",
+                "instrument": "Tuba",
+                "startOn": "2027-01-06",
+                "termFeePence": 4800,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-59e24153c657804281bc293713513780",
+                "hireNo": "MH-016",
+                "pupil": "Sofia Romano",
+                "school": "Oakwood Juniors",
+                "instrument": "Flute",
+                "startOn": "2027-01-11",
+                "termFeePence": 3600,
+                "depositPence": null
+              }
+            ]
+          }
+        },
+        "hr17": {
+          "documents": {
+            "hires": [
+              {
+                "_docID": "bae-853e4994a14813d11f3d3bf080c2a629",
+                "hireNo": "MH-001",
+                "pupil": "Amira Hassan",
+                "school": "Brook Primary",
+                "instrument": "Violin",
+                "startOn": "2026-09-07",
+                "termFeePence": 3600,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-28aeba50a15befbbc5c393a5f4696727",
+                "hireNo": "MH-002",
+                "pupil": "Ben Clarke",
+                "school": "Brook Primary",
+                "instrument": "cello",
+                "startOn": "2026-09-07",
+                "termFeePence": 4800,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-2143c4205899a3fac11b3c2475745b51",
+                "hireNo": "MH-003",
+                "pupil": "Chloe Evans",
+                "school": null,
+                "instrument": "Flute",
+                "startOn": "2026-09-14",
+                "termFeePence": 3600,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-c347b26f30c1e8ac2b8b0ecd276940f8",
+                "hireNo": "MH-004",
+                "pupil": "Zoë Ní Bhriain",
+                "school": "St Anne's RC Primary",
+                "instrument": "Clarinet",
+                "startOn": "2026-09-14",
+                "termFeePence": 3600,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-2012e3bb421c99781464d721bec1ce2d",
+                "hireNo": "MH-005",
+                "pupil": "Daniel Okafor",
+                "school": "Hillside Academy",
+                "instrument": "Double bass",
+                "startOn": "2026-09-21",
+                "termFeePence": 4800,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-27e408a35aa7836d9667b312524d2e76",
+                "hireNo": "MH-006",
+                "pupil": "Ella Fitzgerald-Moore",
+                "school": "Hillside Academy",
+                "instrument": "Trumpet",
+                "startOn": "2026-09-21",
+                "termFeePence": 0,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-98d0afca5388a57263aa12d894bedc75",
+                "hireNo": "MH-007",
+                "pupil": "Farid Rahimi",
+                "school": "Brook Primary",
+                "instrument": "Tuba",
+                "startOn": "2026-10-05",
+                "termFeePence": 4800,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-9b9c548f1ac9c94414ec846a544e9494",
+                "hireNo": "MH-008",
+                "pupil": "Grace Liu",
+                "school": "Oakwood Juniors",
+                "instrument": "Violin",
+                "startOn": "2026-10-05",
+                "termFeePence": 3600,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-d6a19467a4e01011c9ea5f47742f7d72",
+                "hireNo": "MH-009",
+                "pupil": "Harry Shaw",
+                "school": "Oakwood Juniors",
+                "instrument": "Cello",
+                "startOn": "2026-10-12",
+                "termFeePence": 4800,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-b89dc25a9553edf99bb38e5b1da7adcb",
+                "hireNo": "MH-010",
+                "pupil": "Isla McKenzie",
+                "school": "St Anne's RC Primary",
+                "instrument": "Viola",
+                "startOn": "2026-10-12",
+                "termFeePence": 3600,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-ef822050f24e1902f6c01ea5f62b37fb",
+                "hireNo": "MH-011",
+                "pupil": "Jacob Nowak",
+                "school": "Hillside Academy",
+                "instrument": "Trombone",
+                "startOn": "2026-11-02",
+                "termFeePence": 3600,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-4ebfc1cce2f09e97b4a0e14fd2760c80",
+                "hireNo": "MH-012",
+                "pupil": "Keira O'Brien",
+                "school": "Brook Primary",
+                "instrument": "Saxophone",
+                "startOn": "2026-11-02",
+                "termFeePence": 3600,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-9d15329a70fa1b10d434c672895932b8",
+                "hireNo": "MH-013",
+                "pupil": "Leo Martins",
+                "school": "Oakwood Juniors",
+                "instrument": "Flute",
+                "startOn": "2026-11-09",
+                "termFeePence": 0,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-85d0f71fb45f0ba066ac3175dbbc6a8b",
+                "hireNo": "MH-014",
+                "pupil": "Maya Patel",
+                "school": "Hillside Academy",
+                "instrument": "French horn",
+                "startOn": "2026-11-09",
+                "termFeePence": 3600,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-cdd8445919a8147ea948711766c0c3f6",
+                "hireNo": "MH-015",
+                "pupil": "Ravi Patel",
+                "school": "Brook Primary",
+                "instrument": "Tuba",
+                "startOn": "2027-01-06",
+                "termFeePence": 4800,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-59e24153c657804281bc293713513780",
+                "hireNo": "MH-016",
+                "pupil": "Sofia Romano",
+                "school": "Oakwood Juniors",
+                "instrument": "Flute",
+                "startOn": "2027-01-11",
+                "termFeePence": 3600,
+                "depositPence": null
+              },
+              {
+                "_docID": "bae-1551d0fff42a6dd8c6dba4819d25240d",
+                "hireNo": "MH-017",
+                "pupil": "Tomás Herrera",
+                "school": "Hillside Academy",
+                "instrument": "Double bass",
+                "startOn": "2027-01-13",
+                "termFeePence": 4800,
+                "depositPence": null
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

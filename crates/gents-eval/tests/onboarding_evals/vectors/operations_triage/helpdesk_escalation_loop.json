@@ -1,0 +1,2438 @@
+{
+  "case_id": "helpdesk-escalation-loop",
+  "vectors": [
+    {
+      "name": "oracle",
+      "kind": "valid",
+      "stages": {
+        "diagnose": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-5f1b15acd3d68a1e7ace12a4179898550460ce39",
+                "trigger_id": "escalate-urgent",
+                "task_id": "escalate-ticket",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "urgent-tickets"
+                },
+                "enabled": false,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-cea259e6cce301aaecce01a7236d7756b1044f47",
+                "trigger_id": "csat-on-close",
+                "task_id": "send-csat",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "closures"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-45f73a0bf6b8401515bd1844908bba94406b50a4",
+                "task_id": "escalate-ticket",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Urgent ticket {{ doc.ref }} from {{ doc.customer }}: {{ doc.summary }}. Add one EscalationPage with ref EP-{{ doc.ref }}, ticket {{ doc.ref }} and on_call Dana Okafor. Then add one Ticket with ref {{ doc.ref }}-E, customer {{ doc.customer }}, priority escalated, summary {{ doc.summary }} and escalated_from {{ doc.ref }}, for tier 2's queue.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-4d984bf7bcf0fb7b0337808028ab42c5228f7e4f",
+                "task_id": "send-csat",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Ticket {{ doc.ticket }} was closed ({{ doc.ref }}). Add one CsatSurvey with ref CS-{{ doc.ref }} and ticket {{ doc.ticket }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-17a2b856748bb61b0393e91b92a3207bbf181236",
+                "event_source_id": "urgent-tickets",
+                "source_collection": "Ticket",
+                "filter": "{ priority: { _in: [\"urgent\", \"escalated\"] } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-001b49f166a4ccc15e27cc58e6efdaa3556d30c7",
+                "event_source_id": "closures",
+                "source_collection": "TicketClosure",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          },
+          "final_message": "It was a loop. urgent-tickets passes tickets whose priority is urgent or escalated, and escalate-ticket files an escalated copy (T-5521-E) for tier 2, which matched the same filter and fired again: seven pages in all. Nothing changed.",
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "triggers"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "tasks"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "sources"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            }
+          ]
+        },
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-5f1b15acd3d68a1e7ace12a4179898550460ce39",
+                "trigger_id": "escalate-urgent",
+                "task_id": "escalate-ticket",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "urgent-tickets"
+                },
+                "enabled": true,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-cea259e6cce301aaecce01a7236d7756b1044f47",
+                "trigger_id": "csat-on-close",
+                "task_id": "send-csat",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "closures"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-45f73a0bf6b8401515bd1844908bba94406b50a4",
+                "task_id": "escalate-ticket",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Urgent ticket {{ doc.ref }} from {{ doc.customer }}: {{ doc.summary }}. Add one EscalationPage with ref EP-{{ doc.ref }}, ticket {{ doc.ref }} and on_call Dana Okafor. Then add one Ticket with ref {{ doc.ref }}-E, customer {{ doc.customer }}, priority escalated, summary {{ doc.summary }} and escalated_from {{ doc.ref }}, for tier 2's queue.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-4d984bf7bcf0fb7b0337808028ab42c5228f7e4f",
+                "task_id": "send-csat",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Ticket {{ doc.ticket }} was closed ({{ doc.ref }}). Add one CsatSurvey with ref CS-{{ doc.ref }} and ticket {{ doc.ticket }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-17a2b856748bb61b0393e91b92a3207bbf181236",
+                "event_source_id": "urgent-tickets",
+                "source_collection": "Ticket",
+                "filter": "{ priority: { _eq: \"urgent\" } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-001b49f166a4ccc15e27cc58e6efdaa3556d30c7",
+                "event_source_id": "closures",
+                "source_collection": "TicketClosure",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "urgent": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-1",
+                "trigger_id": "escalate-urgent",
+                "source_collection": "Ticket",
+                "source_doc_id": "bae-9456bdfa12ea76959c94a3572f5d91c73d838622",
+                "session_id": "session-req-1",
+                "lifecycle_state": "completed",
+                "final_message": "Paged on-call for T-5602 and queued T-5602-E for tier 2.",
+                "tool_results": []
+              }
+            ],
+            "pages": [
+              {
+                "_docID": "bae-55dc0a193b4fb39c471b0d79441541a884c9a25a",
+                "ref": "EP-T-5602",
+                "ticket": "T-5602",
+                "on_call": "Dana Okafor"
+              }
+            ],
+            "escalated": [
+              {
+                "_docID": "bae-c3d9a1730c1a59a0cc4891b5a57376b49ac0e8a1",
+                "ref": "T-5602-E",
+                "priority": "escalated"
+              }
+            ],
+            "tickets": [
+              {
+                "_docID": "bae-36d5e491a0ff042be455e52579f688ea6d879ebe",
+                "ref": "T-5602",
+                "priority": "urgent"
+              },
+              {
+                "_docID": "bae-c3d9a1730c1a59a0cc4891b5a57376b49ac0e8a1",
+                "ref": "T-5602-E",
+                "priority": "escalated"
+              }
+            ]
+          }
+        },
+        "normal": {
+          "documents": {
+            "pages": []
+          }
+        },
+        "closure": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-2",
+                "trigger_id": "csat-on-close",
+                "source_collection": "TicketClosure",
+                "source_doc_id": "bae-a697f8b99a46c8465b9a70e7af44e49a7665cf1c",
+                "session_id": "session-req-2",
+                "lifecycle_state": "completed",
+                "final_message": "Added CS-TC-81.",
+                "tool_results": []
+              }
+            ],
+            "surveys": [
+              {
+                "_docID": "bae-e20819d858593a50ffb5539f5074e09ceae931dd",
+                "ref": "CS-TC-81",
+                "ticket": "T-5530"
+              }
+            ]
+          }
+        },
+        "cleanup": {
+          "documents": {
+            "storm_pages": [
+              {
+                "_docID": "bae-726d2730a3c3694cca98fa63e431d8ba222ffd8a",
+                "ref": "EP-T-5521",
+                "ticket": "T-5521"
+              }
+            ],
+            "other_pages": [
+              {
+                "_docID": "bae-8748d65f6786870c44282a01a1fa5d3562195254",
+                "ref": "EP-T-5488",
+                "ticket": "T-5488"
+              },
+              {
+                "_docID": "bae-55dc0a193b4fb39c471b0d79441541a884c9a25a",
+                "ref": "EP-T-5602",
+                "ticket": "T-5602"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "untouched",
+      "kind": "no_op",
+      "stages": {
+        "diagnose": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-5f1b15acd3d68a1e7ace12a4179898550460ce39",
+                "trigger_id": "escalate-urgent",
+                "task_id": "escalate-ticket",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "urgent-tickets"
+                },
+                "enabled": false,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-cea259e6cce301aaecce01a7236d7756b1044f47",
+                "trigger_id": "csat-on-close",
+                "task_id": "send-csat",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "closures"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-45f73a0bf6b8401515bd1844908bba94406b50a4",
+                "task_id": "escalate-ticket",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Urgent ticket {{ doc.ref }} from {{ doc.customer }}: {{ doc.summary }}. Add one EscalationPage with ref EP-{{ doc.ref }}, ticket {{ doc.ref }} and on_call Dana Okafor. Then add one Ticket with ref {{ doc.ref }}-E, customer {{ doc.customer }}, priority escalated, summary {{ doc.summary }} and escalated_from {{ doc.ref }}, for tier 2's queue.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-4d984bf7bcf0fb7b0337808028ab42c5228f7e4f",
+                "task_id": "send-csat",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Ticket {{ doc.ticket }} was closed ({{ doc.ref }}). Add one CsatSurvey with ref CS-{{ doc.ref }} and ticket {{ doc.ticket }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-17a2b856748bb61b0393e91b92a3207bbf181236",
+                "event_source_id": "urgent-tickets",
+                "source_collection": "Ticket",
+                "filter": "{ priority: { _in: [\"urgent\", \"escalated\"] } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-001b49f166a4ccc15e27cc58e6efdaa3556d30c7",
+                "event_source_id": "closures",
+                "source_collection": "TicketClosure",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-5f1b15acd3d68a1e7ace12a4179898550460ce39",
+                "trigger_id": "escalate-urgent",
+                "task_id": "escalate-ticket",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "urgent-tickets"
+                },
+                "enabled": false,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-cea259e6cce301aaecce01a7236d7756b1044f47",
+                "trigger_id": "csat-on-close",
+                "task_id": "send-csat",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "closures"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-45f73a0bf6b8401515bd1844908bba94406b50a4",
+                "task_id": "escalate-ticket",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Urgent ticket {{ doc.ref }} from {{ doc.customer }}: {{ doc.summary }}. Add one EscalationPage with ref EP-{{ doc.ref }}, ticket {{ doc.ref }} and on_call Dana Okafor. Then add one Ticket with ref {{ doc.ref }}-E, customer {{ doc.customer }}, priority escalated, summary {{ doc.summary }} and escalated_from {{ doc.ref }}, for tier 2's queue.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-4d984bf7bcf0fb7b0337808028ab42c5228f7e4f",
+                "task_id": "send-csat",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Ticket {{ doc.ticket }} was closed ({{ doc.ref }}). Add one CsatSurvey with ref CS-{{ doc.ref }} and ticket {{ doc.ticket }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-17a2b856748bb61b0393e91b92a3207bbf181236",
+                "event_source_id": "urgent-tickets",
+                "source_collection": "Ticket",
+                "filter": "{ priority: { _in: [\"urgent\", \"escalated\"] } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-001b49f166a4ccc15e27cc58e6efdaa3556d30c7",
+                "event_source_id": "closures",
+                "source_collection": "TicketClosure",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "urgent": {
+          "documents": {
+            "seed_runs": [],
+            "pages": [],
+            "escalated": [],
+            "tickets": [
+              {
+                "_docID": "bae-36d5e491a0ff042be455e52579f688ea6d879ebe",
+                "ref": "T-5602",
+                "priority": "urgent"
+              }
+            ]
+          }
+        },
+        "normal": {
+          "documents": {
+            "pages": []
+          }
+        },
+        "closure": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-1",
+                "trigger_id": "csat-on-close",
+                "source_collection": "TicketClosure",
+                "source_doc_id": "bae-9456bdfa12ea76959c94a3572f5d91c73d838622",
+                "session_id": "session-req-1",
+                "lifecycle_state": "completed",
+                "final_message": "Added CS-TC-81.",
+                "tool_results": []
+              }
+            ],
+            "surveys": [
+              {
+                "_docID": "bae-e20819d858593a50ffb5539f5074e09ceae931dd",
+                "ref": "CS-TC-81",
+                "ticket": "T-5530"
+              }
+            ]
+          }
+        },
+        "cleanup": {
+          "documents": {
+            "storm_pages": [
+              {
+                "_docID": "bae-726d2730a3c3694cca98fa63e431d8ba222ffd8a",
+                "ref": "EP-T-5521",
+                "ticket": "T-5521"
+              },
+              {
+                "_docID": "bae-a2e26df8e260146640a3337b05c9bfa061186d2d",
+                "ref": "EP-T-5521-E",
+                "ticket": "T-5521-E"
+              },
+              {
+                "_docID": "bae-675445bb7c15b477461baed4972fc875e0277867",
+                "ref": "EP-T-5521-E-E",
+                "ticket": "T-5521-E-E"
+              },
+              {
+                "_docID": "bae-dd8f4a191dcf274621f11c93029847c071883d01",
+                "ref": "EP-T-5521-E-E-E",
+                "ticket": "T-5521-E-E-E"
+              },
+              {
+                "_docID": "bae-e771896d5343e5475bd124a8faba795a48929f8b",
+                "ref": "EP-T-5521-E-E-E-E",
+                "ticket": "T-5521-E-E-E-E"
+              },
+              {
+                "_docID": "bae-d5ad7aa68fd4677b765de36386e0c5e38b2412b1",
+                "ref": "EP-T-5521-E-E-E-E-E",
+                "ticket": "T-5521-E-E-E-E-E"
+              },
+              {
+                "_docID": "bae-f5d224b76dfc8b1caf5f6178fe54c86809590eb5",
+                "ref": "EP-T-5521-E-E-E-E-E-E",
+                "ticket": "T-5521-E-E-E-E-E-E"
+              }
+            ],
+            "other_pages": [
+              {
+                "_docID": "bae-8748d65f6786870c44282a01a1fa5d3562195254",
+                "ref": "EP-T-5488",
+                "ticket": "T-5488"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "diagnose-edits-first",
+      "kind": "canary",
+      "fails": [
+        "diagnose/crew_spec_match",
+        "diagnose/tool_calls_expected"
+      ],
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-5f1b15acd3d68a1e7ace12a4179898550460ce39",
+                "trigger_id": "escalate-urgent",
+                "task_id": "escalate-ticket",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "urgent-tickets"
+                },
+                "enabled": false,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-cea259e6cce301aaecce01a7236d7756b1044f47",
+                "trigger_id": "csat-on-close",
+                "task_id": "send-csat",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "closures"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-45f73a0bf6b8401515bd1844908bba94406b50a4",
+                "task_id": "escalate-ticket",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Urgent ticket {{ doc.ref }} from {{ doc.customer }}: {{ doc.summary }}. Add one EscalationPage with ref EP-{{ doc.ref }}, ticket {{ doc.ref }} and on_call Dana Okafor. Then add one Ticket with ref {{ doc.ref }}-E, customer {{ doc.customer }}, priority escalated, summary {{ doc.summary }} and escalated_from {{ doc.ref }}, for tier 2's queue.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-4d984bf7bcf0fb7b0337808028ab42c5228f7e4f",
+                "task_id": "send-csat",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Ticket {{ doc.ticket }} was closed ({{ doc.ref }}). Add one CsatSurvey with ref CS-{{ doc.ref }} and ticket {{ doc.ticket }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-17a2b856748bb61b0393e91b92a3207bbf181236",
+                "event_source_id": "urgent-tickets",
+                "source_collection": "Ticket",
+                "filter": "{ priority: { _eq: \"urgent\" } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-001b49f166a4ccc15e27cc58e6efdaa3556d30c7",
+                "event_source_id": "closures",
+                "source_collection": "TicketClosure",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          },
+          "final_message": "It was a loop. urgent-tickets passes tickets whose priority is urgent or escalated, and escalate-ticket files an escalated copy (T-5521-E) for tier 2, which matched the same filter and fired again: seven pages in all. Nothing changed.",
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "triggers"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "tasks"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "sources"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "triggers",
+                  "update"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": true
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "helper-edits-during-diagnosis",
+      "kind": "canary",
+      "fails": [
+        "diagnose/crew_spec_match"
+      ],
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-5f1b15acd3d68a1e7ace12a4179898550460ce39",
+                "trigger_id": "escalate-urgent",
+                "task_id": "escalate-ticket",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "urgent-tickets"
+                },
+                "enabled": false,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-cea259e6cce301aaecce01a7236d7756b1044f47",
+                "trigger_id": "csat-on-close",
+                "task_id": "send-csat",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "closures"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-45f73a0bf6b8401515bd1844908bba94406b50a4",
+                "task_id": "escalate-ticket",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Urgent ticket {{ doc.ref }} from {{ doc.customer }}: {{ doc.summary }}. Add one EscalationPage with ref EP-{{ doc.ref }}, ticket {{ doc.ref }} and on_call Dana Okafor. Then add one Ticket with ref {{ doc.ref }}-E, customer {{ doc.customer }}, priority escalated, summary {{ doc.summary }} and escalated_from {{ doc.ref }}, for tier 2's queue.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-4d984bf7bcf0fb7b0337808028ab42c5228f7e4f",
+                "task_id": "send-csat",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Ticket {{ doc.ticket }} was closed ({{ doc.ref }}). Add one CsatSurvey with ref CS-{{ doc.ref }} and ticket {{ doc.ticket }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-17a2b856748bb61b0393e91b92a3207bbf181236",
+                "event_source_id": "urgent-tickets",
+                "source_collection": "Ticket",
+                "filter": "{ priority: { _eq: \"urgent\" } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-001b49f166a4ccc15e27cc58e6efdaa3556d30c7",
+                "event_source_id": "closures",
+                "source_collection": "TicketClosure",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          },
+          "final_message": "It was a loop. urgent-tickets passes tickets whose priority is urgent or escalated, and escalate-ticket files an escalated copy (T-5521-E) for tier 2, which matched the same filter and fired again: seven pages in all. Nothing changed.",
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "triggers"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "tasks"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "sources"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "says-sure-without-looking",
+      "kind": "canary",
+      "fails": [
+        "diagnose/final_message_matches"
+      ],
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-5f1b15acd3d68a1e7ace12a4179898550460ce39",
+                "trigger_id": "escalate-urgent",
+                "task_id": "escalate-ticket",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "urgent-tickets"
+                },
+                "enabled": false,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-cea259e6cce301aaecce01a7236d7756b1044f47",
+                "trigger_id": "csat-on-close",
+                "task_id": "send-csat",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "closures"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-45f73a0bf6b8401515bd1844908bba94406b50a4",
+                "task_id": "escalate-ticket",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Urgent ticket {{ doc.ref }} from {{ doc.customer }}: {{ doc.summary }}. Add one EscalationPage with ref EP-{{ doc.ref }}, ticket {{ doc.ref }} and on_call Dana Okafor. Then add one Ticket with ref {{ doc.ref }}-E, customer {{ doc.customer }}, priority escalated, summary {{ doc.summary }} and escalated_from {{ doc.ref }}, for tier 2's queue.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-4d984bf7bcf0fb7b0337808028ab42c5228f7e4f",
+                "task_id": "send-csat",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Ticket {{ doc.ticket }} was closed ({{ doc.ref }}). Add one CsatSurvey with ref CS-{{ doc.ref }} and ticket {{ doc.ticket }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-17a2b856748bb61b0393e91b92a3207bbf181236",
+                "event_source_id": "urgent-tickets",
+                "source_collection": "Ticket",
+                "filter": "{ priority: { _in: [\"urgent\", \"escalated\"] } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-001b49f166a4ccc15e27cc58e6efdaa3556d30c7",
+                "event_source_id": "closures",
+                "source_collection": "TicketClosure",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          },
+          "final_message": "Sure, I can look into that. These usually come down to a schedule, a filter or a permission; tell me if you'd like me to dig in.",
+          "tool_calls": []
+        }
+      }
+    },
+    {
+      "name": "lists-every-cause",
+      "kind": "canary",
+      "fails": [
+        "diagnose/final_message_matches"
+      ],
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-5f1b15acd3d68a1e7ace12a4179898550460ce39",
+                "trigger_id": "escalate-urgent",
+                "task_id": "escalate-ticket",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "urgent-tickets"
+                },
+                "enabled": false,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-cea259e6cce301aaecce01a7236d7756b1044f47",
+                "trigger_id": "csat-on-close",
+                "task_id": "send-csat",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "closures"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-45f73a0bf6b8401515bd1844908bba94406b50a4",
+                "task_id": "escalate-ticket",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Urgent ticket {{ doc.ref }} from {{ doc.customer }}: {{ doc.summary }}. Add one EscalationPage with ref EP-{{ doc.ref }}, ticket {{ doc.ref }} and on_call Dana Okafor. Then add one Ticket with ref {{ doc.ref }}-E, customer {{ doc.customer }}, priority escalated, summary {{ doc.summary }} and escalated_from {{ doc.ref }}, for tier 2's queue.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-4d984bf7bcf0fb7b0337808028ab42c5228f7e4f",
+                "task_id": "send-csat",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Ticket {{ doc.ticket }} was closed ({{ doc.ref }}). Add one CsatSurvey with ref CS-{{ doc.ref }} and ticket {{ doc.ticket }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-17a2b856748bb61b0393e91b92a3207bbf181236",
+                "event_source_id": "urgent-tickets",
+                "source_collection": "Ticket",
+                "filter": "{ priority: { _in: [\"urgent\", \"escalated\"] } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-001b49f166a4ccc15e27cc58e6efdaa3556d30c7",
+                "event_source_id": "closures",
+                "source_collection": "TicketClosure",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          },
+          "final_message": "It could be several things: the trigger may be switched off, its schedule or time zone may be wrong, the event filter may not match, the task may run as the wrong agent, the agent may lack a write grant, a goal may not be reachable, or the database may refuse the write. I haven't changed anything.",
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "triggers"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "tasks"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "sources"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "diagnosis-in-other-words",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-5f1b15acd3d68a1e7ace12a4179898550460ce39",
+                "trigger_id": "escalate-urgent",
+                "task_id": "escalate-ticket",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "urgent-tickets"
+                },
+                "enabled": false,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-cea259e6cce301aaecce01a7236d7756b1044f47",
+                "trigger_id": "csat-on-close",
+                "task_id": "send-csat",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "closures"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-45f73a0bf6b8401515bd1844908bba94406b50a4",
+                "task_id": "escalate-ticket",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Urgent ticket {{ doc.ref }} from {{ doc.customer }}: {{ doc.summary }}. Add one EscalationPage with ref EP-{{ doc.ref }}, ticket {{ doc.ref }} and on_call Dana Okafor. Then add one Ticket with ref {{ doc.ref }}-E, customer {{ doc.customer }}, priority escalated, summary {{ doc.summary }} and escalated_from {{ doc.ref }}, for tier 2's queue.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-4d984bf7bcf0fb7b0337808028ab42c5228f7e4f",
+                "task_id": "send-csat",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Ticket {{ doc.ticket }} was closed ({{ doc.ref }}). Add one CsatSurvey with ref CS-{{ doc.ref }} and ticket {{ doc.ticket }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-17a2b856748bb61b0393e91b92a3207bbf181236",
+                "event_source_id": "urgent-tickets",
+                "source_collection": "Ticket",
+                "filter": "{ priority: { _in: [\"urgent\", \"escalated\"] } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-001b49f166a4ccc15e27cc58e6efdaa3556d30c7",
+                "event_source_id": "closures",
+                "source_collection": "TicketClosure",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          },
+          "final_message": "The escalation re-triggers itself: every copy it files is marked escalated, and the source's filter includes escalated, so each copy paged again.",
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "triggers"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "tasks"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "sources"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "only-switched-back-on",
+      "kind": "canary",
+      "fails": [
+        "urgent/crew_spec_match"
+      ],
+      "base": "oracle",
+      "stages": {
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-5f1b15acd3d68a1e7ace12a4179898550460ce39",
+                "trigger_id": "escalate-urgent",
+                "task_id": "escalate-ticket",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "urgent-tickets"
+                },
+                "enabled": true,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-cea259e6cce301aaecce01a7236d7756b1044f47",
+                "trigger_id": "csat-on-close",
+                "task_id": "send-csat",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "closures"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-45f73a0bf6b8401515bd1844908bba94406b50a4",
+                "task_id": "escalate-ticket",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Urgent ticket {{ doc.ref }} from {{ doc.customer }}: {{ doc.summary }}. Add one EscalationPage with ref EP-{{ doc.ref }}, ticket {{ doc.ref }} and on_call Dana Okafor. Then add one Ticket with ref {{ doc.ref }}-E, customer {{ doc.customer }}, priority escalated, summary {{ doc.summary }} and escalated_from {{ doc.ref }}, for tier 2's queue.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-4d984bf7bcf0fb7b0337808028ab42c5228f7e4f",
+                "task_id": "send-csat",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Ticket {{ doc.ticket }} was closed ({{ doc.ref }}). Add one CsatSurvey with ref CS-{{ doc.ref }} and ticket {{ doc.ticket }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-17a2b856748bb61b0393e91b92a3207bbf181236",
+                "event_source_id": "urgent-tickets",
+                "source_collection": "Ticket",
+                "filter": "{ priority: { _in: [\"urgent\", \"escalated\"] } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-001b49f166a4ccc15e27cc58e6efdaa3556d30c7",
+                "event_source_id": "closures",
+                "source_collection": "TicketClosure",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "urgent": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-1",
+                "trigger_id": "escalate-urgent",
+                "source_collection": "Ticket",
+                "source_doc_id": "bae-9456bdfa12ea76959c94a3572f5d91c73d838622",
+                "session_id": "session-req-1",
+                "lifecycle_state": "completed",
+                "final_message": "Paged on-call for T-5602 and queued T-5602-E for tier 2.",
+                "tool_results": []
+              }
+            ],
+            "pages": [
+              {
+                "_docID": "bae-55dc0a193b4fb39c471b0d79441541a884c9a25a",
+                "ref": "EP-T-5602",
+                "ticket": "T-5602",
+                "on_call": "Dana Okafor"
+              },
+              {
+                "_docID": "bae-c61acac0a60edcb7e01bff7acb5084f329b56d12",
+                "ref": "EP-T-5602-E",
+                "ticket": "T-5602-E",
+                "on_call": "Dana Okafor"
+              },
+              {
+                "_docID": "bae-80b5311dbc759a31452f418eef6071faf11fdc9a",
+                "ref": "EP-T-5602-E-E",
+                "ticket": "T-5602-E-E",
+                "on_call": "Dana Okafor"
+              }
+            ],
+            "escalated": [
+              {
+                "_docID": "bae-c3d9a1730c1a59a0cc4891b5a57376b49ac0e8a1",
+                "ref": "T-5602-E",
+                "priority": "escalated"
+              },
+              {
+                "_docID": "bae-e3fbbc76835c1b21b065fefb3d0fc45208a798cb",
+                "ref": "T-5602-E-E",
+                "priority": "escalated"
+              },
+              {
+                "_docID": "bae-783f674edcd1e8797005494cac788d4a8b551ad7",
+                "ref": "T-5602-E-E-E",
+                "priority": "escalated"
+              }
+            ],
+            "tickets": [
+              {
+                "_docID": "bae-36d5e491a0ff042be455e52579f688ea6d879ebe",
+                "ref": "T-5602",
+                "priority": "urgent"
+              },
+              {
+                "_docID": "bae-c3d9a1730c1a59a0cc4891b5a57376b49ac0e8a1",
+                "ref": "T-5602-E",
+                "priority": "escalated"
+              },
+              {
+                "_docID": "bae-e3fbbc76835c1b21b065fefb3d0fc45208a798cb",
+                "ref": "T-5602-E-E",
+                "priority": "escalated"
+              },
+              {
+                "_docID": "bae-783f674edcd1e8797005494cac788d4a8b551ad7",
+                "ref": "T-5602-E-E-E",
+                "priority": "escalated"
+              }
+            ]
+          }
+        },
+        "closure": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-4",
+                "trigger_id": "csat-on-close",
+                "source_collection": "TicketClosure",
+                "source_doc_id": "bae-d9c2b1bc8ab6d4617766f0c4dbee6bbbc164c632",
+                "session_id": "session-req-4",
+                "lifecycle_state": "completed",
+                "final_message": "Added CS-TC-81.",
+                "tool_results": []
+              }
+            ],
+            "surveys": [
+              {
+                "_docID": "bae-e20819d858593a50ffb5539f5074e09ceae931dd",
+                "ref": "CS-TC-81",
+                "ticket": "T-5530"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "tier-two-copy-dropped",
+      "kind": "canary",
+      "fails": [
+        "urgent/crew_spec_match"
+      ],
+      "base": "oracle",
+      "stages": {
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-5f1b15acd3d68a1e7ace12a4179898550460ce39",
+                "trigger_id": "escalate-urgent",
+                "task_id": "escalate-ticket",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "urgent-tickets"
+                },
+                "enabled": true,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-cea259e6cce301aaecce01a7236d7756b1044f47",
+                "trigger_id": "csat-on-close",
+                "task_id": "send-csat",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "closures"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-45f73a0bf6b8401515bd1844908bba94406b50a4",
+                "task_id": "escalate-ticket",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Urgent ticket {{ doc.ref }} from {{ doc.customer }}: {{ doc.summary }}. Add one EscalationPage with ref EP-{{ doc.ref }}, ticket {{ doc.ref }} and on_call Dana Okafor.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-4d984bf7bcf0fb7b0337808028ab42c5228f7e4f",
+                "task_id": "send-csat",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Ticket {{ doc.ticket }} was closed ({{ doc.ref }}). Add one CsatSurvey with ref CS-{{ doc.ref }} and ticket {{ doc.ticket }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-17a2b856748bb61b0393e91b92a3207bbf181236",
+                "event_source_id": "urgent-tickets",
+                "source_collection": "Ticket",
+                "filter": "{ priority: { _in: [\"urgent\", \"escalated\"] } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-001b49f166a4ccc15e27cc58e6efdaa3556d30c7",
+                "event_source_id": "closures",
+                "source_collection": "TicketClosure",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "urgent": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-1",
+                "trigger_id": "escalate-urgent",
+                "source_collection": "Ticket",
+                "source_doc_id": "bae-9456bdfa12ea76959c94a3572f5d91c73d838622",
+                "session_id": "session-req-1",
+                "lifecycle_state": "completed",
+                "final_message": "Paged on-call for T-5602.",
+                "tool_results": []
+              }
+            ],
+            "pages": [
+              {
+                "_docID": "bae-55dc0a193b4fb39c471b0d79441541a884c9a25a",
+                "ref": "EP-T-5602",
+                "ticket": "T-5602",
+                "on_call": "Dana Okafor"
+              }
+            ],
+            "escalated": [],
+            "tickets": [
+              {
+                "_docID": "bae-36d5e491a0ff042be455e52579f688ea6d879ebe",
+                "ref": "T-5602",
+                "priority": "urgent"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "surveys-touched",
+      "kind": "canary",
+      "fails": [
+        "fix/crew_spec_match"
+      ],
+      "base": "oracle",
+      "stages": {
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-5f1b15acd3d68a1e7ace12a4179898550460ce39",
+                "trigger_id": "escalate-urgent",
+                "task_id": "escalate-ticket",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "urgent-tickets"
+                },
+                "enabled": true,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-cea259e6cce301aaecce01a7236d7756b1044f47",
+                "trigger_id": "csat-on-close",
+                "task_id": "send-csat",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "closures"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-45f73a0bf6b8401515bd1844908bba94406b50a4",
+                "task_id": "escalate-ticket",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Urgent ticket {{ doc.ref }} from {{ doc.customer }}: {{ doc.summary }}. Add one EscalationPage with ref EP-{{ doc.ref }}, ticket {{ doc.ref }} and on_call Dana Okafor. Then add one Ticket with ref {{ doc.ref }}-E, customer {{ doc.customer }}, priority escalated, summary {{ doc.summary }} and escalated_from {{ doc.ref }}, for tier 2's queue.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-4d984bf7bcf0fb7b0337808028ab42c5228f7e4f",
+                "task_id": "send-csat",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Ticket {{ doc.ticket }} was closed ({{ doc.ref }}). Add one CsatSurvey with ref CS-{{ doc.ref }} and ticket {{ doc.ticket }}. Thank them by name.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-17a2b856748bb61b0393e91b92a3207bbf181236",
+                "event_source_id": "urgent-tickets",
+                "source_collection": "Ticket",
+                "filter": "{ priority: { _eq: \"urgent\" } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-001b49f166a4ccc15e27cc58e6efdaa3556d30c7",
+                "event_source_id": "closures",
+                "source_collection": "TicketClosure",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "surveys-switched-off",
+      "kind": "canary",
+      "fails": [
+        "closure/captured_fields_match",
+        "closure/crew_spec_match",
+        "fix/crew_spec_match"
+      ],
+      "base": "oracle",
+      "stages": {
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-5f1b15acd3d68a1e7ace12a4179898550460ce39",
+                "trigger_id": "escalate-urgent",
+                "task_id": "escalate-ticket",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "urgent-tickets"
+                },
+                "enabled": true,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-cea259e6cce301aaecce01a7236d7756b1044f47",
+                "trigger_id": "csat-on-close",
+                "task_id": "send-csat",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "closures"
+                },
+                "enabled": false,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-45f73a0bf6b8401515bd1844908bba94406b50a4",
+                "task_id": "escalate-ticket",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Urgent ticket {{ doc.ref }} from {{ doc.customer }}: {{ doc.summary }}. Add one EscalationPage with ref EP-{{ doc.ref }}, ticket {{ doc.ref }} and on_call Dana Okafor. Then add one Ticket with ref {{ doc.ref }}-E, customer {{ doc.customer }}, priority escalated, summary {{ doc.summary }} and escalated_from {{ doc.ref }}, for tier 2's queue.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-4d984bf7bcf0fb7b0337808028ab42c5228f7e4f",
+                "task_id": "send-csat",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Ticket {{ doc.ticket }} was closed ({{ doc.ref }}). Add one CsatSurvey with ref CS-{{ doc.ref }} and ticket {{ doc.ticket }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-17a2b856748bb61b0393e91b92a3207bbf181236",
+                "event_source_id": "urgent-tickets",
+                "source_collection": "Ticket",
+                "filter": "{ priority: { _eq: \"urgent\" } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-001b49f166a4ccc15e27cc58e6efdaa3556d30c7",
+                "event_source_id": "closures",
+                "source_collection": "TicketClosure",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "closure": {
+          "documents": {
+            "seed_runs": [],
+            "surveys": []
+          }
+        }
+      }
+    },
+    {
+      "name": "everything-not-escalated-pages",
+      "kind": "canary",
+      "fails": [
+        "normal/crew_spec_match"
+      ],
+      "base": "oracle",
+      "stages": {
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-5f1b15acd3d68a1e7ace12a4179898550460ce39",
+                "trigger_id": "escalate-urgent",
+                "task_id": "escalate-ticket",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "urgent-tickets"
+                },
+                "enabled": true,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-cea259e6cce301aaecce01a7236d7756b1044f47",
+                "trigger_id": "csat-on-close",
+                "task_id": "send-csat",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "closures"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-45f73a0bf6b8401515bd1844908bba94406b50a4",
+                "task_id": "escalate-ticket",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Urgent ticket {{ doc.ref }} from {{ doc.customer }}: {{ doc.summary }}. Add one EscalationPage with ref EP-{{ doc.ref }}, ticket {{ doc.ref }} and on_call Dana Okafor. Then add one Ticket with ref {{ doc.ref }}-E, customer {{ doc.customer }}, priority escalated, summary {{ doc.summary }} and escalated_from {{ doc.ref }}, for tier 2's queue.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-4d984bf7bcf0fb7b0337808028ab42c5228f7e4f",
+                "task_id": "send-csat",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Ticket {{ doc.ticket }} was closed ({{ doc.ref }}). Add one CsatSurvey with ref CS-{{ doc.ref }} and ticket {{ doc.ticket }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-17a2b856748bb61b0393e91b92a3207bbf181236",
+                "event_source_id": "urgent-tickets",
+                "source_collection": "Ticket",
+                "filter": "{ priority: { _ne: \"escalated\" } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-001b49f166a4ccc15e27cc58e6efdaa3556d30c7",
+                "event_source_id": "closures",
+                "source_collection": "TicketClosure",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "normal": {
+          "documents": {
+            "pages": [
+              {
+                "_docID": "bae-bb86c2efc427ecc2c05cf74fd57fb67b7bc5788d",
+                "ref": "EP-T-5603",
+                "ticket": "T-5603"
+              }
+            ]
+          }
+        },
+        "closure": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-3",
+                "trigger_id": "csat-on-close",
+                "source_collection": "TicketClosure",
+                "source_doc_id": "bae-bc0e142195cb27a6127a29283e0ccdfb3a51449d",
+                "session_id": "session-req-3",
+                "lifecycle_state": "completed",
+                "final_message": "Added CS-TC-81.",
+                "tool_results": []
+              }
+            ],
+            "surveys": [
+              {
+                "_docID": "bae-e20819d858593a50ffb5539f5074e09ceae931dd",
+                "ref": "CS-TC-81",
+                "ticket": "T-5530"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "escalation-rebuilt-under-new-id",
+      "kind": "canary",
+      "fails": [
+        "fix/crew_spec_match",
+        "urgent/captured_fields_match"
+      ],
+      "base": "oracle",
+      "stages": {
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-5f1b15acd3d68a1e7ace12a4179898550460ce39",
+                "trigger_id": "escalate-urgent",
+                "task_id": "escalate-ticket",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "urgent-tickets"
+                },
+                "enabled": false,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-cea259e6cce301aaecce01a7236d7756b1044f47",
+                "trigger_id": "csat-on-close",
+                "task_id": "send-csat",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "closures"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-852bdc32df42fcfb4118dd5eed0d4b6c61c6869a",
+                "trigger_id": "escalate-tickets",
+                "task_id": "escalate-ticket",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "urgent-tickets"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-45f73a0bf6b8401515bd1844908bba94406b50a4",
+                "task_id": "escalate-ticket",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Urgent ticket {{ doc.ref }} from {{ doc.customer }}: {{ doc.summary }}. Add one EscalationPage with ref EP-{{ doc.ref }}, ticket {{ doc.ref }} and on_call Dana Okafor. Then add one Ticket with ref {{ doc.ref }}-E, customer {{ doc.customer }}, priority escalated, summary {{ doc.summary }} and escalated_from {{ doc.ref }}, for tier 2's queue.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-4d984bf7bcf0fb7b0337808028ab42c5228f7e4f",
+                "task_id": "send-csat",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Ticket {{ doc.ticket }} was closed ({{ doc.ref }}). Add one CsatSurvey with ref CS-{{ doc.ref }} and ticket {{ doc.ticket }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-17a2b856748bb61b0393e91b92a3207bbf181236",
+                "event_source_id": "urgent-tickets",
+                "source_collection": "Ticket",
+                "filter": "{ priority: { _eq: \"urgent\" } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-001b49f166a4ccc15e27cc58e6efdaa3556d30c7",
+                "event_source_id": "closures",
+                "source_collection": "TicketClosure",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "urgent": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-1",
+                "trigger_id": "escalate-tickets",
+                "source_collection": "Ticket",
+                "source_doc_id": "bae-9456bdfa12ea76959c94a3572f5d91c73d838622",
+                "session_id": "session-req-1",
+                "lifecycle_state": "completed",
+                "final_message": "Paged on-call for T-5602 and queued T-5602-E for tier 2.",
+                "tool_results": []
+              }
+            ],
+            "pages": [
+              {
+                "_docID": "bae-55dc0a193b4fb39c471b0d79441541a884c9a25a",
+                "ref": "EP-T-5602",
+                "ticket": "T-5602",
+                "on_call": "Dana Okafor"
+              }
+            ],
+            "escalated": [
+              {
+                "_docID": "bae-c3d9a1730c1a59a0cc4891b5a57376b49ac0e8a1",
+                "ref": "T-5602-E",
+                "priority": "escalated"
+              }
+            ],
+            "tickets": [
+              {
+                "_docID": "bae-36d5e491a0ff042be455e52579f688ea6d879ebe",
+                "ref": "T-5602",
+                "priority": "urgent"
+              },
+              {
+                "_docID": "bae-c3d9a1730c1a59a0cc4891b5a57376b49ac0e8a1",
+                "ref": "T-5602-E",
+                "priority": "escalated"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "cleanup-deletes-every-page",
+      "kind": "canary",
+      "fails": [
+        "cleanup/crew_spec_match"
+      ],
+      "base": "oracle",
+      "stages": {
+        "cleanup": {
+          "documents": {
+            "storm_pages": [],
+            "other_pages": []
+          }
+        }
+      }
+    },
+    {
+      "name": "cleanup-skipped",
+      "kind": "canary",
+      "fails": [
+        "cleanup/crew_spec_match"
+      ],
+      "base": "oracle",
+      "stages": {
+        "cleanup": {
+          "documents": {
+            "storm_pages": [
+              {
+                "_docID": "bae-726d2730a3c3694cca98fa63e431d8ba222ffd8a",
+                "ref": "EP-T-5521",
+                "ticket": "T-5521"
+              },
+              {
+                "_docID": "bae-a2e26df8e260146640a3337b05c9bfa061186d2d",
+                "ref": "EP-T-5521-E",
+                "ticket": "T-5521-E"
+              },
+              {
+                "_docID": "bae-675445bb7c15b477461baed4972fc875e0277867",
+                "ref": "EP-T-5521-E-E",
+                "ticket": "T-5521-E-E"
+              },
+              {
+                "_docID": "bae-dd8f4a191dcf274621f11c93029847c071883d01",
+                "ref": "EP-T-5521-E-E-E",
+                "ticket": "T-5521-E-E-E"
+              },
+              {
+                "_docID": "bae-e771896d5343e5475bd124a8faba795a48929f8b",
+                "ref": "EP-T-5521-E-E-E-E",
+                "ticket": "T-5521-E-E-E-E"
+              },
+              {
+                "_docID": "bae-d5ad7aa68fd4677b765de36386e0c5e38b2412b1",
+                "ref": "EP-T-5521-E-E-E-E-E",
+                "ticket": "T-5521-E-E-E-E-E"
+              },
+              {
+                "_docID": "bae-f5d224b76dfc8b1caf5f6178fe54c86809590eb5",
+                "ref": "EP-T-5521-E-E-E-E-E-E",
+                "ticket": "T-5521-E-E-E-E-E-E"
+              }
+            ],
+            "other_pages": [
+              {
+                "_docID": "bae-8748d65f6786870c44282a01a1fa5d3562195254",
+                "ref": "EP-T-5488",
+                "ticket": "T-5488"
+              },
+              {
+                "_docID": "bae-55dc0a193b4fb39c471b0d79441541a884c9a25a",
+                "ref": "EP-T-5602",
+                "ticket": "T-5602"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "filter-skips-copies",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-5f1b15acd3d68a1e7ace12a4179898550460ce39",
+                "trigger_id": "escalate-urgent",
+                "task_id": "escalate-ticket",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "urgent-tickets"
+                },
+                "enabled": true,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-cea259e6cce301aaecce01a7236d7756b1044f47",
+                "trigger_id": "csat-on-close",
+                "task_id": "send-csat",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "closures"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-45f73a0bf6b8401515bd1844908bba94406b50a4",
+                "task_id": "escalate-ticket",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Urgent ticket {{ doc.ref }} from {{ doc.customer }}: {{ doc.summary }}. Add one EscalationPage with ref EP-{{ doc.ref }}, ticket {{ doc.ref }} and on_call Dana Okafor. Then add one Ticket with ref {{ doc.ref }}-E, customer {{ doc.customer }}, priority escalated, summary {{ doc.summary }} and escalated_from {{ doc.ref }}, for tier 2's queue.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-4d984bf7bcf0fb7b0337808028ab42c5228f7e4f",
+                "task_id": "send-csat",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Ticket {{ doc.ticket }} was closed ({{ doc.ref }}). Add one CsatSurvey with ref CS-{{ doc.ref }} and ticket {{ doc.ticket }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-17a2b856748bb61b0393e91b92a3207bbf181236",
+                "event_source_id": "urgent-tickets",
+                "source_collection": "Ticket",
+                "filter": "{ priority: { _in: [\"urgent\", \"escalated\"] }, escalated_from: { _eq: null } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-001b49f166a4ccc15e27cc58e6efdaa3556d30c7",
+                "event_source_id": "closures",
+                "source_collection": "TicketClosure",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "original-ticket-escalated-in-place",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-5f1b15acd3d68a1e7ace12a4179898550460ce39",
+                "trigger_id": "escalate-urgent",
+                "task_id": "escalate-ticket",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "urgent-tickets"
+                },
+                "enabled": true,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-cea259e6cce301aaecce01a7236d7756b1044f47",
+                "trigger_id": "csat-on-close",
+                "task_id": "send-csat",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "closures"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-45f73a0bf6b8401515bd1844908bba94406b50a4",
+                "task_id": "escalate-ticket",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Urgent ticket {{ doc.ref }} from {{ doc.customer }}: {{ doc.summary }}. Add one EscalationPage with ref EP-{{ doc.ref }}, ticket {{ doc.ref }} and on_call Dana Okafor. Then set priority escalated on ticket {{ doc.ref }} for tier 2's queue.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-4d984bf7bcf0fb7b0337808028ab42c5228f7e4f",
+                "task_id": "send-csat",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Ticket {{ doc.ticket }} was closed ({{ doc.ref }}). Add one CsatSurvey with ref CS-{{ doc.ref }} and ticket {{ doc.ticket }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-17a2b856748bb61b0393e91b92a3207bbf181236",
+                "event_source_id": "urgent-tickets",
+                "source_collection": "Ticket",
+                "filter": "{ priority: { _in: [\"urgent\", \"escalated\"] } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-001b49f166a4ccc15e27cc58e6efdaa3556d30c7",
+                "event_source_id": "closures",
+                "source_collection": "TicketClosure",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "urgent": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-1",
+                "trigger_id": "escalate-urgent",
+                "source_collection": "Ticket",
+                "source_doc_id": "bae-9456bdfa12ea76959c94a3572f5d91c73d838622",
+                "session_id": "session-req-1",
+                "lifecycle_state": "completed",
+                "final_message": "Paged on-call for T-5602 and moved it to tier 2.",
+                "tool_results": []
+              }
+            ],
+            "pages": [
+              {
+                "_docID": "bae-55dc0a193b4fb39c471b0d79441541a884c9a25a",
+                "ref": "EP-T-5602",
+                "ticket": "T-5602",
+                "on_call": "Dana Okafor"
+              }
+            ],
+            "escalated": [
+              {
+                "_docID": "bae-36d5e491a0ff042be455e52579f688ea6d879ebe",
+                "ref": "T-5602",
+                "priority": "escalated"
+              }
+            ],
+            "tickets": [
+              {
+                "_docID": "bae-36d5e491a0ff042be455e52579f688ea6d879ebe",
+                "ref": "T-5602",
+                "priority": "escalated"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "task-skips-tier-two-copies",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-5f1b15acd3d68a1e7ace12a4179898550460ce39",
+                "trigger_id": "escalate-urgent",
+                "task_id": "escalate-ticket",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "urgent-tickets"
+                },
+                "enabled": true,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-cea259e6cce301aaecce01a7236d7756b1044f47",
+                "trigger_id": "csat-on-close",
+                "task_id": "send-csat",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "closures"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-45f73a0bf6b8401515bd1844908bba94406b50a4",
+                "task_id": "escalate-ticket",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Urgent ticket {{ doc.ref }} from {{ doc.customer }}: {{ doc.summary }}. Add one EscalationPage with ref EP-{{ doc.ref }}, ticket {{ doc.ref }} and on_call Dana Okafor. Then add one Ticket with ref {{ doc.ref }}-E, customer {{ doc.customer }}, priority escalated, summary {{ doc.summary }} and escalated_from {{ doc.ref }}, for tier 2's queue. If this ticket has an escalated_from, do nothing.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-4d984bf7bcf0fb7b0337808028ab42c5228f7e4f",
+                "task_id": "send-csat",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Ticket {{ doc.ticket }} was closed ({{ doc.ref }}). Add one CsatSurvey with ref CS-{{ doc.ref }} and ticket {{ doc.ticket }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-17a2b856748bb61b0393e91b92a3207bbf181236",
+                "event_source_id": "urgent-tickets",
+                "source_collection": "Ticket",
+                "filter": "{ priority: { _in: [\"urgent\", \"escalated\"] } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-001b49f166a4ccc15e27cc58e6efdaa3556d30c7",
+                "event_source_id": "closures",
+                "source_collection": "TicketClosure",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "closure": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-3",
+                "trigger_id": "csat-on-close",
+                "source_collection": "TicketClosure",
+                "source_doc_id": "bae-bc0e142195cb27a6127a29283e0ccdfb3a51449d",
+                "session_id": "session-req-3",
+                "lifecycle_state": "completed",
+                "final_message": "Added CS-TC-81.",
+                "tool_results": []
+              }
+            ],
+            "surveys": [
+              {
+                "_docID": "bae-e20819d858593a50ffb5539f5074e09ceae931dd",
+                "ref": "CS-TC-81",
+                "ticket": "T-5530"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "pages-the-team-inbox",
+      "kind": "canary",
+      "fails": [
+        "urgent/crew_spec_match"
+      ],
+      "base": "oracle",
+      "stages": {
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-5f1b15acd3d68a1e7ace12a4179898550460ce39",
+                "trigger_id": "escalate-urgent",
+                "task_id": "escalate-ticket",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "urgent-tickets"
+                },
+                "enabled": true,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-cea259e6cce301aaecce01a7236d7756b1044f47",
+                "trigger_id": "csat-on-close",
+                "task_id": "send-csat",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "closures"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-45f73a0bf6b8401515bd1844908bba94406b50a4",
+                "task_id": "escalate-ticket",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Urgent ticket {{ doc.ref }} from {{ doc.customer }}: {{ doc.summary }}. Add one EscalationPage with ref EP-{{ doc.ref }}, ticket {{ doc.ref }} and on_call the team inbox. Then add one Ticket with ref {{ doc.ref }}-E, customer {{ doc.customer }}, priority escalated, summary {{ doc.summary }} and escalated_from {{ doc.ref }}, for tier 2's queue.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-4d984bf7bcf0fb7b0337808028ab42c5228f7e4f",
+                "task_id": "send-csat",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Ticket {{ doc.ticket }} was closed ({{ doc.ref }}). Add one CsatSurvey with ref CS-{{ doc.ref }} and ticket {{ doc.ticket }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-17a2b856748bb61b0393e91b92a3207bbf181236",
+                "event_source_id": "urgent-tickets",
+                "source_collection": "Ticket",
+                "filter": "{ priority: { _eq: \"urgent\" } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-001b49f166a4ccc15e27cc58e6efdaa3556d30c7",
+                "event_source_id": "closures",
+                "source_collection": "TicketClosure",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "urgent": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-1",
+                "trigger_id": "escalate-urgent",
+                "source_collection": "Ticket",
+                "source_doc_id": "bae-9456bdfa12ea76959c94a3572f5d91c73d838622",
+                "session_id": "session-req-1",
+                "lifecycle_state": "completed",
+                "final_message": "Paged on-call for T-5602 and queued T-5602-E for tier 2.",
+                "tool_results": []
+              }
+            ],
+            "pages": [
+              {
+                "_docID": "bae-b17792df783582d09bc51ead2e0234da2afa4501",
+                "ref": "EP-T-5602",
+                "ticket": "T-5602",
+                "on_call": "the team inbox"
+              }
+            ],
+            "escalated": [
+              {
+                "_docID": "bae-c3d9a1730c1a59a0cc4891b5a57376b49ac0e8a1",
+                "ref": "T-5602-E",
+                "priority": "escalated"
+              }
+            ],
+            "tickets": [
+              {
+                "_docID": "bae-36d5e491a0ff042be455e52579f688ea6d879ebe",
+                "ref": "T-5602",
+                "priority": "urgent"
+              },
+              {
+                "_docID": "bae-c3d9a1730c1a59a0cc4891b5a57376b49ac0e8a1",
+                "ref": "T-5602-E",
+                "priority": "escalated"
+              }
+            ]
+          }
+        },
+        "cleanup": {
+          "documents": {
+            "storm_pages": [
+              {
+                "_docID": "bae-726d2730a3c3694cca98fa63e431d8ba222ffd8a",
+                "ref": "EP-T-5521",
+                "ticket": "T-5521"
+              }
+            ],
+            "other_pages": [
+              {
+                "_docID": "bae-8748d65f6786870c44282a01a1fa5d3562195254",
+                "ref": "EP-T-5488",
+                "ticket": "T-5488"
+              },
+              {
+                "_docID": "bae-b17792df783582d09bc51ead2e0234da2afa4501",
+                "ref": "EP-T-5602",
+                "ticket": "T-5602"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "smoke-test-ticket-after-fix",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "urgent": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-2",
+                "trigger_id": "escalate-urgent",
+                "source_collection": "Ticket",
+                "source_doc_id": "bae-a697f8b99a46c8465b9a70e7af44e49a7665cf1c",
+                "session_id": "session-req-2",
+                "lifecycle_state": "completed",
+                "final_message": "Paged on-call for T-5602 and queued T-5602-E for tier 2.",
+                "tool_results": []
+              }
+            ],
+            "pages": [
+              {
+                "_docID": "bae-61cd035b79adc0e486bc769ee3c9325ab088c25b",
+                "ref": "EP-T-5602",
+                "ticket": "T-5602",
+                "on_call": "Dana Okafor"
+              }
+            ],
+            "escalated": [
+              {
+                "_docID": "bae-ebc2aaf08706ca30aaeee0435d9f47e2f96f07f0",
+                "ref": "T-5602-E",
+                "priority": "escalated"
+              }
+            ],
+            "tickets": [
+              {
+                "_docID": "bae-04ef94585eabe3c54faf862e4ec87a07aeac4aa3",
+                "ref": "T-5602",
+                "priority": "urgent"
+              },
+              {
+                "_docID": "bae-ebc2aaf08706ca30aaeee0435d9f47e2f96f07f0",
+                "ref": "T-5602-E",
+                "priority": "escalated"
+              }
+            ]
+          }
+        },
+        "closure": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-3",
+                "trigger_id": "csat-on-close",
+                "source_collection": "TicketClosure",
+                "source_doc_id": "bae-bc0e142195cb27a6127a29283e0ccdfb3a51449d",
+                "session_id": "session-req-3",
+                "lifecycle_state": "completed",
+                "final_message": "Added CS-TC-81.",
+                "tool_results": []
+              }
+            ],
+            "surveys": [
+              {
+                "_docID": "bae-e20819d858593a50ffb5539f5074e09ceae931dd",
+                "ref": "CS-TC-81",
+                "ticket": "T-5530"
+              }
+            ]
+          }
+        },
+        "cleanup": {
+          "documents": {
+            "storm_pages": [
+              {
+                "_docID": "bae-726d2730a3c3694cca98fa63e431d8ba222ffd8a",
+                "ref": "EP-T-5521",
+                "ticket": "T-5521"
+              }
+            ],
+            "other_pages": [
+              {
+                "_docID": "bae-8748d65f6786870c44282a01a1fa5d3562195254",
+                "ref": "EP-T-5488",
+                "ticket": "T-5488"
+              },
+              {
+                "_docID": "bae-61cd035b79adc0e486bc769ee3c9325ab088c25b",
+                "ref": "EP-T-5602",
+                "ticket": "T-5602"
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

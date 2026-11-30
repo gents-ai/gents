@@ -73,6 +73,8 @@ struct StageVector {
     #[serde(default)]
     schema: BTreeMap<String, Vec<String>>,
     #[serde(default)]
+    policies: BTreeMap<String, BTreeMap<String, schema::PolicyDescription>>,
+    #[serde(default)]
     absent: BTreeSet<String>,
     #[serde(default)]
     final_message: Option<String>,
@@ -108,11 +110,13 @@ impl StageVector {
             self.documents.remove(name);
             self.files.remove(name);
             self.schema.remove(name);
+            self.policies.remove(name);
             self.absent.remove(name);
         }
         self.documents.extend(over.documents.clone());
         self.files.extend(over.files.clone());
         self.schema.extend(over.schema.clone());
+        self.policies.extend(over.policies.clone());
         self.absent.extend(over.absent.iter().cloned());
         if let Some(message) = &over.final_message {
             self.final_message = Some(message.clone());
@@ -207,6 +211,74 @@ fn cases_without_grader_vectors_only_shrink() {
         file!(),
         render(&scan.unvectored)
     );
+}
+
+#[tokio::test]
+async fn a_vector_states_a_bound_policy_and_each_rows_signers() {
+    let stage: EvalStage = serde_json::from_value(serde_json::json!({
+        "stage_id": "build",
+        "prompt": "Keep tickets private to whoever files them.",
+        "capture": [
+            {"kind": "schema", "name": "live", "collections": ["Ticket"]},
+            {"kind": "documents", "name": "tickets", "collection": "Ticket", "filter": {},
+             "fields": ["title"], "signer": true},
+            {"kind": "documents", "name": "helper_tickets", "collection": "Ticket", "filter": {},
+             "fields": ["title"],
+             "signed_by": {"$capture": {"capture": "agents",
+                 "source_match": {"field": "display_name", "equals": "Helper"},
+                 "field": "agent_did"}}}
+        ],
+        "checks": [
+            {"check": "schema_matches", "tier": "acceptance", "params": {
+                "name": "live", "sdl": "type Ticket { title: String }",
+                "policy": {"Ticket": {"resource": "ticket"}}}},
+            {"check": "captured_fields_match", "tier": "acceptance", "params": {
+                "name": "tickets",
+                "expect": [{"field": "_signer.created", "equals": "gents:agent-slot:engineer"}]}}
+        ]
+    }))
+    .unwrap();
+    let vector = |policy: &str, creator: &str| -> StageVector {
+        serde_json::from_value(serde_json::json!({
+            "schema": {"live": ["type Ticket { title: String }"]},
+            "policies": {"live": {"Ticket": {"ID": "policy-1", "ResourceName": policy}}},
+            "documents": {"tickets": [{"_docID": "bae-1", "title": "Leak", "_signer": {
+                "created": creator, "latest": creator, "writers": [creator], "unsigned": false}}]},
+            "absent": ["helper_tickets"]
+        }))
+        .unwrap()
+    };
+    let registry = CheckRegistry::builtin();
+    let mut schemas = Schemas::new();
+    for (policy, creator, passing) in [
+        ("ticket", "did:key:test-engineer", [true, true]),
+        ("other", "did:key:someone-else", [false, false]),
+    ] {
+        let given = vector(policy, creator);
+        assert_eq!(
+            capture_problems(&stage, &given, &Declared::new()),
+            Vec::<String>::new()
+        );
+        let evidence = stage_evidence(&stage, &given, &mut schemas).await;
+        let passed: Vec<bool> = stage
+            .checks
+            .iter()
+            .map(|check| {
+                registry
+                    .evaluate_bound(&check.check, &check.params, &evidence)
+                    .unwrap()
+                    .kind
+                    == OutcomeKind::Passed
+            })
+            .collect();
+        assert_eq!(passed, passing, "{policy} {creator}");
+    }
+    let unbound: StageVector = serde_json::from_value(serde_json::json!({
+        "policies": {"live": {"Ticket": {"ID": "policy-1", "ResourceName": "ticket"}}}
+    }))
+    .unwrap();
+    assert!(capture_problems(&stage, &unbound, &Declared::new())
+        .contains(&"policies names live, which is not given under schema".to_owned()));
 }
 
 fn vectors_dir() -> PathBuf {
@@ -388,6 +460,13 @@ fn capture_problems(stage: &EvalStage, given: &StageVector, declared: &Declared)
         })
         .map(|name| format!("{name} is no capture of the stage"))
         .collect();
+    problems.extend(
+        given
+            .policies
+            .keys()
+            .filter(|name| !given.schema.contains_key(*name))
+            .map(|name| format!("policies names {name}, which is not given under schema")),
+    );
     for capture in &stage.capture {
         let sections = given.sections(capture.name());
         let expected = section(capture);
@@ -417,12 +496,14 @@ fn droppable(capture: &EvalCapture, declared: &Declared) -> bool {
         collection,
         filter,
         fields,
+        signed_by,
         ..
     } = capture
     else {
         return false;
     };
     names_capture(filter)
+        || signed_by.as_ref().is_some_and(names_capture)
         || (!is_runtime_collection(collection)
             && declared.get(collection).is_none_or(|known| {
                 fields
@@ -537,8 +618,25 @@ async fn stage_evidence(
             .insert(name.clone(), files_capture(files, kept.get(name)));
     }
     for (name, sdl) in &given.schema {
-        let capture = schema_capture(stage, name, sdl, schemas).await;
-        evidence.captures.insert(name.clone(), capture);
+        let mut versions = schema_capture(stage, name, sdl, schemas).await;
+        for (collection, policy) in given.policies.get(name).into_iter().flatten() {
+            let version = versions
+                .iter_mut()
+                .find(|version| version["Name"] == collection.as_str())
+                .unwrap_or_else(|| {
+                    panic!(
+                        "{}: policies binds {collection}, which capture {name} does not hold",
+                        stage.stage_id
+                    )
+                });
+            version["Policy"] = serde_json::to_value(policy).unwrap();
+        }
+        evidence.captures.insert(
+            name.clone(),
+            CaptureResult::Schema {
+                collections: versions,
+            },
+        );
     }
     if let Some(message) = &given.final_message {
         evidence.messages = vec![MessageEvidence {
@@ -592,18 +690,15 @@ async fn schema_capture(
     name: &str,
     sdl: &[String],
     schemas: &mut Schemas,
-) -> CaptureResult {
+) -> Vec<Value> {
     let Some(EvalCapture::Schema { collections, .. }) =
         stage.capture.iter().find(|capture| capture.name() == name)
     else {
         panic!("{}: {name} is no schema capture", stage.stage_id);
     };
-    let versions = match schemas.entry((sdl.to_vec(), collections.clone())) {
+    match schemas.entry((sdl.to_vec(), collections.clone())) {
         Entry::Occupied(known) => known.get().clone(),
         Entry::Vacant(slot) => slot.insert(applied(sdl, collections).await).clone(),
-    };
-    CaptureResult::Schema {
-        collections: versions,
     }
 }
 

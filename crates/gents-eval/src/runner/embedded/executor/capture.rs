@@ -94,30 +94,43 @@ pub(super) async fn run_captures_with_access(
                 collection,
                 filter,
                 fields,
-            } => match capture_documents_with_access(
-                access,
-                collection,
-                &match bind_capture_subject(filter, session_id, bindings, &results) {
-                    Ok(filter) => filter,
+                signer,
+                signed_by,
+            } => {
+                let bound = bind_capture_subject(filter, session_id, bindings, &results).and_then(
+                    |filter| {
+                        let signed_by = signed_by
+                            .as_ref()
+                            .map(|by| bind_signer(by, session_id, bindings, &results))
+                            .transpose()?;
+                        Ok((filter, signed_by))
+                    },
+                );
+                let (filter, signed_by) = match bound {
+                    Ok(bound) => bound,
                     Err(error) => {
                         tracing::warn!(%error, capture = %name, "eval capture identity binding failed");
                         continue;
                     }
-                },
-                fields,
-                trial_did,
-            )
-            .await
-            {
-                Ok(rows) => {
-                    results.insert(name.clone(), CaptureResult::Documents { rows });
+                };
+                let rows = async {
+                    let rows = capture_documents_with_access(
+                        access, collection, &filter, fields, trial_did,
+                    )
+                    .await?;
+                    with_signers(access, rows, *signer, signed_by.as_deref()).await
+                };
+                match rows.await {
+                    Ok(rows) => {
+                        results.insert(name.clone(), CaptureResult::Documents { rows });
+                    }
+                    Err(error) => tracing::warn!(
+                        error = %format!("{error:#}"),
+                        capture = %name,
+                        "eval document capture failed; the stage records no capture under that name"
+                    ),
                 }
-                Err(error) => tracing::warn!(
-                    error = %format!("{error:#}"),
-                    capture = %name,
-                    "eval document capture failed; the stage records no capture under that name"
-                ),
-            },
+            }
             Capture::File {
                 name,
                 glob,
@@ -170,6 +183,50 @@ fn bind_capture_subject(
     crate::runner::subject_binding::bind_subject_references(&mut filter, bindings.subject)?;
     bind_capture_references(&mut filter, captures)?;
     Ok(filter)
+}
+
+fn bind_signer(
+    reference: &Value,
+    session_id: &str,
+    bindings: CaptureBindings<'_>,
+    captures: &BTreeMap<String, CaptureResult>,
+) -> Result<String> {
+    match bind_capture_subject(reference, session_id, bindings, captures)? {
+        Value::String(did) if !did.is_empty() => Ok(did),
+        other => anyhow::bail!("signed_by resolves to {other}, not a DID"),
+    }
+}
+
+/// Rows with the provenance a capture opted into: `signed_by` keeps the rows
+/// that DID signed every version of
+/// ([`gents_store::provenance::DocumentSigners::signed_only_by`]) and `signer`
+/// adds each kept row's signers as `_signer`.
+async fn with_signers(
+    access: &gents_store::config_client::ConfigAccess,
+    rows: Vec<Value>,
+    signer: bool,
+    signed_by: Option<&str>,
+) -> Result<Vec<Value>> {
+    if !signer && signed_by.is_none() {
+        return Ok(rows);
+    }
+    let mut kept = Vec::with_capacity(rows.len());
+    for mut row in rows {
+        let doc_id = row["_docID"]
+            .as_str()
+            .context("a captured row came back without _docID")?;
+        let signers = gents_store::provenance::document_signers(access, doc_id)
+            .await
+            .with_context(|| format!("naming the signers of document {doc_id}"))?;
+        if signed_by.is_some_and(|only| !signers.signed_only_by(only)) {
+            continue;
+        }
+        if signer {
+            row["_signer"] = serde_json::to_value(signers)?;
+        }
+        kept.push(row);
+    }
+    Ok(kept)
 }
 
 fn bind_capture_request(value: &mut Value, request_id: Option<&str>) -> Result<()> {

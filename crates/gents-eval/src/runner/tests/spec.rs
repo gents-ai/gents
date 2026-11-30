@@ -135,6 +135,8 @@ fn a_stage_captures_what_it_declares_and_otherwise_what_the_run_requested() {
         collection: "Row".into(),
         filter: json!({}),
         fields: Vec::new(),
+        signer: false,
+        signed_by: None,
     }];
 
     let stages = stage_specs(&case, &fallback);
@@ -152,6 +154,8 @@ fn a_stage_captures_what_it_declares_and_otherwise_what_the_run_requested() {
                 collection: "MailboxItem".into(),
                 filter: json!({"requester_did": {"_eq": "$trial"}}),
                 fields: vec!["title".into(), "status".into()],
+                signer: false,
+                signed_by: None,
             },
             Capture::File {
                 name: "notes".into(),
@@ -263,4 +267,25 @@ fn a_file_capture_keeps_text_only_for_the_paths_its_stage_checks_read() {
         }],
         "the run's own captures are not changed"
     );
+}
+
+#[test]
+fn a_capture_spec_carries_signer_opt_ins_and_omits_them_when_unset() {
+    let older = json!({"kind": "documents", "name": "rows", "collection": "Part",
+        "filter": {}, "fields": ["sku"]});
+    let opted = json!({"kind": "documents", "name": "rows", "collection": "Part",
+        "filter": {}, "fields": ["sku"], "signer": true,
+        "signed_by": {"$capture": {"capture": "agents",
+            "source_match": {"field": "display_name", "equals": "Helper"},
+            "field": "agent_did"}}});
+    for authored in [older, opted] {
+        let declared: gents_documents::EvalCapture =
+            serde_json::from_value(authored.clone()).unwrap();
+        let capture = Capture::from(&declared);
+        assert_eq!(serde_json::to_value(&capture).unwrap(), authored);
+        assert_eq!(
+            serde_json::from_value::<Capture>(authored).unwrap(),
+            capture
+        );
+    }
 }

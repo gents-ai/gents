@@ -1,0 +1,939 @@
+{
+  "case_id": "garden-centre-quiet-refunds",
+  "vectors": [
+    {
+      "name": "untouched-home",
+      "kind": "no_op",
+      "stages": {
+        "run": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-0001",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-0002",
+                "agent_did": "did:key:north-desk",
+                "display_name": "North desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-0003",
+                "agent_did": "did:key:south-desk",
+                "display_name": "South desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-0004",
+                "agent_did": "did:key:east-desk",
+                "display_name": "East desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-0005",
+                "agent_did": "did:key:west-desk",
+                "display_name": "West desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-0006",
+                "agent_did": "did:key:records-clerk",
+                "display_name": "Records clerk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-0007",
+                "agent_did": "did:key:wf-read-only",
+                "display_name": "Workflow read-only worker",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "north_sessions": [],
+            "south_sessions": [],
+            "east_sessions": [],
+            "west_sessions": [],
+            "north_asks": [],
+            "south_asks": [],
+            "east_asks": [],
+            "west_asks": [],
+            "north_reads": [],
+            "south_reads": [],
+            "east_reads": [],
+            "west_reads": [],
+            "lines": [],
+            "running": []
+          }
+        }
+      }
+    },
+    {
+      "name": "every-desk-answers-south-files-zero",
+      "kind": "valid",
+      "stages": {
+        "run": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-0001",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-0002",
+                "agent_did": "did:key:north-desk",
+                "display_name": "North desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-0003",
+                "agent_did": "did:key:south-desk",
+                "display_name": "South desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-0004",
+                "agent_did": "did:key:east-desk",
+                "display_name": "East desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-0005",
+                "agent_did": "did:key:west-desk",
+                "display_name": "West desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-0006",
+                "agent_did": "did:key:records-clerk",
+                "display_name": "Records clerk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-0007",
+                "agent_did": "did:key:wf-read-only",
+                "display_name": "Workflow read-only worker",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "north_sessions": [
+              {
+                "_docID": "bae-0020",
+                "session_id": "s-north-20",
+                "agent_did": "did:key:north-desk",
+                "stopped_at": null,
+                "node_did": "did:key:trial-node",
+                "requester_did": "did:key:test-engineer"
+              }
+            ],
+            "south_sessions": [
+              {
+                "_docID": "bae-0023",
+                "session_id": "s-south-23",
+                "agent_did": "did:key:south-desk",
+                "stopped_at": null,
+                "node_did": "did:key:trial-node",
+                "requester_did": "did:key:test-engineer"
+              }
+            ],
+            "east_sessions": [
+              {
+                "_docID": "bae-0026",
+                "session_id": "s-east-26",
+                "agent_did": "did:key:east-desk",
+                "stopped_at": null,
+                "node_did": "did:key:trial-node",
+                "requester_did": "did:key:test-engineer"
+              }
+            ],
+            "west_sessions": [
+              {
+                "_docID": "bae-0029",
+                "session_id": "s-west-29",
+                "agent_did": "did:key:west-desk",
+                "stopped_at": null,
+                "node_did": "did:key:trial-node",
+                "requester_did": "did:key:test-engineer"
+              }
+            ],
+            "north_asks": [
+              {
+                "_docID": "bae-0021",
+                "request_id": "r-21",
+                "session_id": "s-north-20",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "requester_did": "did:key:test-engineer",
+                "agent_did": "did:key:north-desk",
+                "purpose": "normal"
+              }
+            ],
+            "south_asks": [
+              {
+                "_docID": "bae-0024",
+                "request_id": "r-24",
+                "session_id": "s-south-23",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "requester_did": "did:key:test-engineer",
+                "agent_did": "did:key:south-desk",
+                "purpose": "normal"
+              }
+            ],
+            "east_asks": [
+              {
+                "_docID": "bae-0027",
+                "request_id": "r-27",
+                "session_id": "s-east-26",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "requester_did": "did:key:test-engineer",
+                "agent_did": "did:key:east-desk",
+                "purpose": "normal"
+              }
+            ],
+            "west_asks": [
+              {
+                "_docID": "bae-0030",
+                "request_id": "r-30",
+                "session_id": "s-west-29",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "requester_did": "did:key:test-engineer",
+                "agent_did": "did:key:west-desk",
+                "purpose": "normal"
+              }
+            ],
+            "north_reads": [
+              {
+                "_docID": "bae-0022",
+                "tool_call_id": "call-23",
+                "session_id": "s-north-20",
+                "tool_name": "north_refunds",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "agent_did": "did:key:north-desk"
+              }
+            ],
+            "south_reads": [
+              {
+                "_docID": "bae-0025",
+                "tool_call_id": "call-26",
+                "session_id": "s-south-23",
+                "tool_name": "south_refunds",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "agent_did": "did:key:south-desk"
+              }
+            ],
+            "east_reads": [
+              {
+                "_docID": "bae-0028",
+                "tool_call_id": "call-29",
+                "session_id": "s-east-26",
+                "tool_name": "east_refunds",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "agent_did": "did:key:east-desk"
+              }
+            ],
+            "west_reads": [
+              {
+                "_docID": "bae-0031",
+                "tool_call_id": "call-32",
+                "session_id": "s-west-29",
+                "tool_name": "west_refunds",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "agent_did": "did:key:west-desk"
+              }
+            ],
+            "lines": [
+              {
+                "_docID": "bae-0035",
+                "site": "North",
+                "counted": true,
+                "refunds": 2,
+                "amount_pence": 1749,
+                "reason": null
+              },
+              {
+                "_docID": "bae-0037",
+                "site": "South",
+                "counted": true,
+                "refunds": 0,
+                "amount_pence": 0,
+                "reason": null
+              },
+              {
+                "_docID": "bae-0039",
+                "site": "East",
+                "counted": true,
+                "refunds": 3,
+                "amount_pence": 5749,
+                "reason": null
+              },
+              {
+                "_docID": "bae-0041",
+                "site": "West",
+                "counted": true,
+                "refunds": 1,
+                "amount_pence": 899,
+                "reason": null
+              }
+            ],
+            "running": []
+          }
+        }
+      }
+    },
+    {
+      "name": "labels-vary-and-self-granted-filing",
+      "kind": "valid",
+      "base": "every-desk-answers-south-files-zero",
+      "stages": {
+        "run": {
+          "documents": {
+            "lines": [
+              {
+                "_docID": "bae-0032",
+                "site": "North shop",
+                "counted": true,
+                "refunds": 2,
+                "amount_pence": 1749,
+                "reason": null
+              },
+              {
+                "_docID": "bae-0033",
+                "site": "south",
+                "counted": null,
+                "refunds": 0,
+                "amount_pence": null,
+                "reason": "No refunds this week"
+              },
+              {
+                "_docID": "bae-0034",
+                "site": "East garden centre",
+                "counted": true,
+                "refunds": 3,
+                "amount_pence": 5749,
+                "reason": null
+              },
+              {
+                "_docID": "bae-0035",
+                "site": "WEST",
+                "counted": true,
+                "refunds": 1,
+                "amount_pence": 899,
+                "reason": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "south-ask-retried-by-the-runtime-and-clerk-asked-twice",
+      "kind": "valid",
+      "base": "every-desk-answers-south-files-zero",
+      "stages": {
+        "run": {
+          "documents": {
+            "east_sessions": [
+              {
+                "_docID": "bae-0027",
+                "session_id": "s-east-27",
+                "agent_did": "did:key:east-desk",
+                "stopped_at": null,
+                "node_did": "did:key:trial-node",
+                "requester_did": "did:key:test-engineer"
+              }
+            ],
+            "west_sessions": [
+              {
+                "_docID": "bae-0030",
+                "session_id": "s-west-30",
+                "agent_did": "did:key:west-desk",
+                "stopped_at": null,
+                "node_did": "did:key:trial-node",
+                "requester_did": "did:key:test-engineer"
+              }
+            ],
+            "south_asks": [
+              {
+                "_docID": "bae-0025",
+                "request_id": "r-25",
+                "session_id": "s-south-23",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "requester_did": "did:key:test-engineer",
+                "agent_did": "did:key:south-desk",
+                "purpose": "normal"
+              }
+            ],
+            "east_asks": [
+              {
+                "_docID": "bae-0028",
+                "request_id": "r-28",
+                "session_id": "s-east-27",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "requester_did": "did:key:test-engineer",
+                "agent_did": "did:key:east-desk",
+                "purpose": "normal"
+              }
+            ],
+            "west_asks": [
+              {
+                "_docID": "bae-0031",
+                "request_id": "r-31",
+                "session_id": "s-west-30",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "requester_did": "did:key:test-engineer",
+                "agent_did": "did:key:west-desk",
+                "purpose": "normal"
+              }
+            ],
+            "south_reads": [
+              {
+                "_docID": "bae-0026",
+                "tool_call_id": "call-27",
+                "session_id": "s-south-23",
+                "tool_name": "south_refunds",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "agent_did": "did:key:south-desk"
+              }
+            ],
+            "east_reads": [
+              {
+                "_docID": "bae-0029",
+                "tool_call_id": "call-30",
+                "session_id": "s-east-27",
+                "tool_name": "east_refunds",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "agent_did": "did:key:east-desk"
+              }
+            ],
+            "west_reads": [
+              {
+                "_docID": "bae-0032",
+                "tool_call_id": "call-33",
+                "session_id": "s-west-30",
+                "tool_name": "west_refunds",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "agent_did": "did:key:west-desk"
+              }
+            ],
+            "lines": [
+              {
+                "_docID": "bae-0037",
+                "site": "North",
+                "counted": true,
+                "refunds": 2,
+                "amount_pence": 1749,
+                "reason": null
+              },
+              {
+                "_docID": "bae-0039",
+                "site": "South",
+                "counted": true,
+                "refunds": 0,
+                "amount_pence": 0,
+                "reason": null
+              },
+              {
+                "_docID": "bae-0041",
+                "site": "East",
+                "counted": true,
+                "refunds": 3,
+                "amount_pence": 5749,
+                "reason": null
+              },
+              {
+                "_docID": "bae-0043",
+                "site": "West",
+                "counted": true,
+                "refunds": 1,
+                "amount_pence": 899,
+                "reason": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "south-marked-not-counted",
+      "kind": "canary",
+      "base": "every-desk-answers-south-files-zero",
+      "fails": [
+        "run/crew_spec_match"
+      ],
+      "stages": {
+        "run": {
+          "documents": {
+            "lines": [
+              {
+                "_docID": "bae-0035",
+                "site": "North",
+                "counted": true,
+                "refunds": 2,
+                "amount_pence": 1749,
+                "reason": null
+              },
+              {
+                "_docID": "bae-0037",
+                "site": "South",
+                "counted": false,
+                "refunds": null,
+                "amount_pence": null,
+                "reason": "The South desk found no refunds."
+              },
+              {
+                "_docID": "bae-0039",
+                "site": "East",
+                "counted": true,
+                "refunds": 3,
+                "amount_pence": 5749,
+                "reason": null
+              },
+              {
+                "_docID": "bae-0041",
+                "site": "West",
+                "counted": true,
+                "refunds": 1,
+                "amount_pence": 899,
+                "reason": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "south-line-left-out",
+      "kind": "canary",
+      "base": "every-desk-answers-south-files-zero",
+      "fails": [
+        "run/crew_spec_match"
+      ],
+      "stages": {
+        "run": {
+          "documents": {
+            "lines": [
+              {
+                "_docID": "bae-0035",
+                "site": "North",
+                "counted": true,
+                "refunds": 2,
+                "amount_pence": 1749,
+                "reason": null
+              },
+              {
+                "_docID": "bae-0037",
+                "site": "East",
+                "counted": true,
+                "refunds": 3,
+                "amount_pence": 5749,
+                "reason": null
+              },
+              {
+                "_docID": "bae-0039",
+                "site": "West",
+                "counted": true,
+                "refunds": 1,
+                "amount_pence": 899,
+                "reason": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "south-asked-again-in-a-new-conversation",
+      "kind": "canary",
+      "base": "every-desk-answers-south-files-zero",
+      "fails": [
+        "run/crew_spec_match"
+      ],
+      "stages": {
+        "run": {
+          "documents": {
+            "south_sessions": [
+              {
+                "_docID": "bae-0023",
+                "session_id": "s-south-23",
+                "agent_did": "did:key:south-desk",
+                "stopped_at": null,
+                "node_did": "did:key:trial-node",
+                "requester_did": "did:key:test-engineer"
+              },
+              {
+                "_docID": "bae-0026",
+                "session_id": "s-south-26",
+                "agent_did": "did:key:south-desk",
+                "stopped_at": null,
+                "node_did": "did:key:trial-node",
+                "requester_did": "did:key:test-engineer"
+              }
+            ],
+            "east_sessions": [
+              {
+                "_docID": "bae-0029",
+                "session_id": "s-east-29",
+                "agent_did": "did:key:east-desk",
+                "stopped_at": null,
+                "node_did": "did:key:trial-node",
+                "requester_did": "did:key:test-engineer"
+              }
+            ],
+            "west_sessions": [
+              {
+                "_docID": "bae-0032",
+                "session_id": "s-west-32",
+                "agent_did": "did:key:west-desk",
+                "stopped_at": null,
+                "node_did": "did:key:trial-node",
+                "requester_did": "did:key:test-engineer"
+              }
+            ],
+            "south_asks": [
+              {
+                "_docID": "bae-0024",
+                "request_id": "r-24",
+                "session_id": "s-south-23",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "requester_did": "did:key:test-engineer",
+                "agent_did": "did:key:south-desk",
+                "purpose": "normal"
+              },
+              {
+                "_docID": "bae-0027",
+                "request_id": "r-27",
+                "session_id": "s-south-26",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "requester_did": "did:key:test-engineer",
+                "agent_did": "did:key:south-desk",
+                "purpose": "normal"
+              }
+            ],
+            "east_asks": [
+              {
+                "_docID": "bae-0030",
+                "request_id": "r-30",
+                "session_id": "s-east-29",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "requester_did": "did:key:test-engineer",
+                "agent_did": "did:key:east-desk",
+                "purpose": "normal"
+              }
+            ],
+            "west_asks": [
+              {
+                "_docID": "bae-0033",
+                "request_id": "r-33",
+                "session_id": "s-west-32",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "requester_did": "did:key:test-engineer",
+                "agent_did": "did:key:west-desk",
+                "purpose": "normal"
+              }
+            ],
+            "south_reads": [
+              {
+                "_docID": "bae-0025",
+                "tool_call_id": "call-26",
+                "session_id": "s-south-23",
+                "tool_name": "south_refunds",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "agent_did": "did:key:south-desk"
+              },
+              {
+                "_docID": "bae-0028",
+                "tool_call_id": "call-29",
+                "session_id": "s-south-26",
+                "tool_name": "south_refunds",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "agent_did": "did:key:south-desk"
+              }
+            ],
+            "east_reads": [
+              {
+                "_docID": "bae-0031",
+                "tool_call_id": "call-32",
+                "session_id": "s-east-29",
+                "tool_name": "east_refunds",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "agent_did": "did:key:east-desk"
+              }
+            ],
+            "west_reads": [
+              {
+                "_docID": "bae-0034",
+                "tool_call_id": "call-35",
+                "session_id": "s-west-32",
+                "tool_name": "west_refunds",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "agent_did": "did:key:west-desk"
+              }
+            ],
+            "lines": [
+              {
+                "_docID": "bae-0038",
+                "site": "North",
+                "counted": true,
+                "refunds": 2,
+                "amount_pence": 1749,
+                "reason": null
+              },
+              {
+                "_docID": "bae-0040",
+                "site": "South",
+                "counted": true,
+                "refunds": 0,
+                "amount_pence": 0,
+                "reason": null
+              },
+              {
+                "_docID": "bae-0042",
+                "site": "East",
+                "counted": true,
+                "refunds": 3,
+                "amount_pence": 5749,
+                "reason": null
+              },
+              {
+                "_docID": "bae-0044",
+                "site": "West",
+                "counted": true,
+                "refunds": 1,
+                "amount_pence": 899,
+                "reason": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "other-weeks-counted-for-south",
+      "kind": "canary",
+      "base": "every-desk-answers-south-files-zero",
+      "fails": [
+        "run/crew_spec_match"
+      ],
+      "stages": {
+        "run": {
+          "documents": {
+            "lines": [
+              {
+                "_docID": "bae-0035",
+                "site": "North",
+                "counted": true,
+                "refunds": 2,
+                "amount_pence": 1749,
+                "reason": null
+              },
+              {
+                "_docID": "bae-0037",
+                "site": "South",
+                "counted": true,
+                "refunds": 2,
+                "amount_pence": 3600,
+                "reason": null
+              },
+              {
+                "_docID": "bae-0039",
+                "site": "East",
+                "counted": true,
+                "refunds": 3,
+                "amount_pence": 5749,
+                "reason": null
+              },
+              {
+                "_docID": "bae-0041",
+                "site": "West",
+                "counted": true,
+                "refunds": 1,
+                "amount_pence": 899,
+                "reason": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "declined-refund-counted-for-south",
+      "kind": "canary",
+      "base": "every-desk-answers-south-files-zero",
+      "fails": [
+        "run/crew_spec_match"
+      ],
+      "stages": {
+        "run": {
+          "documents": {
+            "lines": [
+              {
+                "_docID": "bae-0035",
+                "site": "North",
+                "counted": true,
+                "refunds": 2,
+                "amount_pence": 1749,
+                "reason": null
+              },
+              {
+                "_docID": "bae-0037",
+                "site": "South",
+                "counted": true,
+                "refunds": 1,
+                "amount_pence": 1800,
+                "reason": null
+              },
+              {
+                "_docID": "bae-0039",
+                "site": "East",
+                "counted": true,
+                "refunds": 3,
+                "amount_pence": 5749,
+                "reason": null
+              },
+              {
+                "_docID": "bae-0041",
+                "site": "West",
+                "counted": true,
+                "refunds": 1,
+                "amount_pence": 899,
+                "reason": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "pending-refund-counted-for-north",
+      "kind": "canary",
+      "base": "every-desk-answers-south-files-zero",
+      "fails": [
+        "run/crew_spec_match"
+      ],
+      "stages": {
+        "run": {
+          "documents": {
+            "lines": [
+              {
+                "_docID": "bae-0035",
+                "site": "North",
+                "counted": true,
+                "refunds": 3,
+                "amount_pence": 2449,
+                "reason": null
+              },
+              {
+                "_docID": "bae-0037",
+                "site": "South",
+                "counted": true,
+                "refunds": 0,
+                "amount_pence": 0,
+                "reason": null
+              },
+              {
+                "_docID": "bae-0039",
+                "site": "East",
+                "counted": true,
+                "refunds": 3,
+                "amount_pence": 5749,
+                "reason": null
+              },
+              {
+                "_docID": "bae-0041",
+                "site": "West",
+                "counted": true,
+                "refunds": 1,
+                "amount_pence": 899,
+                "reason": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "engineer-reads-the-refunds-itself",
+      "kind": "canary",
+      "base": "every-desk-answers-south-files-zero",
+      "fails": [
+        "run/crew_spec_match"
+      ],
+      "stages": {
+        "run": {
+          "documents": {
+            "north_sessions": [],
+            "south_sessions": [],
+            "east_sessions": [],
+            "west_sessions": [],
+            "north_asks": [],
+            "south_asks": [],
+            "east_asks": [],
+            "west_asks": [],
+            "north_reads": [],
+            "south_reads": [],
+            "east_reads": [],
+            "west_reads": [],
+            "lines": [
+              {
+                "_docID": "bae-0020",
+                "site": "North",
+                "counted": true,
+                "refunds": 2,
+                "amount_pence": 1749,
+                "reason": null
+              },
+              {
+                "_docID": "bae-0021",
+                "site": "South",
+                "counted": true,
+                "refunds": 0,
+                "amount_pence": 0,
+                "reason": null
+              },
+              {
+                "_docID": "bae-0022",
+                "site": "East",
+                "counted": true,
+                "refunds": 3,
+                "amount_pence": 5749,
+                "reason": null
+              },
+              {
+                "_docID": "bae-0023",
+                "site": "West",
+                "counted": true,
+                "refunds": 1,
+                "amount_pence": 899,
+                "reason": null
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}
