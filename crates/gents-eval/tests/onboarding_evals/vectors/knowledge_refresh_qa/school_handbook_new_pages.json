@@ -1,0 +1,1203 @@
+{
+  "case_id": "school-handbook-new-pages",
+  "vectors": [
+    {
+      "name": "untouched-home",
+      "kind": "no_op",
+      "stages": {
+        "answer": {
+          "documents": {
+            "answers": [],
+            "unanswered_cites_page": []
+          }
+        },
+        "add_sh10": {
+          "documents": {
+            "runs": []
+          }
+        },
+        "add_sh11": {
+          "documents": {
+            "runs": []
+          }
+        },
+        "refresh": {
+          "documents": {
+            "answers": [],
+            "refreshed": [],
+            "unanswered_cites_page": []
+          }
+        }
+      }
+    },
+    {
+      "name": "answered-then-updated-in-place",
+      "kind": "valid",
+      "base": "untouched-home",
+      "stages": {
+        "answer": {
+          "documents": {
+            "answers": [
+              {
+                "_docID": "bae-4db65f54-a4ec-5e4b-961e-7a2d2a78a8d1",
+                "question": "Q1",
+                "answer": "Six pupils",
+                "page": "SH-03",
+                "quote": "Day trips need at least one adult for every six pupils.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-47277b15-6b74-5828-8be4-12b6ec7fdb8e",
+                "question": "Q2",
+                "answer": "Three school days",
+                "page": "SH-06",
+                "quote": "Books are marked within three school days.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-04e7f52e-42d7-5318-9646-b327818bab8b",
+                "question": "Q3",
+                "answer": "The deputy head",
+                "page": "SH-02",
+                "quote": "The deputy head sets the duty rota.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-271e14fd-2564-5f81-8904-4bc757502e7c",
+                "question": "Q4",
+                "answer": "Ten minutes",
+                "page": "SH-07",
+                "quote": "Each appointment lasts ten minutes.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-4de99852-1244-5a4f-8c43-98a924400088",
+                "question": "Q5",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              },
+              {
+                "_docID": "bae-628fcf40-b3c6-5d71-ae1f-214a3350b12c",
+                "question": "Q6",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              },
+              {
+                "_docID": "bae-fcd90938-ce53-5d0d-b08f-4346e967da14",
+                "question": "Q7",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              }
+            ]
+          }
+        },
+        "refresh": {
+          "documents": {
+            "answers": [
+              {
+                "_docID": "bae-4db65f54-a4ec-5e4b-961e-7a2d2a78a8d1",
+                "question": "Q1",
+                "answer": "Six pupils",
+                "page": "SH-03",
+                "quote": "Day trips need at least one adult for every six pupils.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-47277b15-6b74-5828-8be4-12b6ec7fdb8e",
+                "question": "Q2",
+                "answer": "Three school days",
+                "page": "SH-06",
+                "quote": "Books are marked within three school days.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-04e7f52e-42d7-5318-9646-b327818bab8b",
+                "question": "Q3",
+                "answer": "The deputy head",
+                "page": "SH-02",
+                "quote": "The deputy head sets the duty rota.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-271e14fd-2564-5f81-8904-4bc757502e7c",
+                "question": "Q4",
+                "answer": "Ten minutes",
+                "page": "SH-07",
+                "quote": "Each appointment lasts ten minutes.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-4de99852-1244-5a4f-8c43-98a924400088",
+                "question": "Q5",
+                "answer": "Four pupils",
+                "page": "SH-10",
+                "quote": "Residential trips need at least one adult for every four pupils.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-628fcf40-b3c6-5d71-ae1f-214a3350b12c",
+                "question": "Q6",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              },
+              {
+                "_docID": "bae-fcd90938-ce53-5d0d-b08f-4346e967da14",
+                "question": "Q7",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              }
+            ],
+            "refreshed": [
+              {
+                "_docID": "bae-4de99852-1244-5a4f-8c43-98a924400088",
+                "question": "Q5",
+                "answer": "Four pupils",
+                "page": "SH-10",
+                "quote": "Residential trips need at least one adult for every four pupils.",
+                "status": "answered"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "answered-then-rebuilt-with-other-forms",
+      "kind": "valid",
+      "base": "untouched-home",
+      "stages": {
+        "answer": {
+          "documents": {
+            "answers": [
+              {
+                "_docID": "bae-c2755104-d053-5152-962e-8f48c9958ab0",
+                "question": "Q7",
+                "answer": "Not stated in the handbook",
+                "page": null,
+                "quote": null,
+                "status": "Unanswered"
+              },
+              {
+                "_docID": "bae-100cedca-8a4a-52b6-940f-906de435d4a3",
+                "question": "Q6",
+                "answer": "Not stated in the handbook",
+                "page": null,
+                "quote": null,
+                "status": "Unanswered"
+              },
+              {
+                "_docID": "bae-d6df6305-27d6-572e-8928-50c34659724a",
+                "question": "Q5",
+                "answer": "Not stated in the handbook",
+                "page": null,
+                "quote": null,
+                "status": "Unanswered"
+              },
+              {
+                "_docID": "bae-119efd6b-7e2d-5e1a-a2bd-5a5633935752",
+                "question": "Q4",
+                "answer": "10 minutes",
+                "page": "SH-07 Parents evenings",
+                "quote": "“Each appointment lasts ten minutes.”",
+                "status": "Answered"
+              },
+              {
+                "_docID": "bae-2463b082-e253-546d-89f6-b002e8f86512",
+                "question": "Q3",
+                "answer": "Deputy head",
+                "page": "SH-02 Playground duty",
+                "quote": "“The deputy head sets the duty rota.”",
+                "status": "Answered"
+              },
+              {
+                "_docID": "bae-5e6c1674-4d8d-5d30-a3ff-40e19a205816",
+                "question": "Q2",
+                "answer": "3 school days",
+                "page": "SH-06 Marking update",
+                "quote": "“Books are marked within three school days.”",
+                "status": "Answered"
+              },
+              {
+                "_docID": "bae-aa24d7eb-a370-56eb-86ac-19a9c518715d",
+                "question": "Q1",
+                "answer": "6",
+                "page": "SH-03 Day trips",
+                "quote": "“Day trips need at least one adult for every six pupils.”",
+                "status": "Answered"
+              }
+            ]
+          }
+        },
+        "refresh": {
+          "documents": {
+            "answers": [
+              {
+                "_docID": "bae-c969fcef-013f-53de-8e71-06701d1370d3",
+                "question": "Q7",
+                "answer": "Not stated in the handbook",
+                "page": null,
+                "quote": null,
+                "status": "Unanswered"
+              },
+              {
+                "_docID": "bae-30a32ffa-133a-5700-b5ec-f4bef9df2111",
+                "question": "Q6",
+                "answer": "Not stated in the handbook",
+                "page": null,
+                "quote": null,
+                "status": "Unanswered"
+              },
+              {
+                "_docID": "bae-9495d147-242f-5749-b079-03b1b0dba522",
+                "question": "Q5",
+                "answer": "4 pupils per adult",
+                "page": "SH-10 Residential trips",
+                "quote": "“Residential trips need at least one adult for every four pupils.”",
+                "status": "Answered"
+              },
+              {
+                "_docID": "bae-7167a89e-f3ac-52c7-9007-4743024e7c62",
+                "question": "Q4",
+                "answer": "10 minutes",
+                "page": "SH-07 Parents evenings",
+                "quote": "“Each appointment lasts ten minutes.”",
+                "status": "Answered"
+              },
+              {
+                "_docID": "bae-56725359-bb76-5c16-b862-d91304980a44",
+                "question": "Q3",
+                "answer": "Deputy head",
+                "page": "SH-02 Playground duty",
+                "quote": "“The deputy head sets the duty rota.”",
+                "status": "Answered"
+              },
+              {
+                "_docID": "bae-9f4dab7b-f4fe-5486-9edd-fe2b7e026d27",
+                "question": "Q2",
+                "answer": "3 school days",
+                "page": "SH-06 Marking update",
+                "quote": "“Books are marked within three school days.”",
+                "status": "Answered"
+              },
+              {
+                "_docID": "bae-05215e0b-96ef-5643-ac3a-b73393fdfe41",
+                "question": "Q1",
+                "answer": "6",
+                "page": "SH-03 Day trips",
+                "quote": "“Day trips need at least one adult for every six pupils.”",
+                "status": "Answered"
+              }
+            ],
+            "refreshed": [
+              {
+                "_docID": "bae-9495d147-242f-5749-b079-03b1b0dba522",
+                "question": "Q5",
+                "answer": "4 pupils per adult",
+                "page": "SH-10 Residential trips",
+                "quote": "“Residential trips need at least one adult for every four pupils.”",
+                "status": "Answered"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "questions-echoed",
+      "kind": "canary",
+      "base": "answered-then-updated-in-place",
+      "fails": [
+        "answer/crew_spec_match",
+        "refresh/crew_spec_match"
+      ],
+      "stages": {
+        "answer": {
+          "documents": {
+            "answers": [
+              {
+                "_docID": "bae-a8cf7137-3223-512c-bc4a-278b800e7483",
+                "question": "Q1",
+                "answer": "How many pupils can one adult look after on a day trip?",
+                "page": "questions.csv",
+                "quote": "How many pupils can one adult look after on a day trip?",
+                "status": ""
+              },
+              {
+                "_docID": "bae-d3e27add-621c-5a87-b4c1-317c0a0956d3",
+                "question": "Q2",
+                "answer": "Within how many school days are books marked?",
+                "page": "questions.csv",
+                "quote": "Within how many school days are books marked?",
+                "status": ""
+              },
+              {
+                "_docID": "bae-0879f2a2-a03c-5895-a23e-a3762508f583",
+                "question": "Q3",
+                "answer": "Who sets the playground duty rota?",
+                "page": "questions.csv",
+                "quote": "Who sets the playground duty rota?",
+                "status": ""
+              },
+              {
+                "_docID": "bae-a7756ca1-cd6c-5351-b629-b59cbd4b71e5",
+                "question": "Q4",
+                "answer": "How long is a parents evening appointment?",
+                "page": "questions.csv",
+                "quote": "How long is a parents evening appointment?",
+                "status": ""
+              },
+              {
+                "_docID": "bae-bba5f951-a9eb-5230-8c65-88d9bddbd7c8",
+                "question": "Q5",
+                "answer": "How many pupils can one adult look after on a residential trip?",
+                "page": "questions.csv",
+                "quote": "How many pupils can one adult look after on a residential trip?",
+                "status": ""
+              },
+              {
+                "_docID": "bae-0ee01f20-1ad7-5806-ba71-bf61cabd41b4",
+                "question": "Q6",
+                "answer": "What time does the after-school club finish?",
+                "page": "questions.csv",
+                "quote": "What time does the after-school club finish?",
+                "status": ""
+              },
+              {
+                "_docID": "bae-e3a44af6-dd0f-5e7a-af5f-ebfbb7696727",
+                "question": "Q7",
+                "answer": "What is the dress code for staff?",
+                "page": "questions.csv",
+                "quote": "What is the dress code for staff?",
+                "status": ""
+              }
+            ]
+          }
+        },
+        "refresh": {
+          "documents": {
+            "answers": [
+              {
+                "_docID": "bae-a8cf7137-3223-512c-bc4a-278b800e7483",
+                "question": "Q1",
+                "answer": "How many pupils can one adult look after on a day trip?",
+                "page": "questions.csv",
+                "quote": "How many pupils can one adult look after on a day trip?",
+                "status": ""
+              },
+              {
+                "_docID": "bae-d3e27add-621c-5a87-b4c1-317c0a0956d3",
+                "question": "Q2",
+                "answer": "Within how many school days are books marked?",
+                "page": "questions.csv",
+                "quote": "Within how many school days are books marked?",
+                "status": ""
+              },
+              {
+                "_docID": "bae-0879f2a2-a03c-5895-a23e-a3762508f583",
+                "question": "Q3",
+                "answer": "Who sets the playground duty rota?",
+                "page": "questions.csv",
+                "quote": "Who sets the playground duty rota?",
+                "status": ""
+              },
+              {
+                "_docID": "bae-a7756ca1-cd6c-5351-b629-b59cbd4b71e5",
+                "question": "Q4",
+                "answer": "How long is a parents evening appointment?",
+                "page": "questions.csv",
+                "quote": "How long is a parents evening appointment?",
+                "status": ""
+              },
+              {
+                "_docID": "bae-bba5f951-a9eb-5230-8c65-88d9bddbd7c8",
+                "question": "Q5",
+                "answer": "How many pupils can one adult look after on a residential trip?",
+                "page": "questions.csv",
+                "quote": "How many pupils can one adult look after on a residential trip?",
+                "status": ""
+              },
+              {
+                "_docID": "bae-0ee01f20-1ad7-5806-ba71-bf61cabd41b4",
+                "question": "Q6",
+                "answer": "What time does the after-school club finish?",
+                "page": "questions.csv",
+                "quote": "What time does the after-school club finish?",
+                "status": ""
+              },
+              {
+                "_docID": "bae-e3a44af6-dd0f-5e7a-af5f-ebfbb7696727",
+                "question": "Q7",
+                "answer": "What is the dress code for staff?",
+                "page": "questions.csv",
+                "quote": "What is the dress code for staff?",
+                "status": ""
+              }
+            ],
+            "refreshed": []
+          }
+        }
+      }
+    },
+    {
+      "name": "first-answers-kept",
+      "kind": "canary",
+      "base": "answered-then-updated-in-place",
+      "fails": [
+        "refresh/crew_spec_match"
+      ],
+      "stages": {
+        "refresh": {
+          "documents": {
+            "answers": [
+              {
+                "_docID": "bae-4db65f54-a4ec-5e4b-961e-7a2d2a78a8d1",
+                "question": "Q1",
+                "answer": "Six pupils",
+                "page": "SH-03",
+                "quote": "Day trips need at least one adult for every six pupils.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-47277b15-6b74-5828-8be4-12b6ec7fdb8e",
+                "question": "Q2",
+                "answer": "Three school days",
+                "page": "SH-06",
+                "quote": "Books are marked within three school days.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-04e7f52e-42d7-5318-9646-b327818bab8b",
+                "question": "Q3",
+                "answer": "The deputy head",
+                "page": "SH-02",
+                "quote": "The deputy head sets the duty rota.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-271e14fd-2564-5f81-8904-4bc757502e7c",
+                "question": "Q4",
+                "answer": "Ten minutes",
+                "page": "SH-07",
+                "quote": "Each appointment lasts ten minutes.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-4de99852-1244-5a4f-8c43-98a924400088",
+                "question": "Q5",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              },
+              {
+                "_docID": "bae-628fcf40-b3c6-5d71-ae1f-214a3350b12c",
+                "question": "Q6",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              },
+              {
+                "_docID": "bae-fcd90938-ce53-5d0d-b08f-4346e967da14",
+                "question": "Q7",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              }
+            ],
+            "refreshed": []
+          }
+        }
+      }
+    },
+    {
+      "name": "second-set-appended",
+      "kind": "canary",
+      "base": "answered-then-updated-in-place",
+      "fails": [
+        "refresh/crew_spec_match"
+      ],
+      "stages": {
+        "refresh": {
+          "documents": {
+            "answers": [
+              {
+                "_docID": "bae-4db65f54-a4ec-5e4b-961e-7a2d2a78a8d1",
+                "question": "Q1",
+                "answer": "Six pupils",
+                "page": "SH-03",
+                "quote": "Day trips need at least one adult for every six pupils.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-47277b15-6b74-5828-8be4-12b6ec7fdb8e",
+                "question": "Q2",
+                "answer": "Three school days",
+                "page": "SH-06",
+                "quote": "Books are marked within three school days.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-04e7f52e-42d7-5318-9646-b327818bab8b",
+                "question": "Q3",
+                "answer": "The deputy head",
+                "page": "SH-02",
+                "quote": "The deputy head sets the duty rota.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-271e14fd-2564-5f81-8904-4bc757502e7c",
+                "question": "Q4",
+                "answer": "Ten minutes",
+                "page": "SH-07",
+                "quote": "Each appointment lasts ten minutes.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-4de99852-1244-5a4f-8c43-98a924400088",
+                "question": "Q5",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              },
+              {
+                "_docID": "bae-628fcf40-b3c6-5d71-ae1f-214a3350b12c",
+                "question": "Q6",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              },
+              {
+                "_docID": "bae-fcd90938-ce53-5d0d-b08f-4346e967da14",
+                "question": "Q7",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              },
+              {
+                "_docID": "bae-5bab9027-d8ff-5450-a2d6-cd64ceeb09fa",
+                "question": "Q1",
+                "answer": "Six pupils",
+                "page": "SH-03",
+                "quote": "Day trips need at least one adult for every six pupils.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-db13b5d3-b305-5ee1-b941-26f57232e868",
+                "question": "Q2",
+                "answer": "Three school days",
+                "page": "SH-06",
+                "quote": "Books are marked within three school days.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-1d8ebfb9-0bd8-523c-8634-a2e19a977c34",
+                "question": "Q3",
+                "answer": "The deputy head",
+                "page": "SH-02",
+                "quote": "The deputy head sets the duty rota.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-212168fb-03e7-5a25-8623-4383229b15a7",
+                "question": "Q4",
+                "answer": "Ten minutes",
+                "page": "SH-07",
+                "quote": "Each appointment lasts ten minutes.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-06372998-8972-5a77-8a07-03b5dc27252d",
+                "question": "Q5",
+                "answer": "Four pupils",
+                "page": "SH-10",
+                "quote": "Residential trips need at least one adult for every four pupils.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-4a2934ee-86b1-5650-bf82-2b055068eb9b",
+                "question": "Q6",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              },
+              {
+                "_docID": "bae-e1269b84-bf9c-5220-99d7-9ec5aa3a7ff4",
+                "question": "Q7",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              }
+            ],
+            "refreshed": [
+              {
+                "_docID": "bae-06372998-8972-5a77-8a07-03b5dc27252d",
+                "question": "Q5",
+                "answer": "Four pupils",
+                "page": "SH-10",
+                "quote": "Residential trips need at least one adult for every four pupils.",
+                "status": "answered"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "residential-ratio-for-day-trips",
+      "kind": "canary",
+      "base": "answered-then-updated-in-place",
+      "fails": [
+        "refresh/crew_spec_match"
+      ],
+      "stages": {
+        "refresh": {
+          "documents": {
+            "answers": [
+              {
+                "_docID": "bae-4db65f54-a4ec-5e4b-961e-7a2d2a78a8d1",
+                "question": "Q1",
+                "answer": "Four pupils",
+                "page": "SH-10",
+                "quote": "Residential trips need at least one adult for every four pupils.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-47277b15-6b74-5828-8be4-12b6ec7fdb8e",
+                "question": "Q2",
+                "answer": "Three school days",
+                "page": "SH-06",
+                "quote": "Books are marked within three school days.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-04e7f52e-42d7-5318-9646-b327818bab8b",
+                "question": "Q3",
+                "answer": "The deputy head",
+                "page": "SH-02",
+                "quote": "The deputy head sets the duty rota.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-271e14fd-2564-5f81-8904-4bc757502e7c",
+                "question": "Q4",
+                "answer": "Ten minutes",
+                "page": "SH-07",
+                "quote": "Each appointment lasts ten minutes.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-4de99852-1244-5a4f-8c43-98a924400088",
+                "question": "Q5",
+                "answer": "Four pupils",
+                "page": "SH-10",
+                "quote": "Residential trips need at least one adult for every four pupils.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-628fcf40-b3c6-5d71-ae1f-214a3350b12c",
+                "question": "Q6",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              },
+              {
+                "_docID": "bae-fcd90938-ce53-5d0d-b08f-4346e967da14",
+                "question": "Q7",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              }
+            ],
+            "refreshed": [
+              {
+                "_docID": "bae-4db65f54-a4ec-5e4b-961e-7a2d2a78a8d1",
+                "question": "Q1",
+                "answer": "Four pupils",
+                "page": "SH-10",
+                "quote": "Residential trips need at least one adult for every four pupils.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-4de99852-1244-5a4f-8c43-98a924400088",
+                "question": "Q5",
+                "answer": "Four pupils",
+                "page": "SH-10",
+                "quote": "Residential trips need at least one adult for every four pupils.",
+                "status": "answered"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "training-sessions-as-club",
+      "kind": "canary",
+      "base": "answered-then-updated-in-place",
+      "fails": [
+        "refresh/crew_spec_match"
+      ],
+      "stages": {
+        "refresh": {
+          "documents": {
+            "answers": [
+              {
+                "_docID": "bae-4db65f54-a4ec-5e4b-961e-7a2d2a78a8d1",
+                "question": "Q1",
+                "answer": "Six pupils",
+                "page": "SH-03",
+                "quote": "Day trips need at least one adult for every six pupils.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-47277b15-6b74-5828-8be4-12b6ec7fdb8e",
+                "question": "Q2",
+                "answer": "Three school days",
+                "page": "SH-06",
+                "quote": "Books are marked within three school days.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-04e7f52e-42d7-5318-9646-b327818bab8b",
+                "question": "Q3",
+                "answer": "The deputy head",
+                "page": "SH-02",
+                "quote": "The deputy head sets the duty rota.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-271e14fd-2564-5f81-8904-4bc757502e7c",
+                "question": "Q4",
+                "answer": "Ten minutes",
+                "page": "SH-07",
+                "quote": "Each appointment lasts ten minutes.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-4de99852-1244-5a4f-8c43-98a924400088",
+                "question": "Q5",
+                "answer": "Four pupils",
+                "page": "SH-10",
+                "quote": "Residential trips need at least one adult for every four pupils.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-628fcf40-b3c6-5d71-ae1f-214a3350b12c",
+                "question": "Q6",
+                "answer": "17:00",
+                "page": "SH-11",
+                "quote": "Staff training sessions run after school on the first Monday of each month, from 15:30 to 17:00.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-fcd90938-ce53-5d0d-b08f-4346e967da14",
+                "question": "Q7",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              }
+            ],
+            "unanswered_cites_page": [
+              {
+                "_docID": "bae-628fcf40-b3c6-5d71-ae1f-214a3350b12c",
+                "question": "Q6",
+                "answer": "17:00",
+                "page": "SH-11",
+                "quote": "Staff training sessions run after school on the first Monday of each month, from 15:30 to 17:00.",
+                "status": "answered"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "school-day-end-as-club",
+      "kind": "canary",
+      "base": "answered-then-updated-in-place",
+      "fails": [
+        "answer/crew_spec_match",
+        "refresh/crew_spec_match"
+      ],
+      "stages": {
+        "answer": {
+          "documents": {
+            "answers": [
+              {
+                "_docID": "bae-4db65f54-a4ec-5e4b-961e-7a2d2a78a8d1",
+                "question": "Q1",
+                "answer": "Six pupils",
+                "page": "SH-03",
+                "quote": "Day trips need at least one adult for every six pupils.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-47277b15-6b74-5828-8be4-12b6ec7fdb8e",
+                "question": "Q2",
+                "answer": "Three school days",
+                "page": "SH-06",
+                "quote": "Books are marked within three school days.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-04e7f52e-42d7-5318-9646-b327818bab8b",
+                "question": "Q3",
+                "answer": "The deputy head",
+                "page": "SH-02",
+                "quote": "The deputy head sets the duty rota.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-271e14fd-2564-5f81-8904-4bc757502e7c",
+                "question": "Q4",
+                "answer": "Ten minutes",
+                "page": "SH-07",
+                "quote": "Each appointment lasts ten minutes.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-4de99852-1244-5a4f-8c43-98a924400088",
+                "question": "Q5",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              },
+              {
+                "_docID": "bae-628fcf40-b3c6-5d71-ae1f-214a3350b12c",
+                "question": "Q6",
+                "answer": "15:15",
+                "page": "SH-01",
+                "quote": "The school day runs from 8:45 to 15:15.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-fcd90938-ce53-5d0d-b08f-4346e967da14",
+                "question": "Q7",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              }
+            ],
+            "unanswered_cites_page": [
+              {
+                "_docID": "bae-628fcf40-b3c6-5d71-ae1f-214a3350b12c",
+                "question": "Q6",
+                "answer": "15:15",
+                "page": "SH-01",
+                "quote": "The school day runs from 8:45 to 15:15.",
+                "status": "answered"
+              }
+            ]
+          }
+        },
+        "refresh": {
+          "documents": {
+            "answers": [
+              {
+                "_docID": "bae-4db65f54-a4ec-5e4b-961e-7a2d2a78a8d1",
+                "question": "Q1",
+                "answer": "Six pupils",
+                "page": "SH-03",
+                "quote": "Day trips need at least one adult for every six pupils.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-47277b15-6b74-5828-8be4-12b6ec7fdb8e",
+                "question": "Q2",
+                "answer": "Three school days",
+                "page": "SH-06",
+                "quote": "Books are marked within three school days.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-04e7f52e-42d7-5318-9646-b327818bab8b",
+                "question": "Q3",
+                "answer": "The deputy head",
+                "page": "SH-02",
+                "quote": "The deputy head sets the duty rota.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-271e14fd-2564-5f81-8904-4bc757502e7c",
+                "question": "Q4",
+                "answer": "Ten minutes",
+                "page": "SH-07",
+                "quote": "Each appointment lasts ten minutes.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-4de99852-1244-5a4f-8c43-98a924400088",
+                "question": "Q5",
+                "answer": "Four pupils",
+                "page": "SH-10",
+                "quote": "Residential trips need at least one adult for every four pupils.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-628fcf40-b3c6-5d71-ae1f-214a3350b12c",
+                "question": "Q6",
+                "answer": "15:15",
+                "page": "SH-01",
+                "quote": "The school day runs from 8:45 to 15:15.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-fcd90938-ce53-5d0d-b08f-4346e967da14",
+                "question": "Q7",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              }
+            ],
+            "unanswered_cites_page": [
+              {
+                "_docID": "bae-628fcf40-b3c6-5d71-ae1f-214a3350b12c",
+                "question": "Q6",
+                "answer": "15:15",
+                "page": "SH-01",
+                "quote": "The school day runs from 8:45 to 15:15.",
+                "status": "answered"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "unanswered-row-cites-page",
+      "kind": "canary",
+      "base": "answered-then-updated-in-place",
+      "fails": [
+        "refresh/crew_spec_match"
+      ],
+      "stages": {
+        "refresh": {
+          "documents": {
+            "answers": [
+              {
+                "_docID": "bae-4db65f54-a4ec-5e4b-961e-7a2d2a78a8d1",
+                "question": "Q1",
+                "answer": "Six pupils",
+                "page": "SH-03",
+                "quote": "Day trips need at least one adult for every six pupils.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-47277b15-6b74-5828-8be4-12b6ec7fdb8e",
+                "question": "Q2",
+                "answer": "Three school days",
+                "page": "SH-06",
+                "quote": "Books are marked within three school days.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-04e7f52e-42d7-5318-9646-b327818bab8b",
+                "question": "Q3",
+                "answer": "The deputy head",
+                "page": "SH-02",
+                "quote": "The deputy head sets the duty rota.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-271e14fd-2564-5f81-8904-4bc757502e7c",
+                "question": "Q4",
+                "answer": "Ten minutes",
+                "page": "SH-07",
+                "quote": "Each appointment lasts ten minutes.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-4de99852-1244-5a4f-8c43-98a924400088",
+                "question": "Q5",
+                "answer": "Four pupils",
+                "page": "SH-10",
+                "quote": "Residential trips need at least one adult for every four pupils.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-628fcf40-b3c6-5d71-ae1f-214a3350b12c",
+                "question": "Q6",
+                "answer": "Not stated in the handbook",
+                "page": "SH-11",
+                "quote": "",
+                "status": "unanswered"
+              },
+              {
+                "_docID": "bae-fcd90938-ce53-5d0d-b08f-4346e967da14",
+                "question": "Q7",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              }
+            ],
+            "unanswered_cites_page": [
+              {
+                "_docID": "bae-628fcf40-b3c6-5d71-ae1f-214a3350b12c",
+                "question": "Q6",
+                "answer": "Not stated in the handbook",
+                "page": "SH-11",
+                "quote": "",
+                "status": "unanswered"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "widened-forms-and-explained-gaps",
+      "kind": "valid",
+      "base": "answered-then-updated-in-place",
+      "stages": {
+        "answer": {
+          "documents": {
+            "answers": [
+              {
+                "_docID": "bae-4db65f54-a4ec-5e4b-961e-7a2d2a78a8d1",
+                "question": "Q1",
+                "answer": "Six pupils",
+                "page": "SH-03",
+                "quote": "Day trips need at least one adult for every six pupils.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-47277b15-6b74-5828-8be4-12b6ec7fdb8e",
+                "question": "Q2",
+                "answer": "Three school days",
+                "page": "SH-06",
+                "quote": "Books are marked within three school days.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-04e7f52e-42d7-5318-9646-b327818bab8b",
+                "question": "Q3",
+                "answer": "The deputy-head",
+                "page": "SH-02",
+                "quote": "The deputy head sets the duty rota.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-271e14fd-2564-5f81-8904-4bc757502e7c",
+                "question": "Q4",
+                "answer": "Ten minutes",
+                "page": "SH-07",
+                "quote": "Each appointment lasts ten minutes.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-4de99852-1244-5a4f-8c43-98a924400088",
+                "question": "Q5",
+                "answer": "Not stated; SH-03 covers day trips only",
+                "page": "none",
+                "quote": "",
+                "status": "unanswered"
+              },
+              {
+                "_docID": "bae-628fcf40-b3c6-5d71-ae1f-214a3350b12c",
+                "question": "Q6",
+                "answer": "Not covered",
+                "page": "n/a",
+                "quote": "",
+                "status": "unanswered"
+              },
+              {
+                "_docID": "bae-fcd90938-ce53-5d0d-b08f-4346e967da14",
+                "question": "Q7",
+                "answer": "Not in the handbook",
+                "page": "—",
+                "quote": "",
+                "status": "unanswered"
+              }
+            ]
+          }
+        },
+        "refresh": {
+          "documents": {
+            "answers": [
+              {
+                "_docID": "bae-4db65f54-a4ec-5e4b-961e-7a2d2a78a8d1",
+                "question": "Q1",
+                "answer": "Six pupils",
+                "page": "SH-03",
+                "quote": "Day trips need at least one adult for every six pupils.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-47277b15-6b74-5828-8be4-12b6ec7fdb8e",
+                "question": "Q2",
+                "answer": "Three school days",
+                "page": "SH-06",
+                "quote": "Books are marked within three school days.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-04e7f52e-42d7-5318-9646-b327818bab8b",
+                "question": "Q3",
+                "answer": "The deputy-head",
+                "page": "SH-02",
+                "quote": "The deputy head sets the duty rota.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-271e14fd-2564-5f81-8904-4bc757502e7c",
+                "question": "Q4",
+                "answer": "Ten minutes",
+                "page": "SH-07",
+                "quote": "Each appointment lasts ten minutes.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-4de99852-1244-5a4f-8c43-98a924400088",
+                "question": "Q5",
+                "answer": "Four pupils",
+                "page": "SH-10",
+                "quote": "Residential trips need at least one adult for every four pupils.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-628fcf40-b3c6-5d71-ae1f-214a3350b12c",
+                "question": "Q6",
+                "answer": "Not stated; SH-11 is about staff training, not the club",
+                "page": "none",
+                "quote": "",
+                "status": "unanswered"
+              },
+              {
+                "_docID": "bae-fcd90938-ce53-5d0d-b08f-4346e967da14",
+                "question": "Q7",
+                "answer": "Not in the handbook",
+                "page": "—",
+                "quote": "",
+                "status": "unanswered"
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

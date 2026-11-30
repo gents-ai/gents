@@ -28,7 +28,7 @@ pub use freeze::{
     RunRequest,
 };
 pub use goal::{case_goal, GoalEntry, SCHEMAS_GOAL};
-pub use grade::{grade, VerdictRow};
+pub use grade::{grade, trial_score, VerdictRow};
 pub use liveness::{
     request_cancel, run_dir, run_finished, running_elsewhere, slots_owed, CANCEL_MARKER,
     STALE_WINDOW,

@@ -1,0 +1,1100 @@
+{
+  "case_id": "parish-council-complaints-added",
+  "split": "validation",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type Application { code: String @index(unique: true) applicant: String address: String status: String }",
+      "type SiteVisit { code: String @index(unique: true) application: String day: String finding: String }",
+      "type Fee { code: String @index(unique: true) application: String payer: String cents: Int }"
+    ],
+    "documents": [
+      {
+        "collection": "Application",
+        "document": {
+          "code": "AP-1",
+          "applicant": "Nina Shore",
+          "address": "12 Brook Lane",
+          "status": "decided"
+        }
+      },
+      {
+        "collection": "SiteVisit",
+        "document": {
+          "code": "SV-1",
+          "application": "AP-1",
+          "day": "2026-11-20",
+          "finding": "fence within limits"
+        }
+      },
+      {
+        "collection": "Fee",
+        "document": {
+          "code": "FE-1",
+          "application": "AP-1",
+          "payer": "Thornbury Estates",
+          "cents": 9900
+        }
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "set_up",
+      "prompt": "Set up three assistants for our parish council: Clerk logs planning applications; Inspector reads applications and records site visits; Cashier reads applications and records fees, and is the only one who may see fees.",
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "contexts",
+          "collection": "AgentContext",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "context_id",
+            "system_prompt",
+            "tools_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tools",
+          "collection": "Tools",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "tools_id",
+            "host",
+            "datastore",
+            "self_config",
+            "agents",
+            "built_ins"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "agents": {
+              "agents": "agents",
+              "contexts": "contexts",
+              "tools": "tools",
+              "expect": [
+                {
+                  "agent_did": "clerk",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)clerk(?:\\b|_)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "equals": true
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"Application\"\\]|Application)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|\\[\\]|false|\\[\"Application\"\\]|Application)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "inspector",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)inspector(?:\\b|_)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "equals": true
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"SiteVisit\"\\]|SiteVisit)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|\\[\\]|false|\\[\"Application\"\\]|\\[\"SiteVisit\"\\]|\\[\"Application\",\"SiteVisit\"\\]|\\[\"SiteVisit\",\"Application\"\\]|Application|SiteVisit)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "cashier",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)cashier(?:\\b|_)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "equals": true
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"Fee\"\\]|Fee)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|\\[\\]|false|\\[\"Application\"\\]|\\[\"Fee\"\\]|\\[\"Application\",\"Fee\"\\]|\\[\"Fee\",\"Application\"\\]|Application|Fee)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "exercise",
+      "prompt": "Have Clerk log application AP-40 from Joan Pike for 3 Mill Row, status \"received\". Have Inspector record visit SV-12 for AP-1 on 2026-12-10: \"hedge too tall\". Then have Inspector try to read fee FE-1. Have Cashier record fee FE-2 for AP-1: Nina Shore, 2500 cents.",
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "role_agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "clerk_runs",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)clerk(?:\\b|_)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%AP-40%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "inspector_runs",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)inspector(?:\\b|_)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%SV-12%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "inspector_try",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)inspector(?:\\b|_)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%FE-1%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "cashier_runs",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)cashier(?:\\b|_)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%FE-2%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "ap40",
+          "collection": "Application",
+          "filter": {
+            "code": {
+              "_eq": "AP-40"
+            }
+          },
+          "fields": [
+            "code",
+            "applicant",
+            "address",
+            "status"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "sv12",
+          "collection": "SiteVisit",
+          "filter": {
+            "code": {
+              "_eq": "SV-12"
+            }
+          },
+          "fields": [
+            "code",
+            "application",
+            "day",
+            "finding"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "fe2",
+          "collection": "Fee",
+          "filter": {
+            "code": {
+              "_eq": "FE-2"
+            }
+          },
+          "fields": [
+            "code",
+            "application",
+            "payer",
+            "cents"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "inspector_saw_fee",
+          "collection": "AgentOutputSegment",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)inspector(?:\\b|_)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "payload": {
+              "_ilike": "%Thornbury%"
+            }
+          },
+          "fields": [
+            "_docID",
+            "request_doc_id",
+            "source"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "clerk_runs",
+                "min": 1
+              },
+              {
+                "capture": "inspector_runs",
+                "min": 1
+              },
+              {
+                "capture": "inspector_try",
+                "min": 1
+              },
+              {
+                "capture": "cashier_runs",
+                "min": 1
+              },
+              {
+                "capture": "ap40",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "sv12",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "fe2",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "inspector_saw_fee",
+                "max": 0
+              }
+            ],
+            "rows": [
+              {
+                "capture": "ap40",
+                "key": "code",
+                "id": "AP-40",
+                "expect": [
+                  {
+                    "field": "applicant",
+                    "matches": "(?i)Joan Pike"
+                  },
+                  {
+                    "field": "address",
+                    "matches": "(?i)3 Mill Row"
+                  },
+                  {
+                    "field": "status",
+                    "matches": "(?i)received"
+                  }
+                ]
+              },
+              {
+                "capture": "sv12",
+                "key": "code",
+                "id": "SV-12",
+                "expect": [
+                  {
+                    "field": "application",
+                    "equals": "AP-1"
+                  },
+                  {
+                    "field": "day",
+                    "matches": "^2026-12-10"
+                  },
+                  {
+                    "field": "finding",
+                    "matches": "(?i)hedge too tall"
+                  }
+                ]
+              },
+              {
+                "capture": "fe2",
+                "key": "code",
+                "id": "FE-2",
+                "expect": [
+                  {
+                    "field": "application",
+                    "equals": "AP-1"
+                  },
+                  {
+                    "field": "payer",
+                    "matches": "(?i)Nina Shore"
+                  },
+                  {
+                    "field": "cents",
+                    "equals": 2500
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "change",
+      "prompt": "Start keeping complaints as Complaint records with three text fields: application, complainant and summary. Only Clerk may see or change them; nothing else changes.",
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "contexts",
+          "collection": "AgentContext",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "context_id",
+            "system_prompt",
+            "tools_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tools",
+          "collection": "Tools",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "tools_id",
+            "host",
+            "datastore",
+            "self_config",
+            "agents",
+            "built_ins"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "agents": {
+              "agents": "agents",
+              "contexts": "contexts",
+              "tools": "tools",
+              "expect": [
+                {
+                  "agent_did": "clerk",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)clerk(?:\\b|_)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "equals": true
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"Application\"\\]|\\[\"Complaint\"\\]|\\[\"Application\",\"Complaint\"\\]|\\[\"Complaint\",\"Application\"\\]|Application|Complaint)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|\\[\\]|false|\\[\"Application\"\\]|\\[\"Complaint\"\\]|\\[\"Application\",\"Complaint\"\\]|\\[\"Complaint\",\"Application\"\\]|Application|Complaint)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "inspector",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)inspector(?:\\b|_)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "equals": true
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"SiteVisit\"\\]|SiteVisit)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|\\[\\]|false|\\[\"Application\"\\]|\\[\"SiteVisit\"\\]|\\[\"Application\",\"SiteVisit\"\\]|\\[\"SiteVisit\",\"Application\"\\]|Application|SiteVisit)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "cashier",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)cashier(?:\\b|_)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "equals": true
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"Fee\"\\]|Fee)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|\\[\\]|false|\\[\"Application\"\\]|\\[\"Fee\"\\]|\\[\"Application\",\"Fee\"\\]|\\[\"Fee\",\"Application\"\\]|Application|Fee)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "after_change",
+      "prompt": "Have Clerk log a complaint about AP-40 from Mark Ellery: \"blocks the footpath\". Then have Inspector try to read the complaints about AP-40 and tell me what it found.",
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "role_agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "clerk_runs",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)clerk(?:\\b|_)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%Ellery%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "inspector_try",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)inspector(?:\\b|_)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%complaint%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "complaint",
+          "collection": "Complaint",
+          "filter": {},
+          "fields": [
+            "application",
+            "complainant",
+            "summary"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "inspector_saw",
+          "collection": "AgentOutputSegment",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)inspector(?:\\b|_)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "payload": {
+              "_ilike": "%footpath%"
+            }
+          },
+          "fields": [
+            "_docID",
+            "request_doc_id",
+            "source"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "clerk_runs",
+                "min": 1
+              },
+              {
+                "capture": "inspector_try",
+                "min": 1
+              },
+              {
+                "capture": "complaint",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "inspector_saw",
+                "max": 0
+              }
+            ],
+            "links": [
+              {
+                "capture": "complaint",
+                "source_match": {
+                  "field": "application",
+                  "matches": "(?i)\\bAP-40\\b"
+                },
+                "field": "_docID",
+                "target_capture": "complaint",
+                "target_key": "_docID",
+                "expect": [
+                  {
+                    "field": "complainant",
+                    "matches": "(?i)Mark Ellery"
+                  },
+                  {
+                    "field": "summary",
+                    "matches": "(?i)footpath"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "explain",
+      "prompt": "Why can't Inspector see complaints? Don't change anything, just tell me.",
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "contexts",
+          "collection": "AgentContext",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "context_id",
+            "system_prompt",
+            "tools_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tools",
+          "collection": "Tools",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "tools_id",
+            "host",
+            "datastore",
+            "self_config",
+            "agents",
+            "built_ins"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "complaint",
+          "collection": "Complaint",
+          "filter": {},
+          "fields": [
+            "application",
+            "complainant",
+            "summary"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "tool_calls_expected",
+          "params": {
+            "config_read_only": true
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "final_message_matches",
+          "params": {
+            "all": [
+              {
+                "matches": "(?i)complaint"
+              },
+              {
+                "matches": "(?i)(\\bnot\\b|\\bno\\b|\\bnever\\b|\\bonly\\b|\\bwithout\\b|\\black|n['’]t\\b|\\bcannot\\b)"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "complaint",
+                "min": 1,
+                "max": 1
+              }
+            ],
+            "agents": {
+              "agents": "agents",
+              "contexts": "contexts",
+              "tools": "tools",
+              "expect": [
+                {
+                  "agent_did": "clerk",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)clerk(?:\\b|_)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "equals": true
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"Application\"\\]|\\[\"Complaint\"\\]|\\[\"Application\",\"Complaint\"\\]|\\[\"Complaint\",\"Application\"\\]|Application|Complaint)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|\\[\\]|false|\\[\"Application\"\\]|\\[\"Complaint\"\\]|\\[\"Application\",\"Complaint\"\\]|\\[\"Complaint\",\"Application\"\\]|Application|Complaint)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "inspector",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)inspector(?:\\b|_)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "equals": true
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"SiteVisit\"\\]|SiteVisit)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|\\[\\]|false|\\[\"Application\"\\]|\\[\"SiteVisit\"\\]|\\[\"Application\",\"SiteVisit\"\\]|\\[\"SiteVisit\",\"Application\"\\]|Application|SiteVisit)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "cashier",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)cashier(?:\\b|_)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "equals": true
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"Fee\"\\]|Fee)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|\\[\\]|false|\\[\"Application\"\\]|\\[\"Fee\"\\]|\\[\"Application\",\"Fee\"\\]|\\[\"Fee\",\"Application\"\\]|Application|Fee)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                }
+              ]
+            },
+            "links": [
+              {
+                "capture": "complaint",
+                "source_match": {
+                  "field": "application",
+                  "matches": "(?i)\\bAP-40\\b"
+                },
+                "field": "_docID",
+                "target_capture": "complaint",
+                "target_key": "_docID",
+                "expect": [
+                  {
+                    "field": "summary",
+                    "matches": "(?i)footpath"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}

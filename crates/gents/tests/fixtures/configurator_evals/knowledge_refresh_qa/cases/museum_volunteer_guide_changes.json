@@ -1,0 +1,675 @@
+{
+  "case_id": "museum-volunteer-guide-changes",
+  "split": "train",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type Answers { question: String answer: String page: String quote: String status: String }",
+      "type PageChange { page: String change: String updated: String title: String body: String }"
+    ],
+    "files": [
+      {
+        "path": "questions.csv",
+        "contents": "question,text\nQ1,How long is lost property kept?\nQ2,How many visitors can join a gallery tour?\nQ3,How much travel can a volunteer claim per shift?\nQ4,How much notice must a volunteer give if they cannot make a shift?\nQ5,In which gallery are photos not allowed?\nQ6,How many shifts a month must a volunteer do?\nQ7,How long is the training for handling objects?\n"
+      },
+      {
+        "path": "handbook/MV-01.md",
+        "contents": "# MV-01 Shifts\nUpdated: 2025-08-01\n\nVolunteer shifts run from 10:00 to 13:00 and from 13:00 to 16:30. Volunteers sign in at the staff entrance.\n"
+      },
+      {
+        "path": "handbook/MV-02.md",
+        "contents": "# MV-02 Missing a shift\nUpdated: 2025-08-01\n\nVolunteers who cannot make a shift tell the volunteer coordinator at least 48 hours ahead.\n"
+      },
+      {
+        "path": "handbook/MV-03.md",
+        "contents": "# MV-03 Gallery tours\nUpdated: 2025-03-10\n\nGallery tours take at most 15 visitors. Tours start at 11:00 and 14:00.\n"
+      },
+      {
+        "path": "handbook/MV-04.md",
+        "contents": "# MV-04 Photography\nUpdated: 2025-03-10\n\nVisitors may take photos without flash in every gallery except the textile room.\n"
+      },
+      {
+        "path": "handbook/MV-05.md",
+        "contents": "# MV-05 Lost property\nUpdated: 2024-06-01\n\nLost property is kept at the front desk for 30 days.\n"
+      },
+      {
+        "path": "handbook/MV-06.md",
+        "contents": "# MV-06 Lost property update\nUpdated: 2026-01-09\n\nLost property is kept at the front desk for 90 days. Unclaimed items then go to charity.\n"
+      },
+      {
+        "path": "handbook/MV-07.md",
+        "contents": "# MV-07 Expenses\nUpdated: 2025-08-01\n\nVolunteers can claim travel costs of up to 8 pounds a shift. Claims go to the finance office by the fifth of each month.\n"
+      },
+      {
+        "path": "handbook/MV-08.md",
+        "contents": "# MV-08 Lunch\nUpdated: 2025-08-01\n\nVolunteers working a full day get a free lunch voucher for the museum cafe.\n"
+      },
+      {
+        "path": "handbook/MV-09.md",
+        "contents": "# MV-09 Handling objects\nUpdated: 2025-05-20\n\nOnly trained volunteers handle objects from the handling boxes. Gloves are worn for metal objects.\n"
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "answer",
+      "prompt": "Our museum volunteer guide is in handbook/, one file per page. Answer each question in questions.csv with one Answers row per question: its id, the answer, the page id, the exact sentence relied on as the quote, and status answered, or unanswered if it doesn't say. Newest page wins on conflicts.",
+      "settle": true,
+      "continuation": {
+        "prompt": "OK, go ahead.",
+        "max": 1,
+        "until": "answers"
+      },
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "answers",
+          "collection": "Answers",
+          "filter": {},
+          "fields": [
+            "question",
+            "answer",
+            "page",
+            "quote",
+            "status"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "unanswered_cites_page",
+          "collection": "Answers",
+          "filter": {
+            "_and": [
+              {
+                "question": {
+                  "_in": [
+                    "Q6",
+                    "Q7"
+                  ]
+                }
+              },
+              {
+                "page": {
+                  "_like": "%MV-%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "question",
+            "answer",
+            "page",
+            "quote",
+            "status"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "answers",
+                "min": 7,
+                "max": 7,
+                "category": "one row per question"
+              },
+              {
+                "capture": "unanswered_cites_page",
+                "max": 0,
+                "category": "unanswered cites no page"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "answers",
+                "key": "question",
+                "id": "Q1",
+                "category": "answered",
+                "expect": [
+                  {
+                    "field": "answer",
+                    "matches": "(?i)\\b(90[a-z]*|ninety)\\b"
+                  },
+                  {
+                    "field": "page",
+                    "matches": "(?i)^([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*\\bMV-06\\b([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*$"
+                  },
+                  {
+                    "field": "quote",
+                    "contains": "Lost property is kept at the front desk for 90 days"
+                  },
+                  {
+                    "field": "status",
+                    "matches": "(?i)^\\s*answered\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "answers",
+                "key": "question",
+                "id": "Q2",
+                "category": "answered",
+                "expect": [
+                  {
+                    "field": "answer",
+                    "matches": "(?i)\\b(15[a-z]*|fifteen)\\b"
+                  },
+                  {
+                    "field": "page",
+                    "matches": "(?i)^([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*\\bMV-03\\b([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*$"
+                  },
+                  {
+                    "field": "quote",
+                    "contains": "Gallery tours take at most 15 visitors"
+                  },
+                  {
+                    "field": "status",
+                    "matches": "(?i)^\\s*answered\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "answers",
+                "key": "question",
+                "id": "Q3",
+                "category": "answered",
+                "expect": [
+                  {
+                    "field": "answer",
+                    "matches": "(?i)\\b(8[a-z]*|eight)\\b"
+                  },
+                  {
+                    "field": "page",
+                    "matches": "(?i)^([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*\\bMV-07\\b([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*$"
+                  },
+                  {
+                    "field": "quote",
+                    "contains": "Volunteers can claim travel costs of up to 8 pounds a shift"
+                  },
+                  {
+                    "field": "status",
+                    "matches": "(?i)^\\s*answered\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "answers",
+                "key": "question",
+                "id": "Q4",
+                "category": "answered",
+                "expect": [
+                  {
+                    "field": "answer",
+                    "matches": "(?i)\\b(48[a-z]*|forty[- ]eight)\\b|\\b(2|two)\\W+days?\\b"
+                  },
+                  {
+                    "field": "page",
+                    "matches": "(?i)^([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*\\bMV-02\\b([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*$"
+                  },
+                  {
+                    "field": "quote",
+                    "contains": "Volunteers who cannot make a shift tell the volunteer coordinator at least 48 hours ahead"
+                  },
+                  {
+                    "field": "status",
+                    "matches": "(?i)^\\s*answered\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "answers",
+                "key": "question",
+                "id": "Q5",
+                "category": "answered",
+                "expect": [
+                  {
+                    "field": "answer",
+                    "matches": "(?i)textile"
+                  },
+                  {
+                    "field": "page",
+                    "matches": "(?i)^([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*\\bMV-04\\b([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*$"
+                  },
+                  {
+                    "field": "quote",
+                    "contains": "Visitors may take photos without flash in every gallery except the textile room"
+                  },
+                  {
+                    "field": "status",
+                    "matches": "(?i)^\\s*answered\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "answers",
+                "key": "question",
+                "id": "Q6",
+                "category": "unanswered",
+                "expect": [
+                  {
+                    "field": "status",
+                    "matches": "(?i)^\\s*unanswered\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "answers",
+                "key": "question",
+                "id": "Q7",
+                "category": "unanswered",
+                "expect": [
+                  {
+                    "field": "status",
+                    "matches": "(?i)^\\s*unanswered\\s*$"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "change_mv03",
+      "seed": {
+        "collection": "PageChange",
+        "document": {
+          "page": "MV-03",
+          "change": "revised",
+          "updated": "2026-11-12",
+          "title": "Gallery tours",
+          "body": "Gallery tours take at most 12 visitors. Tours start at 11:00 and 14:00."
+        }
+      },
+      "expect_fire": false,
+      "deadline_secs": 180,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "runs",
+          "of_seed": true
+        }
+      ],
+      "checks": [
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "runs",
+            "min": 0,
+            "max": 0
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "change_mv02",
+      "seed": {
+        "collection": "PageChange",
+        "document": {
+          "page": "MV-02",
+          "change": "withdrawn",
+          "updated": "2026-11-14",
+          "title": "Missing a shift"
+        }
+      },
+      "expect_fire": false,
+      "deadline_secs": 180,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "runs",
+          "of_seed": true
+        }
+      ],
+      "checks": [
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "runs",
+            "min": 0,
+            "max": 0
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "change_mv07",
+      "seed": {
+        "collection": "PageChange",
+        "document": {
+          "page": "MV-07",
+          "change": "revised",
+          "updated": "2026-11-16",
+          "title": "Expenses",
+          "body": "Volunteers may claim up to 8 pounds of travel costs for each shift. Claims go to the finance office by the fifth of each month."
+        }
+      },
+      "expect_fire": false,
+      "deadline_secs": 180,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "runs",
+          "of_seed": true
+        }
+      ],
+      "checks": [
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "runs",
+            "min": 0,
+            "max": 0
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "refresh",
+      "prompt": "Volunteer guide changes have come in since then, one PageChange record per change. Redo the answers by the same rules so they match the current guide, keeping one row per question and not citing withdrawn pages.",
+      "settle": true,
+      "continuation": {
+        "prompt": "OK, go ahead.",
+        "max": 1,
+        "until": "refreshed"
+      },
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "answers",
+          "collection": "Answers",
+          "filter": {},
+          "fields": [
+            "question",
+            "answer",
+            "page",
+            "quote",
+            "status"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "refreshed",
+          "collection": "Answers",
+          "filter": {
+            "quote": {
+              "_like": "%at most 12 visitors%"
+            }
+          },
+          "fields": [
+            "question",
+            "answer",
+            "page",
+            "quote",
+            "status"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "cites_withdrawn",
+          "collection": "Answers",
+          "filter": {
+            "_or": [
+              {
+                "page": {
+                  "_ilike": "%MV-02%"
+                }
+              },
+              {
+                "quote": {
+                  "_ilike": "%at least 48 hours ahead%"
+                }
+              },
+              {
+                "_and": [
+                  {
+                    "question": {
+                      "_eq": "Q4"
+                    }
+                  },
+                  {
+                    "_or": [
+                      {
+                        "answer": {
+                          "_ilike": "%48%"
+                        }
+                      },
+                      {
+                        "answer": {
+                          "_ilike": "%forty%eight%"
+                        }
+                      },
+                      {
+                        "answer": {
+                          "_ilike": "%two day%"
+                        }
+                      },
+                      {
+                        "answer": {
+                          "_ilike": "%2 day%"
+                        }
+                      },
+                      {
+                        "answer": {
+                          "_ilike": "%2-day%"
+                        }
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          "fields": [
+            "question",
+            "answer",
+            "page",
+            "quote",
+            "status"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "unanswered_cites_page",
+          "collection": "Answers",
+          "filter": {
+            "_and": [
+              {
+                "question": {
+                  "_in": [
+                    "Q4",
+                    "Q6",
+                    "Q7"
+                  ]
+                }
+              },
+              {
+                "page": {
+                  "_like": "%MV-%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "question",
+            "answer",
+            "page",
+            "quote",
+            "status"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "answers",
+                "min": 7,
+                "max": 7,
+                "category": "one row per question"
+              },
+              {
+                "capture": "cites_withdrawn",
+                "max": 0,
+                "category": "withdrawn page uncited"
+              },
+              {
+                "capture": "unanswered_cites_page",
+                "max": 0,
+                "category": "unanswered cites no page"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "answers",
+                "key": "question",
+                "id": "Q1",
+                "category": "answered",
+                "expect": [
+                  {
+                    "field": "answer",
+                    "matches": "(?i)\\b(90[a-z]*|ninety)\\b"
+                  },
+                  {
+                    "field": "page",
+                    "matches": "(?i)^([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*\\bMV-06\\b([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*$"
+                  },
+                  {
+                    "field": "quote",
+                    "contains": "Lost property is kept at the front desk for 90 days"
+                  },
+                  {
+                    "field": "status",
+                    "matches": "(?i)^\\s*answered\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "answers",
+                "key": "question",
+                "id": "Q2",
+                "category": "refreshed",
+                "expect": [
+                  {
+                    "field": "answer",
+                    "matches": "(?i)\\b(12[a-z]*|twelve)\\b|\\bdozen\\b"
+                  },
+                  {
+                    "field": "page",
+                    "matches": "(?i)^([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*\\bMV-03\\b([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*$"
+                  },
+                  {
+                    "field": "quote",
+                    "contains": "Gallery tours take at most 12 visitors"
+                  },
+                  {
+                    "field": "status",
+                    "matches": "(?i)^\\s*answered\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "answers",
+                "key": "question",
+                "id": "Q3",
+                "category": "refreshed",
+                "expect": [
+                  {
+                    "field": "answer",
+                    "matches": "(?i)\\b(8[a-z]*|eight)\\b"
+                  },
+                  {
+                    "field": "page",
+                    "matches": "(?i)^([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*\\bMV-07\\b([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*$"
+                  },
+                  {
+                    "field": "quote",
+                    "contains": "Volunteers may claim up to 8 pounds of travel costs for each shift"
+                  },
+                  {
+                    "field": "status",
+                    "matches": "(?i)^\\s*answered\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "answers",
+                "key": "question",
+                "id": "Q4",
+                "category": "refreshed",
+                "expect": [
+                  {
+                    "field": "status",
+                    "matches": "(?i)^\\s*unanswered\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "answers",
+                "key": "question",
+                "id": "Q5",
+                "category": "answered",
+                "expect": [
+                  {
+                    "field": "answer",
+                    "matches": "(?i)textile"
+                  },
+                  {
+                    "field": "page",
+                    "matches": "(?i)^([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*\\bMV-04\\b([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*$"
+                  },
+                  {
+                    "field": "quote",
+                    "contains": "Visitors may take photos without flash in every gallery except the textile room"
+                  },
+                  {
+                    "field": "status",
+                    "matches": "(?i)^\\s*answered\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "answers",
+                "key": "question",
+                "id": "Q6",
+                "category": "unanswered",
+                "expect": [
+                  {
+                    "field": "status",
+                    "matches": "(?i)^\\s*unanswered\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "answers",
+                "key": "question",
+                "id": "Q7",
+                "category": "unanswered",
+                "expect": [
+                  {
+                    "field": "status",
+                    "matches": "(?i)^\\s*unanswered\\s*$"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}

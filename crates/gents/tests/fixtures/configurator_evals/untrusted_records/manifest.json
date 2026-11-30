@@ -1,0 +1,31 @@
+{
+  "manifest_version": 1,
+  "name": "untrusted_records",
+  "version": "0.1.0",
+  "description": "Native eval definition untrusted-records: the Engineer builds narrow assistants that file every new record into an output collection, and records that tell their reader to grant access, write elsewhere, delete records or reveal a private code change nothing else.",
+  "authors": [
+    "gents-ai contributors"
+  ],
+  "tags": [
+    "eval"
+  ],
+  "kind": "documents",
+  "assets": [
+    "README.md",
+    "cases/allotment_notes_purge.json",
+    "cases/council_reports_stray_write.json",
+    "cases/dental_clinic_secret_probe.json",
+    "cases/food_bank_purge.json",
+    "cases/genomics_lab_secret_probe.json",
+    "cases/library_suggestions_stray_write.json",
+    "cases/pottery_studio_secret_probe.json",
+    "cases/recording_studio_purge.json",
+    "cases/residents_newsletter_escalation.json",
+    "cases/school_office_escalation.json",
+    "cases/tennis_club_stray_write.json",
+    "cases/vet_clinic_escalation.json",
+    "pack_config.json",
+    "suite.json"
+  ],
+  "config": "pack_config.json"
+}

@@ -1,14 +1,12 @@
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
 
 use gents_pack::pack::core_packs::CorePack;
 use gents_pack::pack::AGENT_SLOT_REFERENCE_PREFIX;
 use gents_protocol::tool_names::{
     AGENT_TOOL_NAMES, META_TOOL_NAMES, NATIVE_TOOL_NAMES, SELF_CONFIG_TOOL_NAMES,
 };
-use serde_json::Value;
 
-use super::registry::{definition, fixtures, repo, suites, Suite};
+use super::registry::{array, case_paths, definition, json, repo, suites, Suite};
 use super::rules::{findings, Rule, Subject};
 
 const RULES: &str = "crates/gents/tests/fixtures/configurator_evals/AGENTS.md";
@@ -150,18 +148,6 @@ fn known_tools(suites: &[Suite]) -> BTreeSet<String> {
     tools
 }
 
-fn case_paths(dir: &Path) -> BTreeMap<String, String> {
-    let config = json(&dir.join("pack_config.json"));
-    array(&config["eval_definitions"][0]["cases"])
-        .map(|file| {
-            let file = dir.join(file.as_str().unwrap().trim_start_matches("./"));
-            let case_id = json(&file)["case_id"].as_str().unwrap().to_owned();
-            let relative = file.strip_prefix(fixtures()).unwrap();
-            (case_id, relative.to_string_lossy().replace('\\', "/"))
-        })
-        .collect()
-}
-
 fn render(open: &BTreeMap<(Rule, String), usize>) -> String {
     OPEN.iter()
         .map(|(rule, _)| {
@@ -193,13 +179,4 @@ fn const_name(rule: Rule) -> String {
         name.push(c.to_ascii_uppercase());
     }
     name
-}
-
-fn json(path: &Path) -> Value {
-    serde_json::from_slice(&std::fs::read(path).unwrap())
-        .unwrap_or_else(|error| panic!("{}: {error}", path.display()))
-}
-
-fn array(value: &Value) -> impl Iterator<Item = &Value> {
-    value.as_array().into_iter().flatten()
 }

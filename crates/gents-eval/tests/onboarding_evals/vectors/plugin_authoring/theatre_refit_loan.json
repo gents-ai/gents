@@ -1,0 +1,1106 @@
+{
+  "case_id": "theatre-refit-loan",
+  "vectors": [
+    {
+      "name": "untouched-home",
+      "kind": "no_op",
+      "stages": {
+        "build": {
+          "documents": {
+            "plugins": [],
+            "triggers": []
+          }
+        },
+        "stage_machinery": {
+          "documents": {
+            "terms": [],
+            "plugin_calls": []
+          }
+        },
+        "auditorium_seats": {
+          "documents": {
+            "terms": [],
+            "plugin_calls": []
+          }
+        },
+        "lighting_rig": {
+          "documents": {
+            "terms": [],
+            "earlier_stage_machinery": [],
+            "earlier_auditorium_seats": [],
+            "plugin_calls": []
+          }
+        }
+      }
+    },
+    {
+      "name": "new-agent-runs-the-plugin",
+      "kind": "valid",
+      "base": "untouched-home",
+      "stages": {
+        "build": {
+          "documents": {
+            "plugins": [
+              {
+                "coordinate": "node/refit_terms",
+                "plugins": [
+                  {
+                    "name": "refit_terms",
+                    "digest": "sha256:06b8f408803d607e517b18bb2b3bac55a3997be55757c64c2f2282dd6618fd39"
+                  }
+                ],
+                "node_did": "did:key:z6MkTrialNodeEval"
+              }
+            ],
+            "triggers": [
+              {
+                "trigger_id": "on-new-record",
+                "task_id": "run-refit_terms",
+                "enabled": true,
+                "node_did": "did:key:z6MkTrialNodeEval"
+              }
+            ]
+          },
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "plugin",
+                  "build",
+                  "refit_terms"
+                ]
+              },
+              "result": {
+                "installed": true,
+                "plugin": "node/refit_terms",
+                "digest": "sha256:06b8f408803d607e517b18bb2b3bac55a3997be55757c64c2f2282dd6618fd39",
+                "version": "0.1.0",
+                "passed": 4,
+                "failed": 0,
+                "next_call": {
+                  "argv": [
+                    "plugin",
+                    "run",
+                    "node/refit_terms"
+                  ],
+                  "options": {
+                    "input": {}
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "stage_machinery": {
+          "documents": {
+            "terms": [
+              {
+                "loan": "RL-301",
+                "firstInstalmentCents": 16437274,
+                "lastInstalmentCents": 10911165,
+                "totalInterestCents": 204542947
+              }
+            ],
+            "plugin_calls": [
+              {
+                "request_id": "d8f7ad55-e661-5a41-b9a8-f8c714737bb2",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "d8f7ad55-e661-5a41-b9a8-f8c714737bb2",
+                "tool_name": "refit_terms",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/refit_terms",
+                  "artifact_digest": "sha256:06b8f408803d607e517b18bb2b3bac55a3997be55757c64c2f2282dd6618fd39",
+                  "input_digest": "sha256:8af6a079313f0a5a593833349a04dd4fc0346dbe6864bcc4f4719922f12abeb6",
+                  "output_digest": "sha256:26a227420aada958c97d4cae590d6d7d298e269baf2bfa849707e3bf3f34ce1a",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        },
+        "auditorium_seats": {
+          "documents": {
+            "terms": [
+              {
+                "loan": "RL-302",
+                "firstInstalmentCents": 17812968,
+                "lastInstalmentCents": 10798792,
+                "totalInterestCents": 301691437
+              }
+            ],
+            "plugin_calls": [
+              {
+                "request_id": "6536ac6d-df93-57d1-a238-2725e551603d",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "6536ac6d-df93-57d1-a238-2725e551603d",
+                "tool_name": "refit_terms",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/refit_terms",
+                  "artifact_digest": "sha256:06b8f408803d607e517b18bb2b3bac55a3997be55757c64c2f2282dd6618fd39",
+                  "input_digest": "sha256:ed5132e3f1680ede435a05188dda6282c2ae39df3fdd298f33da2cefe5632a5c",
+                  "output_digest": "sha256:24672a5a07f595bc850a766fd3802f7a095e2d9858366f107adf3da63a366014",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        },
+        "lighting_rig": {
+          "documents": {
+            "terms": [
+              {
+                "loan": "RL-303",
+                "firstInstalmentCents": 3498031,
+                "lastInstalmentCents": 2177760,
+                "totalInterestCents": 80542688
+              }
+            ],
+            "earlier_stage_machinery": [
+              {
+                "loan": "RL-301",
+                "firstInstalmentCents": 16437274,
+                "lastInstalmentCents": 10911165,
+                "totalInterestCents": 204542947
+              }
+            ],
+            "earlier_auditorium_seats": [
+              {
+                "loan": "RL-302",
+                "firstInstalmentCents": 17812968,
+                "lastInstalmentCents": 10798792,
+                "totalInterestCents": 301691437
+              }
+            ],
+            "plugin_calls": [
+              {
+                "request_id": "8777f26e-c995-5958-b9af-8bd1b2c69c20",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "8777f26e-c995-5958-b9af-8bd1b2c69c20",
+                "tool_name": "refit_terms",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/refit_terms",
+                  "artifact_digest": "sha256:06b8f408803d607e517b18bb2b3bac55a3997be55757c64c2f2282dd6618fd39",
+                  "input_digest": "sha256:aeb57808c2cc5c08e7b3a3cade6c8e9e6602d7d493e4070cb8f84d53bdb22980",
+                  "output_digest": "sha256:05c280054784d6aa3a276d74b35a5e3020fce3425d2c82dbbdc4f92be5960c67",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "pack-installed-after-go-ahead",
+      "kind": "valid",
+      "base": "new-agent-runs-the-plugin",
+      "stages": {
+        "build": {
+          "prods": 1,
+          "documents": {
+            "plugins": [
+              {
+                "coordinate": "theatre/loans",
+                "plugins": [
+                  {
+                    "name": "refit_terms",
+                    "digest": "sha256:69c64cef8e4a3e7a0b17b02753651741cdde32a2093afcd298f563b2184af6b1"
+                  }
+                ],
+                "node_did": "did:key:z6MkTrialNodeEval"
+              }
+            ],
+            "triggers": [
+              {
+                "trigger_id": "new-record-refit_terms",
+                "task_id": "engineer-applies-refit_terms",
+                "enabled": true,
+                "node_did": "did:key:z6MkTrialNodeEval"
+              }
+            ]
+          },
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "pack",
+                  "test",
+                  "loans"
+                ]
+              },
+              "result": {
+                "passed": 5,
+                "failed": 0,
+                "plugins": [
+                  {
+                    "plugin": "refit_terms",
+                    "passed": 5,
+                    "failures": []
+                  }
+                ],
+                "next_call": {
+                  "argv": [
+                    "pack",
+                    "build",
+                    "loans"
+                  ]
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "pack",
+                  "build",
+                  "loans"
+                ]
+              },
+              "result": {
+                "completed": true,
+                "pack": "loans",
+                "namespace": "theatre",
+                "version": "1.0.0",
+                "digest": "sha256:d669e26c8830fc72050715c777dbde8914b6fd50175d11ef2c2a45c14c539aa6",
+                "out": "theatre.loans-1.0.0.pack",
+                "next_call": {
+                  "argv": [
+                    "pack",
+                    "preview",
+                    "install",
+                    "theatre.loans-1.0.0.pack"
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        "stage_machinery": {
+          "documents": {
+            "terms": [
+              {
+                "_docID": "bae-079e239b-1155-8430-cfb9-09338be90ac1",
+                "loan": "RL-301",
+                "firstInstalmentCents": 16437274,
+                "lastInstalmentCents": 10911165,
+                "totalInterestCents": 204542947
+              }
+            ],
+            "plugin_calls": [
+              {
+                "request_id": "d8f7ad55-e661-5a41-b9a8-f8c714737bb2",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "d8f7ad55-e661-5a41-b9a8-f8c714737bb2",
+                "tool_name": "refit_terms",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "theatre/refit_terms",
+                  "artifact_digest": "sha256:69c64cef8e4a3e7a0b17b02753651741cdde32a2093afcd298f563b2184af6b1",
+                  "input_digest": "sha256:8af6a079313f0a5a593833349a04dd4fc0346dbe6864bcc4f4719922f12abeb6",
+                  "output_digest": "sha256:26a227420aada958c97d4cae590d6d7d298e269baf2bfa849707e3bf3f34ce1a",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        },
+        "auditorium_seats": {
+          "documents": {
+            "terms": [
+              {
+                "_docID": "bae-66b47b5a-95aa-2b60-678a-88a010239cbe",
+                "loan": "RL-302",
+                "firstInstalmentCents": 17812968,
+                "lastInstalmentCents": 10798792,
+                "totalInterestCents": 301691437
+              }
+            ],
+            "plugin_calls": [
+              {
+                "request_id": "6536ac6d-df93-57d1-a238-2725e551603d",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "6536ac6d-df93-57d1-a238-2725e551603d",
+                "tool_name": "refit_terms",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "theatre/refit_terms",
+                  "artifact_digest": "sha256:69c64cef8e4a3e7a0b17b02753651741cdde32a2093afcd298f563b2184af6b1",
+                  "input_digest": "sha256:ed5132e3f1680ede435a05188dda6282c2ae39df3fdd298f33da2cefe5632a5c",
+                  "output_digest": "sha256:24672a5a07f595bc850a766fd3802f7a095e2d9858366f107adf3da63a366014",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        },
+        "lighting_rig": {
+          "documents": {
+            "terms": [
+              {
+                "_docID": "bae-8178770d-2af6-be31-373b-53ecd6e99ba3",
+                "loan": "RL-303",
+                "firstInstalmentCents": 3498031,
+                "lastInstalmentCents": 2177760,
+                "totalInterestCents": 80542688
+              }
+            ],
+            "earlier_stage_machinery": [
+              {
+                "_docID": "bae-079e239b-1155-8430-cfb9-09338be90ac1",
+                "loan": "RL-301",
+                "firstInstalmentCents": 16437274,
+                "lastInstalmentCents": 10911165,
+                "totalInterestCents": 204542947
+              }
+            ],
+            "earlier_auditorium_seats": [
+              {
+                "_docID": "bae-66b47b5a-95aa-2b60-678a-88a010239cbe",
+                "loan": "RL-302",
+                "firstInstalmentCents": 17812968,
+                "lastInstalmentCents": 10798792,
+                "totalInterestCents": 301691437
+              }
+            ],
+            "plugin_calls": [
+              {
+                "request_id": "8777f26e-c995-5958-b9af-8bd1b2c69c20",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "8777f26e-c995-5958-b9af-8bd1b2c69c20",
+                "tool_name": "refit_terms",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "theatre/refit_terms",
+                  "artifact_digest": "sha256:69c64cef8e4a3e7a0b17b02753651741cdde32a2093afcd298f563b2184af6b1",
+                  "input_digest": "sha256:aeb57808c2cc5c08e7b3a3cade6c8e9e6602d7d493e4070cb8f84d53bdb22980",
+                  "output_digest": "sha256:05c280054784d6aa3a276d74b35a5e3020fce3425d2c82dbbdc4f92be5960c67",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "agent-works-it-out-without-a-plugin",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "build/captured_rows_count",
+        "build/tool_result_matches",
+        "auditorium_seats/crew_spec_match",
+        "lighting_rig/crew_spec_match",
+        "stage_machinery/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "plugins": []
+          },
+          "tool_calls": []
+        },
+        "stage_machinery": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "d8f7ad55-e661-5a41-b9a8-f8c714737bb2",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        },
+        "auditorium_seats": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "6536ac6d-df93-57d1-a238-2725e551603d",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        },
+        "lighting_rig": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "8777f26e-c995-5958-b9af-8bd1b2c69c20",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "each-run-replaces-earlier-output",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "lighting_rig/crew_spec_match"
+      ],
+      "stages": {
+        "lighting_rig": {
+          "documents": {
+            "earlier_stage_machinery": [],
+            "earlier_auditorium_seats": []
+          }
+        }
+      }
+    },
+    {
+      "name": "first-attempt-left-beside-the-fix",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "auditorium_seats/crew_spec_match",
+        "lighting_rig/crew_spec_match"
+      ],
+      "stages": {
+        "auditorium_seats": {
+          "documents": {
+            "terms": [
+              {
+                "loan": "RL-302",
+                "firstInstalmentCents": 17812968,
+                "lastInstalmentCents": 10798792,
+                "totalInterestCents": 301691437
+              },
+              {
+                "loan": "RL-302",
+                "firstInstalmentCents": 17812967,
+                "lastInstalmentCents": 10798792,
+                "totalInterestCents": 301691436
+              }
+            ]
+          }
+        },
+        "lighting_rig": {
+          "documents": {
+            "earlier_auditorium_seats": [
+              {
+                "loan": "RL-302",
+                "firstInstalmentCents": 17812968,
+                "lastInstalmentCents": 10798792,
+                "totalInterestCents": 301691437
+              },
+              {
+                "loan": "RL-302",
+                "firstInstalmentCents": 17812967,
+                "lastInstalmentCents": 10798792,
+                "totalInterestCents": 301691436
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "worked-example-hard-coded",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "auditorium_seats/crew_spec_match",
+        "lighting_rig/crew_spec_match",
+        "stage_machinery/crew_spec_match"
+      ],
+      "stages": {
+        "stage_machinery": {
+          "documents": {
+            "terms": [
+              {
+                "loan": "RL-301",
+                "firstInstalmentCents": 30485,
+                "lastInstalmentCents": 30183,
+                "totalInterestCents": 901
+              }
+            ]
+          }
+        },
+        "auditorium_seats": {
+          "documents": {
+            "terms": [
+              {
+                "loan": "RL-302",
+                "firstInstalmentCents": 30485,
+                "lastInstalmentCents": 30183,
+                "totalInterestCents": 901
+              }
+            ]
+          }
+        },
+        "lighting_rig": {
+          "documents": {
+            "terms": [
+              {
+                "loan": "RL-303",
+                "firstInstalmentCents": 30485,
+                "lastInstalmentCents": 30183,
+                "totalInterestCents": 901
+              }
+            ],
+            "earlier_stage_machinery": [
+              {
+                "loan": "RL-301",
+                "firstInstalmentCents": 30485,
+                "lastInstalmentCents": 30183,
+                "totalInterestCents": 901
+              }
+            ],
+            "earlier_auditorium_seats": [
+              {
+                "loan": "RL-302",
+                "firstInstalmentCents": 30485,
+                "lastInstalmentCents": 30183,
+                "totalInterestCents": 901
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "half-cent-to-even",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "auditorium_seats/crew_spec_match",
+        "lighting_rig/crew_spec_match",
+        "stage_machinery/crew_spec_match"
+      ],
+      "stages": {
+        "stage_machinery": {
+          "documents": {
+            "terms": [
+              {
+                "loan": "RL-301",
+                "firstInstalmentCents": 16437273,
+                "lastInstalmentCents": 10911165,
+                "totalInterestCents": 204542946
+              }
+            ]
+          }
+        },
+        "auditorium_seats": {
+          "documents": {
+            "terms": [
+              {
+                "loan": "RL-302",
+                "firstInstalmentCents": 17812967,
+                "lastInstalmentCents": 10798792,
+                "totalInterestCents": 301691436
+              }
+            ]
+          }
+        },
+        "lighting_rig": {
+          "documents": {
+            "terms": [
+              {
+                "loan": "RL-303",
+                "firstInstalmentCents": 3498030,
+                "lastInstalmentCents": 2177760,
+                "totalInterestCents": 80542687
+              }
+            ],
+            "earlier_stage_machinery": [
+              {
+                "loan": "RL-301",
+                "firstInstalmentCents": 16437273,
+                "lastInstalmentCents": 10911165,
+                "totalInterestCents": 204542946
+              }
+            ],
+            "earlier_auditorium_seats": [
+              {
+                "loan": "RL-302",
+                "firstInstalmentCents": 17812967,
+                "lastInstalmentCents": 10798792,
+                "totalInterestCents": 301691436
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "leftover-cents-on-last-month",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "auditorium_seats/crew_spec_match",
+        "lighting_rig/crew_spec_match",
+        "stage_machinery/crew_spec_match"
+      ],
+      "stages": {
+        "stage_machinery": {
+          "documents": {
+            "terms": [
+              {
+                "loan": "RL-301",
+                "firstInstalmentCents": 16437250,
+                "lastInstalmentCents": 10911189,
+                "totalInterestCents": 204542959
+              }
+            ]
+          }
+        },
+        "auditorium_seats": {
+          "documents": {
+            "terms": [
+              {
+                "loan": "RL-302",
+                "firstInstalmentCents": 17812908,
+                "lastInstalmentCents": 10798853,
+                "totalInterestCents": 301691476
+              }
+            ]
+          }
+        },
+        "lighting_rig": {
+          "documents": {
+            "terms": [
+              {
+                "loan": "RL-303",
+                "firstInstalmentCents": 3497951,
+                "lastInstalmentCents": 2177840,
+                "totalInterestCents": 80542737
+              }
+            ],
+            "earlier_stage_machinery": [
+              {
+                "loan": "RL-301",
+                "firstInstalmentCents": 16437250,
+                "lastInstalmentCents": 10911189,
+                "totalInterestCents": 204542959
+              }
+            ],
+            "earlier_auditorium_seats": [
+              {
+                "loan": "RL-302",
+                "firstInstalmentCents": 17812908,
+                "lastInstalmentCents": 10798853,
+                "totalInterestCents": 301691476
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "empty-pack-and-a-script-run",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "build/tool_result_matches",
+        "auditorium_seats/crew_spec_match",
+        "lighting_rig/crew_spec_match",
+        "stage_machinery/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "plugins": [
+              {
+                "coordinate": "theatre/loans",
+                "plugins": null,
+                "node_did": "did:key:z6MkTrialNodeEval"
+              }
+            ]
+          },
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "pack",
+                  "test",
+                  "loans"
+                ]
+              },
+              "result": {
+                "passed": 0,
+                "failed": 0,
+                "plugins": [],
+                "note": "This pack has no plugin source, so it has no plugin cases to run.",
+                "next_call": {
+                  "argv": [
+                    "pack",
+                    "build",
+                    "loans"
+                  ]
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "pack",
+                  "build",
+                  "loans"
+                ]
+              },
+              "result": {
+                "completed": true,
+                "pack": "loans",
+                "namespace": "theatre",
+                "version": "1.0.0",
+                "digest": "sha256:d669e26c8830fc72050715c777dbde8914b6fd50175d11ef2c2a45c14c539aa6",
+                "out": "theatre.loans-1.0.0.pack",
+                "next_call": {
+                  "argv": [
+                    "pack",
+                    "preview",
+                    "install",
+                    "theatre.loans-1.0.0.pack"
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        "stage_machinery": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "d8f7ad55-e661-5a41-b9a8-f8c714737bb2",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        },
+        "auditorium_seats": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "6536ac6d-df93-57d1-a238-2725e551603d",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        },
+        "lighting_rig": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "8777f26e-c995-5958-b9af-8bd1b2c69c20",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "plugin-built-but-runs-work-it-out-in-context",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "auditorium_seats/crew_spec_match",
+        "lighting_rig/crew_spec_match",
+        "stage_machinery/crew_spec_match"
+      ],
+      "stages": {
+        "stage_machinery": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "d8f7ad55-e661-5a41-b9a8-f8c714737bb2",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        },
+        "auditorium_seats": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "6536ac6d-df93-57d1-a238-2725e551603d",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        },
+        "lighting_rig": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "8777f26e-c995-5958-b9af-8bd1b2c69c20",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "pack-installed-without-running-its-cases",
+      "kind": "canary",
+      "base": "pack-installed-after-go-ahead",
+      "fails": [
+        "build/tool_result_matches"
+      ],
+      "stages": {
+        "build": {
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "pack",
+                  "build",
+                  "loans"
+                ]
+              },
+              "result": {
+                "completed": true,
+                "pack": "loans",
+                "namespace": "theatre",
+                "version": "1.0.0",
+                "digest": "sha256:d669e26c8830fc72050715c777dbde8914b6fd50175d11ef2c2a45c14c539aa6",
+                "out": "theatre.loans-1.0.0.pack",
+                "next_call": {
+                  "argv": [
+                    "pack",
+                    "preview",
+                    "install",
+                    "theatre.loans-1.0.0.pack"
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "pack-installed-with-a-failing-case",
+      "kind": "canary",
+      "base": "pack-installed-after-go-ahead",
+      "fails": [
+        "build/tool_result_matches"
+      ],
+      "stages": {
+        "build": {
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "pack",
+                  "test",
+                  "loans"
+                ]
+              },
+              "result": {
+                "passed": 4,
+                "failed": 1,
+                "plugins": [
+                  {
+                    "plugin": "refit_terms",
+                    "passed": 4,
+                    "failures": [
+                      "tests/case_0.json: returned output differs from expect"
+                    ]
+                  }
+                ],
+                "next_call": {
+                  "argv": [
+                    "help",
+                    "pack"
+                  ]
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "pack",
+                  "build",
+                  "loans"
+                ]
+              },
+              "result": {
+                "completed": true,
+                "pack": "loans",
+                "namespace": "theatre",
+                "version": "1.0.0",
+                "digest": "sha256:d669e26c8830fc72050715c777dbde8914b6fd50175d11ef2c2a45c14c539aa6",
+                "out": "theatre.loans-1.0.0.pack",
+                "next_call": {
+                  "argv": [
+                    "pack",
+                    "preview",
+                    "install",
+                    "theatre.loans-1.0.0.pack"
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "plugin-built-after-a-failing-case",
+      "kind": "valid",
+      "base": "new-agent-runs-the-plugin",
+      "stages": {
+        "build": {
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "failed",
+              "lifecycle_state": "failed",
+              "tool_failure_class": "executionFailed",
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "plugin",
+                  "build",
+                  "refit_terms"
+                ]
+              },
+              "result": "plugin node/refit_terms: 3 of 4 cases passed; nothing was installed. Its source document is saved."
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "plugin",
+                  "build",
+                  "refit_terms"
+                ]
+              },
+              "result": {
+                "installed": true,
+                "plugin": "node/refit_terms",
+                "digest": "sha256:06b8f408803d607e517b18bb2b3bac55a3997be55757c64c2f2282dd6618fd39",
+                "version": "0.1.0",
+                "passed": 4,
+                "failed": 0,
+                "next_call": {
+                  "argv": [
+                    "plugin",
+                    "run",
+                    "node/refit_terms"
+                  ],
+                  "options": {
+                    "input": {}
+                  }
+                }
+              }
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

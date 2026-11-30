@@ -5,10 +5,9 @@ use std::sync::Arc;
 
 use anyhow::{Context, Result};
 use serde_json::Value;
-use sha2::{Digest, Sha256};
 
 use crate::checks::captured_fields_match::{test, Expectation};
-use crate::runner::executor::{Capture, CaptureResult, FileRef, FileText, FILE_TEXT_LIMIT_BYTES};
+use crate::runner::executor::{Capture, CaptureResult, FileRef};
 #[cfg(test)]
 use gents::defra_node::Node as EmbeddedNode;
 #[cfg(test)]
@@ -583,21 +582,8 @@ fn collect_files(
             continue;
         }
         let bytes = std::fs::read(&path).with_context(|| format!("reading {}", path.display()))?;
-        let size = bytes.len() as u64;
-        let sha256 = format!("{:x}", Sha256::digest(&bytes));
-        let text = text_paths.contains(&relative).then(|| {
-            if size > FILE_TEXT_LIMIT_BYTES {
-                FileText::OverLimit
-            } else {
-                String::from_utf8(bytes).map_or(FileText::NotUtf8, FileText::Kept)
-            }
-        });
-        files.push(FileRef {
-            path: relative,
-            sha256,
-            bytes: size,
-            text,
-        });
+        let keep_text = text_paths.contains(&relative);
+        files.push(FileRef::new(relative, bytes, keep_text));
     }
     files.sort_by(|left, right| left.path.cmp(&right.path));
     outside_workspace.sort();

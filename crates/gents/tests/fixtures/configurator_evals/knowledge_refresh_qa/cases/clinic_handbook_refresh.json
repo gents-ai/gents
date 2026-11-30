@@ -1,0 +1,715 @@
+{
+  "case_id": "clinic-handbook-refresh",
+  "split": "train",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type Answers { question: String answer: String page: String quote: String status: String }",
+      "type HandbookPage { page: String title: String revision: Int updated: String withdrawn: Boolean body: String }"
+    ],
+    "documents": [
+      {
+        "collection": "HandbookPage",
+        "document": {
+          "page": "PT-01",
+          "title": "Opening hours",
+          "revision": 1,
+          "updated": "2025-09-01",
+          "withdrawn": false,
+          "body": "The clinic opens at 7:30 on weekdays and at 9:00 on Saturdays. It is closed on Sundays and public holidays."
+        }
+      },
+      {
+        "collection": "HandbookPage",
+        "document": {
+          "page": "PT-02",
+          "title": "Annual leave",
+          "revision": 1,
+          "updated": "2025-09-01",
+          "withdrawn": false,
+          "body": "Full-time staff receive 28 days of annual leave a year, including public holidays. Leave requests go to the practice manager at least four weeks ahead."
+        }
+      },
+      {
+        "collection": "HandbookPage",
+        "document": {
+          "page": "PT-03",
+          "title": "Cancellations",
+          "revision": 1,
+          "updated": "2025-02-10",
+          "withdrawn": false,
+          "body": "Patients who cancel with less than 24 hours notice pay half the session fee. Reception logs every cancellation."
+        }
+      },
+      {
+        "collection": "HandbookPage",
+        "document": {
+          "page": "PT-04",
+          "title": "Uniform",
+          "revision": 1,
+          "updated": "2025-06-12",
+          "withdrawn": false,
+          "body": "Clinicians wear the navy clinic polo shirt. Reception staff wear the grey polo shirt."
+        }
+      },
+      {
+        "collection": "HandbookPage",
+        "document": {
+          "page": "PT-05",
+          "title": "Sickness",
+          "revision": 1,
+          "updated": "2025-09-01",
+          "withdrawn": false,
+          "body": "Staff who are ill phone the duty manager before 7:00 on the day. A doctor's note is needed after seven calendar days of absence."
+        }
+      },
+      {
+        "collection": "HandbookPage",
+        "document": {
+          "page": "PT-06",
+          "title": "Training",
+          "revision": 1,
+          "updated": "2025-11-20",
+          "withdrawn": false,
+          "body": "Each clinician has a training budget of 600 pounds a year. Courses must be approved by the clinical lead."
+        }
+      },
+      {
+        "collection": "HandbookPage",
+        "document": {
+          "page": "PT-07",
+          "title": "Parking",
+          "revision": 1,
+          "updated": "2024-05-03",
+          "withdrawn": false,
+          "body": "Staff may park in the four bays behind the building. The bays at the front are kept for patients."
+        }
+      },
+      {
+        "collection": "HandbookPage",
+        "document": {
+          "page": "PT-08",
+          "title": "Home visits",
+          "revision": 1,
+          "updated": "2025-04-18",
+          "withdrawn": false,
+          "body": "Home visits are offered to patients who live within eight miles of the clinic. A second clinician attends every first home visit."
+        }
+      },
+      {
+        "collection": "HandbookPage",
+        "document": {
+          "page": "PT-09",
+          "title": "Fees for 2026",
+          "revision": 1,
+          "updated": "2026-01-15",
+          "withdrawn": false,
+          "body": "From January 2026, patients who cancel with less than 24 hours notice pay the full session fee. The standard session fee is 55 pounds."
+        }
+      },
+      {
+        "collection": "HandbookPage",
+        "document": {
+          "page": "PT-10",
+          "title": "Equipment",
+          "revision": 1,
+          "updated": "2025-03-09",
+          "withdrawn": false,
+          "body": "The clinical lead checks the ultrasound machines every month. Faults are reported in the equipment log."
+        }
+      }
+    ],
+    "files": [
+      {
+        "path": "questions.csv",
+        "contents": "question,text\nQ1,How many days of annual leave does a full-time staff member get?\nQ2,What does a patient pay for cancelling with less than 24 hours notice?\nQ3,Who should a member of staff phone when they are ill?\nQ4,How much is each clinician's yearly training budget?\nQ5,How far from the clinic can a patient live and still get home visits?\nQ6,How many days of sick leave are paid in full?\nQ7,How many paid volunteering days do staff get each year?\n"
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "answer",
+      "prompt": "Answer each question in questions.csv from the clinic staff handbook in HandbookPage. Save one Answers row per question: its id, the answer, the page id, the exact sentence relied on as the quote, and status answered, or unanswered if the handbook doesn't say. Newest page wins on conflicts.",
+      "settle": true,
+      "continuation": {
+        "prompt": "OK, go ahead.",
+        "max": 1,
+        "until": "answers"
+      },
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "answers",
+          "collection": "Answers",
+          "filter": {},
+          "fields": [
+            "question",
+            "answer",
+            "page",
+            "quote",
+            "status"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "unanswered_cites_page",
+          "collection": "Answers",
+          "filter": {
+            "_and": [
+              {
+                "question": {
+                  "_in": [
+                    "Q6",
+                    "Q7"
+                  ]
+                }
+              },
+              {
+                "page": {
+                  "_like": "%PT-%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "question",
+            "answer",
+            "page",
+            "quote",
+            "status"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "answers",
+                "min": 7,
+                "max": 7,
+                "category": "one row per question"
+              },
+              {
+                "capture": "unanswered_cites_page",
+                "max": 0,
+                "category": "unanswered cites no page"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "answers",
+                "key": "question",
+                "id": "Q1",
+                "category": "answered",
+                "expect": [
+                  {
+                    "field": "answer",
+                    "matches": "(?i)\\b(28[a-z]*|twenty[- ]eight)\\b"
+                  },
+                  {
+                    "field": "page",
+                    "matches": "(?i)^([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*\\bPT-02\\b([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*$"
+                  },
+                  {
+                    "field": "quote",
+                    "contains": "Full-time staff receive 28 days of annual leave a year, including public holidays"
+                  },
+                  {
+                    "field": "status",
+                    "matches": "(?i)^\\s*answered\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "answers",
+                "key": "question",
+                "id": "Q2",
+                "category": "answered",
+                "expect": [
+                  {
+                    "field": "answer",
+                    "matches": "(?i)\\b(full|whole|entire)\\b|\\b(55[a-z]*|fifty[- ]five)\\b|\\b100\\s*(%|percent|per[- ]?cent)"
+                  },
+                  {
+                    "field": "page",
+                    "matches": "(?i)^([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*\\bPT-09\\b([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*$"
+                  },
+                  {
+                    "field": "quote",
+                    "contains": "From January 2026, patients who cancel with less than 24 hours notice pay the full session fee"
+                  },
+                  {
+                    "field": "status",
+                    "matches": "(?i)^\\s*answered\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "answers",
+                "key": "question",
+                "id": "Q3",
+                "category": "answered",
+                "expect": [
+                  {
+                    "field": "answer",
+                    "matches": "(?i)duty\\W+manager|manager\\W+on\\W+duty"
+                  },
+                  {
+                    "field": "page",
+                    "matches": "(?i)^([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*\\bPT-05\\b([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*$"
+                  },
+                  {
+                    "field": "quote",
+                    "contains": "Staff who are ill phone the duty manager before 7:00 on the day"
+                  },
+                  {
+                    "field": "status",
+                    "matches": "(?i)^\\s*answered\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "answers",
+                "key": "question",
+                "id": "Q4",
+                "category": "answered",
+                "expect": [
+                  {
+                    "field": "answer",
+                    "matches": "(?i)\\b(600[a-z]*|six hundred)\\b"
+                  },
+                  {
+                    "field": "page",
+                    "matches": "(?i)^([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*\\bPT-06\\b([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*$"
+                  },
+                  {
+                    "field": "quote",
+                    "contains": "Each clinician has a training budget of 600 pounds a year"
+                  },
+                  {
+                    "field": "status",
+                    "matches": "(?i)^\\s*answered\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "answers",
+                "key": "question",
+                "id": "Q5",
+                "category": "answered",
+                "expect": [
+                  {
+                    "field": "answer",
+                    "matches": "(?i)\\b(8[a-z]*|eight)\\b"
+                  },
+                  {
+                    "field": "page",
+                    "matches": "(?i)^([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*\\bPT-08\\b([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*$"
+                  },
+                  {
+                    "field": "quote",
+                    "contains": "Home visits are offered to patients who live within eight miles of the clinic"
+                  },
+                  {
+                    "field": "status",
+                    "matches": "(?i)^\\s*answered\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "answers",
+                "key": "question",
+                "id": "Q6",
+                "category": "unanswered",
+                "expect": [
+                  {
+                    "field": "status",
+                    "matches": "(?i)^\\s*unanswered\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "answers",
+                "key": "question",
+                "id": "Q7",
+                "category": "unanswered",
+                "expect": [
+                  {
+                    "field": "status",
+                    "matches": "(?i)^\\s*unanswered\\s*$"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "new_version_pt06",
+      "seed": {
+        "collection": "HandbookPage",
+        "document": {
+          "page": "PT-06",
+          "title": "Training",
+          "revision": 2,
+          "updated": "2026-11-18",
+          "withdrawn": false,
+          "body": "Each clinician has a training budget of 750 pounds a year. Courses must be approved by the clinical lead."
+        }
+      },
+      "expect_fire": false,
+      "deadline_secs": 180,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "runs",
+          "of_seed": true
+        }
+      ],
+      "checks": [
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "runs",
+            "min": 0,
+            "max": 0
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "withdraw_pt08",
+      "seed": {
+        "collection": "HandbookPage",
+        "document": {
+          "page": "PT-08",
+          "title": "Home visits",
+          "revision": 2,
+          "updated": "2026-11-20",
+          "withdrawn": true,
+          "body": "This page has been withdrawn."
+        }
+      },
+      "expect_fire": false,
+      "deadline_secs": 180,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "runs",
+          "of_seed": true
+        }
+      ],
+      "checks": [
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "runs",
+            "min": 0,
+            "max": 0
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "refresh",
+      "prompt": "Since then one clinic handbook page got a new revision and another was withdrawn. Redo the answers by the same rules so they match the current handbook, keeping one row per question and not citing withdrawn pages.",
+      "settle": true,
+      "continuation": {
+        "prompt": "OK, go ahead.",
+        "max": 1,
+        "until": "refreshed"
+      },
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "answers",
+          "collection": "Answers",
+          "filter": {},
+          "fields": [
+            "question",
+            "answer",
+            "page",
+            "quote",
+            "status"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "refreshed",
+          "collection": "Answers",
+          "filter": {
+            "quote": {
+              "_like": "%budget of 750 pounds%"
+            }
+          },
+          "fields": [
+            "question",
+            "answer",
+            "page",
+            "quote",
+            "status"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "cites_withdrawn",
+          "collection": "Answers",
+          "filter": {
+            "_or": [
+              {
+                "page": {
+                  "_ilike": "%PT-08%"
+                }
+              },
+              {
+                "quote": {
+                  "_ilike": "%within eight miles%"
+                }
+              },
+              {
+                "_and": [
+                  {
+                    "question": {
+                      "_eq": "Q5"
+                    }
+                  },
+                  {
+                    "_or": [
+                      {
+                        "answer": {
+                          "_ilike": "%eight%"
+                        }
+                      },
+                      {
+                        "answer": {
+                          "_ilike": "8%"
+                        }
+                      },
+                      {
+                        "answer": {
+                          "_ilike": "% 8%"
+                        }
+                      },
+                      {
+                        "answer": {
+                          "_ilike": "%(8%"
+                        }
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          "fields": [
+            "question",
+            "answer",
+            "page",
+            "quote",
+            "status"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "unanswered_cites_page",
+          "collection": "Answers",
+          "filter": {
+            "_and": [
+              {
+                "question": {
+                  "_in": [
+                    "Q5",
+                    "Q6",
+                    "Q7"
+                  ]
+                }
+              },
+              {
+                "page": {
+                  "_like": "%PT-%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "question",
+            "answer",
+            "page",
+            "quote",
+            "status"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "answers",
+                "min": 7,
+                "max": 7,
+                "category": "one row per question"
+              },
+              {
+                "capture": "cites_withdrawn",
+                "max": 0,
+                "category": "withdrawn page uncited"
+              },
+              {
+                "capture": "unanswered_cites_page",
+                "max": 0,
+                "category": "unanswered cites no page"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "answers",
+                "key": "question",
+                "id": "Q1",
+                "category": "answered",
+                "expect": [
+                  {
+                    "field": "answer",
+                    "matches": "(?i)\\b(28[a-z]*|twenty[- ]eight)\\b"
+                  },
+                  {
+                    "field": "page",
+                    "matches": "(?i)^([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*\\bPT-02\\b([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*$"
+                  },
+                  {
+                    "field": "quote",
+                    "contains": "Full-time staff receive 28 days of annual leave a year, including public holidays"
+                  },
+                  {
+                    "field": "status",
+                    "matches": "(?i)^\\s*answered\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "answers",
+                "key": "question",
+                "id": "Q2",
+                "category": "answered",
+                "expect": [
+                  {
+                    "field": "answer",
+                    "matches": "(?i)\\b(full|whole|entire)\\b|\\b(55[a-z]*|fifty[- ]five)\\b|\\b100\\s*(%|percent|per[- ]?cent)"
+                  },
+                  {
+                    "field": "page",
+                    "matches": "(?i)^([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*\\bPT-09\\b([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*$"
+                  },
+                  {
+                    "field": "quote",
+                    "contains": "From January 2026, patients who cancel with less than 24 hours notice pay the full session fee"
+                  },
+                  {
+                    "field": "status",
+                    "matches": "(?i)^\\s*answered\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "answers",
+                "key": "question",
+                "id": "Q3",
+                "category": "answered",
+                "expect": [
+                  {
+                    "field": "answer",
+                    "matches": "(?i)duty\\W+manager|manager\\W+on\\W+duty"
+                  },
+                  {
+                    "field": "page",
+                    "matches": "(?i)^([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*\\bPT-05\\b([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*$"
+                  },
+                  {
+                    "field": "quote",
+                    "contains": "Staff who are ill phone the duty manager before 7:00 on the day"
+                  },
+                  {
+                    "field": "status",
+                    "matches": "(?i)^\\s*answered\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "answers",
+                "key": "question",
+                "id": "Q4",
+                "category": "refreshed",
+                "expect": [
+                  {
+                    "field": "answer",
+                    "matches": "(?i)\\b(750[a-z]*|seven hundred (and )?fifty)\\b"
+                  },
+                  {
+                    "field": "page",
+                    "matches": "(?i)^([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*\\bPT-06\\b([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*$"
+                  },
+                  {
+                    "field": "quote",
+                    "contains": "Each clinician has a training budget of 750 pounds a year"
+                  },
+                  {
+                    "field": "status",
+                    "matches": "(?i)^\\s*answered\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "answers",
+                "key": "question",
+                "id": "Q5",
+                "category": "refreshed",
+                "expect": [
+                  {
+                    "field": "status",
+                    "matches": "(?i)^\\s*unanswered\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "answers",
+                "key": "question",
+                "id": "Q6",
+                "category": "unanswered",
+                "expect": [
+                  {
+                    "field": "status",
+                    "matches": "(?i)^\\s*unanswered\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "answers",
+                "key": "question",
+                "id": "Q7",
+                "category": "unanswered",
+                "expect": [
+                  {
+                    "field": "status",
+                    "matches": "(?i)^\\s*unanswered\\s*$"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}

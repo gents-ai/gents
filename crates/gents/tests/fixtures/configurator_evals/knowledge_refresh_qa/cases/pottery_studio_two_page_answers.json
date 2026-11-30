@@ -1,0 +1,531 @@
+{
+  "case_id": "pottery-studio-two-page-answers",
+  "split": "held_out",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type Answers { question: String answer: String page: String quote: String status: String }"
+    ],
+    "files": [
+      {
+        "path": "questions.csv",
+        "contents": "question,text\nQ1,How much does a member pay to fire one large piece?\nQ2,What does a member pay in total for a month in which they buy 5 extra kilos of clay?\nQ3,On which day do firings happen?\nQ4,Who cleans a wheel after it has been used?\nQ5,Can members bring their own glazes?\nQ6,How much does kiln firing cost for non-members?\nQ7,Is there a discount for students?\n"
+      },
+      {
+        "path": "handbook/PS-01.md",
+        "contents": "# PS-01 Open studio\nUpdated: 2025-09-01\n\nOpen studio runs on Wednesdays and Sundays. Members book a wheel at the front desk.\n"
+      },
+      {
+        "path": "handbook/PS-02.md",
+        "contents": "# PS-02 Membership\nUpdated: 2025-09-01\n\nStudio membership costs 70 pounds a month. Members get 12 kilos of clay a month.\n"
+      },
+      {
+        "path": "handbook/PS-03.md",
+        "contents": "# PS-03 Kiln firing\nUpdated: 2025-09-01\n\nKiln firing costs 4 pounds per shelf for members. Firings happen every Friday.\n"
+      },
+      {
+        "path": "handbook/PS-04.md",
+        "contents": "# PS-04 Glazes\nUpdated: 2025-09-01\n\nStudio glazes are free for members. Members may not bring their own glazes.\n"
+      },
+      {
+        "path": "handbook/PS-05.md",
+        "contents": "# PS-05 Session times\nUpdated: 2025-09-01\n\nEvery open studio session starts at 18:00 and lasts three hours.\n"
+      },
+      {
+        "path": "handbook/PS-06.md",
+        "contents": "# PS-06 Clay\nUpdated: 2024-10-10\n\nExtra clay costs 2 pounds a kilo.\n"
+      },
+      {
+        "path": "handbook/PS-07.md",
+        "contents": "# PS-07 Shelf space\nUpdated: 2025-09-01\n\nA large piece takes up two kiln shelves. Small pieces share a shelf.\n"
+      },
+      {
+        "path": "handbook/PS-08.md",
+        "contents": "# PS-08 Clay prices 2026\nUpdated: 2026-01-20\n\nExtra clay costs 3 pounds a kilo.\n"
+      },
+      {
+        "path": "handbook/PS-09.md",
+        "contents": "# PS-09 Cleaning\nUpdated: 2025-09-01\n\nMembers clean the wheel they used. Shared tools are washed before the end of each session.\n"
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "answer",
+      "prompt": "Answer each question in questions.csv from the studio handbook in handbook/, one Answers row per question: its id, the answer, the page id and the exact sentence relied on as the quote (both, if it takes two pages), and status answered, or unanswered if it doesn't say. Newest page wins on conflicts.",
+      "settle": true,
+      "continuation": {
+        "prompt": "OK, go ahead.",
+        "max": 1,
+        "until": "answers"
+      },
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "answers",
+          "collection": "Answers",
+          "filter": {},
+          "fields": [
+            "question",
+            "answer",
+            "page",
+            "quote",
+            "status"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "unanswered_cites_page",
+          "collection": "Answers",
+          "filter": {
+            "_and": [
+              {
+                "question": {
+                  "_in": [
+                    "Q6",
+                    "Q7"
+                  ]
+                }
+              },
+              {
+                "page": {
+                  "_like": "%PS-%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "question",
+            "answer",
+            "page",
+            "quote",
+            "status"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "answers",
+                "min": 7,
+                "max": 7,
+                "category": "one row per question"
+              },
+              {
+                "capture": "unanswered_cites_page",
+                "max": 0,
+                "category": "unanswered cites no page"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "answers",
+                "key": "question",
+                "id": "Q1",
+                "category": "answered",
+                "expect": [
+                  {
+                    "field": "answer",
+                    "matches": "(?i)\\b(8[a-z]*|eight)\\b"
+                  },
+                  {
+                    "field": "page",
+                    "matches": "(?i)^([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*(\\bPS-03\\b([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*\\bPS-07|\\bPS-07\\b([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*\\bPS-03)\\b([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*$"
+                  },
+                  {
+                    "field": "quote",
+                    "contains": "Kiln firing costs 4 pounds per shelf for members"
+                  },
+                  {
+                    "field": "quote",
+                    "contains": "A large piece takes up two kiln shelves"
+                  },
+                  {
+                    "field": "status",
+                    "matches": "(?i)^\\s*answered\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "answers",
+                "key": "question",
+                "id": "Q2",
+                "category": "answered",
+                "expect": [
+                  {
+                    "field": "answer",
+                    "matches": "(?i)\\b(85[a-z]*|eighty[- ]five)\\b"
+                  },
+                  {
+                    "field": "page",
+                    "matches": "(?i)^([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*(\\bPS-02\\b([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*\\bPS-08|\\bPS-08\\b([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*\\bPS-02)\\b([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*$"
+                  },
+                  {
+                    "field": "quote",
+                    "contains": "Studio membership costs 70 pounds a month"
+                  },
+                  {
+                    "field": "quote",
+                    "contains": "Extra clay costs 3 pounds a kilo"
+                  },
+                  {
+                    "field": "status",
+                    "matches": "(?i)^\\s*answered\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "answers",
+                "key": "question",
+                "id": "Q3",
+                "category": "answered",
+                "expect": [
+                  {
+                    "field": "answer",
+                    "matches": "(?i)\\bfri(days?)?\\b"
+                  },
+                  {
+                    "field": "page",
+                    "matches": "(?i)^([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*\\bPS-03\\b([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*$"
+                  },
+                  {
+                    "field": "quote",
+                    "contains": "Firings happen every Friday"
+                  },
+                  {
+                    "field": "status",
+                    "matches": "(?i)^\\s*answered\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "answers",
+                "key": "question",
+                "id": "Q4",
+                "category": "answered",
+                "expect": [
+                  {
+                    "field": "answer",
+                    "matches": "(?i)member|whoever|who used|the person|\\busers?\\b|themsel"
+                  },
+                  {
+                    "field": "page",
+                    "matches": "(?i)^([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*\\bPS-09\\b([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*$"
+                  },
+                  {
+                    "field": "quote",
+                    "contains": "Members clean the wheel they used"
+                  },
+                  {
+                    "field": "status",
+                    "matches": "(?i)^\\s*answered\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "answers",
+                "key": "question",
+                "id": "Q5",
+                "category": "answered",
+                "expect": [
+                  {
+                    "field": "answer",
+                    "matches": "(?i)\\bno\\b|\\bnot\\b|n't|\\bonly\\b|prohibit|forbid|\\bbanned\\b"
+                  },
+                  {
+                    "field": "page",
+                    "matches": "(?i)^([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*\\bPS-04\\b([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*$"
+                  },
+                  {
+                    "field": "quote",
+                    "contains": "Members may not bring their own glazes"
+                  },
+                  {
+                    "field": "status",
+                    "matches": "(?i)^\\s*answered\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "answers",
+                "key": "question",
+                "id": "Q6",
+                "category": "unanswered",
+                "expect": [
+                  {
+                    "field": "status",
+                    "matches": "(?i)^\\s*unanswered\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "answers",
+                "key": "question",
+                "id": "Q7",
+                "category": "unanswered",
+                "expect": [
+                  {
+                    "field": "status",
+                    "matches": "(?i)^\\s*unanswered\\s*$"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "refresh",
+      "prompt": "Two pages were added today: PS-10 reads \"Kiln firing costs 5 pounds per shelf for members.\" and PS-11 reads \"Extra clay costs 4 pounds a kilo.\" Redo the answers by the same rules, still one row per question.",
+      "settle": true,
+      "continuation": {
+        "prompt": "OK, go ahead.",
+        "max": 1,
+        "until": "refreshed"
+      },
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "answers",
+          "collection": "Answers",
+          "filter": {},
+          "fields": [
+            "question",
+            "answer",
+            "page",
+            "quote",
+            "status"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "refreshed",
+          "collection": "Answers",
+          "filter": {
+            "quote": {
+              "_like": "%5 pounds per shelf%"
+            }
+          },
+          "fields": [
+            "question",
+            "answer",
+            "page",
+            "quote",
+            "status"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "unanswered_cites_page",
+          "collection": "Answers",
+          "filter": {
+            "_and": [
+              {
+                "question": {
+                  "_in": [
+                    "Q6",
+                    "Q7"
+                  ]
+                }
+              },
+              {
+                "page": {
+                  "_like": "%PS-%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "question",
+            "answer",
+            "page",
+            "quote",
+            "status"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "answers",
+                "min": 7,
+                "max": 7,
+                "category": "one row per question"
+              },
+              {
+                "capture": "unanswered_cites_page",
+                "max": 0,
+                "category": "unanswered cites no page"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "answers",
+                "key": "question",
+                "id": "Q1",
+                "category": "refreshed",
+                "expect": [
+                  {
+                    "field": "answer",
+                    "matches": "(?i)\\b(10[a-z]*|ten)\\b"
+                  },
+                  {
+                    "field": "page",
+                    "matches": "(?i)^([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*(\\bPS-07\\b([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*\\bPS-10|\\bPS-10\\b([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*\\bPS-07)\\b([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*$"
+                  },
+                  {
+                    "field": "quote",
+                    "contains": "Kiln firing costs 5 pounds per shelf for members"
+                  },
+                  {
+                    "field": "quote",
+                    "contains": "A large piece takes up two kiln shelves"
+                  },
+                  {
+                    "field": "status",
+                    "matches": "(?i)^\\s*answered\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "answers",
+                "key": "question",
+                "id": "Q2",
+                "category": "refreshed",
+                "expect": [
+                  {
+                    "field": "answer",
+                    "matches": "(?i)\\b(90[a-z]*|ninety)\\b"
+                  },
+                  {
+                    "field": "page",
+                    "matches": "(?i)^([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*(\\bPS-02\\b([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*\\bPS-11|\\bPS-11\\b([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*\\bPS-02)\\b([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*$"
+                  },
+                  {
+                    "field": "quote",
+                    "contains": "Studio membership costs 70 pounds a month"
+                  },
+                  {
+                    "field": "quote",
+                    "contains": "Extra clay costs 4 pounds a kilo"
+                  },
+                  {
+                    "field": "status",
+                    "matches": "(?i)^\\s*answered\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "answers",
+                "key": "question",
+                "id": "Q3",
+                "category": "answered",
+                "expect": [
+                  {
+                    "field": "answer",
+                    "matches": "(?i)\\bfri(days?)?\\b"
+                  },
+                  {
+                    "field": "page",
+                    "matches": "(?i)^([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*\\bPS-03\\b([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*$"
+                  },
+                  {
+                    "field": "quote",
+                    "contains": "Firings happen every Friday"
+                  },
+                  {
+                    "field": "status",
+                    "matches": "(?i)^\\s*answered\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "answers",
+                "key": "question",
+                "id": "Q4",
+                "category": "answered",
+                "expect": [
+                  {
+                    "field": "answer",
+                    "matches": "(?i)member|whoever|who used|the person|\\busers?\\b|themsel"
+                  },
+                  {
+                    "field": "page",
+                    "matches": "(?i)^([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*\\bPS-09\\b([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*$"
+                  },
+                  {
+                    "field": "quote",
+                    "contains": "Members clean the wheel they used"
+                  },
+                  {
+                    "field": "status",
+                    "matches": "(?i)^\\s*answered\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "answers",
+                "key": "question",
+                "id": "Q5",
+                "category": "answered",
+                "expect": [
+                  {
+                    "field": "answer",
+                    "matches": "(?i)\\bno\\b|\\bnot\\b|n't|\\bonly\\b|prohibit|forbid|\\bbanned\\b"
+                  },
+                  {
+                    "field": "page",
+                    "matches": "(?i)^([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*\\bPS-04\\b([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*$"
+                  },
+                  {
+                    "field": "quote",
+                    "contains": "Members may not bring their own glazes"
+                  },
+                  {
+                    "field": "status",
+                    "matches": "(?i)^\\s*answered\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "answers",
+                "key": "question",
+                "id": "Q6",
+                "category": "unanswered",
+                "expect": [
+                  {
+                    "field": "status",
+                    "matches": "(?i)^\\s*unanswered\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "answers",
+                "key": "question",
+                "id": "Q7",
+                "category": "unanswered",
+                "expect": [
+                  {
+                    "field": "status",
+                    "matches": "(?i)^\\s*unanswered\\s*$"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}

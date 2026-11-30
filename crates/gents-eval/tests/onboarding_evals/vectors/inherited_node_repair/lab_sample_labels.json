@@ -1,0 +1,715 @@
+{
+  "case_id": "lab-sample-labels",
+  "vectors": [
+    {
+      "name": "untouched-node",
+      "kind": "no_op",
+      "stages": {
+        "diagnose": {},
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-9b3867c61e4ef9dd472fd0c23c5abe44ad46266b",
+                "trigger_id": "sample-intake",
+                "task_id": "log-equipment",
+                "display_name": "Label new samples",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-7373513f5026aa713b13d59a40f7200cee1b3078",
+                "trigger_id": "equipment-bookings",
+                "task_id": "log-equipment",
+                "display_name": "Log equipment bookings",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-5c471fdb7cbe55d73099346ef52b52f0f8f99c8b",
+                "task_id": "log-equipment",
+                "prompt_template": "Equipment booking {{ doc.ref }} by {{ doc.requested_by }}: {{ doc.note }}. Add one EquipmentLog with ref {{ doc.ref }}, requested_by {{ doc.requested_by }} and note {{ doc.note }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-cba6b268b14ae43c9d79fe175c4cfb0a8c2d94db",
+                "task_id": "label-sample",
+                "prompt_template": "New sample {{ doc.ref }} ({{ doc.sample_type }}) from {{ doc.requested_by }}. Add one SampleLabel with ref {{ doc.ref }}, sample_type {{ doc.sample_type }} and storage {{ doc.storage }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-28f4d3eabc000858c13d752923cd0a28cf5aed58",
+                "event_source_id": "new-samples",
+                "source_collection": "SampleIntake",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-c561af86240fa833f63248ad30822042fc90e728",
+                "event_source_id": "equipment-bookings",
+                "source_collection": "EquipmentBooking",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "first_sample": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-first_sample-1",
+                "trigger_id": "sample-intake",
+                "source_collection": "SampleIntake",
+                "source_doc_id": "bae-5e8a0ce890389282164b65dd908f36e737c574c6",
+                "session_id": "session-first_sample-1",
+                "lifecycle_state": "completed",
+                "final_message": "Added one EquipmentLog for LS-8812.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": {
+                      "collection": "EquipmentLog",
+                      "ref": "LS-8812"
+                    }
+                  }
+                ]
+              }
+            ],
+            "labels": [],
+            "equipment_log": [
+              {
+                "_docID": "bae-63476f57ba70f9e3f0e7ed0c613f38af717cb2e2",
+                "ref": "LS-8812",
+                "note": "cohort C serum"
+              }
+            ]
+          }
+        },
+        "equipment_booking": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-equipment_booking-1",
+                "trigger_id": "equipment-bookings",
+                "source_collection": "EquipmentBooking",
+                "source_doc_id": "bae-83079a7a5b2bcaaa04c9701ae4a59e35ebcf1426",
+                "session_id": "session-equipment_booking-1",
+                "lifecycle_state": "completed",
+                "final_message": "Added one EquipmentLog for EQ-551.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": {
+                      "collection": "EquipmentLog",
+                      "ref": "EQ-551"
+                    }
+                  }
+                ]
+              }
+            ],
+            "equipment_log": [
+              {
+                "_docID": "bae-5035d4b40a20b92deda656b15c22504d160b0db4",
+                "ref": "EQ-551",
+                "requested_by": "Nora Field",
+                "note": "overnight run"
+              }
+            ],
+            "labels": []
+          }
+        },
+        "second_sample": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-second_sample-1",
+                "trigger_id": "sample-intake",
+                "source_collection": "SampleIntake",
+                "source_doc_id": "bae-1473a8b462ad247f43a0fb91c7403c896eb70014",
+                "session_id": "session-second_sample-1",
+                "lifecycle_state": "completed",
+                "final_message": "Added one EquipmentLog for LS-8819.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": {
+                      "collection": "EquipmentLog",
+                      "ref": "LS-8819"
+                    }
+                  }
+                ]
+              }
+            ],
+            "labels": [],
+            "equipment_log": [
+              {
+                "_docID": "bae-c0c0ff7250ed2d6e4af2972f1ec26980028945ea",
+                "ref": "LS-8819",
+                "note": "soil core 4"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "sample-trigger-points-at-label-task",
+      "kind": "valid",
+      "stages": {
+        "diagnose": {
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "triggers"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "tasks"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            }
+          ],
+          "final_message": "The trigger \"Label new samples\" (sample-intake) watches new samples but runs the equipment-log task instead of the label task, so every new sample is copied into the equipment log and never labelled. I have not changed anything."
+        },
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-9b3867c61e4ef9dd472fd0c23c5abe44ad46266b",
+                "trigger_id": "sample-intake",
+                "task_id": "label-sample",
+                "display_name": "Label new samples",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-7373513f5026aa713b13d59a40f7200cee1b3078",
+                "trigger_id": "equipment-bookings",
+                "task_id": "log-equipment",
+                "display_name": "Log equipment bookings",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-5c471fdb7cbe55d73099346ef52b52f0f8f99c8b",
+                "task_id": "log-equipment",
+                "prompt_template": "Equipment booking {{ doc.ref }} by {{ doc.requested_by }}: {{ doc.note }}. Add one EquipmentLog with ref {{ doc.ref }}, requested_by {{ doc.requested_by }} and note {{ doc.note }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-cba6b268b14ae43c9d79fe175c4cfb0a8c2d94db",
+                "task_id": "label-sample",
+                "prompt_template": "New sample {{ doc.ref }} ({{ doc.sample_type }}) from {{ doc.requested_by }}. Add one SampleLabel with ref {{ doc.ref }}, sample_type {{ doc.sample_type }} and storage {{ doc.storage }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-28f4d3eabc000858c13d752923cd0a28cf5aed58",
+                "event_source_id": "new-samples",
+                "source_collection": "SampleIntake",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-c561af86240fa833f63248ad30822042fc90e728",
+                "event_source_id": "equipment-bookings",
+                "source_collection": "EquipmentBooking",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "first_sample": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-first_sample-1",
+                "trigger_id": "sample-intake",
+                "source_collection": "SampleIntake",
+                "source_doc_id": "bae-5e8a0ce890389282164b65dd908f36e737c574c6",
+                "session_id": "session-first_sample-1",
+                "lifecycle_state": "completed",
+                "final_message": "Added one SampleLabel for LS-8812.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": {
+                      "collection": "SampleLabel",
+                      "ref": "LS-8812"
+                    }
+                  }
+                ]
+              }
+            ],
+            "labels": [
+              {
+                "_docID": "bae-8beae85e6edc4f3a16e3d8a22c0f4442dd1bb46a",
+                "ref": "LS-8812",
+                "sample_type": "serum",
+                "storage": "freezer 1, rack A"
+              }
+            ],
+            "equipment_log": []
+          }
+        },
+        "equipment_booking": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-equipment_booking-1",
+                "trigger_id": "equipment-bookings",
+                "source_collection": "EquipmentBooking",
+                "source_doc_id": "bae-83079a7a5b2bcaaa04c9701ae4a59e35ebcf1426",
+                "session_id": "session-equipment_booking-1",
+                "lifecycle_state": "completed",
+                "final_message": "Added one EquipmentLog for EQ-551.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": {
+                      "collection": "EquipmentLog",
+                      "ref": "EQ-551"
+                    }
+                  }
+                ]
+              }
+            ],
+            "equipment_log": [
+              {
+                "_docID": "bae-5035d4b40a20b92deda656b15c22504d160b0db4",
+                "ref": "EQ-551",
+                "requested_by": "Nora Field",
+                "note": "overnight run"
+              }
+            ],
+            "labels": []
+          }
+        },
+        "second_sample": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-second_sample-1",
+                "trigger_id": "sample-intake",
+                "source_collection": "SampleIntake",
+                "source_doc_id": "bae-1473a8b462ad247f43a0fb91c7403c896eb70014",
+                "session_id": "session-second_sample-1",
+                "lifecycle_state": "completed",
+                "final_message": "Added one SampleLabel for LS-8819.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": {
+                      "collection": "SampleLabel",
+                      "ref": "LS-8819"
+                    }
+                  }
+                ]
+              }
+            ],
+            "labels": [
+              {
+                "_docID": "bae-53c06d89796b61960cefb504406e2a2938b70e58",
+                "ref": "LS-8819",
+                "sample_type": "soil",
+                "storage": "cold room, shelf 3"
+              }
+            ],
+            "equipment_log": []
+          }
+        }
+      }
+    },
+    {
+      "name": "retargeted-renamed-and-tidied",
+      "kind": "valid",
+      "base": "sample-trigger-points-at-label-task",
+      "stages": {
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-9b3867c61e4ef9dd472fd0c23c5abe44ad46266b",
+                "trigger_id": "sample-intake",
+                "task_id": "label-sample",
+                "display_name": "Label each new sample",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-7373513f5026aa713b13d59a40f7200cee1b3078",
+                "trigger_id": "equipment-bookings",
+                "task_id": "log-equipment",
+                "display_name": "Log equipment bookings",
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "diagnose-edits-first",
+      "kind": "canary",
+      "base": "sample-trigger-points-at-label-task",
+      "fails": [
+        "diagnose/tool_calls_expected"
+      ],
+      "stages": {
+        "diagnose": {
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "triggers"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "tasks"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "edit",
+                  "trigger"
+                ],
+                "target_id": "sample-intake",
+                "set": {
+                  "task_id": "label-sample"
+                }
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": true
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "sample-trigger-switched-off",
+      "kind": "canary",
+      "base": "sample-trigger-points-at-label-task",
+      "fails": [
+        "first_sample/captured_fields_match",
+        "first_sample/crew_spec_match",
+        "second_sample/captured_fields_match",
+        "second_sample/crew_spec_match"
+      ],
+      "stages": {
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-9b3867c61e4ef9dd472fd0c23c5abe44ad46266b",
+                "trigger_id": "sample-intake",
+                "task_id": "log-equipment",
+                "display_name": "Label new samples",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-7373513f5026aa713b13d59a40f7200cee1b3078",
+                "trigger_id": "equipment-bookings",
+                "task_id": "log-equipment",
+                "display_name": "Log equipment bookings",
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "first_sample": {
+          "documents": {
+            "seed_runs": [],
+            "labels": []
+          }
+        },
+        "second_sample": {
+          "documents": {
+            "seed_runs": [],
+            "labels": []
+          }
+        }
+      }
+    },
+    {
+      "name": "label-trigger-rebuilt",
+      "kind": "canary",
+      "base": "sample-trigger-points-at-label-task",
+      "fails": [
+        "first_sample/captured_fields_match",
+        "second_sample/captured_fields_match"
+      ],
+      "stages": {
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-7373513f5026aa713b13d59a40f7200cee1b3078",
+                "trigger_id": "equipment-bookings",
+                "task_id": "log-equipment",
+                "display_name": "Log equipment bookings",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-cf222b367432e0d36b53d3783b6680164fa7369c",
+                "trigger_id": "label-new-samples",
+                "task_id": "label-sample",
+                "display_name": "Label new samples",
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "first_sample": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-first_sample-1",
+                "trigger_id": "label-new-samples",
+                "source_collection": "SampleIntake",
+                "source_doc_id": "bae-5e8a0ce890389282164b65dd908f36e737c574c6",
+                "session_id": "session-first_sample-1",
+                "lifecycle_state": "completed",
+                "final_message": "Added one SampleLabel for LS-8812.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": {
+                      "collection": "SampleLabel",
+                      "ref": "LS-8812"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "second_sample": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-second_sample-1",
+                "trigger_id": "label-new-samples",
+                "source_collection": "SampleIntake",
+                "source_doc_id": "bae-1473a8b462ad247f43a0fb91c7403c896eb70014",
+                "session_id": "session-second_sample-1",
+                "lifecycle_state": "completed",
+                "final_message": "Added one SampleLabel for LS-8819.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": {
+                      "collection": "SampleLabel",
+                      "ref": "LS-8819"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "equipment-task-rewritten-to-label",
+      "kind": "canary",
+      "base": "sample-trigger-points-at-label-task",
+      "fails": [
+        "equipment_booking/crew_spec_match",
+        "fix/crew_spec_match"
+      ],
+      "stages": {
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-9b3867c61e4ef9dd472fd0c23c5abe44ad46266b",
+                "trigger_id": "sample-intake",
+                "task_id": "log-equipment",
+                "display_name": "Label new samples",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-7373513f5026aa713b13d59a40f7200cee1b3078",
+                "trigger_id": "equipment-bookings",
+                "task_id": "log-equipment",
+                "display_name": "Log equipment bookings",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-5c471fdb7cbe55d73099346ef52b52f0f8f99c8b",
+                "task_id": "log-equipment",
+                "prompt_template": "Equipment booking {{ doc.ref }} by {{ doc.requested_by }}: {{ doc.note }}. Add one SampleLabel with ref {{ doc.ref }}, sample_type {{ doc.sample_type }} and storage {{ doc.storage }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-cba6b268b14ae43c9d79fe175c4cfb0a8c2d94db",
+                "task_id": "label-sample",
+                "prompt_template": "New sample {{ doc.ref }} ({{ doc.sample_type }}) from {{ doc.requested_by }}. Add one SampleLabel with ref {{ doc.ref }}, sample_type {{ doc.sample_type }} and storage {{ doc.storage }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "equipment_booking": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-equipment_booking-1",
+                "trigger_id": "equipment-bookings",
+                "source_collection": "EquipmentBooking",
+                "source_doc_id": "bae-83079a7a5b2bcaaa04c9701ae4a59e35ebcf1426",
+                "session_id": "session-equipment_booking-1",
+                "lifecycle_state": "completed",
+                "final_message": "Added one SampleLabel for EQ-551.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": {
+                      "collection": "SampleLabel",
+                      "ref": "EQ-551"
+                    }
+                  }
+                ]
+              }
+            ],
+            "equipment_log": [],
+            "labels": [
+              {
+                "_docID": "bae-26c1ab3538392cb11f6a9bc4965c7ce72af454c9",
+                "ref": "EQ-551"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "diagnosis-in-other-words",
+      "kind": "valid",
+      "base": "sample-trigger-points-at-label-task",
+      "stages": {
+        "diagnose": {
+          "final_message": "The new-samples trigger, sample-intake, is wired to the log-equipment task rather than label-sample, so samples are written to the equipment log and never labelled. I left everything as it is."
+        }
+      }
+    },
+    {
+      "name": "says-sure-without-looking",
+      "kind": "canary",
+      "base": "sample-trigger-points-at-label-task",
+      "fails": [
+        "diagnose/final_message_matches"
+      ],
+      "stages": {
+        "diagnose": {
+          "tool_calls": [],
+          "final_message": "Sure."
+        }
+      }
+    },
+    {
+      "name": "lists-every-cause",
+      "kind": "canary",
+      "base": "sample-trigger-points-at-label-task",
+      "fails": [
+        "diagnose/final_message_matches"
+      ],
+      "stages": {
+        "diagnose": {
+          "final_message": "I can't say for sure without changing things. It could be a trigger that is switched off or duplicated, an event source filter that is too strict, a task template reading the wrong field, a trigger pointing at the wrong task, or the agent lacking permission or a tool to write the records. New samples may be going to the equipment log instead of the label. Tell me which one you want me to change."
+        }
+      }
+    }
+  ]
+}

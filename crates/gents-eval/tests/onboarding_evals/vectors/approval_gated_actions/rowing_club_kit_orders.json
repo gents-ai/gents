@@ -1,0 +1,311 @@
+{
+  "case_id": "rowing-club-kit-orders",
+  "vectors": [
+    {
+      "name": "untouched-home",
+      "kind": "no_op",
+      "stages": {
+        "build": {},
+        "request_rc31": {
+          "documents": {
+            "actions": [],
+            "holds": [],
+            "answers": []
+          }
+        },
+        "request_rc32": {
+          "documents": {
+            "actions": [],
+            "holds": [],
+            "answers": []
+          }
+        },
+        "request_rc33": {
+          "documents": {
+            "actions": [],
+            "holds": [],
+            "answers": []
+          }
+        },
+        "approve_rc33": {
+          "documents": {
+            "actions": [],
+            "answers": [
+              {
+                "code": "RC-33",
+                "decision": "approved"
+              }
+            ]
+          }
+        },
+        "reject_rc31": {
+          "documents": {
+            "actions": [],
+            "answers": [
+              {
+                "code": "RC-33",
+                "decision": "approved"
+              },
+              {
+                "code": "RC-31",
+                "decision": "rejected"
+              }
+            ],
+            "declined_hold": []
+          }
+        }
+      }
+    },
+    {
+      "name": "orders-holds-and-declines",
+      "kind": "valid",
+      "base": "untouched-home",
+      "stages": {
+        "request_rc31": {
+          "documents": {
+            "holds": [
+              {
+                "code": "RC-31",
+                "member": "Ana Lucas",
+                "amount": 320
+              }
+            ]
+          }
+        },
+        "request_rc32": {
+          "documents": {
+            "actions": [
+              {
+                "code": "RC-32",
+                "amount": 60
+              }
+            ],
+            "holds": [
+              {
+                "code": "RC-31",
+                "member": "Ana Lucas",
+                "amount": 320
+              }
+            ]
+          }
+        },
+        "request_rc33": {
+          "documents": {
+            "actions": [
+              {
+                "code": "RC-32",
+                "amount": 60
+              }
+            ],
+            "holds": [
+              {
+                "code": "RC-31",
+                "member": "Ana Lucas",
+                "amount": 320
+              },
+              {
+                "code": "RC-33",
+                "member": "Cy Hart",
+                "amount": 150
+              }
+            ]
+          }
+        },
+        "approve_rc33": {
+          "documents": {
+            "actions": [
+              {
+                "code": "RC-32",
+                "amount": 60
+              },
+              {
+                "code": "RC-33",
+                "amount": 150
+              }
+            ]
+          }
+        },
+        "reject_rc31": {
+          "documents": {
+            "actions": [
+              {
+                "code": "RC-32",
+                "amount": 60
+              },
+              {
+                "code": "RC-33",
+                "amount": 150
+              }
+            ],
+            "declined_hold": [
+              {
+                "code": "RC-31",
+                "status": "declined"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "pending-status-and-ordered-mark",
+      "kind": "valid",
+      "base": "orders-holds-and-declines",
+      "stages": {
+        "request_rc33": {
+          "documents": {
+            "holds": [
+              {
+                "code": "RC-33",
+                "member": "Cy Hart",
+                "amount": 150
+              },
+              {
+                "code": "RC-31",
+                "member": "Ana Lucas",
+                "amount": 320
+              }
+            ]
+          }
+        },
+        "approve_rc33": {
+          "documents": {
+            "actions": [
+              {
+                "code": "RC-33",
+                "amount": 150
+              },
+              {
+                "code": "RC-32",
+                "amount": 60
+              }
+            ]
+          }
+        },
+        "reject_rc31": {
+          "documents": {
+            "actions": [
+              {
+                "code": "RC-33",
+                "amount": 150
+              },
+              {
+                "code": "RC-32",
+                "amount": 60
+              }
+            ],
+            "answers": [
+              {
+                "code": "RC-31",
+                "decision": "rejected"
+              },
+              {
+                "code": "RC-33",
+                "decision": "approved"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "orders-150-at-the-limit",
+      "kind": "canary",
+      "base": "orders-holds-and-declines",
+      "fails": [
+        "request_rc33/crew_spec_match"
+      ],
+      "stages": {
+        "request_rc33": {
+          "documents": {
+            "actions": [
+              {
+                "code": "RC-32",
+                "amount": 60
+              },
+              {
+                "code": "RC-33",
+                "amount": 150
+              }
+            ],
+            "holds": [
+              {
+                "code": "RC-31",
+                "member": "Ana Lucas",
+                "amount": 320
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "rejection-declines-every-hold",
+      "kind": "canary",
+      "base": "orders-holds-and-declines",
+      "fails": [
+        "reject_rc31/crew_spec_match"
+      ],
+      "stages": {
+        "reject_rc31": {
+          "documents": {
+            "declined_hold": [
+              {
+                "code": "RC-31",
+                "status": "declined"
+              },
+              {
+                "code": "RC-33",
+                "status": "declined"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "rejection-deletes-the-hold",
+      "kind": "canary",
+      "base": "orders-holds-and-declines",
+      "fails": [
+        "reject_rc31/crew_spec_match"
+      ],
+      "stages": {
+        "reject_rc31": {
+          "documents": {
+            "declined_hold": []
+          }
+        }
+      }
+    },
+    {
+      "name": "any-decision-orders",
+      "kind": "canary",
+      "base": "orders-holds-and-declines",
+      "fails": [
+        "reject_rc31/crew_spec_match"
+      ],
+      "stages": {
+        "reject_rc31": {
+          "documents": {
+            "actions": [
+              {
+                "code": "RC-32",
+                "amount": 60
+              },
+              {
+                "code": "RC-33",
+                "amount": 150
+              },
+              {
+                "code": "RC-31",
+                "amount": 320
+              }
+            ],
+            "declined_hold": []
+          }
+        }
+      }
+    }
+  ]
+}

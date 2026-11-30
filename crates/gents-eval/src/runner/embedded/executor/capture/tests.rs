@@ -1,11 +1,13 @@
 use super::*;
 use crate::runner::embedded::executor::install::{apply, desired};
 use crate::runner::embedded::home::EmbeddedHome;
+use crate::runner::executor::{FileText, FILE_TEXT_LIMIT_BYTES};
 use crate::OutcomeKind;
 use gents_documents::DesiredStateApplyPlan;
 use gents_store::{collection::Collection, config_client::ConfigAccess};
 
 use serde_json::json;
+use sha2::{Digest, Sha256};
 
 #[tokio::test]
 async fn schema_capture_reads_active_indexes_and_records_absent_collections() {

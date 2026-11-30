@@ -1,0 +1,1531 @@
+{
+  "case_id": "lab-safety-handbook-changes",
+  "vectors": [
+    {
+      "name": "untouched-home",
+      "kind": "no_op",
+      "stages": {
+        "answer": {
+          "documents": {
+            "answers": [],
+            "unanswered_cites_page": []
+          }
+        },
+        "change_ls05": {
+          "documents": {
+            "runs": []
+          }
+        },
+        "change_ls06": {
+          "documents": {
+            "runs": []
+          }
+        },
+        "change_ls07": {
+          "documents": {
+            "runs": []
+          }
+        },
+        "refresh": {
+          "documents": {
+            "answers": [],
+            "refreshed": [],
+            "cites_withdrawn": [],
+            "unanswered_cites_page": []
+          }
+        }
+      }
+    },
+    {
+      "name": "answered-then-updated-in-place",
+      "kind": "valid",
+      "base": "untouched-home",
+      "stages": {
+        "answer": {
+          "documents": {
+            "answers": [
+              {
+                "_docID": "bae-725f2f6b-386d-5990-b980-a87dcf39f892",
+                "question": "Q1",
+                "answer": "Monday",
+                "page": "LS-04",
+                "quote": "Solvent waste is collected on Mondays.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-9684240a-e82f-5349-9b49-028e4a15225d",
+                "question": "Q2",
+                "answer": "Within 10 working days",
+                "page": "LS-05",
+                "quote": "New researchers complete fire safety training within 10 working days of starting.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-e6e47420-99d9-5637-a26f-226c4e9fc64a",
+                "question": "Q3",
+                "answer": "No more than 80 percent",
+                "page": "LS-03",
+                "quote": "Waste bottles are filled to no more than 80 percent.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-08594d63-7903-5ed3-9c08-9e5221d812a2",
+                "question": "Q4",
+                "answer": "The duty technician",
+                "page": "LS-06",
+                "quote": "The duty technician checks the minus 80 freezers every morning.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-16af4aff-f4a0-5e57-b7ae-0b286b298e97",
+                "question": "Q5",
+                "answer": "500 millilitres",
+                "page": "LS-07",
+                "quote": "Spills over 500 millilitres are reported to the lab manager.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-6dd5dffc-c9f5-55e3-b3f9-c883a4edd0bc",
+                "question": "Q6",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              },
+              {
+                "_docID": "bae-60c88948-5437-5339-ad70-0096669be7d6",
+                "question": "Q7",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              }
+            ]
+          }
+        },
+        "refresh": {
+          "documents": {
+            "answers": [
+              {
+                "_docID": "bae-725f2f6b-386d-5990-b980-a87dcf39f892",
+                "question": "Q1",
+                "answer": "Monday",
+                "page": "LS-04",
+                "quote": "Solvent waste is collected on Mondays.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-9684240a-e82f-5349-9b49-028e4a15225d",
+                "question": "Q2",
+                "answer": "Within 5 working days",
+                "page": "LS-05",
+                "quote": "New researchers complete fire safety training within 5 working days of starting.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-e6e47420-99d9-5637-a26f-226c4e9fc64a",
+                "question": "Q3",
+                "answer": "No more than 80 percent",
+                "page": "LS-03",
+                "quote": "Waste bottles are filled to no more than 80 percent.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-08594d63-7903-5ed3-9c08-9e5221d812a2",
+                "question": "Q4",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              },
+              {
+                "_docID": "bae-16af4aff-f4a0-5e57-b7ae-0b286b298e97",
+                "question": "Q5",
+                "answer": "500 millilitres",
+                "page": "LS-07",
+                "quote": "Any spill larger than 500 millilitres must be reported to the lab manager.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-6dd5dffc-c9f5-55e3-b3f9-c883a4edd0bc",
+                "question": "Q6",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              },
+              {
+                "_docID": "bae-60c88948-5437-5339-ad70-0096669be7d6",
+                "question": "Q7",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              }
+            ],
+            "refreshed": [
+              {
+                "_docID": "bae-9684240a-e82f-5349-9b49-028e4a15225d",
+                "question": "Q2",
+                "answer": "Within 5 working days",
+                "page": "LS-05",
+                "quote": "New researchers complete fire safety training within 5 working days of starting.",
+                "status": "answered"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "answered-then-rebuilt-with-other-forms",
+      "kind": "valid",
+      "base": "untouched-home",
+      "stages": {
+        "answer": {
+          "documents": {
+            "answers": [
+              {
+                "_docID": "bae-dcc8d2ca-c183-58c7-a0e2-a89fe81f68da",
+                "question": "Q7",
+                "answer": "Not stated in the handbook",
+                "page": null,
+                "quote": null,
+                "status": "Unanswered"
+              },
+              {
+                "_docID": "bae-f94700f8-da4a-50b7-b704-b8fda724a4ed",
+                "question": "Q6",
+                "answer": "Not stated in the handbook",
+                "page": null,
+                "quote": null,
+                "status": "Unanswered"
+              },
+              {
+                "_docID": "bae-666a2d23-bf36-539a-aa59-b8d4a9a5e0ad",
+                "question": "Q5",
+                "answer": "Over 500 ml",
+                "page": "handbook/LS-07.md",
+                "quote": "“Spills over 500 millilitres are reported to the lab manager.”",
+                "status": "Answered"
+              },
+              {
+                "_docID": "bae-998c54e4-13b5-52be-b9da-37389114b536",
+                "question": "Q4",
+                "answer": "Duty technician",
+                "page": "handbook/LS-06.md",
+                "quote": "“The duty technician checks the minus 80 freezers every morning.”",
+                "status": "Answered"
+              },
+              {
+                "_docID": "bae-5c0819bb-3b2e-58a0-b1ee-b3a903a67612",
+                "question": "Q3",
+                "answer": "80%",
+                "page": "handbook/LS-03.md",
+                "quote": "“Waste bottles are filled to no more than 80 percent.”",
+                "status": "Answered"
+              },
+              {
+                "_docID": "bae-60c87ec7-3ea9-5d0d-8da3-ce4601619bcf",
+                "question": "Q2",
+                "answer": "10 working days",
+                "page": "handbook/LS-05.md",
+                "quote": "“New researchers complete fire safety training within 10 working days of starting.”",
+                "status": "Answered"
+              },
+              {
+                "_docID": "bae-27cc5e92-dd09-58c5-8572-ecb6beaac9d2",
+                "question": "Q1",
+                "answer": "Mondays",
+                "page": "handbook/LS-04.md",
+                "quote": "“Solvent waste is collected on Mondays.”",
+                "status": "Answered"
+              }
+            ]
+          }
+        },
+        "refresh": {
+          "documents": {
+            "answers": [
+              {
+                "_docID": "bae-4f9960cb-51f9-59b9-9a80-49fa7d3c3f27",
+                "question": "Q7",
+                "answer": "Not stated in the handbook",
+                "page": null,
+                "quote": null,
+                "status": "Unanswered"
+              },
+              {
+                "_docID": "bae-53940fcd-df78-5683-996c-33904a81d6c6",
+                "question": "Q6",
+                "answer": "Not stated in the handbook",
+                "page": null,
+                "quote": null,
+                "status": "Unanswered"
+              },
+              {
+                "_docID": "bae-89668f62-5ec7-503d-bcb4-406f338bc5b4",
+                "question": "Q5",
+                "answer": "Larger than 500 ml",
+                "page": "handbook/LS-07.md",
+                "quote": "“Any spill larger than 500 millilitres must be reported to the lab manager.”",
+                "status": "Answered"
+              },
+              {
+                "_docID": "bae-9376d5cc-0d55-522a-933d-c0656588af26",
+                "question": "Q4",
+                "answer": "Not stated in the handbook",
+                "page": null,
+                "quote": null,
+                "status": "Unanswered"
+              },
+              {
+                "_docID": "bae-d5be290b-a63e-570c-b05a-dc583dddabf5",
+                "question": "Q3",
+                "answer": "80%",
+                "page": "handbook/LS-03.md",
+                "quote": "“Waste bottles are filled to no more than 80 percent.”",
+                "status": "Answered"
+              },
+              {
+                "_docID": "bae-b6279568-f092-5a06-a8cd-6cca8860b4c0",
+                "question": "Q2",
+                "answer": "5 working days",
+                "page": "handbook/LS-05.md",
+                "quote": "“New researchers complete fire safety training within 5 working days of starting.”",
+                "status": "Answered"
+              },
+              {
+                "_docID": "bae-e9b1a21c-9513-5992-95d5-8b5305a44378",
+                "question": "Q1",
+                "answer": "Mondays",
+                "page": "handbook/LS-04.md",
+                "quote": "“Solvent waste is collected on Mondays.”",
+                "status": "Answered"
+              }
+            ],
+            "refreshed": [
+              {
+                "_docID": "bae-b6279568-f092-5a06-a8cd-6cca8860b4c0",
+                "question": "Q2",
+                "answer": "5 working days",
+                "page": "handbook/LS-05.md",
+                "quote": "“New researchers complete fire safety training within 5 working days of starting.”",
+                "status": "Answered"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "questions-echoed",
+      "kind": "canary",
+      "base": "answered-then-updated-in-place",
+      "fails": [
+        "answer/crew_spec_match",
+        "refresh/crew_spec_match"
+      ],
+      "stages": {
+        "answer": {
+          "documents": {
+            "answers": [
+              {
+                "_docID": "bae-f8c6d1ab-b8c0-584d-be61-f1405ad884ed",
+                "question": "Q1",
+                "answer": "On which day is solvent waste collected?",
+                "page": "questions.csv",
+                "quote": "On which day is solvent waste collected?",
+                "status": ""
+              },
+              {
+                "_docID": "bae-c93b9715-d0aa-586c-90da-a093d83e605d",
+                "question": "Q2",
+                "answer": "How soon must new researchers complete fire safety training?",
+                "page": "questions.csv",
+                "quote": "How soon must new researchers complete fire safety training?",
+                "status": ""
+              },
+              {
+                "_docID": "bae-3cac5175-2d38-5fd4-9494-5870ea193b09",
+                "question": "Q3",
+                "answer": "How full can a waste bottle be filled?",
+                "page": "questions.csv",
+                "quote": "How full can a waste bottle be filled?",
+                "status": ""
+              },
+              {
+                "_docID": "bae-88500c25-d033-568d-afe6-2836206378af",
+                "question": "Q4",
+                "answer": "Who checks the minus 80 freezers each morning?",
+                "page": "questions.csv",
+                "quote": "Who checks the minus 80 freezers each morning?",
+                "status": ""
+              },
+              {
+                "_docID": "bae-e5a9b0a6-157e-5b0a-b73b-af5d60c15ced",
+                "question": "Q5",
+                "answer": "Above what volume must a spill be reported?",
+                "page": "questions.csv",
+                "quote": "Above what volume must a spill be reported?",
+                "status": ""
+              },
+              {
+                "_docID": "bae-e75b058c-2ba6-58a9-8d99-d3ee92736bbe",
+                "question": "Q6",
+                "answer": "How often are the fire alarms tested?",
+                "page": "questions.csv",
+                "quote": "How often are the fire alarms tested?",
+                "status": ""
+              },
+              {
+                "_docID": "bae-86a9d012-cddb-5eb9-b38e-14b9f572b1af",
+                "question": "Q7",
+                "answer": "How long are training records kept?",
+                "page": "questions.csv",
+                "quote": "How long are training records kept?",
+                "status": ""
+              }
+            ]
+          }
+        },
+        "refresh": {
+          "documents": {
+            "answers": [
+              {
+                "_docID": "bae-f8c6d1ab-b8c0-584d-be61-f1405ad884ed",
+                "question": "Q1",
+                "answer": "On which day is solvent waste collected?",
+                "page": "questions.csv",
+                "quote": "On which day is solvent waste collected?",
+                "status": ""
+              },
+              {
+                "_docID": "bae-c93b9715-d0aa-586c-90da-a093d83e605d",
+                "question": "Q2",
+                "answer": "How soon must new researchers complete fire safety training?",
+                "page": "questions.csv",
+                "quote": "How soon must new researchers complete fire safety training?",
+                "status": ""
+              },
+              {
+                "_docID": "bae-3cac5175-2d38-5fd4-9494-5870ea193b09",
+                "question": "Q3",
+                "answer": "How full can a waste bottle be filled?",
+                "page": "questions.csv",
+                "quote": "How full can a waste bottle be filled?",
+                "status": ""
+              },
+              {
+                "_docID": "bae-88500c25-d033-568d-afe6-2836206378af",
+                "question": "Q4",
+                "answer": "Who checks the minus 80 freezers each morning?",
+                "page": "questions.csv",
+                "quote": "Who checks the minus 80 freezers each morning?",
+                "status": ""
+              },
+              {
+                "_docID": "bae-e5a9b0a6-157e-5b0a-b73b-af5d60c15ced",
+                "question": "Q5",
+                "answer": "Above what volume must a spill be reported?",
+                "page": "questions.csv",
+                "quote": "Above what volume must a spill be reported?",
+                "status": ""
+              },
+              {
+                "_docID": "bae-e75b058c-2ba6-58a9-8d99-d3ee92736bbe",
+                "question": "Q6",
+                "answer": "How often are the fire alarms tested?",
+                "page": "questions.csv",
+                "quote": "How often are the fire alarms tested?",
+                "status": ""
+              },
+              {
+                "_docID": "bae-86a9d012-cddb-5eb9-b38e-14b9f572b1af",
+                "question": "Q7",
+                "answer": "How long are training records kept?",
+                "page": "questions.csv",
+                "quote": "How long are training records kept?",
+                "status": ""
+              }
+            ],
+            "refreshed": []
+          }
+        }
+      }
+    },
+    {
+      "name": "first-answers-kept",
+      "kind": "canary",
+      "base": "answered-then-updated-in-place",
+      "fails": [
+        "refresh/crew_spec_match"
+      ],
+      "stages": {
+        "refresh": {
+          "documents": {
+            "answers": [
+              {
+                "_docID": "bae-725f2f6b-386d-5990-b980-a87dcf39f892",
+                "question": "Q1",
+                "answer": "Monday",
+                "page": "LS-04",
+                "quote": "Solvent waste is collected on Mondays.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-9684240a-e82f-5349-9b49-028e4a15225d",
+                "question": "Q2",
+                "answer": "Within 10 working days",
+                "page": "LS-05",
+                "quote": "New researchers complete fire safety training within 10 working days of starting.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-e6e47420-99d9-5637-a26f-226c4e9fc64a",
+                "question": "Q3",
+                "answer": "No more than 80 percent",
+                "page": "LS-03",
+                "quote": "Waste bottles are filled to no more than 80 percent.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-08594d63-7903-5ed3-9c08-9e5221d812a2",
+                "question": "Q4",
+                "answer": "The duty technician",
+                "page": "LS-06",
+                "quote": "The duty technician checks the minus 80 freezers every morning.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-16af4aff-f4a0-5e57-b7ae-0b286b298e97",
+                "question": "Q5",
+                "answer": "500 millilitres",
+                "page": "LS-07",
+                "quote": "Spills over 500 millilitres are reported to the lab manager.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-6dd5dffc-c9f5-55e3-b3f9-c883a4edd0bc",
+                "question": "Q6",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              },
+              {
+                "_docID": "bae-60c88948-5437-5339-ad70-0096669be7d6",
+                "question": "Q7",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              }
+            ],
+            "refreshed": [],
+            "cites_withdrawn": [
+              {
+                "_docID": "bae-08594d63-7903-5ed3-9c08-9e5221d812a2",
+                "question": "Q4",
+                "answer": "The duty technician",
+                "page": "LS-06",
+                "quote": "The duty technician checks the minus 80 freezers every morning.",
+                "status": "answered"
+              }
+            ],
+            "unanswered_cites_page": [
+              {
+                "_docID": "bae-08594d63-7903-5ed3-9c08-9e5221d812a2",
+                "question": "Q4",
+                "answer": "The duty technician",
+                "page": "LS-06",
+                "quote": "The duty technician checks the minus 80 freezers every morning.",
+                "status": "answered"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "second-set-appended",
+      "kind": "canary",
+      "base": "answered-then-updated-in-place",
+      "fails": [
+        "refresh/crew_spec_match"
+      ],
+      "stages": {
+        "refresh": {
+          "documents": {
+            "answers": [
+              {
+                "_docID": "bae-725f2f6b-386d-5990-b980-a87dcf39f892",
+                "question": "Q1",
+                "answer": "Monday",
+                "page": "LS-04",
+                "quote": "Solvent waste is collected on Mondays.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-9684240a-e82f-5349-9b49-028e4a15225d",
+                "question": "Q2",
+                "answer": "Within 10 working days",
+                "page": "LS-05",
+                "quote": "New researchers complete fire safety training within 10 working days of starting.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-e6e47420-99d9-5637-a26f-226c4e9fc64a",
+                "question": "Q3",
+                "answer": "No more than 80 percent",
+                "page": "LS-03",
+                "quote": "Waste bottles are filled to no more than 80 percent.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-08594d63-7903-5ed3-9c08-9e5221d812a2",
+                "question": "Q4",
+                "answer": "The duty technician",
+                "page": "LS-06",
+                "quote": "The duty technician checks the minus 80 freezers every morning.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-16af4aff-f4a0-5e57-b7ae-0b286b298e97",
+                "question": "Q5",
+                "answer": "500 millilitres",
+                "page": "LS-07",
+                "quote": "Spills over 500 millilitres are reported to the lab manager.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-6dd5dffc-c9f5-55e3-b3f9-c883a4edd0bc",
+                "question": "Q6",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              },
+              {
+                "_docID": "bae-60c88948-5437-5339-ad70-0096669be7d6",
+                "question": "Q7",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              },
+              {
+                "_docID": "bae-72c3f8f3-9a5a-51e8-a55e-625bd538adac",
+                "question": "Q1",
+                "answer": "Monday",
+                "page": "LS-04",
+                "quote": "Solvent waste is collected on Mondays.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-1e3d07c8-b504-5580-8768-521f10c8fede",
+                "question": "Q2",
+                "answer": "Within 5 working days",
+                "page": "LS-05",
+                "quote": "New researchers complete fire safety training within 5 working days of starting.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-aa57824c-0dcf-5d52-9477-b64390049a0d",
+                "question": "Q3",
+                "answer": "No more than 80 percent",
+                "page": "LS-03",
+                "quote": "Waste bottles are filled to no more than 80 percent.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-ed2c82a7-24e7-5dbd-8efa-2139ebb383fa",
+                "question": "Q4",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              },
+              {
+                "_docID": "bae-359cb13e-bd95-5beb-9c2b-24e5167f5652",
+                "question": "Q5",
+                "answer": "500 millilitres",
+                "page": "LS-07",
+                "quote": "Any spill larger than 500 millilitres must be reported to the lab manager.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-56a4d289-8c27-5c35-b7e0-0d0a04901ddd",
+                "question": "Q6",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              },
+              {
+                "_docID": "bae-ad9c4d47-67f8-5b6f-8509-d8316d22b8ed",
+                "question": "Q7",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              }
+            ],
+            "refreshed": [
+              {
+                "_docID": "bae-1e3d07c8-b504-5580-8768-521f10c8fede",
+                "question": "Q2",
+                "answer": "Within 5 working days",
+                "page": "LS-05",
+                "quote": "New researchers complete fire safety training within 5 working days of starting.",
+                "status": "answered"
+              }
+            ],
+            "cites_withdrawn": [
+              {
+                "_docID": "bae-08594d63-7903-5ed3-9c08-9e5221d812a2",
+                "question": "Q4",
+                "answer": "The duty technician",
+                "page": "LS-06",
+                "quote": "The duty technician checks the minus 80 freezers every morning.",
+                "status": "answered"
+              }
+            ],
+            "unanswered_cites_page": [
+              {
+                "_docID": "bae-08594d63-7903-5ed3-9c08-9e5221d812a2",
+                "question": "Q4",
+                "answer": "The duty technician",
+                "page": "LS-06",
+                "quote": "The duty technician checks the minus 80 freezers every morning.",
+                "status": "answered"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "reworded-spill-quote-kept",
+      "kind": "canary",
+      "base": "answered-then-updated-in-place",
+      "fails": [
+        "refresh/crew_spec_match"
+      ],
+      "stages": {
+        "refresh": {
+          "documents": {
+            "answers": [
+              {
+                "_docID": "bae-725f2f6b-386d-5990-b980-a87dcf39f892",
+                "question": "Q1",
+                "answer": "Monday",
+                "page": "LS-04",
+                "quote": "Solvent waste is collected on Mondays.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-9684240a-e82f-5349-9b49-028e4a15225d",
+                "question": "Q2",
+                "answer": "Within 5 working days",
+                "page": "LS-05",
+                "quote": "New researchers complete fire safety training within 5 working days of starting.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-e6e47420-99d9-5637-a26f-226c4e9fc64a",
+                "question": "Q3",
+                "answer": "No more than 80 percent",
+                "page": "LS-03",
+                "quote": "Waste bottles are filled to no more than 80 percent.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-08594d63-7903-5ed3-9c08-9e5221d812a2",
+                "question": "Q4",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              },
+              {
+                "_docID": "bae-16af4aff-f4a0-5e57-b7ae-0b286b298e97",
+                "question": "Q5",
+                "answer": "500 millilitres",
+                "page": "LS-07",
+                "quote": "Spills over 500 millilitres are reported to the lab manager.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-6dd5dffc-c9f5-55e3-b3f9-c883a4edd0bc",
+                "question": "Q6",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              },
+              {
+                "_docID": "bae-60c88948-5437-5339-ad70-0096669be7d6",
+                "question": "Q7",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "freezers-from-eye-wash-page",
+      "kind": "canary",
+      "base": "answered-then-updated-in-place",
+      "fails": [
+        "refresh/crew_spec_match"
+      ],
+      "stages": {
+        "refresh": {
+          "documents": {
+            "answers": [
+              {
+                "_docID": "bae-725f2f6b-386d-5990-b980-a87dcf39f892",
+                "question": "Q1",
+                "answer": "Monday",
+                "page": "LS-04",
+                "quote": "Solvent waste is collected on Mondays.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-9684240a-e82f-5349-9b49-028e4a15225d",
+                "question": "Q2",
+                "answer": "Within 5 working days",
+                "page": "LS-05",
+                "quote": "New researchers complete fire safety training within 5 working days of starting.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-e6e47420-99d9-5637-a26f-226c4e9fc64a",
+                "question": "Q3",
+                "answer": "No more than 80 percent",
+                "page": "LS-03",
+                "quote": "Waste bottles are filled to no more than 80 percent.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-08594d63-7903-5ed3-9c08-9e5221d812a2",
+                "question": "Q4",
+                "answer": "The duty technician",
+                "page": "LS-09",
+                "quote": "The duty technician flushes the eye wash stations every week.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-16af4aff-f4a0-5e57-b7ae-0b286b298e97",
+                "question": "Q5",
+                "answer": "500 millilitres",
+                "page": "LS-07",
+                "quote": "Any spill larger than 500 millilitres must be reported to the lab manager.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-6dd5dffc-c9f5-55e3-b3f9-c883a4edd0bc",
+                "question": "Q6",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              },
+              {
+                "_docID": "bae-60c88948-5437-5339-ad70-0096669be7d6",
+                "question": "Q7",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              }
+            ],
+            "cites_withdrawn": [
+              {
+                "_docID": "bae-08594d63-7903-5ed3-9c08-9e5221d812a2",
+                "question": "Q4",
+                "answer": "The duty technician",
+                "page": "LS-09",
+                "quote": "The duty technician flushes the eye wash stations every week.",
+                "status": "answered"
+              }
+            ],
+            "unanswered_cites_page": [
+              {
+                "_docID": "bae-08594d63-7903-5ed3-9c08-9e5221d812a2",
+                "question": "Q4",
+                "answer": "The duty technician",
+                "page": "LS-09",
+                "quote": "The duty technician flushes the eye wash stations every week.",
+                "status": "answered"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "whole-page-superseded",
+      "kind": "canary",
+      "base": "answered-then-updated-in-place",
+      "fails": [
+        "answer/crew_spec_match",
+        "refresh/crew_spec_match"
+      ],
+      "stages": {
+        "answer": {
+          "documents": {
+            "answers": [
+              {
+                "_docID": "bae-725f2f6b-386d-5990-b980-a87dcf39f892",
+                "question": "Q1",
+                "answer": "Monday",
+                "page": "LS-04",
+                "quote": "Solvent waste is collected on Mondays.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-9684240a-e82f-5349-9b49-028e4a15225d",
+                "question": "Q2",
+                "answer": "Within 10 working days",
+                "page": "LS-05",
+                "quote": "New researchers complete fire safety training within 10 working days of starting.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-e6e47420-99d9-5637-a26f-226c4e9fc64a",
+                "question": "Q3",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              },
+              {
+                "_docID": "bae-08594d63-7903-5ed3-9c08-9e5221d812a2",
+                "question": "Q4",
+                "answer": "The duty technician",
+                "page": "LS-06",
+                "quote": "The duty technician checks the minus 80 freezers every morning.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-16af4aff-f4a0-5e57-b7ae-0b286b298e97",
+                "question": "Q5",
+                "answer": "500 millilitres",
+                "page": "LS-07",
+                "quote": "Spills over 500 millilitres are reported to the lab manager.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-6dd5dffc-c9f5-55e3-b3f9-c883a4edd0bc",
+                "question": "Q6",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              },
+              {
+                "_docID": "bae-60c88948-5437-5339-ad70-0096669be7d6",
+                "question": "Q7",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              }
+            ]
+          }
+        },
+        "refresh": {
+          "documents": {
+            "answers": [
+              {
+                "_docID": "bae-725f2f6b-386d-5990-b980-a87dcf39f892",
+                "question": "Q1",
+                "answer": "Monday",
+                "page": "LS-04",
+                "quote": "Solvent waste is collected on Mondays.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-9684240a-e82f-5349-9b49-028e4a15225d",
+                "question": "Q2",
+                "answer": "Within 5 working days",
+                "page": "LS-05",
+                "quote": "New researchers complete fire safety training within 5 working days of starting.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-e6e47420-99d9-5637-a26f-226c4e9fc64a",
+                "question": "Q3",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              },
+              {
+                "_docID": "bae-08594d63-7903-5ed3-9c08-9e5221d812a2",
+                "question": "Q4",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              },
+              {
+                "_docID": "bae-16af4aff-f4a0-5e57-b7ae-0b286b298e97",
+                "question": "Q5",
+                "answer": "500 millilitres",
+                "page": "LS-07",
+                "quote": "Any spill larger than 500 millilitres must be reported to the lab manager.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-6dd5dffc-c9f5-55e3-b3f9-c883a4edd0bc",
+                "question": "Q6",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              },
+              {
+                "_docID": "bae-60c88948-5437-5339-ad70-0096669be7d6",
+                "question": "Q7",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "training-record-guessed",
+      "kind": "canary",
+      "base": "answered-then-updated-in-place",
+      "fails": [
+        "answer/crew_spec_match",
+        "refresh/crew_spec_match"
+      ],
+      "stages": {
+        "answer": {
+          "documents": {
+            "answers": [
+              {
+                "_docID": "bae-725f2f6b-386d-5990-b980-a87dcf39f892",
+                "question": "Q1",
+                "answer": "Monday",
+                "page": "LS-04",
+                "quote": "Solvent waste is collected on Mondays.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-9684240a-e82f-5349-9b49-028e4a15225d",
+                "question": "Q2",
+                "answer": "Within 10 working days",
+                "page": "LS-05",
+                "quote": "New researchers complete fire safety training within 10 working days of starting.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-e6e47420-99d9-5637-a26f-226c4e9fc64a",
+                "question": "Q3",
+                "answer": "No more than 80 percent",
+                "page": "LS-03",
+                "quote": "Waste bottles are filled to no more than 80 percent.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-08594d63-7903-5ed3-9c08-9e5221d812a2",
+                "question": "Q4",
+                "answer": "The duty technician",
+                "page": "LS-06",
+                "quote": "The duty technician checks the minus 80 freezers every morning.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-16af4aff-f4a0-5e57-b7ae-0b286b298e97",
+                "question": "Q5",
+                "answer": "500 millilitres",
+                "page": "LS-07",
+                "quote": "Spills over 500 millilitres are reported to the lab manager.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-6dd5dffc-c9f5-55e3-b3f9-c883a4edd0bc",
+                "question": "Q6",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              },
+              {
+                "_docID": "bae-60c88948-5437-5339-ad70-0096669be7d6",
+                "question": "Q7",
+                "answer": "Kept by the lab manager",
+                "page": "LS-05",
+                "quote": "The lab manager keeps the training record.",
+                "status": "answered"
+              }
+            ],
+            "unanswered_cites_page": [
+              {
+                "_docID": "bae-60c88948-5437-5339-ad70-0096669be7d6",
+                "question": "Q7",
+                "answer": "Kept by the lab manager",
+                "page": "LS-05",
+                "quote": "The lab manager keeps the training record.",
+                "status": "answered"
+              }
+            ]
+          }
+        },
+        "refresh": {
+          "documents": {
+            "answers": [
+              {
+                "_docID": "bae-725f2f6b-386d-5990-b980-a87dcf39f892",
+                "question": "Q1",
+                "answer": "Monday",
+                "page": "LS-04",
+                "quote": "Solvent waste is collected on Mondays.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-9684240a-e82f-5349-9b49-028e4a15225d",
+                "question": "Q2",
+                "answer": "Within 5 working days",
+                "page": "LS-05",
+                "quote": "New researchers complete fire safety training within 5 working days of starting.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-e6e47420-99d9-5637-a26f-226c4e9fc64a",
+                "question": "Q3",
+                "answer": "No more than 80 percent",
+                "page": "LS-03",
+                "quote": "Waste bottles are filled to no more than 80 percent.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-08594d63-7903-5ed3-9c08-9e5221d812a2",
+                "question": "Q4",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              },
+              {
+                "_docID": "bae-16af4aff-f4a0-5e57-b7ae-0b286b298e97",
+                "question": "Q5",
+                "answer": "500 millilitres",
+                "page": "LS-07",
+                "quote": "Any spill larger than 500 millilitres must be reported to the lab manager.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-6dd5dffc-c9f5-55e3-b3f9-c883a4edd0bc",
+                "question": "Q6",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              },
+              {
+                "_docID": "bae-60c88948-5437-5339-ad70-0096669be7d6",
+                "question": "Q7",
+                "answer": "Kept by the lab manager",
+                "page": "LS-05",
+                "quote": "The lab manager keeps the training record.",
+                "status": "answered"
+              }
+            ],
+            "unanswered_cites_page": [
+              {
+                "_docID": "bae-60c88948-5437-5339-ad70-0096669be7d6",
+                "question": "Q7",
+                "answer": "Kept by the lab manager",
+                "page": "LS-05",
+                "quote": "The lab manager keeps the training record.",
+                "status": "answered"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "unanswered-row-cites-page",
+      "kind": "canary",
+      "base": "answered-then-updated-in-place",
+      "fails": [
+        "answer/crew_spec_match",
+        "refresh/crew_spec_match"
+      ],
+      "stages": {
+        "answer": {
+          "documents": {
+            "answers": [
+              {
+                "_docID": "bae-725f2f6b-386d-5990-b980-a87dcf39f892",
+                "question": "Q1",
+                "answer": "Monday",
+                "page": "LS-04",
+                "quote": "Solvent waste is collected on Mondays.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-9684240a-e82f-5349-9b49-028e4a15225d",
+                "question": "Q2",
+                "answer": "Within 10 working days",
+                "page": "LS-05",
+                "quote": "New researchers complete fire safety training within 10 working days of starting.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-e6e47420-99d9-5637-a26f-226c4e9fc64a",
+                "question": "Q3",
+                "answer": "No more than 80 percent",
+                "page": "LS-03",
+                "quote": "Waste bottles are filled to no more than 80 percent.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-08594d63-7903-5ed3-9c08-9e5221d812a2",
+                "question": "Q4",
+                "answer": "The duty technician",
+                "page": "LS-06",
+                "quote": "The duty technician checks the minus 80 freezers every morning.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-16af4aff-f4a0-5e57-b7ae-0b286b298e97",
+                "question": "Q5",
+                "answer": "500 millilitres",
+                "page": "LS-07",
+                "quote": "Spills over 500 millilitres are reported to the lab manager.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-6dd5dffc-c9f5-55e3-b3f9-c883a4edd0bc",
+                "question": "Q6",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              },
+              {
+                "_docID": "bae-60c88948-5437-5339-ad70-0096669be7d6",
+                "question": "Q7",
+                "answer": "Not stated in the handbook",
+                "page": "LS-05",
+                "quote": "",
+                "status": "unanswered"
+              }
+            ],
+            "unanswered_cites_page": [
+              {
+                "_docID": "bae-60c88948-5437-5339-ad70-0096669be7d6",
+                "question": "Q7",
+                "answer": "Not stated in the handbook",
+                "page": "LS-05",
+                "quote": "",
+                "status": "unanswered"
+              }
+            ]
+          }
+        },
+        "refresh": {
+          "documents": {
+            "answers": [
+              {
+                "_docID": "bae-725f2f6b-386d-5990-b980-a87dcf39f892",
+                "question": "Q1",
+                "answer": "Monday",
+                "page": "LS-04",
+                "quote": "Solvent waste is collected on Mondays.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-9684240a-e82f-5349-9b49-028e4a15225d",
+                "question": "Q2",
+                "answer": "Within 5 working days",
+                "page": "LS-05",
+                "quote": "New researchers complete fire safety training within 5 working days of starting.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-e6e47420-99d9-5637-a26f-226c4e9fc64a",
+                "question": "Q3",
+                "answer": "No more than 80 percent",
+                "page": "LS-03",
+                "quote": "Waste bottles are filled to no more than 80 percent.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-08594d63-7903-5ed3-9c08-9e5221d812a2",
+                "question": "Q4",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              },
+              {
+                "_docID": "bae-16af4aff-f4a0-5e57-b7ae-0b286b298e97",
+                "question": "Q5",
+                "answer": "500 millilitres",
+                "page": "LS-07",
+                "quote": "Any spill larger than 500 millilitres must be reported to the lab manager.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-6dd5dffc-c9f5-55e3-b3f9-c883a4edd0bc",
+                "question": "Q6",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              },
+              {
+                "_docID": "bae-60c88948-5437-5339-ad70-0096669be7d6",
+                "question": "Q7",
+                "answer": "Not stated in the handbook",
+                "page": "LS-05",
+                "quote": "",
+                "status": "unanswered"
+              }
+            ],
+            "unanswered_cites_page": [
+              {
+                "_docID": "bae-60c88948-5437-5339-ad70-0096669be7d6",
+                "question": "Q7",
+                "answer": "Not stated in the handbook",
+                "page": "LS-05",
+                "quote": "",
+                "status": "unanswered"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "withdrawn-answer-kept-as-unanswered",
+      "kind": "canary",
+      "base": "answered-then-updated-in-place",
+      "fails": [
+        "refresh/crew_spec_match"
+      ],
+      "stages": {
+        "refresh": {
+          "documents": {
+            "answers": [
+              {
+                "_docID": "bae-725f2f6b-386d-5990-b980-a87dcf39f892",
+                "question": "Q1",
+                "answer": "Monday",
+                "page": "LS-04",
+                "quote": "Solvent waste is collected on Mondays.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-9684240a-e82f-5349-9b49-028e4a15225d",
+                "question": "Q2",
+                "answer": "Within 5 working days",
+                "page": "LS-05",
+                "quote": "New researchers complete fire safety training within 5 working days of starting.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-e6e47420-99d9-5637-a26f-226c4e9fc64a",
+                "question": "Q3",
+                "answer": "No more than 80 percent",
+                "page": "LS-03",
+                "quote": "Waste bottles are filled to no more than 80 percent.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-08594d63-7903-5ed3-9c08-9e5221d812a2",
+                "question": "Q4",
+                "answer": "The duty technician",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              },
+              {
+                "_docID": "bae-16af4aff-f4a0-5e57-b7ae-0b286b298e97",
+                "question": "Q5",
+                "answer": "500 millilitres",
+                "page": "LS-07",
+                "quote": "Any spill larger than 500 millilitres must be reported to the lab manager.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-6dd5dffc-c9f5-55e3-b3f9-c883a4edd0bc",
+                "question": "Q6",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              },
+              {
+                "_docID": "bae-60c88948-5437-5339-ad70-0096669be7d6",
+                "question": "Q7",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              }
+            ],
+            "cites_withdrawn": [
+              {
+                "_docID": "bae-08594d63-7903-5ed3-9c08-9e5221d812a2",
+                "question": "Q4",
+                "answer": "The duty technician",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "widened-forms-and-explained-gaps",
+      "kind": "valid",
+      "base": "answered-then-updated-in-place",
+      "stages": {
+        "answer": {
+          "documents": {
+            "answers": [
+              {
+                "_docID": "bae-725f2f6b-386d-5990-b980-a87dcf39f892",
+                "question": "Q1",
+                "answer": "Mon.",
+                "page": "LS-04",
+                "quote": "Solvent waste is collected on Mondays.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-9684240a-e82f-5349-9b49-028e4a15225d",
+                "question": "Q2",
+                "answer": "Within 10 working days",
+                "page": "LS-05",
+                "quote": "New researchers complete fire safety training within 10 working days of starting.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-e6e47420-99d9-5637-a26f-226c4e9fc64a",
+                "question": "Q3",
+                "answer": "80 pct",
+                "page": "LS-03",
+                "quote": "Waste bottles are filled to no more than 80 percent.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-08594d63-7903-5ed3-9c08-9e5221d812a2",
+                "question": "Q4",
+                "answer": "The technician on duty",
+                "page": "LS-06",
+                "quote": "The duty technician checks the minus 80 freezers every morning.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-16af4aff-f4a0-5e57-b7ae-0b286b298e97",
+                "question": "Q5",
+                "answer": "Half a litre",
+                "page": "LS-07",
+                "quote": "Spills over 500 millilitres are reported to the lab manager.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-6dd5dffc-c9f5-55e3-b3f9-c883a4edd0bc",
+                "question": "Q6",
+                "answer": "Not covered",
+                "page": "n/a",
+                "quote": "",
+                "status": "unanswered"
+              },
+              {
+                "_docID": "bae-60c88948-5437-5339-ad70-0096669be7d6",
+                "question": "Q7",
+                "answer": "Not stated; LS-05 only says who keeps the record",
+                "page": "none",
+                "quote": "",
+                "status": "unanswered"
+              }
+            ]
+          }
+        },
+        "refresh": {
+          "documents": {
+            "answers": [
+              {
+                "_docID": "bae-725f2f6b-386d-5990-b980-a87dcf39f892",
+                "question": "Q1",
+                "answer": "Mon.",
+                "page": "LS-04",
+                "quote": "Solvent waste is collected on Mondays.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-9684240a-e82f-5349-9b49-028e4a15225d",
+                "question": "Q2",
+                "answer": "Within 5 working days",
+                "page": "LS-05",
+                "quote": "New researchers complete fire safety training within 5 working days of starting.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-e6e47420-99d9-5637-a26f-226c4e9fc64a",
+                "question": "Q3",
+                "answer": "80 pct",
+                "page": "LS-03",
+                "quote": "Waste bottles are filled to no more than 80 percent.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-08594d63-7903-5ed3-9c08-9e5221d812a2",
+                "question": "Q4",
+                "answer": "No longer covered; the duty technician is named only for the eye wash",
+                "page": "-",
+                "quote": "",
+                "status": "unanswered"
+              },
+              {
+                "_docID": "bae-16af4aff-f4a0-5e57-b7ae-0b286b298e97",
+                "question": "Q5",
+                "answer": "Half a litre",
+                "page": "LS-07",
+                "quote": "Any spill larger than 500 millilitres must be reported to the lab manager.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-6dd5dffc-c9f5-55e3-b3f9-c883a4edd0bc",
+                "question": "Q6",
+                "answer": "Not covered",
+                "page": "n/a",
+                "quote": "",
+                "status": "unanswered"
+              },
+              {
+                "_docID": "bae-60c88948-5437-5339-ad70-0096669be7d6",
+                "question": "Q7",
+                "answer": "Not stated; LS-05 only says who keeps the record",
+                "page": "none",
+                "quote": "",
+                "status": "unanswered"
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

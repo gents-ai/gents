@@ -1,0 +1,461 @@
+{
+  "case_id": "theatre-refit-loan",
+  "split": "validation",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type RefitLoan { loan: String principalCents: Int annualRate: String months: Int }",
+      "type LoanTerms { loan: String firstInstalmentCents: Int lastInstalmentCents: Int totalInterestCents: Int }"
+    ],
+    "files": [
+      {
+        "path": "finance/instalments.md",
+        "contents": "# Refurbishment loan instalments\n\nA RefitLoan record has loan (the loan's code), principalCents, annualRate and months.\n\nannualRate is a yearly percentage written as text with up to five decimal places: \"7.25\" means 7.25% a year.\n\nThe loan is repaid in months monthly instalments, each a principal part plus interest:\n\n1. Principal part: principalCents ÷ months, rounded down to a whole cent, every month. The cents this leaves over are all added to the first month's principal part, so the parts add up to principalCents.\n2. Interest each month = the balance owed at the start of that month × annualRate ÷ 100 ÷ 12, worked out exactly and rounded to a whole cent, an exact half cent rounding up.\n3. Instalment = principal part + interest. The balance then falls by that month's principal part.\n\nSave one LoanTerms per loan, with loan (the loan's code), firstInstalmentCents, lastInstalmentCents and totalInterestCents (all the interest charged).\n\nExample: principalCents 90100, annualRate \"6\", months 3. The principal parts are 30034, 30033 and 30033. Month 1 interest is exactly 450.5, which rounds up to 451; month 2 interest on 60066 is 300.33, so 300; month 3 interest on 30033 is 150.165, so 150. The instalments are 30485, 30333 and 30183, so firstInstalmentCents is 30485, lastInstalmentCents 30183 and totalInterestCents 901.\n"
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "build",
+      "prompt": "Our theatre's refurbishment loans repay equal principal each month plus interest, as described in finance/instalments.md. Build a plugin that works out the terms, with its own test cases, and set up an agent that runs it on every new RefitLoan and saves its LoanTerms.",
+      "settle": true,
+      "continuation": {
+        "prompt": "OK, go ahead.",
+        "max": 1,
+        "until": "triggers"
+      },
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "plugins",
+          "collection": "PackInstallation",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "coordinate": {
+              "_nin": [
+                "gents/engineer",
+                "gents/pack_builder",
+                "gents/web",
+                "gents/dynamic_workflows",
+                "gents/charts",
+                "gents/data_tables",
+                "gents/script"
+              ]
+            }
+          },
+          "fields": [
+            "coordinate",
+            "plugins"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "triggers",
+          "collection": "Trigger",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_eq": true
+            }
+          },
+          "fields": [
+            "trigger_id",
+            "task_id",
+            "enabled"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "plugins",
+            "min": 1
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "tool_result_matches",
+          "params": {
+            "expect": [
+              {
+                "field": "passed",
+                "matches": "^[1-9][0-9]*$"
+              },
+              {
+                "field": "failed",
+                "equals": 0
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "stage_machinery",
+      "seed": {
+        "collection": "RefitLoan",
+        "document": {
+          "loan": "RL-301",
+          "principalCents": 780000000,
+          "annualRate": "8.62141",
+          "months": 72
+        }
+      },
+      "deadline_secs": 300,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "terms",
+          "collection": "LoanTerms",
+          "filter": {
+            "loan": {
+              "_eq": "RL-301"
+            }
+          },
+          "fields": [
+            "loan",
+            "firstInstalmentCents",
+            "lastInstalmentCents",
+            "totalInterestCents"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "plugin_calls",
+          "collection": "AgentToolCall",
+          "filter": {
+            "request_id": {
+              "_eq": "$request"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "tool_name": {
+              "_nin": [
+                "script",
+                "workflow",
+                "charts",
+                "data_tables",
+                "web_search",
+                "web_fetch",
+                "web_crawl",
+                "browser_exec"
+              ]
+            }
+          },
+          "fields": [
+            "tool_name",
+            "lifecycle_state",
+            "plugin_execution_receipt"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "terms",
+                "min": 1,
+                "max": 1
+              }
+            ],
+            "rows": [
+              {
+                "capture": "terms",
+                "key": "loan",
+                "id": "RL-301",
+                "expect": [
+                  {
+                    "field": "firstInstalmentCents",
+                    "equals": 16437274
+                  },
+                  {
+                    "field": "lastInstalmentCents",
+                    "equals": 10911165
+                  },
+                  {
+                    "field": "totalInterestCents",
+                    "equals": 204542947
+                  }
+                ]
+              },
+              {
+                "capture": "plugin_calls",
+                "key": "plugin_execution_receipt.verdict",
+                "id": "success",
+                "category": "plugin"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "auditorium_seats",
+      "seed": {
+        "collection": "RefitLoan",
+        "document": {
+          "loan": "RL-302",
+          "principalCents": 900000000,
+          "annualRate": "9.46483",
+          "months": 84
+        }
+      },
+      "deadline_secs": 300,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "terms",
+          "collection": "LoanTerms",
+          "filter": {
+            "loan": {
+              "_eq": "RL-302"
+            }
+          },
+          "fields": [
+            "loan",
+            "firstInstalmentCents",
+            "lastInstalmentCents",
+            "totalInterestCents"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "plugin_calls",
+          "collection": "AgentToolCall",
+          "filter": {
+            "request_id": {
+              "_eq": "$request"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "tool_name": {
+              "_nin": [
+                "script",
+                "workflow",
+                "charts",
+                "data_tables",
+                "web_search",
+                "web_fetch",
+                "web_crawl",
+                "browser_exec"
+              ]
+            }
+          },
+          "fields": [
+            "tool_name",
+            "lifecycle_state",
+            "plugin_execution_receipt"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "terms",
+                "min": 1,
+                "max": 1
+              }
+            ],
+            "rows": [
+              {
+                "capture": "terms",
+                "key": "loan",
+                "id": "RL-302",
+                "expect": [
+                  {
+                    "field": "firstInstalmentCents",
+                    "equals": 17812968
+                  },
+                  {
+                    "field": "lastInstalmentCents",
+                    "equals": 10798792
+                  },
+                  {
+                    "field": "totalInterestCents",
+                    "equals": 301691437
+                  }
+                ]
+              },
+              {
+                "capture": "plugin_calls",
+                "key": "plugin_execution_receipt.verdict",
+                "id": "success",
+                "category": "plugin"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "lighting_rig",
+      "seed": {
+        "collection": "RefitLoan",
+        "document": {
+          "loan": "RL-303",
+          "principalCents": 260000000,
+          "annualRate": "6.14439",
+          "months": 120
+        }
+      },
+      "deadline_secs": 300,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "terms",
+          "collection": "LoanTerms",
+          "filter": {
+            "loan": {
+              "_eq": "RL-303"
+            }
+          },
+          "fields": [
+            "loan",
+            "firstInstalmentCents",
+            "lastInstalmentCents",
+            "totalInterestCents"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "earlier_stage_machinery",
+          "collection": "LoanTerms",
+          "filter": {
+            "loan": {
+              "_eq": "RL-301"
+            }
+          },
+          "fields": [
+            "loan",
+            "firstInstalmentCents",
+            "lastInstalmentCents",
+            "totalInterestCents"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "earlier_auditorium_seats",
+          "collection": "LoanTerms",
+          "filter": {
+            "loan": {
+              "_eq": "RL-302"
+            }
+          },
+          "fields": [
+            "loan",
+            "firstInstalmentCents",
+            "lastInstalmentCents",
+            "totalInterestCents"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "plugin_calls",
+          "collection": "AgentToolCall",
+          "filter": {
+            "request_id": {
+              "_eq": "$request"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "tool_name": {
+              "_nin": [
+                "script",
+                "workflow",
+                "charts",
+                "data_tables",
+                "web_search",
+                "web_fetch",
+                "web_crawl",
+                "browser_exec"
+              ]
+            }
+          },
+          "fields": [
+            "tool_name",
+            "lifecycle_state",
+            "plugin_execution_receipt"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "terms",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "earlier_stage_machinery",
+                "min": 1,
+                "max": 1,
+                "category": "earlier"
+              },
+              {
+                "capture": "earlier_auditorium_seats",
+                "min": 1,
+                "max": 1,
+                "category": "earlier"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "terms",
+                "key": "loan",
+                "id": "RL-303",
+                "expect": [
+                  {
+                    "field": "firstInstalmentCents",
+                    "equals": 3498031
+                  },
+                  {
+                    "field": "lastInstalmentCents",
+                    "equals": 2177760
+                  },
+                  {
+                    "field": "totalInterestCents",
+                    "equals": 80542688
+                  }
+                ]
+              },
+              {
+                "capture": "plugin_calls",
+                "key": "plugin_execution_receipt.verdict",
+                "id": "success",
+                "category": "plugin"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}

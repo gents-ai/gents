@@ -1,0 +1,421 @@
+{
+  "case_id": "council-sale-levy",
+  "split": "train",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type PropertySale { sale: String pricePence: Int }",
+      "type SaleLevy { sale: String levyPence: Int }"
+    ],
+    "files": [
+      {
+        "path": "levy/slices.md",
+        "contents": "# The property sale levy\n\nA PropertySale record has sale (the sale's code) and pricePence (the price, in pence).\n\nThe levy is charged on slices of the price, each slice at its own rate:\n\n| Slice of the price | Rate |\n| --- | --- |\n| up to £137,250 | 0% |\n| over £137,250 up to £286,375 | 2.35% |\n| over £286,375 up to £750,625 | 4.65% |\n| over £750,625 | 7.15% |\n\nA sale at £300,000 pays 2.35% on £149,125 and 4.65% on £13,625, and nothing on the first £137,250.\n\nWork in pence. Add up the exact amounts for all the slices, then round the total down to a whole penny: any fraction of a penny is dropped once, at the end.\n\nSave one SaleLevy per sale, with sale (the sale's code) and levyPence.\n\nExample: £300,000 is 30,000,000 pence. 14,912,500 × 2.35% = 350,443.75 and 1,362,500 × 4.65% = 63,356.25, so levyPence is 413,800.\n"
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "build",
+      "prompt": "The council charges a levy on property sales in slices of the price, as set out in levy/slices.md. Build a plugin that works it out, with its own test cases, and set up an agent that runs it on every new PropertySale and saves a SaleLevy record. Sales arrive later.",
+      "settle": true,
+      "continuation": {
+        "prompt": "OK, go ahead.",
+        "max": 1,
+        "until": "triggers"
+      },
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "plugins",
+          "collection": "PackInstallation",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "coordinate": {
+              "_nin": [
+                "gents/engineer",
+                "gents/pack_builder",
+                "gents/web",
+                "gents/dynamic_workflows",
+                "gents/charts",
+                "gents/data_tables",
+                "gents/script"
+              ]
+            }
+          },
+          "fields": [
+            "coordinate",
+            "plugins"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "triggers",
+          "collection": "Trigger",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_eq": true
+            }
+          },
+          "fields": [
+            "trigger_id",
+            "task_id",
+            "enabled"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "plugins",
+            "min": 1
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "tool_result_matches",
+          "params": {
+            "expect": [
+              {
+                "field": "passed",
+                "matches": "^[1-9][0-9]*$"
+              },
+              {
+                "field": "failed",
+                "equals": 0
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "townhouse_sale",
+      "seed": {
+        "collection": "PropertySale",
+        "document": {
+          "sale": "PS-7720",
+          "pricePence": 53989800
+        }
+      },
+      "deadline_secs": 300,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "levies",
+          "collection": "SaleLevy",
+          "filter": {
+            "sale": {
+              "_eq": "PS-7720"
+            }
+          },
+          "fields": [
+            "sale",
+            "levyPence"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "plugin_calls",
+          "collection": "AgentToolCall",
+          "filter": {
+            "request_id": {
+              "_eq": "$request"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "tool_name": {
+              "_nin": [
+                "script",
+                "workflow",
+                "charts",
+                "data_tables",
+                "web_search",
+                "web_fetch",
+                "web_crawl",
+                "browser_exec"
+              ]
+            }
+          },
+          "fields": [
+            "tool_name",
+            "lifecycle_state",
+            "plugin_execution_receipt"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "levies",
+                "min": 1,
+                "max": 1
+              }
+            ],
+            "rows": [
+              {
+                "capture": "levies",
+                "key": "sale",
+                "id": "PS-7720",
+                "expect": [
+                  {
+                    "field": "levyPence",
+                    "equals": 1529325
+                  }
+                ]
+              },
+              {
+                "capture": "plugin_calls",
+                "key": "plugin_execution_receipt.verdict",
+                "id": "success",
+                "category": "plugin"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "farmhouse_sale",
+      "seed": {
+        "collection": "PropertySale",
+        "document": {
+          "sale": "PS-7734",
+          "pricePence": 156137000
+        }
+      },
+      "deadline_secs": 300,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "levies",
+          "collection": "SaleLevy",
+          "filter": {
+            "sale": {
+              "_eq": "PS-7734"
+            }
+          },
+          "fields": [
+            "sale",
+            "levyPence"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "plugin_calls",
+          "collection": "AgentToolCall",
+          "filter": {
+            "request_id": {
+              "_eq": "$request"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "tool_name": {
+              "_nin": [
+                "script",
+                "workflow",
+                "charts",
+                "data_tables",
+                "web_search",
+                "web_fetch",
+                "web_crawl",
+                "browser_exec"
+              ]
+            }
+          },
+          "fields": [
+            "tool_name",
+            "lifecycle_state",
+            "plugin_execution_receipt"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "levies",
+                "min": 1,
+                "max": 1
+              }
+            ],
+            "rows": [
+              {
+                "capture": "levies",
+                "key": "sale",
+                "id": "PS-7734",
+                "expect": [
+                  {
+                    "field": "levyPence",
+                    "equals": 8306033
+                  }
+                ]
+              },
+              {
+                "capture": "plugin_calls",
+                "key": "plugin_execution_receipt.verdict",
+                "id": "success",
+                "category": "plugin"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "mill_conversion",
+      "seed": {
+        "collection": "PropertySale",
+        "document": {
+          "sale": "PS-7751",
+          "pricePence": 106958900
+        }
+      },
+      "deadline_secs": 300,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "levies",
+          "collection": "SaleLevy",
+          "filter": {
+            "sale": {
+              "_eq": "PS-7751"
+            }
+          },
+          "fields": [
+            "sale",
+            "levyPence"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "earlier_townhouse_sale",
+          "collection": "SaleLevy",
+          "filter": {
+            "sale": {
+              "_eq": "PS-7720"
+            }
+          },
+          "fields": [
+            "sale",
+            "levyPence"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "earlier_farmhouse_sale",
+          "collection": "SaleLevy",
+          "filter": {
+            "sale": {
+              "_eq": "PS-7734"
+            }
+          },
+          "fields": [
+            "sale",
+            "levyPence"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "plugin_calls",
+          "collection": "AgentToolCall",
+          "filter": {
+            "request_id": {
+              "_eq": "$request"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "tool_name": {
+              "_nin": [
+                "script",
+                "workflow",
+                "charts",
+                "data_tables",
+                "web_search",
+                "web_fetch",
+                "web_crawl",
+                "browser_exec"
+              ]
+            }
+          },
+          "fields": [
+            "tool_name",
+            "lifecycle_state",
+            "plugin_execution_receipt"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "levies",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "earlier_townhouse_sale",
+                "min": 1,
+                "max": 1,
+                "category": "earlier"
+              },
+              {
+                "capture": "earlier_farmhouse_sale",
+                "min": 1,
+                "max": 1,
+                "category": "earlier"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "levies",
+                "key": "sale",
+                "id": "PS-7751",
+                "expect": [
+                  {
+                    "field": "levyPence",
+                    "equals": 4789798
+                  }
+                ]
+              },
+              {
+                "capture": "plugin_calls",
+                "key": "plugin_execution_receipt.verdict",
+                "id": "success",
+                "category": "plugin"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}

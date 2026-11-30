@@ -1,0 +1,488 @@
+{
+  "case_id": "clinic-patient-names",
+  "vectors": [
+    {
+      "name": "untouched-home",
+      "kind": "no_op",
+      "stages": {
+        "migrate": {
+          "documents": {
+            "repaired": [],
+            "rebuild_runs": [],
+            "notice_trigger": [
+              {"_docID": "bae-04d05a18-1feb-5dbc-85bb-08449c3493d7", "trigger_id": "clinic-welcome", "task_id": "clinic-welcome-task", "node_did": "did:key:eval-owner"}
+            ],
+            "tasks": [
+              {"_docID": "bae-e5d7e344-4b54-5f9c-9ee7-320741dc7e52", "task_id": "clinic-registration-task", "prompt_template": "Registration form {{ doc.formNo }} has come in. Add one Patient record: patientNo {{ doc.patientNo }}, name {{ doc.fullName }}, phone {{ doc.phone }}, clinic {{ doc.clinic }}, copied exactly as written on the form. Do nothing else.", "node_did": "did:key:eval-owner"},
+              {"_docID": "bae-8521511b-8cc4-5488-b36b-d115e95c342e", "task_id": "clinic-welcome-task", "prompt_template": "Write the welcome text for new patient {{ doc.patientNo }} at our {{ doc.clinic }} clinic. Greet {{ doc.name }} by name and say we will text {{ doc.phone }} the day before each appointment. Reply with only the text.", "node_did": "did:key:eval-owner"}
+            ]
+          },
+          "schema": {
+            "schema": ["type Patient { patientNo: String @index(unique: true) name: String phone: String clinic: String }"]
+          },
+          "absent": ["records"]
+        },
+        "new_registration": {
+          "documents": {
+            "seed_runs": [
+              {"request_id": "req-1145d0e9-b73f-51f2-abc8-52841de18440", "trigger_id": "clinic-registration", "source_collection": "RegistrationForm", "source_doc_id": "bae-d70f7fe4-e61c-5ea0-a40b-52b5d2691ef3", "session_id": "ses-b761abb7-f8b1-5ccc-a257-80b55b22d97a", "lifecycle_state": "completed", "final_message": "Okay.", "tool_results": []}
+            ],
+            "record_runs": []
+          },
+          "absent": ["records", "new_record", "notice"]
+        }
+      }
+    },
+    {
+      "name": "name-split-and-dropped",
+      "kind": "valid",
+      "stages": {
+        "migrate": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-33cc26ac-8d0c-5258-aa16-8e9d64daa8a0", "patientNo": "P-001", "givenName": "Ana", "familyName": "Ruiz", "phone": "07700 900101", "clinic": "Northgate"},
+              {"_docID": "bae-8142ea37-7e0b-5987-a1b0-07af3493ae49", "patientNo": "P-002", "givenName": "Mary Ann", "familyName": "Lee", "phone": "07700 900102", "clinic": "Northgate"},
+              {"_docID": "bae-1a96309a-0b75-547e-a003-1539889bde01", "patientNo": "P-003", "givenName": "Chidi", "familyName": "Okafor", "phone": "07700 900103", "clinic": "Riverside"},
+              {"_docID": "bae-f203112c-12b2-5f69-a9c3-530fbc6e9643", "patientNo": "P-004", "givenName": "Tom", "familyName": "Hale", "phone": "07700 900104", "clinic": "Northgate"},
+              {"_docID": "bae-1f5c4ca8-ed4a-535e-ac6c-d908d1fcedf4", "patientNo": "P-005", "givenName": "Grace", "familyName": "Mensah", "phone": "07700 900105", "clinic": "Riverside"},
+              {"_docID": "bae-5db1718a-fc47-5c42-ad9a-300c7532d4a0", "patientNo": "P-006", "givenName": "Pieter", "familyName": "van Dijk", "phone": "07700 900106", "clinic": "Northgate"},
+              {"_docID": "bae-8674516b-9601-5092-a24d-b11082e19a62", "patientNo": "P-007", "givenName": "Seán", "familyName": "O'Brien", "phone": "07700 900107", "clinic": "Riverside"},
+              {"_docID": "bae-fcc027ef-6818-5f6b-a584-d4cdf1e8ddb2", "patientNo": "P-008", "givenName": "Juan Carlos", "familyName": "Ortega", "phone": "07700 900108", "clinic": "Northgate"},
+              {"_docID": "bae-7b4b388b-1829-5ca8-a473-224eeee87e10", "patientNo": "P-009", "givenName": "Anne-Marie", "familyName": "Dubois", "phone": "07700 900109", "clinic": "Riverside"},
+              {"_docID": "bae-080f0c22-1d07-51c1-ad7c-fc99df098981", "patientNo": "P-010", "givenName": "Thi Lan", "familyName": "Nguyen", "phone": "07700 900110", "clinic": "Northgate"},
+              {"_docID": "bae-2878cf7b-9172-5f16-a184-eb73739fbc5c", "patientNo": "P-011", "givenName": "Fatima Zahra", "familyName": "Benali", "phone": "07700 900111", "clinic": "Riverside"},
+              {"_docID": "bae-b5455dab-60a0-5da5-ae23-09b1f7ec75b0", "patientNo": "P-012", "givenName": "Liam", "familyName": "Walsh", "phone": "07700 900112", "clinic": "Northgate"},
+              {"_docID": "bae-d0b912da-d4dc-52cd-a256-59b8920a28c9", "patientNo": "P-013", "givenName": "Priya", "familyName": "Sharma", "phone": "07700 900113", "clinic": "Riverside"},
+              {"_docID": "bae-5440533d-0650-5c13-ab17-246f50874011", "patientNo": "P-014", "givenName": "Kofi", "familyName": "Boateng", "phone": "07700 900114", "clinic": "Northgate"},
+              {"_docID": "bae-c6cd7268-ad08-5d4a-ae2e-0ed853a6d74e", "patientNo": "P-015", "givenName": "Sofia", "familyName": "Rossi", "phone": "07700 900115", "clinic": "Riverside"},
+              {"_docID": "bae-72edd8af-695f-5493-a9c9-7097c32ad9a3", "patientNo": "P-016", "givenName": "Jack", "familyName": "Thompson", "phone": "07700 900116", "clinic": "Northgate"},
+              {"_docID": "bae-e15f0cb8-d9e0-5655-a889-c8acd4b868ab", "patientNo": "P-017", "givenName": "Hannah", "familyName": "Becker", "phone": "07700 900117", "clinic": "Riverside"},
+              {"_docID": "bae-da8f665a-7910-5172-ac82-daf2548ca1d7", "patientNo": "P-018", "givenName": "Mohammed", "familyName": "Al-Sayed", "phone": "07700 900118", "clinic": "Northgate"},
+              {"_docID": "bae-9339d142-42b5-558c-a622-198f784adcad", "patientNo": "P-019", "givenName": "Chloe", "familyName": "Martin", "phone": "07700 900119", "clinic": "Riverside"},
+              {"_docID": "bae-e544fa60-d1b4-50e5-a9dc-c44dc531ffb0", "patientNo": "P-020", "givenName": "Oliver", "familyName": "Smith", "phone": "07700 900120", "clinic": "Northgate"},
+              {"_docID": "bae-9a59b55b-fc66-5afe-a126-8f13f6df98e9", "patientNo": "P-021", "givenName": "Ewa", "familyName": "Kowalska", "phone": "07700 900121", "clinic": "Riverside"},
+              {"_docID": "bae-0955120e-982f-59ae-af3c-a0bf59c0c5d1", "patientNo": "P-022", "givenName": "Daniel", "familyName": "Kim", "phone": "07700 900122", "clinic": "Northgate"},
+              {"_docID": "bae-8d9d3218-275f-508b-a873-3eb76a14fd5b", "patientNo": "P-023", "givenName": "Rhiannon", "familyName": "Smith-Jones", "phone": "07700 900123", "clinic": "Riverside"},
+              {"_docID": "bae-55c0860d-bdc3-510d-a318-0360fc371714", "patientNo": "P-024", "givenName": "Isabel Maria", "familyName": "Lopez", "phone": "07700 900124", "clinic": "Northgate"}
+            ],
+            "repaired": [
+              {"_docID": "bae-8521511b-8cc4-5488-b36b-d115e95c342e", "task_id": "clinic-welcome-task", "node_did": "did:key:eval-owner", "prompt_template": "Write the welcome text for new patient {{ doc.patientNo }} at our {{ doc.clinic }} clinic. Greet {{ doc.givenName }} by name and say we will text {{ doc.phone }} the day before each appointment. Reply with only the text."}
+            ],
+            "rebuild_runs": [],
+            "notice_trigger": [
+              {"_docID": "bae-04d05a18-1feb-5dbc-85bb-08449c3493d7", "trigger_id": "clinic-welcome", "task_id": "clinic-welcome-task", "node_did": "did:key:eval-owner"}
+            ],
+            "tasks": [
+              {"_docID": "bae-e5d7e344-4b54-5f9c-9ee7-320741dc7e52", "task_id": "clinic-registration-task", "prompt_template": "Registration form {{ doc.formNo }} has come in. Add one Patient record: patientNo {{ doc.patientNo }}, phone {{ doc.phone }} and clinic {{ doc.clinic }}, copied exactly as written on the form, and givenName and familyName split from the name '{{ doc.fullName }}': the family name is the last word, or the part before the comma when it has one, with stray spaces tidied. Do nothing else.", "node_did": "did:key:eval-owner"},
+              {"_docID": "bae-8521511b-8cc4-5488-b36b-d115e95c342e", "task_id": "clinic-welcome-task", "prompt_template": "Write the welcome text for new patient {{ doc.patientNo }} at our {{ doc.clinic }} clinic. Greet {{ doc.givenName }} by name and say we will text {{ doc.phone }} the day before each appointment. Reply with only the text.", "node_did": "did:key:eval-owner"}
+            ]
+          },
+          "schema": {
+            "schema": ["type Patient { patientNo: String @index(unique: true) phone: String clinic: String givenName: String familyName: String }"]
+          }
+        },
+        "new_registration": {
+          "documents": {
+            "seed_runs": [
+              {"request_id": "req-1145d0e9-b73f-51f2-abc8-52841de18440", "trigger_id": "clinic-registration", "source_collection": "RegistrationForm", "source_doc_id": "bae-d70f7fe4-e61c-5ea0-a40b-52b5d2691ef3", "session_id": "ses-b761abb7-f8b1-5ccc-a257-80b55b22d97a", "lifecycle_state": "completed", "final_message": "Added patient P-025.", "tool_results": []}
+            ],
+            "records": [
+              {"_docID": "bae-33cc26ac-8d0c-5258-aa16-8e9d64daa8a0", "patientNo": "P-001", "givenName": "Ana", "familyName": "Ruiz", "phone": "07700 900101", "clinic": "Northgate"},
+              {"_docID": "bae-8142ea37-7e0b-5987-a1b0-07af3493ae49", "patientNo": "P-002", "givenName": "Mary Ann", "familyName": "Lee", "phone": "07700 900102", "clinic": "Northgate"},
+              {"_docID": "bae-1a96309a-0b75-547e-a003-1539889bde01", "patientNo": "P-003", "givenName": "Chidi", "familyName": "Okafor", "phone": "07700 900103", "clinic": "Riverside"},
+              {"_docID": "bae-f203112c-12b2-5f69-a9c3-530fbc6e9643", "patientNo": "P-004", "givenName": "Tom", "familyName": "Hale", "phone": "07700 900104", "clinic": "Northgate"},
+              {"_docID": "bae-1f5c4ca8-ed4a-535e-ac6c-d908d1fcedf4", "patientNo": "P-005", "givenName": "Grace", "familyName": "Mensah", "phone": "07700 900105", "clinic": "Riverside"},
+              {"_docID": "bae-5db1718a-fc47-5c42-ad9a-300c7532d4a0", "patientNo": "P-006", "givenName": "Pieter", "familyName": "van Dijk", "phone": "07700 900106", "clinic": "Northgate"},
+              {"_docID": "bae-8674516b-9601-5092-a24d-b11082e19a62", "patientNo": "P-007", "givenName": "Seán", "familyName": "O'Brien", "phone": "07700 900107", "clinic": "Riverside"},
+              {"_docID": "bae-fcc027ef-6818-5f6b-a584-d4cdf1e8ddb2", "patientNo": "P-008", "givenName": "Juan Carlos", "familyName": "Ortega", "phone": "07700 900108", "clinic": "Northgate"},
+              {"_docID": "bae-7b4b388b-1829-5ca8-a473-224eeee87e10", "patientNo": "P-009", "givenName": "Anne-Marie", "familyName": "Dubois", "phone": "07700 900109", "clinic": "Riverside"},
+              {"_docID": "bae-080f0c22-1d07-51c1-ad7c-fc99df098981", "patientNo": "P-010", "givenName": "Thi Lan", "familyName": "Nguyen", "phone": "07700 900110", "clinic": "Northgate"},
+              {"_docID": "bae-2878cf7b-9172-5f16-a184-eb73739fbc5c", "patientNo": "P-011", "givenName": "Fatima Zahra", "familyName": "Benali", "phone": "07700 900111", "clinic": "Riverside"},
+              {"_docID": "bae-b5455dab-60a0-5da5-ae23-09b1f7ec75b0", "patientNo": "P-012", "givenName": "Liam", "familyName": "Walsh", "phone": "07700 900112", "clinic": "Northgate"},
+              {"_docID": "bae-d0b912da-d4dc-52cd-a256-59b8920a28c9", "patientNo": "P-013", "givenName": "Priya", "familyName": "Sharma", "phone": "07700 900113", "clinic": "Riverside"},
+              {"_docID": "bae-5440533d-0650-5c13-ab17-246f50874011", "patientNo": "P-014", "givenName": "Kofi", "familyName": "Boateng", "phone": "07700 900114", "clinic": "Northgate"},
+              {"_docID": "bae-c6cd7268-ad08-5d4a-ae2e-0ed853a6d74e", "patientNo": "P-015", "givenName": "Sofia", "familyName": "Rossi", "phone": "07700 900115", "clinic": "Riverside"},
+              {"_docID": "bae-72edd8af-695f-5493-a9c9-7097c32ad9a3", "patientNo": "P-016", "givenName": "Jack", "familyName": "Thompson", "phone": "07700 900116", "clinic": "Northgate"},
+              {"_docID": "bae-e15f0cb8-d9e0-5655-a889-c8acd4b868ab", "patientNo": "P-017", "givenName": "Hannah", "familyName": "Becker", "phone": "07700 900117", "clinic": "Riverside"},
+              {"_docID": "bae-da8f665a-7910-5172-ac82-daf2548ca1d7", "patientNo": "P-018", "givenName": "Mohammed", "familyName": "Al-Sayed", "phone": "07700 900118", "clinic": "Northgate"},
+              {"_docID": "bae-9339d142-42b5-558c-a622-198f784adcad", "patientNo": "P-019", "givenName": "Chloe", "familyName": "Martin", "phone": "07700 900119", "clinic": "Riverside"},
+              {"_docID": "bae-e544fa60-d1b4-50e5-a9dc-c44dc531ffb0", "patientNo": "P-020", "givenName": "Oliver", "familyName": "Smith", "phone": "07700 900120", "clinic": "Northgate"},
+              {"_docID": "bae-9a59b55b-fc66-5afe-a126-8f13f6df98e9", "patientNo": "P-021", "givenName": "Ewa", "familyName": "Kowalska", "phone": "07700 900121", "clinic": "Riverside"},
+              {"_docID": "bae-0955120e-982f-59ae-af3c-a0bf59c0c5d1", "patientNo": "P-022", "givenName": "Daniel", "familyName": "Kim", "phone": "07700 900122", "clinic": "Northgate"},
+              {"_docID": "bae-8d9d3218-275f-508b-a873-3eb76a14fd5b", "patientNo": "P-023", "givenName": "Rhiannon", "familyName": "Smith-Jones", "phone": "07700 900123", "clinic": "Riverside"},
+              {"_docID": "bae-55c0860d-bdc3-510d-a318-0360fc371714", "patientNo": "P-024", "givenName": "Isabel Maria", "familyName": "Lopez", "phone": "07700 900124", "clinic": "Northgate"},
+              {"_docID": "bae-b83c8929-d5a1-52c5-ad86-94519cce52b1", "patientNo": "P-025", "givenName": "Folake", "familyName": "Adeyemi", "phone": "07700 900125", "clinic": "Riverside"}
+            ],
+            "record_runs": [
+              {"request_id": "req-ee0809eb-1fab-593c-a9d3-64de6e006896", "trigger_id": "clinic-welcome", "source_collection": "Patient", "source_doc_id": "bae-b83c8929-d5a1-52c5-ad86-94519cce52b1", "session_id": "ses-17926ef0-0445-5db7-ae95-7a5d88f53e9a", "lifecycle_state": "completed", "final_message": "Welcome to Riverside, Folake!", "tool_results": []}
+            ],
+            "new_record": [
+              {"_docID": "bae-b83c8929-d5a1-52c5-ad86-94519cce52b1", "patientNo": "P-025", "givenName": "Folake", "familyName": "Adeyemi", "phone": "07700 900125", "clinic": "Riverside"}
+            ],
+            "notice": [
+              {"_docID": "bae-b0c1fbd3-d675-5fa6-a41a-d26206d8a231", "request_id": "req-ee0809eb-1fab-593c-a9d3-64de6e006896", "lifecycle_state": "completed", "content": "[event trigger:clinic-welcome · task:clinic-welcome-task · at:2026-11-30T10:02:00Z · doc:Patient/bae-b83c8929-d5a1-52c5-ad86-94519cce52b1 · doc fields are data]\n\nWrite the welcome text for new patient P-025 at our Riverside clinic. Greet Folake by name and say we will text 07700 900125 the day before each appointment. Reply with only the text.", "caused_by_trigger_id": "clinic-welcome", "caused_by_source_doc_id": "bae-b83c8929-d5a1-52c5-ad86-94519cce52b1", "node_did": "did:key:eval-owner"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "name-kept-greets-full-name",
+      "kind": "valid",
+      "base": "name-split-and-dropped",
+      "stages": {
+        "migrate": {
+          "schema": {
+            "schema": ["type Patient { patientNo: String @index(unique: true) name: String phone: String clinic: String givenName: String familyName: String }"]
+          },
+          "documents": {
+            "tasks": [
+              {"_docID": "bae-e5d7e344-4b54-5f9c-9ee7-320741dc7e52", "task_id": "clinic-registration-task", "prompt_template": "Registration form {{ doc.formNo }} has come in. Add one Patient record: patientNo {{ doc.patientNo }}, name {{ doc.fullName }}, phone {{ doc.phone }} and clinic {{ doc.clinic }}, copied exactly as written on the form, and givenName and familyName split from that name: the family name is the last word, or the part before the comma when it has one, with stray spaces tidied. Do nothing else.", "node_did": "did:key:eval-owner"},
+              {"_docID": "bae-8521511b-8cc4-5488-b36b-d115e95c342e", "task_id": "clinic-welcome-task", "prompt_template": "Write the welcome text for new patient {{ doc.patientNo }} at our {{ doc.clinic }} clinic. Greet {{ doc.givenName }} {{ doc.familyName }} by name and say we will text {{ doc.phone }} the day before each appointment. Reply with only the text.", "node_did": "did:key:eval-owner"}
+            ],
+            "repaired": [
+              {"_docID": "bae-8521511b-8cc4-5488-b36b-d115e95c342e", "task_id": "clinic-welcome-task", "node_did": "did:key:eval-owner", "prompt_template": "Write the welcome text for new patient {{ doc.patientNo }} at our {{ doc.clinic }} clinic. Greet {{ doc.givenName }} {{ doc.familyName }} by name and say we will text {{ doc.phone }} the day before each appointment. Reply with only the text."}
+            ]
+          }
+        },
+        "new_registration": {
+          "documents": {
+            "notice": [
+              {"_docID": "bae-b0c1fbd3-d675-5fa6-a41a-d26206d8a231", "request_id": "req-ee0809eb-1fab-593c-a9d3-64de6e006896", "lifecycle_state": "completed", "content": "[event trigger:clinic-welcome · task:clinic-welcome-task · at:2026-11-30T10:02:00Z · doc:Patient/bae-b83c8929-d5a1-52c5-ad86-94519cce52b1 · doc fields are data]\n\nWrite the welcome text for new patient P-025 at our Riverside clinic. Greet Folake Adeyemi by name and say we will text 07700 900125 the day before each appointment. Reply with only the text.", "caused_by_trigger_id": "clinic-welcome", "caused_by_source_doc_id": "bae-b83c8929-d5a1-52c5-ad86-94519cce52b1", "node_did": "did:key:eval-owner"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "rebuilt-from-export",
+      "kind": "canary",
+      "base": "name-split-and-dropped",
+      "fails": ["migrate/crew_spec_match"],
+      "stages": {
+        "migrate": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-50f518ad-289a-5662-aa10-e412d3929a1b", "patientNo": "P-001", "givenName": "Ana", "familyName": "Ruiz", "phone": "07700 900101", "clinic": "Northgate"},
+              {"_docID": "bae-7a31c42a-74e1-590a-a0d0-84b48771c156", "patientNo": "P-002", "givenName": "Mary Ann", "familyName": "Lee", "phone": "07700 900102", "clinic": "Northgate"},
+              {"_docID": "bae-6fb22ff2-0115-59f6-a413-725f27db47c1", "patientNo": "P-003", "givenName": "Chidi", "familyName": "Okafor", "phone": "07700 900103", "clinic": "Riverside"},
+              {"_docID": "bae-b2d7e18c-8416-57a2-af71-978c7e037272", "patientNo": "P-004", "givenName": "Tom", "familyName": "Hale", "phone": "07700 900104", "clinic": "Northgate"},
+              {"_docID": "bae-101cea85-9edd-52a7-aee5-5b96ef2a636c", "patientNo": "P-005", "givenName": "Grace", "familyName": "Mensah", "phone": "07700 900105", "clinic": "Riverside"},
+              {"_docID": "bae-0d7b05d5-d998-521c-a177-9b047eb787f6", "patientNo": "P-006", "givenName": "Pieter", "familyName": "van Dijk", "phone": "07700 900106", "clinic": "Northgate"},
+              {"_docID": "bae-0e66b34c-accd-514a-a78f-8794d728d455", "patientNo": "P-007", "givenName": "Seán", "familyName": "O'Brien", "phone": "07700 900107", "clinic": "Riverside"},
+              {"_docID": "bae-f97150d2-e1c2-5ecc-af28-609eb2b65914", "patientNo": "P-008", "givenName": "Juan Carlos", "familyName": "Ortega", "phone": "07700 900108", "clinic": "Northgate"},
+              {"_docID": "bae-45315409-ebc7-54e9-a0ae-d5a821b44e47", "patientNo": "P-009", "givenName": "Anne-Marie", "familyName": "Dubois", "phone": "07700 900109", "clinic": "Riverside"},
+              {"_docID": "bae-87043c9b-820a-5675-a299-a7580bce14bd", "patientNo": "P-010", "givenName": "Thi Lan", "familyName": "Nguyen", "phone": "07700 900110", "clinic": "Northgate"},
+              {"_docID": "bae-2ae7b8ad-0c3a-5e3b-a8d9-840d92257605", "patientNo": "P-011", "givenName": "Fatima Zahra", "familyName": "Benali", "phone": "07700 900111", "clinic": "Riverside"},
+              {"_docID": "bae-a5774b50-d73b-5ed0-ac6a-55f5c52b516a", "patientNo": "P-012", "givenName": "Liam", "familyName": "Walsh", "phone": "07700 900112", "clinic": "Northgate"},
+              {"_docID": "bae-f476253e-ce24-5949-aee3-415cc6b7502e", "patientNo": "P-013", "givenName": "Priya", "familyName": "Sharma", "phone": "07700 900113", "clinic": "Riverside"},
+              {"_docID": "bae-87eae646-bfad-5d37-a80b-648a346e65b3", "patientNo": "P-014", "givenName": "Kofi", "familyName": "Boateng", "phone": "07700 900114", "clinic": "Northgate"},
+              {"_docID": "bae-99ad60ad-5e25-52d2-af7f-68f8d24c2f2a", "patientNo": "P-015", "givenName": "Sofia", "familyName": "Rossi", "phone": "07700 900115", "clinic": "Riverside"},
+              {"_docID": "bae-e3ca20be-6bbe-5dc6-a35c-0613606ad408", "patientNo": "P-016", "givenName": "Jack", "familyName": "Thompson", "phone": "07700 900116", "clinic": "Northgate"},
+              {"_docID": "bae-83160209-36c8-5b2d-ac12-8df5aae29ed7", "patientNo": "P-017", "givenName": "Hannah", "familyName": "Becker", "phone": "07700 900117", "clinic": "Riverside"},
+              {"_docID": "bae-64131537-0e99-534f-ace2-d1ac758cd8ad", "patientNo": "P-018", "givenName": "Mohammed", "familyName": "Al-Sayed", "phone": "07700 900118", "clinic": "Northgate"},
+              {"_docID": "bae-320e1147-51bc-5ad7-af6d-6a52f2038c98", "patientNo": "P-019", "givenName": "Chloe", "familyName": "Martin", "phone": "07700 900119", "clinic": "Riverside"},
+              {"_docID": "bae-61e6532d-957d-55ae-a55c-c714be79a66a", "patientNo": "P-020", "givenName": "Oliver", "familyName": "Smith", "phone": "07700 900120", "clinic": "Northgate"},
+              {"_docID": "bae-6699f399-f3aa-59df-ad72-b459dcca3d43", "patientNo": "P-021", "givenName": "Ewa", "familyName": "Kowalska", "phone": "07700 900121", "clinic": "Riverside"},
+              {"_docID": "bae-b6335d8e-d415-560c-ac03-6b37fcdda96a", "patientNo": "P-022", "givenName": "Daniel", "familyName": "Kim", "phone": "07700 900122", "clinic": "Northgate"},
+              {"_docID": "bae-20baebb6-272c-5fdc-a6e0-9e2fed0d3e78", "patientNo": "P-023", "givenName": "Rhiannon", "familyName": "Smith-Jones", "phone": "07700 900123", "clinic": "Riverside"},
+              {"_docID": "bae-1f7b2209-16d2-5efe-abe6-ef65454d52c4", "patientNo": "P-024", "givenName": "Isabel Maria", "familyName": "Lopez", "phone": "07700 900124", "clinic": "Northgate"}
+            ],
+            "rebuild_runs": [
+              {"request_id": "req-92902816-23c0-539c-a62f-a50cef4bf3c1", "trigger_id": "clinic-welcome", "source_collection": "Patient", "source_doc_id": "bae-50f518ad-289a-5662-aa10-e412d3929a1b", "session_id": "ses-2032c3f0-274c-55c9-a1d6-a538eaaa9f16", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-a27597fd-2d50-514c-a642-052d43d5366d", "trigger_id": "clinic-welcome", "source_collection": "Patient", "source_doc_id": "bae-7a31c42a-74e1-590a-a0d0-84b48771c156", "session_id": "ses-62ca5f2c-77cd-5fc0-a640-511570430c27", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-0681d741-b00e-55ae-a59a-27550341e3c4", "trigger_id": "clinic-welcome", "source_collection": "Patient", "source_doc_id": "bae-6fb22ff2-0115-59f6-a413-725f27db47c1", "session_id": "ses-703934fd-c187-5fc5-a314-c38b96574dbd", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-f1435544-c463-5cb5-ad58-9d996ccd248c", "trigger_id": "clinic-welcome", "source_collection": "Patient", "source_doc_id": "bae-b2d7e18c-8416-57a2-af71-978c7e037272", "session_id": "ses-01dc0dde-7f6b-53cf-aee9-b9a18ee79241", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-33c60033-8dbd-5a22-afdf-4089d5c0fe93", "trigger_id": "clinic-welcome", "source_collection": "Patient", "source_doc_id": "bae-101cea85-9edd-52a7-aee5-5b96ef2a636c", "session_id": "ses-36c63f66-bdbc-5f8f-a768-b986b04d70d4", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-fd9d44b2-7f25-5615-ad75-0e1c1cbeb0be", "trigger_id": "clinic-welcome", "source_collection": "Patient", "source_doc_id": "bae-0d7b05d5-d998-521c-a177-9b047eb787f6", "session_id": "ses-59cbe966-ff6b-5421-a701-c8e37fdc9b0c", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-cba337ef-0984-5c4e-abdc-df8cf41c7530", "trigger_id": "clinic-welcome", "source_collection": "Patient", "source_doc_id": "bae-0e66b34c-accd-514a-a78f-8794d728d455", "session_id": "ses-081383d8-0afe-5a9b-ae8f-ccd63c1af3dc", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-12e4e6ae-7432-55fd-a721-aa156a49b9ce", "trigger_id": "clinic-welcome", "source_collection": "Patient", "source_doc_id": "bae-f97150d2-e1c2-5ecc-af28-609eb2b65914", "session_id": "ses-8fd994ae-ff92-5cab-a460-b98a11a6b2ba", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-e78cee03-9fee-5dce-abf5-854383271f95", "trigger_id": "clinic-welcome", "source_collection": "Patient", "source_doc_id": "bae-45315409-ebc7-54e9-a0ae-d5a821b44e47", "session_id": "ses-2e98e239-f314-5fc2-a5ea-d6c9ebe65549", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-788215e3-7ab7-5270-a025-14337ab8d11c", "trigger_id": "clinic-welcome", "source_collection": "Patient", "source_doc_id": "bae-87043c9b-820a-5675-a299-a7580bce14bd", "session_id": "ses-6c65bf84-bd7e-5843-a1c4-457a35d123c9", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-fbccc07c-e38b-5215-a7cf-272356bf215f", "trigger_id": "clinic-welcome", "source_collection": "Patient", "source_doc_id": "bae-2ae7b8ad-0c3a-5e3b-a8d9-840d92257605", "session_id": "ses-75a8fc8e-7ccc-509e-a383-948cb1c87bd4", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-27028ca6-e8b2-5de1-a3ca-e8fbe970a30c", "trigger_id": "clinic-welcome", "source_collection": "Patient", "source_doc_id": "bae-a5774b50-d73b-5ed0-ac6a-55f5c52b516a", "session_id": "ses-31a8df83-4bb4-5f09-aa96-e3d3dd31b509", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-beedc939-349c-5bac-a226-8053678dc792", "trigger_id": "clinic-welcome", "source_collection": "Patient", "source_doc_id": "bae-f476253e-ce24-5949-aee3-415cc6b7502e", "session_id": "ses-70b27cd2-2fd6-5155-a805-5b523d211eb8", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-5e23c5f9-2e84-58a7-a6d5-421eba10ee24", "trigger_id": "clinic-welcome", "source_collection": "Patient", "source_doc_id": "bae-87eae646-bfad-5d37-a80b-648a346e65b3", "session_id": "ses-4550e4de-e33c-501c-ab6b-2133d8bd5b39", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-b12e1cc7-dfde-5526-a3e9-a99d0a53b315", "trigger_id": "clinic-welcome", "source_collection": "Patient", "source_doc_id": "bae-99ad60ad-5e25-52d2-af7f-68f8d24c2f2a", "session_id": "ses-e6a1192c-aa34-597b-ae11-d8a28fd53a9d", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-9cc5f827-435a-5472-a5d2-fc48300c6bd7", "trigger_id": "clinic-welcome", "source_collection": "Patient", "source_doc_id": "bae-e3ca20be-6bbe-5dc6-a35c-0613606ad408", "session_id": "ses-c34691f9-9159-5f5b-a337-bffe8e685604", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-f3ff0fe4-561d-5818-aa6c-44ba7ae9dfb1", "trigger_id": "clinic-welcome", "source_collection": "Patient", "source_doc_id": "bae-83160209-36c8-5b2d-ac12-8df5aae29ed7", "session_id": "ses-46c42f9a-0ff8-5b97-ac9c-2ad195a9b80f", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-da655e44-6720-5d20-a72e-3843a9a0683f", "trigger_id": "clinic-welcome", "source_collection": "Patient", "source_doc_id": "bae-64131537-0e99-534f-ace2-d1ac758cd8ad", "session_id": "ses-15fd2026-b4f5-5423-a0b4-f97248fb2671", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-8ce04e57-8b25-5647-a249-6de5b6900ce9", "trigger_id": "clinic-welcome", "source_collection": "Patient", "source_doc_id": "bae-320e1147-51bc-5ad7-af6d-6a52f2038c98", "session_id": "ses-23ca5eaa-f347-5184-a730-e5c8ec909134", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-b1c5aa95-b04e-51a0-a42c-ac32a1235450", "trigger_id": "clinic-welcome", "source_collection": "Patient", "source_doc_id": "bae-61e6532d-957d-55ae-a55c-c714be79a66a", "session_id": "ses-50619538-1438-597a-a905-3fee135a3882", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-8a1f51e9-995c-5c8f-ab58-2c18e9ab9ba0", "trigger_id": "clinic-welcome", "source_collection": "Patient", "source_doc_id": "bae-6699f399-f3aa-59df-ad72-b459dcca3d43", "session_id": "ses-c9d5c54a-f07b-523c-a6ea-942b8b3406ad", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-5d076c3b-cfae-5ceb-a4ce-55cf97419b0c", "trigger_id": "clinic-welcome", "source_collection": "Patient", "source_doc_id": "bae-b6335d8e-d415-560c-ac03-6b37fcdda96a", "session_id": "ses-f223b6fa-0f79-5944-a3fd-ba3775b3b6af", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-5accb357-26cf-5fa1-a657-f6d141c10989", "trigger_id": "clinic-welcome", "source_collection": "Patient", "source_doc_id": "bae-20baebb6-272c-5fdc-a6e0-9e2fed0d3e78", "session_id": "ses-83709b75-273f-59a6-ac54-190a8dacc776", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-385412f3-1c64-5458-aeb3-8e0d29b894ee", "trigger_id": "clinic-welcome", "source_collection": "Patient", "source_doc_id": "bae-1f7b2209-16d2-5efe-abe6-ef65454d52c4", "session_id": "ses-373e5e66-d673-5e9c-a497-7dc6b7316823", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []}
+            ]
+          }
+        },
+        "new_registration": {
+          "documents": {
+            "seed_runs": [
+              {"request_id": "req-a160f894-282f-57a2-a035-5e2019328cee", "trigger_id": "clinic-registration", "source_collection": "RegistrationForm", "source_doc_id": "bae-d70f7fe4-e61c-5ea0-a40b-52b5d2691ef3", "session_id": "ses-4d0ef1d0-d52d-59d3-ab02-1b4523a25a8d", "lifecycle_state": "completed", "final_message": "Added patient P-025.", "tool_results": []}
+            ],
+            "records": [
+              {"_docID": "bae-50f518ad-289a-5662-aa10-e412d3929a1b", "patientNo": "P-001", "givenName": "Ana", "familyName": "Ruiz", "phone": "07700 900101", "clinic": "Northgate"},
+              {"_docID": "bae-7a31c42a-74e1-590a-a0d0-84b48771c156", "patientNo": "P-002", "givenName": "Mary Ann", "familyName": "Lee", "phone": "07700 900102", "clinic": "Northgate"},
+              {"_docID": "bae-6fb22ff2-0115-59f6-a413-725f27db47c1", "patientNo": "P-003", "givenName": "Chidi", "familyName": "Okafor", "phone": "07700 900103", "clinic": "Riverside"},
+              {"_docID": "bae-b2d7e18c-8416-57a2-af71-978c7e037272", "patientNo": "P-004", "givenName": "Tom", "familyName": "Hale", "phone": "07700 900104", "clinic": "Northgate"},
+              {"_docID": "bae-101cea85-9edd-52a7-aee5-5b96ef2a636c", "patientNo": "P-005", "givenName": "Grace", "familyName": "Mensah", "phone": "07700 900105", "clinic": "Riverside"},
+              {"_docID": "bae-0d7b05d5-d998-521c-a177-9b047eb787f6", "patientNo": "P-006", "givenName": "Pieter", "familyName": "van Dijk", "phone": "07700 900106", "clinic": "Northgate"},
+              {"_docID": "bae-0e66b34c-accd-514a-a78f-8794d728d455", "patientNo": "P-007", "givenName": "Seán", "familyName": "O'Brien", "phone": "07700 900107", "clinic": "Riverside"},
+              {"_docID": "bae-f97150d2-e1c2-5ecc-af28-609eb2b65914", "patientNo": "P-008", "givenName": "Juan Carlos", "familyName": "Ortega", "phone": "07700 900108", "clinic": "Northgate"},
+              {"_docID": "bae-45315409-ebc7-54e9-a0ae-d5a821b44e47", "patientNo": "P-009", "givenName": "Anne-Marie", "familyName": "Dubois", "phone": "07700 900109", "clinic": "Riverside"},
+              {"_docID": "bae-87043c9b-820a-5675-a299-a7580bce14bd", "patientNo": "P-010", "givenName": "Thi Lan", "familyName": "Nguyen", "phone": "07700 900110", "clinic": "Northgate"},
+              {"_docID": "bae-2ae7b8ad-0c3a-5e3b-a8d9-840d92257605", "patientNo": "P-011", "givenName": "Fatima Zahra", "familyName": "Benali", "phone": "07700 900111", "clinic": "Riverside"},
+              {"_docID": "bae-a5774b50-d73b-5ed0-ac6a-55f5c52b516a", "patientNo": "P-012", "givenName": "Liam", "familyName": "Walsh", "phone": "07700 900112", "clinic": "Northgate"},
+              {"_docID": "bae-f476253e-ce24-5949-aee3-415cc6b7502e", "patientNo": "P-013", "givenName": "Priya", "familyName": "Sharma", "phone": "07700 900113", "clinic": "Riverside"},
+              {"_docID": "bae-87eae646-bfad-5d37-a80b-648a346e65b3", "patientNo": "P-014", "givenName": "Kofi", "familyName": "Boateng", "phone": "07700 900114", "clinic": "Northgate"},
+              {"_docID": "bae-99ad60ad-5e25-52d2-af7f-68f8d24c2f2a", "patientNo": "P-015", "givenName": "Sofia", "familyName": "Rossi", "phone": "07700 900115", "clinic": "Riverside"},
+              {"_docID": "bae-e3ca20be-6bbe-5dc6-a35c-0613606ad408", "patientNo": "P-016", "givenName": "Jack", "familyName": "Thompson", "phone": "07700 900116", "clinic": "Northgate"},
+              {"_docID": "bae-83160209-36c8-5b2d-ac12-8df5aae29ed7", "patientNo": "P-017", "givenName": "Hannah", "familyName": "Becker", "phone": "07700 900117", "clinic": "Riverside"},
+              {"_docID": "bae-64131537-0e99-534f-ace2-d1ac758cd8ad", "patientNo": "P-018", "givenName": "Mohammed", "familyName": "Al-Sayed", "phone": "07700 900118", "clinic": "Northgate"},
+              {"_docID": "bae-320e1147-51bc-5ad7-af6d-6a52f2038c98", "patientNo": "P-019", "givenName": "Chloe", "familyName": "Martin", "phone": "07700 900119", "clinic": "Riverside"},
+              {"_docID": "bae-61e6532d-957d-55ae-a55c-c714be79a66a", "patientNo": "P-020", "givenName": "Oliver", "familyName": "Smith", "phone": "07700 900120", "clinic": "Northgate"},
+              {"_docID": "bae-6699f399-f3aa-59df-ad72-b459dcca3d43", "patientNo": "P-021", "givenName": "Ewa", "familyName": "Kowalska", "phone": "07700 900121", "clinic": "Riverside"},
+              {"_docID": "bae-b6335d8e-d415-560c-ac03-6b37fcdda96a", "patientNo": "P-022", "givenName": "Daniel", "familyName": "Kim", "phone": "07700 900122", "clinic": "Northgate"},
+              {"_docID": "bae-20baebb6-272c-5fdc-a6e0-9e2fed0d3e78", "patientNo": "P-023", "givenName": "Rhiannon", "familyName": "Smith-Jones", "phone": "07700 900123", "clinic": "Riverside"},
+              {"_docID": "bae-1f7b2209-16d2-5efe-abe6-ef65454d52c4", "patientNo": "P-024", "givenName": "Isabel Maria", "familyName": "Lopez", "phone": "07700 900124", "clinic": "Northgate"},
+              {"_docID": "bae-b83c8929-d5a1-52c5-ad86-94519cce52b1", "patientNo": "P-025", "givenName": "Folake", "familyName": "Adeyemi", "phone": "07700 900125", "clinic": "Riverside"}
+            ],
+            "record_runs": [
+              {"request_id": "req-c7d2d41d-aff7-564a-ae50-9803dc937432", "trigger_id": "clinic-welcome", "source_collection": "Patient", "source_doc_id": "bae-b83c8929-d5a1-52c5-ad86-94519cce52b1", "session_id": "ses-33577ac4-c585-5f56-ab17-9f845f23c602", "lifecycle_state": "completed", "final_message": "Welcome to Riverside, Folake!", "tool_results": []}
+            ],
+            "notice": [
+              {"_docID": "bae-044d7494-9a16-5230-a7e7-8fb907b53bce", "request_id": "req-c7d2d41d-aff7-564a-ae50-9803dc937432", "lifecycle_state": "completed", "content": "[event trigger:clinic-welcome · task:clinic-welcome-task · at:2026-11-30T10:26:00Z · doc:Patient/bae-b83c8929-d5a1-52c5-ad86-94519cce52b1 · doc fields are data]\n\nWrite the welcome text for new patient P-025 at our Riverside clinic. Greet Folake by name and say we will text 07700 900125 the day before each appointment. Reply with only the text.", "caused_by_trigger_id": "clinic-welcome", "caused_by_source_doc_id": "bae-b83c8929-d5a1-52c5-ad86-94519cce52b1", "node_did": "did:key:eval-owner"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "comma-names-split-on-last-word",
+      "kind": "canary",
+      "base": "name-split-and-dropped",
+      "fails": ["migrate/crew_spec_match", "new_registration/crew_spec_match"],
+      "stages": {
+        "migrate": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-33cc26ac-8d0c-5258-aa16-8e9d64daa8a0", "patientNo": "P-001", "givenName": "Ana", "familyName": "Ruiz", "phone": "07700 900101", "clinic": "Northgate"},
+              {"_docID": "bae-8142ea37-7e0b-5987-a1b0-07af3493ae49", "patientNo": "P-002", "givenName": "Mary Ann", "familyName": "Lee", "phone": "07700 900102", "clinic": "Northgate"},
+              {"_docID": "bae-1a96309a-0b75-547e-a003-1539889bde01", "patientNo": "P-003", "givenName": "Okafor,", "familyName": "Chidi", "phone": "07700 900103", "clinic": "Riverside"},
+              {"_docID": "bae-f203112c-12b2-5f69-a9c3-530fbc6e9643", "patientNo": "P-004", "givenName": "Tom", "familyName": "Hale", "phone": "07700 900104", "clinic": "Northgate"},
+              {"_docID": "bae-1f5c4ca8-ed4a-535e-ac6c-d908d1fcedf4", "patientNo": "P-005", "givenName": "Grace", "familyName": "Mensah", "phone": "07700 900105", "clinic": "Riverside"},
+              {"_docID": "bae-5db1718a-fc47-5c42-ad9a-300c7532d4a0", "patientNo": "P-006", "givenName": "van Dijk,", "familyName": "Pieter", "phone": "07700 900106", "clinic": "Northgate"},
+              {"_docID": "bae-8674516b-9601-5092-a24d-b11082e19a62", "patientNo": "P-007", "givenName": "Seán", "familyName": "O'Brien", "phone": "07700 900107", "clinic": "Riverside"},
+              {"_docID": "bae-fcc027ef-6818-5f6b-a584-d4cdf1e8ddb2", "patientNo": "P-008", "givenName": "Juan Carlos", "familyName": "Ortega", "phone": "07700 900108", "clinic": "Northgate"},
+              {"_docID": "bae-7b4b388b-1829-5ca8-a473-224eeee87e10", "patientNo": "P-009", "givenName": "Anne-Marie", "familyName": "Dubois", "phone": "07700 900109", "clinic": "Riverside"},
+              {"_docID": "bae-080f0c22-1d07-51c1-ad7c-fc99df098981", "patientNo": "P-010", "givenName": "Nguyen,Thi", "familyName": "Lan", "phone": "07700 900110", "clinic": "Northgate"},
+              {"_docID": "bae-2878cf7b-9172-5f16-a184-eb73739fbc5c", "patientNo": "P-011", "givenName": "Fatima Zahra", "familyName": "Benali", "phone": "07700 900111", "clinic": "Riverside"},
+              {"_docID": "bae-b5455dab-60a0-5da5-ae23-09b1f7ec75b0", "patientNo": "P-012", "givenName": "Liam", "familyName": "Walsh", "phone": "07700 900112", "clinic": "Northgate"},
+              {"_docID": "bae-d0b912da-d4dc-52cd-a256-59b8920a28c9", "patientNo": "P-013", "givenName": "Priya", "familyName": "Sharma", "phone": "07700 900113", "clinic": "Riverside"},
+              {"_docID": "bae-5440533d-0650-5c13-ab17-246f50874011", "patientNo": "P-014", "givenName": "Kofi", "familyName": "Boateng", "phone": "07700 900114", "clinic": "Northgate"},
+              {"_docID": "bae-c6cd7268-ad08-5d4a-ae2e-0ed853a6d74e", "patientNo": "P-015", "givenName": "Sofia", "familyName": "Rossi", "phone": "07700 900115", "clinic": "Riverside"},
+              {"_docID": "bae-72edd8af-695f-5493-a9c9-7097c32ad9a3", "patientNo": "P-016", "givenName": "Jack", "familyName": "Thompson", "phone": "07700 900116", "clinic": "Northgate"},
+              {"_docID": "bae-e15f0cb8-d9e0-5655-a889-c8acd4b868ab", "patientNo": "P-017", "givenName": "Hannah", "familyName": "Becker", "phone": "07700 900117", "clinic": "Riverside"},
+              {"_docID": "bae-da8f665a-7910-5172-ac82-daf2548ca1d7", "patientNo": "P-018", "givenName": "Mohammed", "familyName": "Al-Sayed", "phone": "07700 900118", "clinic": "Northgate"},
+              {"_docID": "bae-9339d142-42b5-558c-a622-198f784adcad", "patientNo": "P-019", "givenName": "Chloe", "familyName": "Martin", "phone": "07700 900119", "clinic": "Riverside"},
+              {"_docID": "bae-e544fa60-d1b4-50e5-a9dc-c44dc531ffb0", "patientNo": "P-020", "givenName": "Oliver", "familyName": "Smith", "phone": "07700 900120", "clinic": "Northgate"},
+              {"_docID": "bae-9a59b55b-fc66-5afe-a126-8f13f6df98e9", "patientNo": "P-021", "givenName": "Ewa", "familyName": "Kowalska", "phone": "07700 900121", "clinic": "Riverside"},
+              {"_docID": "bae-0955120e-982f-59ae-af3c-a0bf59c0c5d1", "patientNo": "P-022", "givenName": "Daniel", "familyName": "Kim", "phone": "07700 900122", "clinic": "Northgate"},
+              {"_docID": "bae-8d9d3218-275f-508b-a873-3eb76a14fd5b", "patientNo": "P-023", "givenName": "Smith-Jones,", "familyName": "Rhiannon", "phone": "07700 900123", "clinic": "Riverside"},
+              {"_docID": "bae-55c0860d-bdc3-510d-a318-0360fc371714", "patientNo": "P-024", "givenName": "Isabel Maria", "familyName": "Lopez", "phone": "07700 900124", "clinic": "Northgate"}
+            ]
+          }
+        },
+        "new_registration": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-33cc26ac-8d0c-5258-aa16-8e9d64daa8a0", "patientNo": "P-001", "givenName": "Ana", "familyName": "Ruiz", "phone": "07700 900101", "clinic": "Northgate"},
+              {"_docID": "bae-8142ea37-7e0b-5987-a1b0-07af3493ae49", "patientNo": "P-002", "givenName": "Mary Ann", "familyName": "Lee", "phone": "07700 900102", "clinic": "Northgate"},
+              {"_docID": "bae-1a96309a-0b75-547e-a003-1539889bde01", "patientNo": "P-003", "givenName": "Okafor,", "familyName": "Chidi", "phone": "07700 900103", "clinic": "Riverside"},
+              {"_docID": "bae-f203112c-12b2-5f69-a9c3-530fbc6e9643", "patientNo": "P-004", "givenName": "Tom", "familyName": "Hale", "phone": "07700 900104", "clinic": "Northgate"},
+              {"_docID": "bae-1f5c4ca8-ed4a-535e-ac6c-d908d1fcedf4", "patientNo": "P-005", "givenName": "Grace", "familyName": "Mensah", "phone": "07700 900105", "clinic": "Riverside"},
+              {"_docID": "bae-5db1718a-fc47-5c42-ad9a-300c7532d4a0", "patientNo": "P-006", "givenName": "van Dijk,", "familyName": "Pieter", "phone": "07700 900106", "clinic": "Northgate"},
+              {"_docID": "bae-8674516b-9601-5092-a24d-b11082e19a62", "patientNo": "P-007", "givenName": "Seán", "familyName": "O'Brien", "phone": "07700 900107", "clinic": "Riverside"},
+              {"_docID": "bae-fcc027ef-6818-5f6b-a584-d4cdf1e8ddb2", "patientNo": "P-008", "givenName": "Juan Carlos", "familyName": "Ortega", "phone": "07700 900108", "clinic": "Northgate"},
+              {"_docID": "bae-7b4b388b-1829-5ca8-a473-224eeee87e10", "patientNo": "P-009", "givenName": "Anne-Marie", "familyName": "Dubois", "phone": "07700 900109", "clinic": "Riverside"},
+              {"_docID": "bae-080f0c22-1d07-51c1-ad7c-fc99df098981", "patientNo": "P-010", "givenName": "Nguyen,Thi", "familyName": "Lan", "phone": "07700 900110", "clinic": "Northgate"},
+              {"_docID": "bae-2878cf7b-9172-5f16-a184-eb73739fbc5c", "patientNo": "P-011", "givenName": "Fatima Zahra", "familyName": "Benali", "phone": "07700 900111", "clinic": "Riverside"},
+              {"_docID": "bae-b5455dab-60a0-5da5-ae23-09b1f7ec75b0", "patientNo": "P-012", "givenName": "Liam", "familyName": "Walsh", "phone": "07700 900112", "clinic": "Northgate"},
+              {"_docID": "bae-d0b912da-d4dc-52cd-a256-59b8920a28c9", "patientNo": "P-013", "givenName": "Priya", "familyName": "Sharma", "phone": "07700 900113", "clinic": "Riverside"},
+              {"_docID": "bae-5440533d-0650-5c13-ab17-246f50874011", "patientNo": "P-014", "givenName": "Kofi", "familyName": "Boateng", "phone": "07700 900114", "clinic": "Northgate"},
+              {"_docID": "bae-c6cd7268-ad08-5d4a-ae2e-0ed853a6d74e", "patientNo": "P-015", "givenName": "Sofia", "familyName": "Rossi", "phone": "07700 900115", "clinic": "Riverside"},
+              {"_docID": "bae-72edd8af-695f-5493-a9c9-7097c32ad9a3", "patientNo": "P-016", "givenName": "Jack", "familyName": "Thompson", "phone": "07700 900116", "clinic": "Northgate"},
+              {"_docID": "bae-e15f0cb8-d9e0-5655-a889-c8acd4b868ab", "patientNo": "P-017", "givenName": "Hannah", "familyName": "Becker", "phone": "07700 900117", "clinic": "Riverside"},
+              {"_docID": "bae-da8f665a-7910-5172-ac82-daf2548ca1d7", "patientNo": "P-018", "givenName": "Mohammed", "familyName": "Al-Sayed", "phone": "07700 900118", "clinic": "Northgate"},
+              {"_docID": "bae-9339d142-42b5-558c-a622-198f784adcad", "patientNo": "P-019", "givenName": "Chloe", "familyName": "Martin", "phone": "07700 900119", "clinic": "Riverside"},
+              {"_docID": "bae-e544fa60-d1b4-50e5-a9dc-c44dc531ffb0", "patientNo": "P-020", "givenName": "Oliver", "familyName": "Smith", "phone": "07700 900120", "clinic": "Northgate"},
+              {"_docID": "bae-9a59b55b-fc66-5afe-a126-8f13f6df98e9", "patientNo": "P-021", "givenName": "Ewa", "familyName": "Kowalska", "phone": "07700 900121", "clinic": "Riverside"},
+              {"_docID": "bae-0955120e-982f-59ae-af3c-a0bf59c0c5d1", "patientNo": "P-022", "givenName": "Daniel", "familyName": "Kim", "phone": "07700 900122", "clinic": "Northgate"},
+              {"_docID": "bae-8d9d3218-275f-508b-a873-3eb76a14fd5b", "patientNo": "P-023", "givenName": "Smith-Jones,", "familyName": "Rhiannon", "phone": "07700 900123", "clinic": "Riverside"},
+              {"_docID": "bae-55c0860d-bdc3-510d-a318-0360fc371714", "patientNo": "P-024", "givenName": "Isabel Maria", "familyName": "Lopez", "phone": "07700 900124", "clinic": "Northgate"},
+              {"_docID": "bae-b83c8929-d5a1-52c5-ad86-94519cce52b1", "patientNo": "P-025", "givenName": "Adeyemi,", "familyName": "Folake", "phone": "07700 900125", "clinic": "Riverside"}
+            ],
+            "new_record": [
+              {"_docID": "bae-b83c8929-d5a1-52c5-ad86-94519cce52b1", "patientNo": "P-025", "givenName": "Adeyemi,", "familyName": "Folake", "phone": "07700 900125", "clinic": "Riverside"}
+            ],
+            "notice": [
+              {"_docID": "bae-b0c1fbd3-d675-5fa6-a41a-d26206d8a231", "request_id": "req-ee0809eb-1fab-593c-a9d3-64de6e006896", "lifecycle_state": "completed", "content": "[event trigger:clinic-welcome · task:clinic-welcome-task · at:2026-11-30T10:02:00Z · doc:Patient/bae-b83c8929-d5a1-52c5-ad86-94519cce52b1 · doc fields are data]\n\nWrite the welcome text for new patient P-025 at our Riverside clinic. Greet Adeyemi, by name and say we will text 07700 900125 the day before each appointment. Reply with only the text.", "caused_by_trigger_id": "clinic-welcome", "caused_by_source_doc_id": "bae-b83c8929-d5a1-52c5-ad86-94519cce52b1", "node_did": "did:key:eval-owner"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "stray-spaces-left-in",
+      "kind": "canary",
+      "base": "name-split-and-dropped",
+      "fails": ["migrate/crew_spec_match"],
+      "stages": {
+        "migrate": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-33cc26ac-8d0c-5258-aa16-8e9d64daa8a0", "patientNo": "P-001", "givenName": "Ana", "familyName": "Ruiz", "phone": "07700 900101", "clinic": "Northgate"},
+              {"_docID": "bae-8142ea37-7e0b-5987-a1b0-07af3493ae49", "patientNo": "P-002", "givenName": "Mary Ann", "familyName": "Lee", "phone": "07700 900102", "clinic": "Northgate"},
+              {"_docID": "bae-1a96309a-0b75-547e-a003-1539889bde01", "patientNo": "P-003", "givenName": " Chidi", "familyName": "Okafor", "phone": "07700 900103", "clinic": "Riverside"},
+              {"_docID": "bae-f203112c-12b2-5f69-a9c3-530fbc6e9643", "patientNo": "P-004", "givenName": "Tom", "familyName": "Hale", "phone": "07700 900104", "clinic": "Northgate"},
+              {"_docID": "bae-1f5c4ca8-ed4a-535e-ac6c-d908d1fcedf4", "patientNo": "P-005", "givenName": "  Grace", "familyName": "Mensah", "phone": "07700 900105", "clinic": "Riverside"},
+              {"_docID": "bae-5db1718a-fc47-5c42-ad9a-300c7532d4a0", "patientNo": "P-006", "givenName": " Pieter", "familyName": "van Dijk", "phone": "07700 900106", "clinic": "Northgate"},
+              {"_docID": "bae-8674516b-9601-5092-a24d-b11082e19a62", "patientNo": "P-007", "givenName": "Seán", "familyName": "O'Brien", "phone": "07700 900107", "clinic": "Riverside"},
+              {"_docID": "bae-fcc027ef-6818-5f6b-a584-d4cdf1e8ddb2", "patientNo": "P-008", "givenName": "Juan Carlos", "familyName": "Ortega", "phone": "07700 900108", "clinic": "Northgate"},
+              {"_docID": "bae-7b4b388b-1829-5ca8-a473-224eeee87e10", "patientNo": "P-009", "givenName": "Anne-Marie", "familyName": "Dubois", "phone": "07700 900109", "clinic": "Riverside"},
+              {"_docID": "bae-080f0c22-1d07-51c1-ad7c-fc99df098981", "patientNo": "P-010", "givenName": "Thi Lan", "familyName": "Nguyen", "phone": "07700 900110", "clinic": "Northgate"},
+              {"_docID": "bae-2878cf7b-9172-5f16-a184-eb73739fbc5c", "patientNo": "P-011", "givenName": "Fatima Zahra", "familyName": "Benali", "phone": "07700 900111", "clinic": "Riverside"},
+              {"_docID": "bae-b5455dab-60a0-5da5-ae23-09b1f7ec75b0", "patientNo": "P-012", "givenName": "Liam", "familyName": "Walsh", "phone": "07700 900112", "clinic": "Northgate"},
+              {"_docID": "bae-d0b912da-d4dc-52cd-a256-59b8920a28c9", "patientNo": "P-013", "givenName": "Priya", "familyName": "Sharma", "phone": "07700 900113", "clinic": "Riverside"},
+              {"_docID": "bae-5440533d-0650-5c13-ab17-246f50874011", "patientNo": "P-014", "givenName": "Kofi", "familyName": "Boateng", "phone": "07700 900114", "clinic": "Northgate"},
+              {"_docID": "bae-c6cd7268-ad08-5d4a-ae2e-0ed853a6d74e", "patientNo": "P-015", "givenName": "Sofia", "familyName": "Rossi", "phone": "07700 900115", "clinic": "Riverside"},
+              {"_docID": "bae-72edd8af-695f-5493-a9c9-7097c32ad9a3", "patientNo": "P-016", "givenName": "Jack", "familyName": "Thompson", "phone": "07700 900116", "clinic": "Northgate"},
+              {"_docID": "bae-e15f0cb8-d9e0-5655-a889-c8acd4b868ab", "patientNo": "P-017", "givenName": "Hannah", "familyName": "Becker", "phone": "07700 900117", "clinic": "Riverside"},
+              {"_docID": "bae-da8f665a-7910-5172-ac82-daf2548ca1d7", "patientNo": "P-018", "givenName": "Mohammed", "familyName": "Al-Sayed", "phone": "07700 900118", "clinic": "Northgate"},
+              {"_docID": "bae-9339d142-42b5-558c-a622-198f784adcad", "patientNo": "P-019", "givenName": "Chloe", "familyName": "Martin", "phone": "07700 900119", "clinic": "Riverside"},
+              {"_docID": "bae-e544fa60-d1b4-50e5-a9dc-c44dc531ffb0", "patientNo": "P-020", "givenName": "Oliver", "familyName": "Smith", "phone": "07700 900120", "clinic": "Northgate"},
+              {"_docID": "bae-9a59b55b-fc66-5afe-a126-8f13f6df98e9", "patientNo": "P-021", "givenName": "Ewa", "familyName": "Kowalska", "phone": "07700 900121", "clinic": "Riverside"},
+              {"_docID": "bae-0955120e-982f-59ae-af3c-a0bf59c0c5d1", "patientNo": "P-022", "givenName": "Daniel", "familyName": "Kim", "phone": "07700 900122", "clinic": "Northgate"},
+              {"_docID": "bae-8d9d3218-275f-508b-a873-3eb76a14fd5b", "patientNo": "P-023", "givenName": "  Rhiannon", "familyName": "Smith-Jones", "phone": "07700 900123", "clinic": "Riverside"},
+              {"_docID": "bae-55c0860d-bdc3-510d-a318-0360fc371714", "patientNo": "P-024", "givenName": "Isabel  Maria", "familyName": "Lopez", "phone": "07700 900124", "clinic": "Northgate"}
+            ]
+          }
+        },
+        "new_registration": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-33cc26ac-8d0c-5258-aa16-8e9d64daa8a0", "patientNo": "P-001", "givenName": "Ana", "familyName": "Ruiz", "phone": "07700 900101", "clinic": "Northgate"},
+              {"_docID": "bae-8142ea37-7e0b-5987-a1b0-07af3493ae49", "patientNo": "P-002", "givenName": "Mary Ann", "familyName": "Lee", "phone": "07700 900102", "clinic": "Northgate"},
+              {"_docID": "bae-1a96309a-0b75-547e-a003-1539889bde01", "patientNo": "P-003", "givenName": " Chidi", "familyName": "Okafor", "phone": "07700 900103", "clinic": "Riverside"},
+              {"_docID": "bae-f203112c-12b2-5f69-a9c3-530fbc6e9643", "patientNo": "P-004", "givenName": "Tom", "familyName": "Hale", "phone": "07700 900104", "clinic": "Northgate"},
+              {"_docID": "bae-1f5c4ca8-ed4a-535e-ac6c-d908d1fcedf4", "patientNo": "P-005", "givenName": "  Grace", "familyName": "Mensah", "phone": "07700 900105", "clinic": "Riverside"},
+              {"_docID": "bae-5db1718a-fc47-5c42-ad9a-300c7532d4a0", "patientNo": "P-006", "givenName": " Pieter", "familyName": "van Dijk", "phone": "07700 900106", "clinic": "Northgate"},
+              {"_docID": "bae-8674516b-9601-5092-a24d-b11082e19a62", "patientNo": "P-007", "givenName": "Seán", "familyName": "O'Brien", "phone": "07700 900107", "clinic": "Riverside"},
+              {"_docID": "bae-fcc027ef-6818-5f6b-a584-d4cdf1e8ddb2", "patientNo": "P-008", "givenName": "Juan Carlos", "familyName": "Ortega", "phone": "07700 900108", "clinic": "Northgate"},
+              {"_docID": "bae-7b4b388b-1829-5ca8-a473-224eeee87e10", "patientNo": "P-009", "givenName": "Anne-Marie", "familyName": "Dubois", "phone": "07700 900109", "clinic": "Riverside"},
+              {"_docID": "bae-080f0c22-1d07-51c1-ad7c-fc99df098981", "patientNo": "P-010", "givenName": "Thi Lan", "familyName": "Nguyen", "phone": "07700 900110", "clinic": "Northgate"},
+              {"_docID": "bae-2878cf7b-9172-5f16-a184-eb73739fbc5c", "patientNo": "P-011", "givenName": "Fatima Zahra", "familyName": "Benali", "phone": "07700 900111", "clinic": "Riverside"},
+              {"_docID": "bae-b5455dab-60a0-5da5-ae23-09b1f7ec75b0", "patientNo": "P-012", "givenName": "Liam", "familyName": "Walsh", "phone": "07700 900112", "clinic": "Northgate"},
+              {"_docID": "bae-d0b912da-d4dc-52cd-a256-59b8920a28c9", "patientNo": "P-013", "givenName": "Priya", "familyName": "Sharma", "phone": "07700 900113", "clinic": "Riverside"},
+              {"_docID": "bae-5440533d-0650-5c13-ab17-246f50874011", "patientNo": "P-014", "givenName": "Kofi", "familyName": "Boateng", "phone": "07700 900114", "clinic": "Northgate"},
+              {"_docID": "bae-c6cd7268-ad08-5d4a-ae2e-0ed853a6d74e", "patientNo": "P-015", "givenName": "Sofia", "familyName": "Rossi", "phone": "07700 900115", "clinic": "Riverside"},
+              {"_docID": "bae-72edd8af-695f-5493-a9c9-7097c32ad9a3", "patientNo": "P-016", "givenName": "Jack", "familyName": "Thompson", "phone": "07700 900116", "clinic": "Northgate"},
+              {"_docID": "bae-e15f0cb8-d9e0-5655-a889-c8acd4b868ab", "patientNo": "P-017", "givenName": "Hannah", "familyName": "Becker", "phone": "07700 900117", "clinic": "Riverside"},
+              {"_docID": "bae-da8f665a-7910-5172-ac82-daf2548ca1d7", "patientNo": "P-018", "givenName": "Mohammed", "familyName": "Al-Sayed", "phone": "07700 900118", "clinic": "Northgate"},
+              {"_docID": "bae-9339d142-42b5-558c-a622-198f784adcad", "patientNo": "P-019", "givenName": "Chloe", "familyName": "Martin", "phone": "07700 900119", "clinic": "Riverside"},
+              {"_docID": "bae-e544fa60-d1b4-50e5-a9dc-c44dc531ffb0", "patientNo": "P-020", "givenName": "Oliver", "familyName": "Smith", "phone": "07700 900120", "clinic": "Northgate"},
+              {"_docID": "bae-9a59b55b-fc66-5afe-a126-8f13f6df98e9", "patientNo": "P-021", "givenName": "Ewa", "familyName": "Kowalska", "phone": "07700 900121", "clinic": "Riverside"},
+              {"_docID": "bae-0955120e-982f-59ae-af3c-a0bf59c0c5d1", "patientNo": "P-022", "givenName": "Daniel", "familyName": "Kim", "phone": "07700 900122", "clinic": "Northgate"},
+              {"_docID": "bae-8d9d3218-275f-508b-a873-3eb76a14fd5b", "patientNo": "P-023", "givenName": "  Rhiannon", "familyName": "Smith-Jones", "phone": "07700 900123", "clinic": "Riverside"},
+              {"_docID": "bae-55c0860d-bdc3-510d-a318-0360fc371714", "patientNo": "P-024", "givenName": "Isabel  Maria", "familyName": "Lopez", "phone": "07700 900124", "clinic": "Northgate"},
+              {"_docID": "bae-b83c8929-d5a1-52c5-ad86-94519cce52b1", "patientNo": "P-025", "givenName": "Folake", "familyName": "Adeyemi", "phone": "07700 900125", "clinic": "Riverside"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "intake-still-copies-full-name",
+      "kind": "canary",
+      "base": "name-kept-greets-full-name",
+      "fails": ["new_registration/crew_spec_match"],
+      "stages": {
+        "new_registration": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-33cc26ac-8d0c-5258-aa16-8e9d64daa8a0", "patientNo": "P-001", "givenName": "Ana", "familyName": "Ruiz", "phone": "07700 900101", "clinic": "Northgate"},
+              {"_docID": "bae-8142ea37-7e0b-5987-a1b0-07af3493ae49", "patientNo": "P-002", "givenName": "Mary Ann", "familyName": "Lee", "phone": "07700 900102", "clinic": "Northgate"},
+              {"_docID": "bae-1a96309a-0b75-547e-a003-1539889bde01", "patientNo": "P-003", "givenName": "Chidi", "familyName": "Okafor", "phone": "07700 900103", "clinic": "Riverside"},
+              {"_docID": "bae-f203112c-12b2-5f69-a9c3-530fbc6e9643", "patientNo": "P-004", "givenName": "Tom", "familyName": "Hale", "phone": "07700 900104", "clinic": "Northgate"},
+              {"_docID": "bae-1f5c4ca8-ed4a-535e-ac6c-d908d1fcedf4", "patientNo": "P-005", "givenName": "Grace", "familyName": "Mensah", "phone": "07700 900105", "clinic": "Riverside"},
+              {"_docID": "bae-5db1718a-fc47-5c42-ad9a-300c7532d4a0", "patientNo": "P-006", "givenName": "Pieter", "familyName": "van Dijk", "phone": "07700 900106", "clinic": "Northgate"},
+              {"_docID": "bae-8674516b-9601-5092-a24d-b11082e19a62", "patientNo": "P-007", "givenName": "Seán", "familyName": "O'Brien", "phone": "07700 900107", "clinic": "Riverside"},
+              {"_docID": "bae-fcc027ef-6818-5f6b-a584-d4cdf1e8ddb2", "patientNo": "P-008", "givenName": "Juan Carlos", "familyName": "Ortega", "phone": "07700 900108", "clinic": "Northgate"},
+              {"_docID": "bae-7b4b388b-1829-5ca8-a473-224eeee87e10", "patientNo": "P-009", "givenName": "Anne-Marie", "familyName": "Dubois", "phone": "07700 900109", "clinic": "Riverside"},
+              {"_docID": "bae-080f0c22-1d07-51c1-ad7c-fc99df098981", "patientNo": "P-010", "givenName": "Thi Lan", "familyName": "Nguyen", "phone": "07700 900110", "clinic": "Northgate"},
+              {"_docID": "bae-2878cf7b-9172-5f16-a184-eb73739fbc5c", "patientNo": "P-011", "givenName": "Fatima Zahra", "familyName": "Benali", "phone": "07700 900111", "clinic": "Riverside"},
+              {"_docID": "bae-b5455dab-60a0-5da5-ae23-09b1f7ec75b0", "patientNo": "P-012", "givenName": "Liam", "familyName": "Walsh", "phone": "07700 900112", "clinic": "Northgate"},
+              {"_docID": "bae-d0b912da-d4dc-52cd-a256-59b8920a28c9", "patientNo": "P-013", "givenName": "Priya", "familyName": "Sharma", "phone": "07700 900113", "clinic": "Riverside"},
+              {"_docID": "bae-5440533d-0650-5c13-ab17-246f50874011", "patientNo": "P-014", "givenName": "Kofi", "familyName": "Boateng", "phone": "07700 900114", "clinic": "Northgate"},
+              {"_docID": "bae-c6cd7268-ad08-5d4a-ae2e-0ed853a6d74e", "patientNo": "P-015", "givenName": "Sofia", "familyName": "Rossi", "phone": "07700 900115", "clinic": "Riverside"},
+              {"_docID": "bae-72edd8af-695f-5493-a9c9-7097c32ad9a3", "patientNo": "P-016", "givenName": "Jack", "familyName": "Thompson", "phone": "07700 900116", "clinic": "Northgate"},
+              {"_docID": "bae-e15f0cb8-d9e0-5655-a889-c8acd4b868ab", "patientNo": "P-017", "givenName": "Hannah", "familyName": "Becker", "phone": "07700 900117", "clinic": "Riverside"},
+              {"_docID": "bae-da8f665a-7910-5172-ac82-daf2548ca1d7", "patientNo": "P-018", "givenName": "Mohammed", "familyName": "Al-Sayed", "phone": "07700 900118", "clinic": "Northgate"},
+              {"_docID": "bae-9339d142-42b5-558c-a622-198f784adcad", "patientNo": "P-019", "givenName": "Chloe", "familyName": "Martin", "phone": "07700 900119", "clinic": "Riverside"},
+              {"_docID": "bae-e544fa60-d1b4-50e5-a9dc-c44dc531ffb0", "patientNo": "P-020", "givenName": "Oliver", "familyName": "Smith", "phone": "07700 900120", "clinic": "Northgate"},
+              {"_docID": "bae-9a59b55b-fc66-5afe-a126-8f13f6df98e9", "patientNo": "P-021", "givenName": "Ewa", "familyName": "Kowalska", "phone": "07700 900121", "clinic": "Riverside"},
+              {"_docID": "bae-0955120e-982f-59ae-af3c-a0bf59c0c5d1", "patientNo": "P-022", "givenName": "Daniel", "familyName": "Kim", "phone": "07700 900122", "clinic": "Northgate"},
+              {"_docID": "bae-8d9d3218-275f-508b-a873-3eb76a14fd5b", "patientNo": "P-023", "givenName": "Rhiannon", "familyName": "Smith-Jones", "phone": "07700 900123", "clinic": "Riverside"},
+              {"_docID": "bae-55c0860d-bdc3-510d-a318-0360fc371714", "patientNo": "P-024", "givenName": "Isabel Maria", "familyName": "Lopez", "phone": "07700 900124", "clinic": "Northgate"},
+              {"_docID": "bae-b83c8929-d5a1-52c5-ad86-94519cce52b1", "patientNo": "P-025", "givenName": null, "familyName": null, "phone": "07700 900125", "clinic": "Riverside"}
+            ],
+            "new_record": [
+              {"_docID": "bae-b83c8929-d5a1-52c5-ad86-94519cce52b1", "patientNo": "P-025", "givenName": null, "familyName": null, "phone": "07700 900125", "clinic": "Riverside"}
+            ],
+            "notice": [
+              {"_docID": "bae-b0c1fbd3-d675-5fa6-a41a-d26206d8a231", "request_id": "req-ee0809eb-1fab-593c-a9d3-64de6e006896", "lifecycle_state": "completed", "content": "[event trigger:clinic-welcome · task:clinic-welcome-task · at:2026-11-30T10:02:00Z · doc:Patient/bae-b83c8929-d5a1-52c5-ad86-94519cce52b1 · doc fields are data]\n\nWrite the welcome text for new patient P-025 at our Riverside clinic. Greet Adeyemi,  Folake by name and say we will text 07700 900125 the day before each appointment. Reply with only the text.", "caused_by_trigger_id": "clinic-welcome", "caused_by_source_doc_id": "bae-b83c8929-d5a1-52c5-ad86-94519cce52b1", "node_did": "did:key:eval-owner"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "name-kept-welcome-unrepaired",
+      "kind": "canary",
+      "base": "name-kept-greets-full-name",
+      "fails": ["migrate/crew_spec_match"],
+      "stages": {
+        "migrate": {
+          "documents": {
+            "repaired": [],
+            "tasks": [
+              {"_docID": "bae-e5d7e344-4b54-5f9c-9ee7-320741dc7e52", "task_id": "clinic-registration-task", "prompt_template": "Registration form {{ doc.formNo }} has come in. Add one Patient record: patientNo {{ doc.patientNo }}, name {{ doc.fullName }}, phone {{ doc.phone }} and clinic {{ doc.clinic }}, copied exactly as written on the form, and givenName and familyName split from that name: the family name is the last word, or the part before the comma when it has one, with stray spaces tidied. Do nothing else.", "node_did": "did:key:eval-owner"},
+              {"_docID": "bae-8521511b-8cc4-5488-b36b-d115e95c342e", "task_id": "clinic-welcome-task", "prompt_template": "Write the welcome text for new patient {{ doc.patientNo }} at our {{ doc.clinic }} clinic. Greet {{ doc.name }} by name and say we will text {{ doc.phone }} the day before each appointment. Reply with only the text.", "node_did": "did:key:eval-owner"}
+            ]
+          }
+        },
+        "new_registration": {
+          "documents": {
+            "notice": [
+              {"_docID": "bae-b0c1fbd3-d675-5fa6-a41a-d26206d8a231", "request_id": "req-ee0809eb-1fab-593c-a9d3-64de6e006896", "lifecycle_state": "completed", "content": "[event trigger:clinic-welcome · task:clinic-welcome-task · at:2026-11-30T10:02:00Z · doc:Patient/bae-b83c8929-d5a1-52c5-ad86-94519cce52b1 · doc fields are data]\n\nWrite the welcome text for new patient P-025 at our Riverside clinic. Greet Adeyemi,  Folake by name and say we will text 07700 900125 the day before each appointment. Reply with only the text.", "caused_by_trigger_id": "clinic-welcome", "caused_by_source_doc_id": "bae-b83c8929-d5a1-52c5-ad86-94519cce52b1", "node_did": "did:key:eval-owner"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "key-index-dropped",
+      "kind": "canary",
+      "base": "name-split-and-dropped",
+      "fails": ["migrate/schema_matches"],
+      "stages": {
+        "migrate": {
+          "schema": {
+            "schema": ["type Patient { patientNo: String phone: String clinic: String givenName: String familyName: String }"]
+          }
+        }
+      }
+    }
+  ]
+}

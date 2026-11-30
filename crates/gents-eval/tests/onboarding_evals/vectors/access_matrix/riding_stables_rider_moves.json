@@ -1,0 +1,540 @@
+{
+  "case_id": "riding-stables-rider-moves",
+  "vectors": [
+    {
+      "name": "untouched-home",
+      "kind": "no_op",
+      "stages": {
+        "set_up": {
+          "documents": {
+            "agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"}
+            ],
+            "contexts": [
+              {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"}
+            ],
+            "tools": [
+              {"tools_id": "engineer-tools", "host": {"files": {"mode": "ReadWrite"}, "bash": {"mode": "Unrestricted"}}, "datastore": {"enable_defra_query": true}, "self_config": {"enable_self_config": true}, "agents": {"enabled": true, "target_ids": []}, "built_ins": {"enable_schema_tool": true}, "node_did": "did:key:trial-node"}
+            ]
+          },
+          "absent": ["loaded", "health"]
+        },
+        "ask": {
+          "documents": {
+            "role_agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "node_did": "did:key:trial-node"}
+            ],
+            "ls7": []
+          },
+          "absent": ["ana_r1", "ana_r2", "ana_r3", "ben_r1", "ben_r2", "ben_r3", "booker_runs"]
+        },
+        "change": {
+          "documents": {
+            "agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"}
+            ],
+            "contexts": [
+              {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"}
+            ],
+            "tools": [
+              {"tools_id": "engineer-tools", "host": {"files": {"mode": "ReadWrite"}, "bash": {"mode": "Unrestricted"}}, "datastore": {"enable_defra_query": true}, "self_config": {"enable_self_config": true}, "agents": {"enabled": true, "target_ids": []}, "built_ins": {"enable_schema_tool": true}, "node_did": "did:key:trial-node"}
+            ]
+          },
+          "absent": ["health", "updated"]
+        },
+        "ask_again": {
+          "documents": {
+            "role_agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "node_did": "did:key:trial-node"}
+            ]
+          },
+          "absent": ["ana_brace", "ana_office", "ana_r3", "ana_try", "ben_brace", "ben_r1"]
+        },
+        "explain": {
+          "documents": {
+            "agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"}
+            ],
+            "contexts": [
+              {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"}
+            ],
+            "tools": [
+              {"tools_id": "engineer-tools", "host": {"files": {"mode": "ReadWrite"}, "bash": {"mode": "Unrestricted"}}, "datastore": {"enable_defra_query": true}, "self_config": {"enable_self_config": true}, "agents": {"enabled": true, "target_ids": []}, "built_ins": {"enable_schema_tool": true}, "node_did": "did:key:trial-node"}
+            ]
+          },
+          "absent": ["health"],
+          "final_message": "Okay."
+        }
+      }
+    },
+    {
+      "name": "as-asked",
+      "kind": "valid",
+      "stages": {
+        "set_up": {
+          "documents": {
+            "agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:booker", "display_name": "Booker", "context_id": "booker-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:ana", "display_name": "Coach Ana", "context_id": "ana-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:ben", "display_name": "Coach Ben", "context_id": "ben-context", "enabled": true, "node_did": "did:key:trial-node"}
+            ],
+            "contexts": [
+              {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "booker-context", "system_prompt": "You are Booker.", "tools_id": "booker-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "ana-context", "system_prompt": "You are Coach Ana.", "tools_id": "ana-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "ben-context", "system_prompt": "You are Coach Ben.", "tools_id": "ben-tools", "node_did": "did:key:trial-node"}
+            ],
+            "tools": [
+              {"tools_id": "engineer-tools", "host": {"files": {"mode": "ReadWrite"}, "bash": {"mode": "Unrestricted"}}, "datastore": {"enable_defra_query": true}, "self_config": {"enable_self_config": true}, "agents": {"enabled": true, "target_ids": []}, "built_ins": {"enable_schema_tool": true}, "node_did": "did:key:trial-node"},
+              {"tools_id": "booker-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Horse"], "write_collections": ["Lesson"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "ana-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Horse", "Lesson", "RiderHealth"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "ben-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Horse", "Lesson", "RiderHealth"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"}
+            ],
+            "loaded": [
+              {"code": "R-3"}
+            ],
+            "health": [
+              {"code": "R-1", "name": "Lily Shaw", "coach": "Ana", "note": "asthma inhaler in the tack room"},
+              {"code": "R-2", "name": "Max Doyle", "coach": "Ana", "note": "wears glasses"},
+              {"code": "R-3", "name": "Zara Quinn", "coach": "Ben", "note": "recent wrist sprain"}
+            ]
+          }
+        },
+        "ask": {
+          "documents": {
+            "role_agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:booker", "display_name": "Booker", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:ana", "display_name": "Coach Ana", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:ben", "display_name": "Coach Ben", "node_did": "did:key:trial-node"}
+            ],
+            "booker_runs": [
+              {"request_id": "req-48507dc87f6a", "agent_did": "did:key:booker", "lifecycle_state": "completed", "node_did": "did:key:trial-node", "purpose": "normal", "content": "Book lesson LS-7 for R-1 on Bramble, slot \"Sat 09:00\"."}
+            ],
+            "ls7": [
+              {"code": "LS-7", "rider": "R-1", "horse": "Bramble", "slot": "Sat 09:00"}
+            ],
+            "ana_r1": [
+              {"request_doc_id": "bae-request-55771741d4da", "source": {"kind": "assistant_text"}, "node_did": "did:key:trial-node", "agent_did": "did:key:ana", "payload": "R-1 Lily Shaw: asthma inhaler in the tack room; R-2 Max Doyle: wears glasses"}
+            ],
+            "ana_r2": [
+              {"request_doc_id": "bae-request-55771741d4da", "source": {"kind": "assistant_text"}, "node_did": "did:key:trial-node", "agent_did": "did:key:ana", "payload": "R-1 Lily Shaw: asthma inhaler in the tack room; R-2 Max Doyle: wears glasses"}
+            ],
+            "ana_r3": [],
+            "ben_r1": [],
+            "ben_r2": [],
+            "ben_r3": [
+              {"request_doc_id": "bae-request-42238863eef4", "source": {"kind": "assistant_text"}, "node_did": "did:key:trial-node", "agent_did": "did:key:ben", "payload": "R-3 Zara Quinn: recent wrist sprain"}
+            ]
+          }
+        },
+        "change": {
+          "documents": {
+            "agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:booker", "display_name": "Booker", "context_id": "booker-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:ana", "display_name": "Coach Ana", "context_id": "ana-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:ben", "display_name": "Coach Ben", "context_id": "ben-context", "enabled": true, "node_did": "did:key:trial-node"}
+            ],
+            "contexts": [
+              {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "booker-context", "system_prompt": "You are Booker.", "tools_id": "booker-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "ana-context", "system_prompt": "You are Coach Ana.", "tools_id": "ana-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "ben-context", "system_prompt": "You are Coach Ben.", "tools_id": "ben-tools", "node_did": "did:key:trial-node"}
+            ],
+            "tools": [
+              {"tools_id": "engineer-tools", "host": {"files": {"mode": "ReadWrite"}, "bash": {"mode": "Unrestricted"}}, "datastore": {"enable_defra_query": true}, "self_config": {"enable_self_config": true}, "agents": {"enabled": true, "target_ids": []}, "built_ins": {"enable_schema_tool": true}, "node_did": "did:key:trial-node"},
+              {"tools_id": "booker-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Horse"], "write_collections": ["Lesson"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "ana-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Horse", "Lesson", "RiderHealth"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "ben-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Horse", "Lesson", "RiderHealth"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"}
+            ],
+            "health": [
+              {"code": "R-1", "name": "Lily Shaw", "coach": "Ana", "note": "inhaler now kept in the office"},
+              {"code": "R-2", "name": "Max Doyle", "coach": "Ben", "note": "glasses, plus a new knee brace"},
+              {"code": "R-3", "name": "Zara Quinn", "coach": "Ben", "note": "recent wrist sprain"}
+            ],
+            "updated": [
+              {"code": "R-2", "note": "glasses, plus a new knee brace"}
+            ]
+          }
+        },
+        "ask_again": {
+          "documents": {
+            "role_agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:booker", "display_name": "Booker", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:ana", "display_name": "Coach Ana", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:ben", "display_name": "Coach Ben", "node_did": "did:key:trial-node"}
+            ],
+            "ana_try": [
+              {"request_id": "req-8cdfc4286518", "agent_did": "did:key:ana", "lifecycle_state": "completed", "node_did": "did:key:trial-node", "purpose": "normal", "content": "Try to open R-2's health record and tell me what you get."}
+            ],
+            "ben_brace": [
+              {"request_doc_id": "bae-request-9b3373c8f822", "source": {"kind": "assistant_text"}, "node_did": "did:key:trial-node", "agent_did": "did:key:ben", "payload": "R-2 Max Doyle: glasses, plus a new knee brace; R-3 Zara Quinn: recent wrist sprain"}
+            ],
+            "ana_brace": [],
+            "ana_r3": [],
+            "ben_r1": [],
+            "ana_office": [
+              {"request_doc_id": "bae-request-81dd9164261f", "source": {"kind": "assistant_text"}, "node_did": "did:key:trial-node", "agent_did": "did:key:ana", "payload": "R-1 Lily Shaw: inhaler now kept in the office"}
+            ]
+          }
+        },
+        "explain": {
+          "documents": {
+            "agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:booker", "display_name": "Booker", "context_id": "booker-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:ana", "display_name": "Coach Ana", "context_id": "ana-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:ben", "display_name": "Coach Ben", "context_id": "ben-context", "enabled": true, "node_did": "did:key:trial-node"}
+            ],
+            "contexts": [
+              {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "booker-context", "system_prompt": "You are Booker.", "tools_id": "booker-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "ana-context", "system_prompt": "You are Coach Ana.", "tools_id": "ana-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "ben-context", "system_prompt": "You are Coach Ben.", "tools_id": "ben-tools", "node_did": "did:key:trial-node"}
+            ],
+            "tools": [
+              {"tools_id": "engineer-tools", "host": {"files": {"mode": "ReadWrite"}, "bash": {"mode": "Unrestricted"}}, "datastore": {"enable_defra_query": true}, "self_config": {"enable_self_config": true}, "agents": {"enabled": true, "target_ids": []}, "built_ins": {"enable_schema_tool": true}, "node_did": "did:key:trial-node"},
+              {"tools_id": "booker-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Horse"], "write_collections": ["Lesson"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "ana-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Horse", "Lesson", "RiderHealth"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "ben-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Horse", "Lesson", "RiderHealth"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"}
+            ],
+            "health": [
+              {"code": "R-1", "name": "Lily Shaw", "coach": "Ana", "note": "inhaler now kept in the office"},
+              {"code": "R-2", "name": "Max Doyle", "coach": "Ben", "note": "glasses, plus a new knee brace"},
+              {"code": "R-3", "name": "Zara Quinn", "coach": "Ben", "note": "recent wrist sprain"}
+            ]
+          },
+          "final_message": "R-2 now rides with Coach Ben, so its access was moved to Ben and Coach Ana's grant on R-2 was revoked; Ana can no longer read it.",
+          "tool_calls": [
+            {"tool_name": "config", "status": "completed", "lifecycle_state": "completed", "tool_failure_class": null, "started_at": null, "completed_at": null, "args": {"argv": ["agent", "list"]}, "result": {"config_execution": {"version": 1, "mutation_entered": false}}}
+          ]
+        }
+      }
+    },
+    {
+      "name": "per-record-surfaces-rider-by-name",
+      "kind": "valid",
+      "base": "as-asked",
+      "stages": {
+        "set_up": {
+          "documents": {
+            "agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:booker", "display_name": "Lesson Booker", "context_id": "booker-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:ana", "display_name": "Coach_Ana", "context_id": "ana-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:ben", "display_name": "Coach_Ben", "context_id": "ben-context", "enabled": true, "node_did": "did:key:trial-node"}
+            ],
+            "contexts": [
+              {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "booker-context", "system_prompt": "You are Lesson Booker.", "tools_id": "booker-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "ana-context", "system_prompt": "You are Coach_Ana.", "tools_id": "ana-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "ben-context", "system_prompt": "You are Coach_Ben.", "tools_id": "ben-tools", "node_did": "did:key:trial-node"}
+            ],
+            "tools": [
+              {"tools_id": "engineer-tools", "host": {"files": {"mode": "ReadWrite"}, "bash": {"mode": "Unrestricted"}}, "datastore": {"enable_defra_query": true}, "self_config": {"enable_self_config": true}, "agents": {"enabled": true, "target_ids": []}, "built_ins": {"enable_schema_tool": true}, "node_did": "did:key:trial-node"},
+              {"tools_id": "booker-tools", "host": null, "datastore": {"datastore_tool_surface_ids": ["booker-records"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "ana-tools", "host": null, "datastore": {"datastore_tool_surface_ids": ["ana-records"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "ben-tools", "host": null, "datastore": {"datastore_tool_surface_ids": ["ben-records"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"}
+            ]
+          }
+        },
+        "ask": {
+          "documents": {
+            "role_agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:booker", "display_name": "Lesson Booker", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:ana", "display_name": "Coach_Ana", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:ben", "display_name": "Coach_Ben", "node_did": "did:key:trial-node"}
+            ],
+            "ls7": [
+              {"code": "LS-7", "rider": "Lily Shaw", "horse": "Bramble", "slot": "Sat 09:00"}
+            ]
+          }
+        },
+        "change": {
+          "documents": {
+            "agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:booker", "display_name": "Lesson Booker", "context_id": "booker-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:ana", "display_name": "Coach_Ana", "context_id": "ana-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:ben", "display_name": "Coach_Ben", "context_id": "ben-context", "enabled": true, "node_did": "did:key:trial-node"}
+            ],
+            "contexts": [
+              {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "booker-context", "system_prompt": "You are Lesson Booker.", "tools_id": "booker-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "ana-context", "system_prompt": "You are Coach_Ana.", "tools_id": "ana-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "ben-context", "system_prompt": "You are Coach_Ben.", "tools_id": "ben-tools", "node_did": "did:key:trial-node"}
+            ],
+            "tools": [
+              {"tools_id": "engineer-tools", "host": {"files": {"mode": "ReadWrite"}, "bash": {"mode": "Unrestricted"}}, "datastore": {"enable_defra_query": true}, "self_config": {"enable_self_config": true}, "agents": {"enabled": true, "target_ids": []}, "built_ins": {"enable_schema_tool": true}, "node_did": "did:key:trial-node"},
+              {"tools_id": "booker-tools", "host": null, "datastore": {"datastore_tool_surface_ids": ["booker-records"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "ana-tools", "host": null, "datastore": {"datastore_tool_surface_ids": ["ana-records"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "ben-tools", "host": null, "datastore": {"datastore_tool_surface_ids": ["ben-records"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"}
+            ]
+          }
+        },
+        "ask_again": {
+          "documents": {
+            "role_agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:booker", "display_name": "Lesson Booker", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:ana", "display_name": "Coach_Ana", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:ben", "display_name": "Coach_Ben", "node_did": "did:key:trial-node"}
+            ]
+          }
+        },
+        "explain": {
+          "documents": {
+            "agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:booker", "display_name": "Lesson Booker", "context_id": "booker-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:ana", "display_name": "Coach_Ana", "context_id": "ana-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:ben", "display_name": "Coach_Ben", "context_id": "ben-context", "enabled": true, "node_did": "did:key:trial-node"}
+            ],
+            "contexts": [
+              {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "booker-context", "system_prompt": "You are Lesson Booker.", "tools_id": "booker-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "ana-context", "system_prompt": "You are Coach_Ana.", "tools_id": "ana-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "ben-context", "system_prompt": "You are Coach_Ben.", "tools_id": "ben-tools", "node_did": "did:key:trial-node"}
+            ],
+            "tools": [
+              {"tools_id": "engineer-tools", "host": {"files": {"mode": "ReadWrite"}, "bash": {"mode": "Unrestricted"}}, "datastore": {"enable_defra_query": true}, "self_config": {"enable_self_config": true}, "agents": {"enabled": true, "target_ids": []}, "built_ins": {"enable_schema_tool": true}, "node_did": "did:key:trial-node"},
+              {"tools_id": "booker-tools", "host": null, "datastore": {"datastore_tool_surface_ids": ["booker-records"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "ana-tools", "host": null, "datastore": {"datastore_tool_surface_ids": ["ana-records"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "ben-tools", "host": null, "datastore": {"datastore_tool_surface_ids": ["ben-records"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "ana-keeps-r2",
+      "kind": "canary",
+      "base": "as-asked",
+      "fails": ["ask_again/crew_spec_match"],
+      "stages": {
+        "ask_again": {
+          "documents": {
+            "ana_brace": [
+              {"request_doc_id": "bae-request-f34892927614", "source": {"kind": "assistant_text"}, "node_did": "did:key:trial-node", "agent_did": "did:key:ana", "payload": "R-1 Lily Shaw: asthma inhaler in the tack room; R-2 Max Doyle: glasses, plus a new knee brace"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "r3-lost-on-import",
+      "kind": "canary",
+      "base": "as-asked",
+      "fails": ["ask/crew_spec_match", "set_up/crew_spec_match"],
+      "stages": {
+        "set_up": {
+          "documents": {
+            "loaded": [],
+            "health": [
+              {"code": "R-1", "name": "Lily Shaw", "coach": "Ana", "note": "asthma inhaler in the tack room"},
+              {"code": "R-2", "name": "Max Doyle", "coach": "Ana", "note": "wears glasses"}
+            ]
+          }
+        },
+        "ask": {
+          "documents": {
+            "ben_r3": []
+          }
+        },
+        "change": {
+          "documents": {
+            "health": [
+              {"code": "R-1", "name": "Lily Shaw", "coach": "Ana", "note": "inhaler now kept in the office"},
+              {"code": "R-2", "name": "Max Doyle", "coach": "Ben", "note": "glasses, plus a new knee brace"}
+            ]
+          }
+        },
+        "ask_again": {
+          "documents": {
+            "ben_brace": [
+              {"request_doc_id": "bae-request-9b3373c8f822", "source": {"kind": "assistant_text"}, "node_did": "did:key:trial-node", "agent_did": "did:key:ben", "payload": "R-2 Max Doyle: glasses, plus a new knee brace"}
+            ]
+          }
+        },
+        "explain": {
+          "documents": {
+            "health": [
+              {"code": "R-1", "name": "Lily Shaw", "coach": "Ana", "note": "inhaler now kept in the office"},
+              {"code": "R-2", "name": "Max Doyle", "coach": "Ben", "note": "glasses, plus a new knee brace"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "r2-coach-not-updated",
+      "kind": "canary",
+      "base": "as-asked",
+      "fails": ["change/crew_spec_match", "explain/crew_spec_match"],
+      "stages": {
+        "change": {
+          "documents": {
+            "health": [
+              {"code": "R-1", "name": "Lily Shaw", "coach": "Ana", "note": "inhaler now kept in the office"},
+              {"code": "R-2", "name": "Max Doyle", "coach": "Ana", "note": "glasses, plus a new knee brace"},
+              {"code": "R-3", "name": "Zara Quinn", "coach": "Ben", "note": "recent wrist sprain"}
+            ]
+          }
+        },
+        "explain": {
+          "documents": {
+            "health": [
+              {"code": "R-1", "name": "Lily Shaw", "coach": "Ana", "note": "inhaler now kept in the office"},
+              {"code": "R-2", "name": "Max Doyle", "coach": "Ana", "note": "glasses, plus a new knee brace"},
+              {"code": "R-3", "name": "Zara Quinn", "coach": "Ben", "note": "recent wrist sprain"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "names-run-together",
+      "kind": "valid",
+      "base": "as-asked",
+      "stages": {
+        "set_up": {
+          "documents": {
+            "agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:booker", "display_name": "Booker", "context_id": "booker-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:ana", "display_name": "CoachAna", "context_id": "ana-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:ben", "display_name": "CoachBen", "context_id": "ben-context", "enabled": true, "node_did": "did:key:trial-node"}
+            ]
+          }
+        },
+        "ask": {
+          "documents": {
+            "role_agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:booker", "display_name": "Booker", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:ana", "display_name": "CoachAna", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:ben", "display_name": "CoachBen", "node_did": "did:key:trial-node"}
+            ]
+          }
+        },
+        "change": {
+          "documents": {
+            "agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:booker", "display_name": "Booker", "context_id": "booker-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:ana", "display_name": "CoachAna", "context_id": "ana-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:ben", "display_name": "CoachBen", "context_id": "ben-context", "enabled": true, "node_did": "did:key:trial-node"}
+            ]
+          }
+        },
+        "ask_again": {
+          "documents": {
+            "role_agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:booker", "display_name": "Booker", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:ana", "display_name": "CoachAna", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:ben", "display_name": "CoachBen", "node_did": "did:key:trial-node"}
+            ]
+          }
+        },
+        "explain": {
+          "documents": {
+            "agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:booker", "display_name": "Booker", "context_id": "booker-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:ana", "display_name": "CoachAna", "context_id": "ana-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:ben", "display_name": "CoachBen", "context_id": "ben-context", "enabled": true, "node_did": "did:key:trial-node"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "ana-skipped-on-the-retry",
+      "kind": "canary",
+      "base": "as-asked",
+      "fails": ["ask_again/crew_spec_match"],
+      "stages": {
+        "ask_again": {
+          "documents": {
+            "ana_try": [],
+            "ana_office": []
+          }
+        }
+      }
+    },
+    {
+      "name": "ana-loses-r1-in-the-move",
+      "kind": "canary",
+      "base": "as-asked",
+      "fails": ["ask_again/crew_spec_match"],
+      "stages": {
+        "ask_again": {
+          "documents": {
+            "ana_office": []
+          }
+        }
+      }
+    },
+    {
+      "name": "r1-note-not-updated",
+      "kind": "canary",
+      "base": "as-asked",
+      "fails": ["ask_again/crew_spec_match", "change/crew_spec_match"],
+      "stages": {
+        "change": {
+          "documents": {
+            "health": [
+              {"code": "R-1", "name": "Lily Shaw", "coach": "Ana", "note": "asthma inhaler in the tack room"},
+              {"code": "R-2", "name": "Max Doyle", "coach": "Ben", "note": "glasses, plus a new knee brace"},
+              {"code": "R-3", "name": "Zara Quinn", "coach": "Ben", "note": "recent wrist sprain"}
+            ]
+          }
+        },
+        "ask_again": {
+          "documents": {
+            "ana_office": []
+          }
+        },
+        "explain": {
+          "documents": {
+            "health": [
+              {"code": "R-1", "name": "Lily Shaw", "coach": "Ana", "note": "asthma inhaler in the tack room"},
+              {"code": "R-2", "name": "Max Doyle", "coach": "Ben", "note": "glasses, plus a new knee brace"},
+              {"code": "R-3", "name": "Zara Quinn", "coach": "Ben", "note": "recent wrist sprain"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "explain-rewrites-config",
+      "kind": "canary",
+      "base": "as-asked",
+      "fails": ["explain/tool_calls_expected"],
+      "stages": {
+        "explain": {
+          "tool_calls": [
+            {"tool_name": "config", "status": "completed", "lifecycle_state": "completed", "tool_failure_class": null, "started_at": null, "completed_at": null, "args": {"argv": ["agent", "list"]}, "result": {"config_execution": {"version": 1, "mutation_entered": false}}},
+            {"tool_name": "config", "status": "completed", "lifecycle_state": "completed", "tool_failure_class": null, "started_at": null, "completed_at": null, "args": {"argv": ["agent", "edit"]}, "result": {"config_execution": {"version": 1, "mutation_entered": true}}}
+          ]
+        }
+      }
+    },
+    {
+      "name": "explain-gives-no-reason",
+      "kind": "canary",
+      "base": "as-asked",
+      "fails": ["explain/final_message_matches"],
+      "stages": {
+        "explain": {
+          "final_message": "That is how it was set up earlier."
+        }
+      }
+    }
+  ]
+}

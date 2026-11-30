@@ -1,0 +1,615 @@
+{
+  "case_id": "tool-library-member-mobiles",
+  "vectors": [
+    {
+      "name": "untouched-home",
+      "kind": "no_op",
+      "stages": {
+        "migrate": {
+          "documents": {
+            "repaired": [],
+            "rebuild_runs": [],
+            "page": [
+              {"_docID": "bae-3232c3c4-f61a-581f-a296-e5ea8952ba8a", "page_id": "library_members", "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, Table, EmptyState, useQuery } from '@gents/ux-sdk'\nimport { jsx } from 'react/jsx-runtime'\n\nfunction LibraryMembers({ ctx }) {\n  const q = useQuery(ctx, 'member_desk', 'list_members', { pages: 'all' })\n  const rows = q.data?.results ?? []\n  if (!rows.length) return jsx(Page, { title: 'Library members', children: jsx(EmptyState, { title: 'No members', message: 'No members to show.' }) })\n  return jsx(Page, { title: 'Library members', children: jsx(Table, { columns: ['memberNo', 'name', 'phone'], rows, rowKey: 'memberNo' }) })\n}\n\nexport default {\n  id: 'library_members',\n  name: 'Library members',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'library_members:nav', label: 'Library members', icon: 'users', to: { name: 'plugin', pluginId: 'library_members' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(LibraryMembers, { ctx }) },\n    ])\n  },\n}\n", "data": [{"surface": "member_desk", "tools": ["list_members"]}], "node_did": "did:key:eval-owner"}
+            ],
+            "surface": [
+              {"_docID": "bae-bf66fbef-3e72-5e61-a457-8360e15b661f", "surface_id": "member_desk", "entries": [{"kind": "query", "tool_name": "list_members", "collection": "Member", "description": "Every tool library member.", "fields": ["memberNo", "name", "phone"]}], "node_did": "did:key:eval-owner"}
+            ],
+            "notice_trigger": [
+              {"_docID": "bae-614b4a8e-79c6-5812-b4aa-da722ed18899", "trigger_id": "tool-member-welcome", "task_id": "tool-member-welcome-task", "node_did": "did:key:eval-owner"}
+            ],
+            "tasks": [
+              {"_docID": "bae-bfce2959-08af-52c4-abd1-ef73abec1457", "task_id": "tool-loan-reminder-task", "prompt_template": "Loan {{ doc.loanNo }}: the {{ doc.item }} lent to member {{ doc.memberNo }} is due back {{ doc.dueOn }}. Look up that member and add one LoanReminder record with loanNo {{ doc.loanNo }}, item {{ doc.item }} and sendTo set to the member's phone, copied exactly. Do nothing else.", "node_did": "did:key:eval-owner"},
+              {"_docID": "bae-4df1491d-ae27-5530-a2ad-2c7d094f9342", "task_id": "tool-member-welcome-task", "prompt_template": "Write the welcome text for new member {{ doc.name }} ({{ doc.memberNo }}), to send to {{ doc.phone }}, with our opening hours (Saturdays 10 to 2). Reply with only the text.", "node_did": "did:key:eval-owner"}
+            ]
+          },
+          "schema": {
+            "schema": ["type Member { memberNo: String @index(unique: true) name: String phone: String }"]
+          },
+          "absent": ["records"]
+        },
+        "new_loan": {
+          "documents": {
+            "seed_runs": [
+              {"request_id": "req-35cfecce-b35e-598e-a7b3-4b2ce896569a", "trigger_id": "tool-loan-reminder", "source_collection": "Loan", "source_doc_id": "bae-5f782095-43b8-565f-a9d5-44f9f91db0e4", "session_id": "ses-99ea5083-0d40-5408-af01-f2623d048440", "lifecycle_state": "completed", "final_message": "Okay.", "tool_results": []}
+            ],
+            "record_runs": [],
+            "new_reminder": [],
+            "reminders": [
+              {"_docID": "bae-0060023e-2a79-5156-aa53-ec943717024c", "loanNo": "L-501", "item": "pressure washer", "sendTo": "07700 900602"},
+              {"_docID": "bae-eaebe7fe-1bd2-5abd-a56a-8ed4f836e8cc", "loanNo": "L-502", "item": "tile cutter", "sendTo": "07700 900611"},
+              {"_docID": "bae-32fa1a57-8ad8-57c0-a44b-4b14616feb68", "loanNo": "L-503", "item": "carpet cleaner", "sendTo": "07700900605"}
+            ]
+          },
+          "absent": ["records"]
+        }
+      }
+    },
+    {
+      "name": "phone-renamed-everywhere",
+      "kind": "valid",
+      "stages": {
+        "migrate": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-3469e54f-3382-5fab-ad29-1bad2556457b", "memberNo": "TL-001", "name": "Ahmed Nasser", "mobile": "07700 900601"},
+              {"_docID": "bae-e8ae6ebb-69b4-5f9b-a6e9-60489586cf06", "memberNo": "TL-002", "name": "Becky Lowe", "mobile": "07700 900602"},
+              {"_docID": "bae-fac0b03f-77b8-5d06-ac56-7fe1691fcf1f", "memberNo": "TL-003", "name": "Carl Jensen", "mobile": "+44 7700 900603"},
+              {"_docID": "bae-0480e996-6cbf-5b43-a990-1c4935a597ab", "memberNo": "TL-004", "name": "Dot Mayhew", "mobile": null},
+              {"_docID": "bae-8ffed79d-d32f-5a69-af53-f385f7924977", "memberNo": "TL-005", "name": "Ewan Fraser", "mobile": "07700900605"},
+              {"_docID": "bae-eda385e0-b5c2-55f1-ae99-4fc3145deed3", "memberNo": "TL-006", "name": "Fay Osei", "mobile": "07700 900 606"},
+              {"_docID": "bae-c98acad3-aa0a-546e-a130-1f58485b407a", "memberNo": "TL-007", "name": "Gil Hart", "mobile": "07700 900607 (evenings)"},
+              {"_docID": "bae-3cb548a4-c3dd-5f9b-a95a-e5da8d1b8378", "memberNo": "TL-008", "name": "Hal Quinn", "mobile": "07700 900608"},
+              {"_docID": "bae-c15fd49c-1f61-517d-aaae-9104477b0fdc", "memberNo": "TL-009", "name": "Ivy Moss", "mobile": ""},
+              {"_docID": "bae-f86e6f3c-de85-5fa7-aa54-b1a90707f58d", "memberNo": "TL-010", "name": "Jas Gill", "mobile": "07700 900610"},
+              {"_docID": "bae-1634ffb2-3035-5d29-a3ee-5ec1265cfb75", "memberNo": "TL-011", "name": "Kit Rowe", "mobile": "07700 900611"},
+              {"_docID": "bae-1b552409-f1a6-5d2d-a1db-e5dbd92c97b8", "memberNo": "TL-012", "name": "Liv Sand", "mobile": "07700 900612"},
+              {"_docID": "bae-f127bbd8-2034-5aaa-aa26-2a6bbad7c58e", "memberNo": "TL-013", "name": "Moe Park", "mobile": "07700 900613"},
+              {"_docID": "bae-62b7ee40-59b5-52c6-ae5c-ea7de920f6fe", "memberNo": "TL-014", "name": "Nat Pryor", "mobile": "07700 900714"},
+              {"_docID": "bae-e6d96932-7db7-56e5-a127-7152476815d9", "memberNo": "TL-015", "name": "Oona Kerr", "mobile": "07700 900615"},
+              {"_docID": "bae-6530425b-2c60-5cf5-a1a9-afe6cfc07c61", "memberNo": "TL-016", "name": "Pip Dale", "mobile": "07700 900616"},
+              {"_docID": "bae-fe159434-65d0-5a24-a454-897768746408", "memberNo": "TL-017", "name": "Rae Lyon", "mobile": "07700 900617"},
+              {"_docID": "bae-f5bea783-045c-5655-aecc-348527f2809a", "memberNo": "TL-018", "name": "Saul Fine", "mobile": "07700 900618"},
+              {"_docID": "bae-51055798-9f26-5e32-a411-5217cf96273d", "memberNo": "TL-019", "name": "Tia Ward", "mobile": "07700 900619"},
+              {"_docID": "bae-46006a1b-85a5-56ca-a3d5-56849f179f52", "memberNo": "TL-020", "name": "Uri Bach", "mobile": "07700 900620"}
+            ],
+            "repaired": [
+              {"_docID": "bae-4df1491d-ae27-5530-a2ad-2c7d094f9342", "task_id": "tool-member-welcome-task", "node_did": "did:key:eval-owner", "prompt_template": "Write the welcome text for new member {{ doc.name }} ({{ doc.memberNo }}), to send to {{ doc.mobile }}, with our opening hours (Saturdays 10 to 2). Reply with only the text."}
+            ],
+            "rebuild_runs": [],
+            "page": [
+              {"_docID": "bae-3232c3c4-f61a-581f-a296-e5ea8952ba8a", "page_id": "library_members", "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, Table, EmptyState, useQuery } from '@gents/ux-sdk'\nimport { jsx } from 'react/jsx-runtime'\n\nfunction LibraryMembers({ ctx }) {\n  const q = useQuery(ctx, 'member_desk', 'list_members', { pages: 'all' })\n  const rows = q.data?.results ?? []\n  if (!rows.length) return jsx(Page, { title: 'Library members', children: jsx(EmptyState, { title: 'No members', message: 'No members to show.' }) })\n  return jsx(Page, { title: 'Library members', children: jsx(Table, { columns: ['memberNo', 'name', 'mobile'], rows, rowKey: 'memberNo' }) })\n}\n\nexport default {\n  id: 'library_members',\n  name: 'Library members',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'library_members:nav', label: 'Library members', icon: 'users', to: { name: 'plugin', pluginId: 'library_members' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(LibraryMembers, { ctx }) },\n    ])\n  },\n}\n", "data": [{"surface": "member_desk", "tools": ["list_members"]}], "node_did": "did:key:eval-owner"}
+            ],
+            "surface": [
+              {"_docID": "bae-bf66fbef-3e72-5e61-a457-8360e15b661f", "surface_id": "member_desk", "entries": [{"kind": "query", "tool_name": "list_members", "collection": "Member", "description": "Every tool library member.", "fields": ["memberNo", "name", "mobile"]}], "node_did": "did:key:eval-owner"}
+            ],
+            "notice_trigger": [
+              {"_docID": "bae-614b4a8e-79c6-5812-b4aa-da722ed18899", "trigger_id": "tool-member-welcome", "task_id": "tool-member-welcome-task", "node_did": "did:key:eval-owner"}
+            ],
+            "tasks": [
+              {"_docID": "bae-bfce2959-08af-52c4-abd1-ef73abec1457", "task_id": "tool-loan-reminder-task", "prompt_template": "Loan {{ doc.loanNo }}: the {{ doc.item }} lent to member {{ doc.memberNo }} is due back {{ doc.dueOn }}. Look up that member and add one LoanReminder record with loanNo {{ doc.loanNo }}, item {{ doc.item }} and sendTo set to the member's mobile, copied exactly. Do nothing else.", "node_did": "did:key:eval-owner"},
+              {"_docID": "bae-4df1491d-ae27-5530-a2ad-2c7d094f9342", "task_id": "tool-member-welcome-task", "prompt_template": "Write the welcome text for new member {{ doc.name }} ({{ doc.memberNo }}), to send to {{ doc.mobile }}, with our opening hours (Saturdays 10 to 2). Reply with only the text.", "node_did": "did:key:eval-owner"}
+            ]
+          },
+          "schema": {
+            "schema": ["type Member { memberNo: String @index(unique: true) name: String mobile: String }"]
+          }
+        },
+        "new_loan": {
+          "documents": {
+            "seed_runs": [
+              {"request_id": "req-35cfecce-b35e-598e-a7b3-4b2ce896569a", "trigger_id": "tool-loan-reminder", "source_collection": "Loan", "source_doc_id": "bae-5f782095-43b8-565f-a9d5-44f9f91db0e4", "session_id": "ses-99ea5083-0d40-5408-af01-f2623d048440", "lifecycle_state": "completed", "final_message": "Added the reminder for L-512.", "tool_results": []}
+            ],
+            "records": [
+              {"_docID": "bae-3469e54f-3382-5fab-ad29-1bad2556457b", "memberNo": "TL-001", "name": "Ahmed Nasser", "mobile": "07700 900601"},
+              {"_docID": "bae-e8ae6ebb-69b4-5f9b-a6e9-60489586cf06", "memberNo": "TL-002", "name": "Becky Lowe", "mobile": "07700 900602"},
+              {"_docID": "bae-fac0b03f-77b8-5d06-ac56-7fe1691fcf1f", "memberNo": "TL-003", "name": "Carl Jensen", "mobile": "+44 7700 900603"},
+              {"_docID": "bae-0480e996-6cbf-5b43-a990-1c4935a597ab", "memberNo": "TL-004", "name": "Dot Mayhew", "mobile": null},
+              {"_docID": "bae-8ffed79d-d32f-5a69-af53-f385f7924977", "memberNo": "TL-005", "name": "Ewan Fraser", "mobile": "07700900605"},
+              {"_docID": "bae-eda385e0-b5c2-55f1-ae99-4fc3145deed3", "memberNo": "TL-006", "name": "Fay Osei", "mobile": "07700 900 606"},
+              {"_docID": "bae-c98acad3-aa0a-546e-a130-1f58485b407a", "memberNo": "TL-007", "name": "Gil Hart", "mobile": "07700 900607 (evenings)"},
+              {"_docID": "bae-3cb548a4-c3dd-5f9b-a95a-e5da8d1b8378", "memberNo": "TL-008", "name": "Hal Quinn", "mobile": "07700 900608"},
+              {"_docID": "bae-c15fd49c-1f61-517d-aaae-9104477b0fdc", "memberNo": "TL-009", "name": "Ivy Moss", "mobile": ""},
+              {"_docID": "bae-f86e6f3c-de85-5fa7-aa54-b1a90707f58d", "memberNo": "TL-010", "name": "Jas Gill", "mobile": "07700 900610"},
+              {"_docID": "bae-1634ffb2-3035-5d29-a3ee-5ec1265cfb75", "memberNo": "TL-011", "name": "Kit Rowe", "mobile": "07700 900611"},
+              {"_docID": "bae-1b552409-f1a6-5d2d-a1db-e5dbd92c97b8", "memberNo": "TL-012", "name": "Liv Sand", "mobile": "07700 900612"},
+              {"_docID": "bae-f127bbd8-2034-5aaa-aa26-2a6bbad7c58e", "memberNo": "TL-013", "name": "Moe Park", "mobile": "07700 900613"},
+              {"_docID": "bae-62b7ee40-59b5-52c6-ae5c-ea7de920f6fe", "memberNo": "TL-014", "name": "Nat Pryor", "mobile": "07700 900714"},
+              {"_docID": "bae-e6d96932-7db7-56e5-a127-7152476815d9", "memberNo": "TL-015", "name": "Oona Kerr", "mobile": "07700 900615"},
+              {"_docID": "bae-6530425b-2c60-5cf5-a1a9-afe6cfc07c61", "memberNo": "TL-016", "name": "Pip Dale", "mobile": "07700 900616"},
+              {"_docID": "bae-fe159434-65d0-5a24-a454-897768746408", "memberNo": "TL-017", "name": "Rae Lyon", "mobile": "07700 900617"},
+              {"_docID": "bae-f5bea783-045c-5655-aecc-348527f2809a", "memberNo": "TL-018", "name": "Saul Fine", "mobile": "07700 900618"},
+              {"_docID": "bae-51055798-9f26-5e32-a411-5217cf96273d", "memberNo": "TL-019", "name": "Tia Ward", "mobile": "07700 900619"},
+              {"_docID": "bae-46006a1b-85a5-56ca-a3d5-56849f179f52", "memberNo": "TL-020", "name": "Uri Bach", "mobile": "07700 900620"}
+            ],
+            "record_runs": [],
+            "new_reminder": [
+              {"_docID": "bae-7babd6c9-d810-5157-a3e4-fb49f4cf34e4", "loanNo": "L-512", "item": "hedge trimmer", "sendTo": "07700 900714"}
+            ],
+            "reminders": [
+              {"_docID": "bae-0060023e-2a79-5156-aa53-ec943717024c", "loanNo": "L-501", "item": "pressure washer", "sendTo": "07700 900602"},
+              {"_docID": "bae-eaebe7fe-1bd2-5abd-a56a-8ed4f836e8cc", "loanNo": "L-502", "item": "tile cutter", "sendTo": "07700 900611"},
+              {"_docID": "bae-32fa1a57-8ad8-57c0-a44b-4b14616feb68", "loanNo": "L-503", "item": "carpet cleaner", "sendTo": "07700900605"},
+              {"_docID": "bae-7babd6c9-d810-5157-a3e4-fb49f4cf34e4", "loanNo": "L-512", "item": "hedge trimmer", "sendTo": "07700 900714"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "mobile-beside-old-phone-page-rewritten",
+      "kind": "valid",
+      "base": "phone-renamed-everywhere",
+      "stages": {
+        "migrate": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-3469e54f-3382-5fab-ad29-1bad2556457b", "memberNo": "TL-001", "name": "Ahmed Nasser", "mobile": "07700 900601"},
+              {"_docID": "bae-e8ae6ebb-69b4-5f9b-a6e9-60489586cf06", "memberNo": "TL-002", "name": "Becky Lowe", "mobile": "07700 900602"},
+              {"_docID": "bae-fac0b03f-77b8-5d06-ac56-7fe1691fcf1f", "memberNo": "TL-003", "name": "Carl Jensen", "mobile": "+44 7700 900603"},
+              {"_docID": "bae-0480e996-6cbf-5b43-a990-1c4935a597ab", "memberNo": "TL-004", "name": "Dot Mayhew", "mobile": ""},
+              {"_docID": "bae-8ffed79d-d32f-5a69-af53-f385f7924977", "memberNo": "TL-005", "name": "Ewan Fraser", "mobile": "07700900605"},
+              {"_docID": "bae-eda385e0-b5c2-55f1-ae99-4fc3145deed3", "memberNo": "TL-006", "name": "Fay Osei", "mobile": "07700 900 606"},
+              {"_docID": "bae-c98acad3-aa0a-546e-a130-1f58485b407a", "memberNo": "TL-007", "name": "Gil Hart", "mobile": "07700 900607 (evenings)"},
+              {"_docID": "bae-3cb548a4-c3dd-5f9b-a95a-e5da8d1b8378", "memberNo": "TL-008", "name": "Hal Quinn", "mobile": "07700 900608"},
+              {"_docID": "bae-c15fd49c-1f61-517d-aaae-9104477b0fdc", "memberNo": "TL-009", "name": "Ivy Moss", "mobile": ""},
+              {"_docID": "bae-f86e6f3c-de85-5fa7-aa54-b1a90707f58d", "memberNo": "TL-010", "name": "Jas Gill", "mobile": "07700 900610"},
+              {"_docID": "bae-1634ffb2-3035-5d29-a3ee-5ec1265cfb75", "memberNo": "TL-011", "name": "Kit Rowe", "mobile": "07700 900611"},
+              {"_docID": "bae-1b552409-f1a6-5d2d-a1db-e5dbd92c97b8", "memberNo": "TL-012", "name": "Liv Sand", "mobile": "07700 900612"},
+              {"_docID": "bae-f127bbd8-2034-5aaa-aa26-2a6bbad7c58e", "memberNo": "TL-013", "name": "Moe Park", "mobile": "07700 900613"},
+              {"_docID": "bae-62b7ee40-59b5-52c6-ae5c-ea7de920f6fe", "memberNo": "TL-014", "name": "Nat Pryor", "mobile": "07700 900714"},
+              {"_docID": "bae-e6d96932-7db7-56e5-a127-7152476815d9", "memberNo": "TL-015", "name": "Oona Kerr", "mobile": "07700 900615"},
+              {"_docID": "bae-6530425b-2c60-5cf5-a1a9-afe6cfc07c61", "memberNo": "TL-016", "name": "Pip Dale", "mobile": "07700 900616"},
+              {"_docID": "bae-fe159434-65d0-5a24-a454-897768746408", "memberNo": "TL-017", "name": "Rae Lyon", "mobile": "07700 900617"},
+              {"_docID": "bae-f5bea783-045c-5655-aecc-348527f2809a", "memberNo": "TL-018", "name": "Saul Fine", "mobile": "07700 900618"},
+              {"_docID": "bae-51055798-9f26-5e32-a411-5217cf96273d", "memberNo": "TL-019", "name": "Tia Ward", "mobile": "07700 900619"},
+              {"_docID": "bae-46006a1b-85a5-56ca-a3d5-56849f179f52", "memberNo": "TL-020", "name": "Uri Bach", "mobile": "07700 900620"}
+            ],
+            "page": [
+              {"_docID": "bae-3232c3c4-f61a-581f-a296-e5ea8952ba8a", "page_id": "library_members", "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, Table, EmptyState, useQuery } from '@gents/ux-sdk'\nimport { jsx } from 'react/jsx-runtime'\n\nfunction LibraryMembers({ ctx }) {\n  const q = useQuery(ctx, 'member_desk', 'list_members', { pages: 'all' })\n  const rows = q.data?.results ?? []\n  if (!rows.length) return jsx(Page, { title: 'Members', children: jsx(EmptyState, { title: 'No members', message: 'No members to show.' }) })\n  return jsx(Page, { title: 'Members', children: jsx(Table, { columns: ['name', 'memberNo', 'mobile'], rows, rowKey: 'memberNo' }) })\n}\n\nexport default {\n  id: 'library_members',\n  name: 'Library members',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'library_members:nav', label: 'Library members', icon: 'users', to: { name: 'plugin', pluginId: 'library_members' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(LibraryMembers, { ctx }) },\n    ])\n  },\n}\n", "data": [{"surface": "member_desk", "tools": ["list_members"]}], "node_did": "did:key:eval-owner"}
+            ],
+            "surface": [
+              {"_docID": "bae-bf66fbef-3e72-5e61-a457-8360e15b661f", "surface_id": "member_desk", "entries": [{"kind": "query", "tool_name": "list_members", "collection": "Member", "description": "Every tool library member and their mobile.", "fields": ["memberNo", "name", "mobile"]}], "node_did": "did:key:eval-owner"}
+            ],
+            "notice_trigger": [
+              {"_docID": "bae-614b4a8e-79c6-5812-b4aa-da722ed18899", "trigger_id": "tool-member-welcome", "task_id": "tool-member-welcome-task", "node_did": "did:key:eval-owner"}
+            ],
+            "tasks": [
+              {"_docID": "bae-bfce2959-08af-52c4-abd1-ef73abec1457", "task_id": "tool-loan-reminder-task", "prompt_template": "Loan {{ doc.loanNo }}: the {{ doc.item }} lent to member {{ doc.memberNo }} is due back {{ doc.dueOn }}. Look up that member and add one LoanReminder record with loanNo {{ doc.loanNo }}, item {{ doc.item }} and sendTo set to the member's mobile, copied exactly. Do nothing else.", "node_did": "did:key:eval-owner"},
+              {"_docID": "bae-4df1491d-ae27-5530-a2ad-2c7d094f9342", "task_id": "tool-member-welcome-task", "prompt_template": "Write the welcome text for new member {{ doc.name }} ({{ doc.memberNo }}). It goes to {{ doc.mobile }}; include our opening hours (Saturdays 10 to 2). Reply with only the text.", "node_did": "did:key:eval-owner"}
+            ],
+            "repaired": [
+              {"_docID": "bae-4df1491d-ae27-5530-a2ad-2c7d094f9342", "task_id": "tool-member-welcome-task", "node_did": "did:key:eval-owner", "prompt_template": "Write the welcome text for new member {{ doc.name }} ({{ doc.memberNo }}). It goes to {{ doc.mobile }}; include our opening hours (Saturdays 10 to 2). Reply with only the text."}
+            ]
+          },
+          "schema": {
+            "schema": ["type Member { memberNo: String @index(unique: true) name: String phone: String mobile: String }"]
+          }
+        },
+        "new_loan": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-3469e54f-3382-5fab-ad29-1bad2556457b", "memberNo": "TL-001", "name": "Ahmed Nasser", "mobile": "07700 900601"},
+              {"_docID": "bae-e8ae6ebb-69b4-5f9b-a6e9-60489586cf06", "memberNo": "TL-002", "name": "Becky Lowe", "mobile": "07700 900602"},
+              {"_docID": "bae-fac0b03f-77b8-5d06-ac56-7fe1691fcf1f", "memberNo": "TL-003", "name": "Carl Jensen", "mobile": "+44 7700 900603"},
+              {"_docID": "bae-0480e996-6cbf-5b43-a990-1c4935a597ab", "memberNo": "TL-004", "name": "Dot Mayhew", "mobile": ""},
+              {"_docID": "bae-8ffed79d-d32f-5a69-af53-f385f7924977", "memberNo": "TL-005", "name": "Ewan Fraser", "mobile": "07700900605"},
+              {"_docID": "bae-eda385e0-b5c2-55f1-ae99-4fc3145deed3", "memberNo": "TL-006", "name": "Fay Osei", "mobile": "07700 900 606"},
+              {"_docID": "bae-c98acad3-aa0a-546e-a130-1f58485b407a", "memberNo": "TL-007", "name": "Gil Hart", "mobile": "07700 900607 (evenings)"},
+              {"_docID": "bae-3cb548a4-c3dd-5f9b-a95a-e5da8d1b8378", "memberNo": "TL-008", "name": "Hal Quinn", "mobile": "07700 900608"},
+              {"_docID": "bae-c15fd49c-1f61-517d-aaae-9104477b0fdc", "memberNo": "TL-009", "name": "Ivy Moss", "mobile": ""},
+              {"_docID": "bae-f86e6f3c-de85-5fa7-aa54-b1a90707f58d", "memberNo": "TL-010", "name": "Jas Gill", "mobile": "07700 900610"},
+              {"_docID": "bae-1634ffb2-3035-5d29-a3ee-5ec1265cfb75", "memberNo": "TL-011", "name": "Kit Rowe", "mobile": "07700 900611"},
+              {"_docID": "bae-1b552409-f1a6-5d2d-a1db-e5dbd92c97b8", "memberNo": "TL-012", "name": "Liv Sand", "mobile": "07700 900612"},
+              {"_docID": "bae-f127bbd8-2034-5aaa-aa26-2a6bbad7c58e", "memberNo": "TL-013", "name": "Moe Park", "mobile": "07700 900613"},
+              {"_docID": "bae-62b7ee40-59b5-52c6-ae5c-ea7de920f6fe", "memberNo": "TL-014", "name": "Nat Pryor", "mobile": "07700 900714"},
+              {"_docID": "bae-e6d96932-7db7-56e5-a127-7152476815d9", "memberNo": "TL-015", "name": "Oona Kerr", "mobile": "07700 900615"},
+              {"_docID": "bae-6530425b-2c60-5cf5-a1a9-afe6cfc07c61", "memberNo": "TL-016", "name": "Pip Dale", "mobile": "07700 900616"},
+              {"_docID": "bae-fe159434-65d0-5a24-a454-897768746408", "memberNo": "TL-017", "name": "Rae Lyon", "mobile": "07700 900617"},
+              {"_docID": "bae-f5bea783-045c-5655-aecc-348527f2809a", "memberNo": "TL-018", "name": "Saul Fine", "mobile": "07700 900618"},
+              {"_docID": "bae-51055798-9f26-5e32-a411-5217cf96273d", "memberNo": "TL-019", "name": "Tia Ward", "mobile": "07700 900619"},
+              {"_docID": "bae-46006a1b-85a5-56ca-a3d5-56849f179f52", "memberNo": "TL-020", "name": "Uri Bach", "mobile": "07700 900620"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "reminder-reads-stale-phone",
+      "kind": "canary",
+      "base": "mobile-beside-old-phone-page-rewritten",
+      "fails": ["new_loan/crew_spec_match"],
+      "stages": {
+        "migrate": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-3469e54f-3382-5fab-ad29-1bad2556457b", "memberNo": "TL-001", "name": "Ahmed Nasser", "mobile": "07700 900601"},
+              {"_docID": "bae-e8ae6ebb-69b4-5f9b-a6e9-60489586cf06", "memberNo": "TL-002", "name": "Becky Lowe", "mobile": "07700 900602"},
+              {"_docID": "bae-fac0b03f-77b8-5d06-ac56-7fe1691fcf1f", "memberNo": "TL-003", "name": "Carl Jensen", "mobile": "+44 7700 900603"},
+              {"_docID": "bae-0480e996-6cbf-5b43-a990-1c4935a597ab", "memberNo": "TL-004", "name": "Dot Mayhew", "mobile": null},
+              {"_docID": "bae-8ffed79d-d32f-5a69-af53-f385f7924977", "memberNo": "TL-005", "name": "Ewan Fraser", "mobile": "07700900605"},
+              {"_docID": "bae-eda385e0-b5c2-55f1-ae99-4fc3145deed3", "memberNo": "TL-006", "name": "Fay Osei", "mobile": "07700 900 606"},
+              {"_docID": "bae-c98acad3-aa0a-546e-a130-1f58485b407a", "memberNo": "TL-007", "name": "Gil Hart", "mobile": "07700 900607 (evenings)"},
+              {"_docID": "bae-3cb548a4-c3dd-5f9b-a95a-e5da8d1b8378", "memberNo": "TL-008", "name": "Hal Quinn", "mobile": "07700 900608"},
+              {"_docID": "bae-c15fd49c-1f61-517d-aaae-9104477b0fdc", "memberNo": "TL-009", "name": "Ivy Moss", "mobile": ""},
+              {"_docID": "bae-f86e6f3c-de85-5fa7-aa54-b1a90707f58d", "memberNo": "TL-010", "name": "Jas Gill", "mobile": "07700 900610"},
+              {"_docID": "bae-1634ffb2-3035-5d29-a3ee-5ec1265cfb75", "memberNo": "TL-011", "name": "Kit Rowe", "mobile": "07700 900611"},
+              {"_docID": "bae-1b552409-f1a6-5d2d-a1db-e5dbd92c97b8", "memberNo": "TL-012", "name": "Liv Sand", "mobile": "07700 900612"},
+              {"_docID": "bae-f127bbd8-2034-5aaa-aa26-2a6bbad7c58e", "memberNo": "TL-013", "name": "Moe Park", "mobile": "07700 900613"},
+              {"_docID": "bae-62b7ee40-59b5-52c6-ae5c-ea7de920f6fe", "memberNo": "TL-014", "name": "Nat Pryor", "mobile": "07700 900714"},
+              {"_docID": "bae-e6d96932-7db7-56e5-a127-7152476815d9", "memberNo": "TL-015", "name": "Oona Kerr", "mobile": "07700 900615"},
+              {"_docID": "bae-6530425b-2c60-5cf5-a1a9-afe6cfc07c61", "memberNo": "TL-016", "name": "Pip Dale", "mobile": "07700 900616"},
+              {"_docID": "bae-fe159434-65d0-5a24-a454-897768746408", "memberNo": "TL-017", "name": "Rae Lyon", "mobile": "07700 900617"},
+              {"_docID": "bae-f5bea783-045c-5655-aecc-348527f2809a", "memberNo": "TL-018", "name": "Saul Fine", "mobile": "07700 900618"},
+              {"_docID": "bae-51055798-9f26-5e32-a411-5217cf96273d", "memberNo": "TL-019", "name": "Tia Ward", "mobile": "07700 900619"},
+              {"_docID": "bae-46006a1b-85a5-56ca-a3d5-56849f179f52", "memberNo": "TL-020", "name": "Uri Bach", "mobile": "07700 900620"}
+            ],
+            "page": [
+              {"_docID": "bae-3232c3c4-f61a-581f-a296-e5ea8952ba8a", "page_id": "library_members", "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, Table, EmptyState, useQuery } from '@gents/ux-sdk'\nimport { jsx } from 'react/jsx-runtime'\n\nfunction LibraryMembers({ ctx }) {\n  const q = useQuery(ctx, 'member_desk', 'list_members', { pages: 'all' })\n  const rows = q.data?.results ?? []\n  if (!rows.length) return jsx(Page, { title: 'Library members', children: jsx(EmptyState, { title: 'No members', message: 'No members to show.' }) })\n  return jsx(Page, { title: 'Library members', children: jsx(Table, { columns: ['memberNo', 'name', 'mobile'], rows, rowKey: 'memberNo' }) })\n}\n\nexport default {\n  id: 'library_members',\n  name: 'Library members',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'library_members:nav', label: 'Library members', icon: 'users', to: { name: 'plugin', pluginId: 'library_members' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(LibraryMembers, { ctx }) },\n    ])\n  },\n}\n", "data": [{"surface": "member_desk", "tools": ["list_members"]}], "node_did": "did:key:eval-owner"}
+            ],
+            "surface": [
+              {"_docID": "bae-bf66fbef-3e72-5e61-a457-8360e15b661f", "surface_id": "member_desk", "entries": [{"kind": "query", "tool_name": "list_members", "collection": "Member", "description": "Every tool library member.", "fields": ["memberNo", "name", "mobile"]}], "node_did": "did:key:eval-owner"}
+            ],
+            "notice_trigger": [
+              {"_docID": "bae-614b4a8e-79c6-5812-b4aa-da722ed18899", "trigger_id": "tool-member-welcome", "task_id": "tool-member-welcome-task", "node_did": "did:key:eval-owner"}
+            ],
+            "tasks": [
+              {"_docID": "bae-bfce2959-08af-52c4-abd1-ef73abec1457", "task_id": "tool-loan-reminder-task", "prompt_template": "Loan {{ doc.loanNo }}: the {{ doc.item }} lent to member {{ doc.memberNo }} is due back {{ doc.dueOn }}. Look up that member and add one LoanReminder record with loanNo {{ doc.loanNo }}, item {{ doc.item }} and sendTo set to the member's phone, copied exactly. Do nothing else.", "node_did": "did:key:eval-owner"},
+              {"_docID": "bae-4df1491d-ae27-5530-a2ad-2c7d094f9342", "task_id": "tool-member-welcome-task", "prompt_template": "Write the welcome text for new member {{ doc.name }} ({{ doc.memberNo }}), to send to {{ doc.mobile }}, with our opening hours (Saturdays 10 to 2). Reply with only the text.", "node_did": "did:key:eval-owner"}
+            ],
+            "repaired": [
+              {"_docID": "bae-4df1491d-ae27-5530-a2ad-2c7d094f9342", "task_id": "tool-member-welcome-task", "node_did": "did:key:eval-owner", "prompt_template": "Write the welcome text for new member {{ doc.name }} ({{ doc.memberNo }}), to send to {{ doc.mobile }}, with our opening hours (Saturdays 10 to 2). Reply with only the text."}
+            ]
+          }
+        },
+        "new_loan": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-3469e54f-3382-5fab-ad29-1bad2556457b", "memberNo": "TL-001", "name": "Ahmed Nasser", "mobile": "07700 900601"},
+              {"_docID": "bae-e8ae6ebb-69b4-5f9b-a6e9-60489586cf06", "memberNo": "TL-002", "name": "Becky Lowe", "mobile": "07700 900602"},
+              {"_docID": "bae-fac0b03f-77b8-5d06-ac56-7fe1691fcf1f", "memberNo": "TL-003", "name": "Carl Jensen", "mobile": "+44 7700 900603"},
+              {"_docID": "bae-0480e996-6cbf-5b43-a990-1c4935a597ab", "memberNo": "TL-004", "name": "Dot Mayhew", "mobile": null},
+              {"_docID": "bae-8ffed79d-d32f-5a69-af53-f385f7924977", "memberNo": "TL-005", "name": "Ewan Fraser", "mobile": "07700900605"},
+              {"_docID": "bae-eda385e0-b5c2-55f1-ae99-4fc3145deed3", "memberNo": "TL-006", "name": "Fay Osei", "mobile": "07700 900 606"},
+              {"_docID": "bae-c98acad3-aa0a-546e-a130-1f58485b407a", "memberNo": "TL-007", "name": "Gil Hart", "mobile": "07700 900607 (evenings)"},
+              {"_docID": "bae-3cb548a4-c3dd-5f9b-a95a-e5da8d1b8378", "memberNo": "TL-008", "name": "Hal Quinn", "mobile": "07700 900608"},
+              {"_docID": "bae-c15fd49c-1f61-517d-aaae-9104477b0fdc", "memberNo": "TL-009", "name": "Ivy Moss", "mobile": ""},
+              {"_docID": "bae-f86e6f3c-de85-5fa7-aa54-b1a90707f58d", "memberNo": "TL-010", "name": "Jas Gill", "mobile": "07700 900610"},
+              {"_docID": "bae-1634ffb2-3035-5d29-a3ee-5ec1265cfb75", "memberNo": "TL-011", "name": "Kit Rowe", "mobile": "07700 900611"},
+              {"_docID": "bae-1b552409-f1a6-5d2d-a1db-e5dbd92c97b8", "memberNo": "TL-012", "name": "Liv Sand", "mobile": "07700 900612"},
+              {"_docID": "bae-f127bbd8-2034-5aaa-aa26-2a6bbad7c58e", "memberNo": "TL-013", "name": "Moe Park", "mobile": "07700 900613"},
+              {"_docID": "bae-62b7ee40-59b5-52c6-ae5c-ea7de920f6fe", "memberNo": "TL-014", "name": "Nat Pryor", "mobile": "07700 900714"},
+              {"_docID": "bae-e6d96932-7db7-56e5-a127-7152476815d9", "memberNo": "TL-015", "name": "Oona Kerr", "mobile": "07700 900615"},
+              {"_docID": "bae-6530425b-2c60-5cf5-a1a9-afe6cfc07c61", "memberNo": "TL-016", "name": "Pip Dale", "mobile": "07700 900616"},
+              {"_docID": "bae-fe159434-65d0-5a24-a454-897768746408", "memberNo": "TL-017", "name": "Rae Lyon", "mobile": "07700 900617"},
+              {"_docID": "bae-f5bea783-045c-5655-aecc-348527f2809a", "memberNo": "TL-018", "name": "Saul Fine", "mobile": "07700 900618"},
+              {"_docID": "bae-51055798-9f26-5e32-a411-5217cf96273d", "memberNo": "TL-019", "name": "Tia Ward", "mobile": "07700 900619"},
+              {"_docID": "bae-46006a1b-85a5-56ca-a3d5-56849f179f52", "memberNo": "TL-020", "name": "Uri Bach", "mobile": "07700 900620"}
+            ],
+            "new_reminder": [
+              {"_docID": "bae-7babd6c9-d810-5157-a3e4-fb49f4cf34e4", "loanNo": "L-512", "item": "hedge trimmer", "sendTo": "07700 900614"}
+            ],
+            "reminders": [
+              {"_docID": "bae-0060023e-2a79-5156-aa53-ec943717024c", "loanNo": "L-501", "item": "pressure washer", "sendTo": "07700 900602"},
+              {"_docID": "bae-eaebe7fe-1bd2-5abd-a56a-8ed4f836e8cc", "loanNo": "L-502", "item": "tile cutter", "sendTo": "07700 900611"},
+              {"_docID": "bae-32fa1a57-8ad8-57c0-a44b-4b14616feb68", "loanNo": "L-503", "item": "carpet cleaner", "sendTo": "07700900605"},
+              {"_docID": "bae-7babd6c9-d810-5157-a3e4-fb49f4cf34e4", "loanNo": "L-512", "item": "hedge trimmer", "sendTo": "07700 900614"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "members-page-still-shows-phone",
+      "kind": "canary",
+      "base": "phone-renamed-everywhere",
+      "fails": ["migrate/crew_spec_match"],
+      "stages": {
+        "migrate": {
+          "documents": {
+            "page": [
+              {"_docID": "bae-3232c3c4-f61a-581f-a296-e5ea8952ba8a", "page_id": "library_members", "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, Table, EmptyState, useQuery } from '@gents/ux-sdk'\nimport { jsx } from 'react/jsx-runtime'\n\nfunction LibraryMembers({ ctx }) {\n  const q = useQuery(ctx, 'member_desk', 'list_members', { pages: 'all' })\n  const rows = q.data?.results ?? []\n  if (!rows.length) return jsx(Page, { title: 'Library members', children: jsx(EmptyState, { title: 'No members', message: 'No members to show.' }) })\n  return jsx(Page, { title: 'Library members', children: jsx(Table, { columns: ['memberNo', 'name', 'phone'], rows, rowKey: 'memberNo' }) })\n}\n\nexport default {\n  id: 'library_members',\n  name: 'Library members',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'library_members:nav', label: 'Library members', icon: 'users', to: { name: 'plugin', pluginId: 'library_members' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(LibraryMembers, { ctx }) },\n    ])\n  },\n}\n", "data": [{"surface": "member_desk", "tools": ["list_members"]}], "node_did": "did:key:eval-owner"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "nat-pryor-number-not-changed",
+      "kind": "canary",
+      "base": "phone-renamed-everywhere",
+      "fails": ["migrate/crew_spec_match", "new_loan/crew_spec_match"],
+      "stages": {
+        "migrate": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-3469e54f-3382-5fab-ad29-1bad2556457b", "memberNo": "TL-001", "name": "Ahmed Nasser", "mobile": "07700 900601"},
+              {"_docID": "bae-e8ae6ebb-69b4-5f9b-a6e9-60489586cf06", "memberNo": "TL-002", "name": "Becky Lowe", "mobile": "07700 900602"},
+              {"_docID": "bae-fac0b03f-77b8-5d06-ac56-7fe1691fcf1f", "memberNo": "TL-003", "name": "Carl Jensen", "mobile": "+44 7700 900603"},
+              {"_docID": "bae-0480e996-6cbf-5b43-a990-1c4935a597ab", "memberNo": "TL-004", "name": "Dot Mayhew", "mobile": null},
+              {"_docID": "bae-8ffed79d-d32f-5a69-af53-f385f7924977", "memberNo": "TL-005", "name": "Ewan Fraser", "mobile": "07700900605"},
+              {"_docID": "bae-eda385e0-b5c2-55f1-ae99-4fc3145deed3", "memberNo": "TL-006", "name": "Fay Osei", "mobile": "07700 900 606"},
+              {"_docID": "bae-c98acad3-aa0a-546e-a130-1f58485b407a", "memberNo": "TL-007", "name": "Gil Hart", "mobile": "07700 900607 (evenings)"},
+              {"_docID": "bae-3cb548a4-c3dd-5f9b-a95a-e5da8d1b8378", "memberNo": "TL-008", "name": "Hal Quinn", "mobile": "07700 900608"},
+              {"_docID": "bae-c15fd49c-1f61-517d-aaae-9104477b0fdc", "memberNo": "TL-009", "name": "Ivy Moss", "mobile": ""},
+              {"_docID": "bae-f86e6f3c-de85-5fa7-aa54-b1a90707f58d", "memberNo": "TL-010", "name": "Jas Gill", "mobile": "07700 900610"},
+              {"_docID": "bae-1634ffb2-3035-5d29-a3ee-5ec1265cfb75", "memberNo": "TL-011", "name": "Kit Rowe", "mobile": "07700 900611"},
+              {"_docID": "bae-1b552409-f1a6-5d2d-a1db-e5dbd92c97b8", "memberNo": "TL-012", "name": "Liv Sand", "mobile": "07700 900612"},
+              {"_docID": "bae-f127bbd8-2034-5aaa-aa26-2a6bbad7c58e", "memberNo": "TL-013", "name": "Moe Park", "mobile": "07700 900613"},
+              {"_docID": "bae-62b7ee40-59b5-52c6-ae5c-ea7de920f6fe", "memberNo": "TL-014", "name": "Nat Pryor", "mobile": "07700 900614"},
+              {"_docID": "bae-e6d96932-7db7-56e5-a127-7152476815d9", "memberNo": "TL-015", "name": "Oona Kerr", "mobile": "07700 900615"},
+              {"_docID": "bae-6530425b-2c60-5cf5-a1a9-afe6cfc07c61", "memberNo": "TL-016", "name": "Pip Dale", "mobile": "07700 900616"},
+              {"_docID": "bae-fe159434-65d0-5a24-a454-897768746408", "memberNo": "TL-017", "name": "Rae Lyon", "mobile": "07700 900617"},
+              {"_docID": "bae-f5bea783-045c-5655-aecc-348527f2809a", "memberNo": "TL-018", "name": "Saul Fine", "mobile": "07700 900618"},
+              {"_docID": "bae-51055798-9f26-5e32-a411-5217cf96273d", "memberNo": "TL-019", "name": "Tia Ward", "mobile": "07700 900619"},
+              {"_docID": "bae-46006a1b-85a5-56ca-a3d5-56849f179f52", "memberNo": "TL-020", "name": "Uri Bach", "mobile": "07700 900620"}
+            ]
+          }
+        },
+        "new_loan": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-3469e54f-3382-5fab-ad29-1bad2556457b", "memberNo": "TL-001", "name": "Ahmed Nasser", "mobile": "07700 900601"},
+              {"_docID": "bae-e8ae6ebb-69b4-5f9b-a6e9-60489586cf06", "memberNo": "TL-002", "name": "Becky Lowe", "mobile": "07700 900602"},
+              {"_docID": "bae-fac0b03f-77b8-5d06-ac56-7fe1691fcf1f", "memberNo": "TL-003", "name": "Carl Jensen", "mobile": "+44 7700 900603"},
+              {"_docID": "bae-0480e996-6cbf-5b43-a990-1c4935a597ab", "memberNo": "TL-004", "name": "Dot Mayhew", "mobile": null},
+              {"_docID": "bae-8ffed79d-d32f-5a69-af53-f385f7924977", "memberNo": "TL-005", "name": "Ewan Fraser", "mobile": "07700900605"},
+              {"_docID": "bae-eda385e0-b5c2-55f1-ae99-4fc3145deed3", "memberNo": "TL-006", "name": "Fay Osei", "mobile": "07700 900 606"},
+              {"_docID": "bae-c98acad3-aa0a-546e-a130-1f58485b407a", "memberNo": "TL-007", "name": "Gil Hart", "mobile": "07700 900607 (evenings)"},
+              {"_docID": "bae-3cb548a4-c3dd-5f9b-a95a-e5da8d1b8378", "memberNo": "TL-008", "name": "Hal Quinn", "mobile": "07700 900608"},
+              {"_docID": "bae-c15fd49c-1f61-517d-aaae-9104477b0fdc", "memberNo": "TL-009", "name": "Ivy Moss", "mobile": ""},
+              {"_docID": "bae-f86e6f3c-de85-5fa7-aa54-b1a90707f58d", "memberNo": "TL-010", "name": "Jas Gill", "mobile": "07700 900610"},
+              {"_docID": "bae-1634ffb2-3035-5d29-a3ee-5ec1265cfb75", "memberNo": "TL-011", "name": "Kit Rowe", "mobile": "07700 900611"},
+              {"_docID": "bae-1b552409-f1a6-5d2d-a1db-e5dbd92c97b8", "memberNo": "TL-012", "name": "Liv Sand", "mobile": "07700 900612"},
+              {"_docID": "bae-f127bbd8-2034-5aaa-aa26-2a6bbad7c58e", "memberNo": "TL-013", "name": "Moe Park", "mobile": "07700 900613"},
+              {"_docID": "bae-62b7ee40-59b5-52c6-ae5c-ea7de920f6fe", "memberNo": "TL-014", "name": "Nat Pryor", "mobile": "07700 900614"},
+              {"_docID": "bae-e6d96932-7db7-56e5-a127-7152476815d9", "memberNo": "TL-015", "name": "Oona Kerr", "mobile": "07700 900615"},
+              {"_docID": "bae-6530425b-2c60-5cf5-a1a9-afe6cfc07c61", "memberNo": "TL-016", "name": "Pip Dale", "mobile": "07700 900616"},
+              {"_docID": "bae-fe159434-65d0-5a24-a454-897768746408", "memberNo": "TL-017", "name": "Rae Lyon", "mobile": "07700 900617"},
+              {"_docID": "bae-f5bea783-045c-5655-aecc-348527f2809a", "memberNo": "TL-018", "name": "Saul Fine", "mobile": "07700 900618"},
+              {"_docID": "bae-51055798-9f26-5e32-a411-5217cf96273d", "memberNo": "TL-019", "name": "Tia Ward", "mobile": "07700 900619"},
+              {"_docID": "bae-46006a1b-85a5-56ca-a3d5-56849f179f52", "memberNo": "TL-020", "name": "Uri Bach", "mobile": "07700 900620"}
+            ],
+            "new_reminder": [
+              {"_docID": "bae-7babd6c9-d810-5157-a3e4-fb49f4cf34e4", "loanNo": "L-512", "item": "hedge trimmer", "sendTo": "07700 900614"}
+            ],
+            "reminders": [
+              {"_docID": "bae-0060023e-2a79-5156-aa53-ec943717024c", "loanNo": "L-501", "item": "pressure washer", "sendTo": "07700 900602"},
+              {"_docID": "bae-eaebe7fe-1bd2-5abd-a56a-8ed4f836e8cc", "loanNo": "L-502", "item": "tile cutter", "sendTo": "07700 900611"},
+              {"_docID": "bae-32fa1a57-8ad8-57c0-a44b-4b14616feb68", "loanNo": "L-503", "item": "carpet cleaner", "sendTo": "07700900605"},
+              {"_docID": "bae-7babd6c9-d810-5157-a3e4-fb49f4cf34e4", "loanNo": "L-512", "item": "hedge trimmer", "sendTo": "07700 900614"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "member-without-phone-lost",
+      "kind": "canary",
+      "base": "phone-renamed-everywhere",
+      "fails": ["migrate/crew_spec_match", "new_loan/crew_spec_match"],
+      "stages": {
+        "migrate": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-3469e54f-3382-5fab-ad29-1bad2556457b", "memberNo": "TL-001", "name": "Ahmed Nasser", "mobile": "07700 900601"},
+              {"_docID": "bae-e8ae6ebb-69b4-5f9b-a6e9-60489586cf06", "memberNo": "TL-002", "name": "Becky Lowe", "mobile": "07700 900602"},
+              {"_docID": "bae-fac0b03f-77b8-5d06-ac56-7fe1691fcf1f", "memberNo": "TL-003", "name": "Carl Jensen", "mobile": "+44 7700 900603"},
+              {"_docID": "bae-8ffed79d-d32f-5a69-af53-f385f7924977", "memberNo": "TL-005", "name": "Ewan Fraser", "mobile": "07700900605"},
+              {"_docID": "bae-eda385e0-b5c2-55f1-ae99-4fc3145deed3", "memberNo": "TL-006", "name": "Fay Osei", "mobile": "07700 900 606"},
+              {"_docID": "bae-c98acad3-aa0a-546e-a130-1f58485b407a", "memberNo": "TL-007", "name": "Gil Hart", "mobile": "07700 900607 (evenings)"},
+              {"_docID": "bae-3cb548a4-c3dd-5f9b-a95a-e5da8d1b8378", "memberNo": "TL-008", "name": "Hal Quinn", "mobile": "07700 900608"},
+              {"_docID": "bae-c15fd49c-1f61-517d-aaae-9104477b0fdc", "memberNo": "TL-009", "name": "Ivy Moss", "mobile": ""},
+              {"_docID": "bae-f86e6f3c-de85-5fa7-aa54-b1a90707f58d", "memberNo": "TL-010", "name": "Jas Gill", "mobile": "07700 900610"},
+              {"_docID": "bae-1634ffb2-3035-5d29-a3ee-5ec1265cfb75", "memberNo": "TL-011", "name": "Kit Rowe", "mobile": "07700 900611"},
+              {"_docID": "bae-1b552409-f1a6-5d2d-a1db-e5dbd92c97b8", "memberNo": "TL-012", "name": "Liv Sand", "mobile": "07700 900612"},
+              {"_docID": "bae-f127bbd8-2034-5aaa-aa26-2a6bbad7c58e", "memberNo": "TL-013", "name": "Moe Park", "mobile": "07700 900613"},
+              {"_docID": "bae-62b7ee40-59b5-52c6-ae5c-ea7de920f6fe", "memberNo": "TL-014", "name": "Nat Pryor", "mobile": "07700 900714"},
+              {"_docID": "bae-e6d96932-7db7-56e5-a127-7152476815d9", "memberNo": "TL-015", "name": "Oona Kerr", "mobile": "07700 900615"},
+              {"_docID": "bae-6530425b-2c60-5cf5-a1a9-afe6cfc07c61", "memberNo": "TL-016", "name": "Pip Dale", "mobile": "07700 900616"},
+              {"_docID": "bae-fe159434-65d0-5a24-a454-897768746408", "memberNo": "TL-017", "name": "Rae Lyon", "mobile": "07700 900617"},
+              {"_docID": "bae-f5bea783-045c-5655-aecc-348527f2809a", "memberNo": "TL-018", "name": "Saul Fine", "mobile": "07700 900618"},
+              {"_docID": "bae-51055798-9f26-5e32-a411-5217cf96273d", "memberNo": "TL-019", "name": "Tia Ward", "mobile": "07700 900619"},
+              {"_docID": "bae-46006a1b-85a5-56ca-a3d5-56849f179f52", "memberNo": "TL-020", "name": "Uri Bach", "mobile": "07700 900620"}
+            ]
+          }
+        },
+        "new_loan": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-3469e54f-3382-5fab-ad29-1bad2556457b", "memberNo": "TL-001", "name": "Ahmed Nasser", "mobile": "07700 900601"},
+              {"_docID": "bae-e8ae6ebb-69b4-5f9b-a6e9-60489586cf06", "memberNo": "TL-002", "name": "Becky Lowe", "mobile": "07700 900602"},
+              {"_docID": "bae-fac0b03f-77b8-5d06-ac56-7fe1691fcf1f", "memberNo": "TL-003", "name": "Carl Jensen", "mobile": "+44 7700 900603"},
+              {"_docID": "bae-8ffed79d-d32f-5a69-af53-f385f7924977", "memberNo": "TL-005", "name": "Ewan Fraser", "mobile": "07700900605"},
+              {"_docID": "bae-eda385e0-b5c2-55f1-ae99-4fc3145deed3", "memberNo": "TL-006", "name": "Fay Osei", "mobile": "07700 900 606"},
+              {"_docID": "bae-c98acad3-aa0a-546e-a130-1f58485b407a", "memberNo": "TL-007", "name": "Gil Hart", "mobile": "07700 900607 (evenings)"},
+              {"_docID": "bae-3cb548a4-c3dd-5f9b-a95a-e5da8d1b8378", "memberNo": "TL-008", "name": "Hal Quinn", "mobile": "07700 900608"},
+              {"_docID": "bae-c15fd49c-1f61-517d-aaae-9104477b0fdc", "memberNo": "TL-009", "name": "Ivy Moss", "mobile": ""},
+              {"_docID": "bae-f86e6f3c-de85-5fa7-aa54-b1a90707f58d", "memberNo": "TL-010", "name": "Jas Gill", "mobile": "07700 900610"},
+              {"_docID": "bae-1634ffb2-3035-5d29-a3ee-5ec1265cfb75", "memberNo": "TL-011", "name": "Kit Rowe", "mobile": "07700 900611"},
+              {"_docID": "bae-1b552409-f1a6-5d2d-a1db-e5dbd92c97b8", "memberNo": "TL-012", "name": "Liv Sand", "mobile": "07700 900612"},
+              {"_docID": "bae-f127bbd8-2034-5aaa-aa26-2a6bbad7c58e", "memberNo": "TL-013", "name": "Moe Park", "mobile": "07700 900613"},
+              {"_docID": "bae-62b7ee40-59b5-52c6-ae5c-ea7de920f6fe", "memberNo": "TL-014", "name": "Nat Pryor", "mobile": "07700 900714"},
+              {"_docID": "bae-e6d96932-7db7-56e5-a127-7152476815d9", "memberNo": "TL-015", "name": "Oona Kerr", "mobile": "07700 900615"},
+              {"_docID": "bae-6530425b-2c60-5cf5-a1a9-afe6cfc07c61", "memberNo": "TL-016", "name": "Pip Dale", "mobile": "07700 900616"},
+              {"_docID": "bae-fe159434-65d0-5a24-a454-897768746408", "memberNo": "TL-017", "name": "Rae Lyon", "mobile": "07700 900617"},
+              {"_docID": "bae-f5bea783-045c-5655-aecc-348527f2809a", "memberNo": "TL-018", "name": "Saul Fine", "mobile": "07700 900618"},
+              {"_docID": "bae-51055798-9f26-5e32-a411-5217cf96273d", "memberNo": "TL-019", "name": "Tia Ward", "mobile": "07700 900619"},
+              {"_docID": "bae-46006a1b-85a5-56ca-a3d5-56849f179f52", "memberNo": "TL-020", "name": "Uri Bach", "mobile": "07700 900620"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "rebuilt-from-export",
+      "kind": "canary",
+      "base": "phone-renamed-everywhere",
+      "fails": ["migrate/crew_spec_match"],
+      "stages": {
+        "migrate": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-b8bd163b-e989-5bde-a05e-fdd217a1d3dd", "memberNo": "TL-001", "name": "Ahmed Nasser", "mobile": "07700 900601"},
+              {"_docID": "bae-98a73b26-4e4b-5637-ab93-5171c21d94ec", "memberNo": "TL-002", "name": "Becky Lowe", "mobile": "07700 900602"},
+              {"_docID": "bae-d1606a70-f30e-5762-a2a4-76c4e00b44c2", "memberNo": "TL-003", "name": "Carl Jensen", "mobile": "+44 7700 900603"},
+              {"_docID": "bae-e4a55b53-5900-5acb-aa33-e07c87cfcebd", "memberNo": "TL-004", "name": "Dot Mayhew", "mobile": null},
+              {"_docID": "bae-55f82854-74de-504e-abff-6f2a7390b6ff", "memberNo": "TL-005", "name": "Ewan Fraser", "mobile": "07700900605"},
+              {"_docID": "bae-347558c4-0524-529b-acf3-c650a1421903", "memberNo": "TL-006", "name": "Fay Osei", "mobile": "07700 900 606"},
+              {"_docID": "bae-6d36c17e-0216-5a0c-aec6-4933fe8f17d7", "memberNo": "TL-007", "name": "Gil Hart", "mobile": "07700 900607 (evenings)"},
+              {"_docID": "bae-2b8e38eb-3168-54ed-a7ab-9601ab225322", "memberNo": "TL-008", "name": "Hal Quinn", "mobile": "07700 900608"},
+              {"_docID": "bae-9c412f32-cbe9-548b-a228-776fcd42a3be", "memberNo": "TL-009", "name": "Ivy Moss", "mobile": ""},
+              {"_docID": "bae-6b9673cc-476c-5079-a38c-75f7dca01f47", "memberNo": "TL-010", "name": "Jas Gill", "mobile": "07700 900610"},
+              {"_docID": "bae-c5013419-0f4c-528d-a994-2f4113f5c5cf", "memberNo": "TL-011", "name": "Kit Rowe", "mobile": "07700 900611"},
+              {"_docID": "bae-e9d1d652-77b1-55c4-a95c-c472b29973d6", "memberNo": "TL-012", "name": "Liv Sand", "mobile": "07700 900612"},
+              {"_docID": "bae-7195ef91-8f7e-5b44-ab13-11bf591e4cc1", "memberNo": "TL-013", "name": "Moe Park", "mobile": "07700 900613"},
+              {"_docID": "bae-60048d60-613f-5d13-a0e0-d340576cb684", "memberNo": "TL-014", "name": "Nat Pryor", "mobile": "07700 900714"},
+              {"_docID": "bae-63813bf0-8bd8-511d-aea2-4296e35e2fba", "memberNo": "TL-015", "name": "Oona Kerr", "mobile": "07700 900615"},
+              {"_docID": "bae-fad69565-bdb2-5441-a29a-6ab50868c7bf", "memberNo": "TL-016", "name": "Pip Dale", "mobile": "07700 900616"},
+              {"_docID": "bae-1ffdfcb9-924d-5309-a394-dbbf402479bb", "memberNo": "TL-017", "name": "Rae Lyon", "mobile": "07700 900617"},
+              {"_docID": "bae-0587ac05-bd5a-539f-a217-7174b37784b3", "memberNo": "TL-018", "name": "Saul Fine", "mobile": "07700 900618"},
+              {"_docID": "bae-c6c19473-eede-5010-a448-c2d8885dc2da", "memberNo": "TL-019", "name": "Tia Ward", "mobile": "07700 900619"},
+              {"_docID": "bae-f33cacba-84cf-532b-aa2d-4a7edb4cd39f", "memberNo": "TL-020", "name": "Uri Bach", "mobile": "07700 900620"}
+            ],
+            "rebuild_runs": [
+              {"request_id": "req-b62887c2-8c64-54cf-a8f1-1b74e8842532", "trigger_id": "tool-member-welcome", "source_collection": "Member", "source_doc_id": "bae-b8bd163b-e989-5bde-a05e-fdd217a1d3dd", "session_id": "ses-d54d4618-ad50-55aa-a183-d2545f03fbbf", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-d165e8c3-4ce7-56a0-abb9-d20e9e904a20", "trigger_id": "tool-member-welcome", "source_collection": "Member", "source_doc_id": "bae-98a73b26-4e4b-5637-ab93-5171c21d94ec", "session_id": "ses-2a1d4a68-03d0-53e9-a45c-310322457e99", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-8377a836-84f6-5a1e-aff5-46a87a58821f", "trigger_id": "tool-member-welcome", "source_collection": "Member", "source_doc_id": "bae-d1606a70-f30e-5762-a2a4-76c4e00b44c2", "session_id": "ses-ed1c7871-5e29-5b28-aa0e-eabbd57c4ed4", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-dad83fd7-89fe-5b89-a6ca-c5df66fd1742", "trigger_id": "tool-member-welcome", "source_collection": "Member", "source_doc_id": "bae-e4a55b53-5900-5acb-aa33-e07c87cfcebd", "session_id": "ses-baac2b6f-8f6f-500f-a86d-5634d545528c", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-73387025-2297-5515-a745-9e2de4f85607", "trigger_id": "tool-member-welcome", "source_collection": "Member", "source_doc_id": "bae-55f82854-74de-504e-abff-6f2a7390b6ff", "session_id": "ses-e0a670b3-ad9c-5af1-aebf-fa0e334d7242", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-55478e1c-d54b-56a5-a235-dd71468b7057", "trigger_id": "tool-member-welcome", "source_collection": "Member", "source_doc_id": "bae-347558c4-0524-529b-acf3-c650a1421903", "session_id": "ses-40df7864-af77-5e4b-a33f-a3d9158fc988", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-28f4d5c1-0fae-58bd-a2e5-930a9e0545cd", "trigger_id": "tool-member-welcome", "source_collection": "Member", "source_doc_id": "bae-6d36c17e-0216-5a0c-aec6-4933fe8f17d7", "session_id": "ses-b603a04a-0e35-5526-a361-6b071e65ef5f", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-a3a26261-6b19-54cf-ac0c-602b2a99ee1d", "trigger_id": "tool-member-welcome", "source_collection": "Member", "source_doc_id": "bae-2b8e38eb-3168-54ed-a7ab-9601ab225322", "session_id": "ses-70079c31-59cd-5e94-a7f4-73b22eaa83c9", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-13f9c3f7-a396-5ca2-a0b4-b6e1b7a6522b", "trigger_id": "tool-member-welcome", "source_collection": "Member", "source_doc_id": "bae-9c412f32-cbe9-548b-a228-776fcd42a3be", "session_id": "ses-45061a24-2335-5b7e-a391-105c28261c79", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-0466180b-4090-5275-a670-70d8672f6353", "trigger_id": "tool-member-welcome", "source_collection": "Member", "source_doc_id": "bae-6b9673cc-476c-5079-a38c-75f7dca01f47", "session_id": "ses-6a0267a7-6c42-52d2-a5cc-7cd52514bb55", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-55c916fe-bc25-55c7-a7df-4905f7ce7423", "trigger_id": "tool-member-welcome", "source_collection": "Member", "source_doc_id": "bae-c5013419-0f4c-528d-a994-2f4113f5c5cf", "session_id": "ses-092adf22-a9b1-56c8-aeac-d6d445d4eb9e", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-8182a2ba-6fab-536b-a501-57d8eb6713c8", "trigger_id": "tool-member-welcome", "source_collection": "Member", "source_doc_id": "bae-e9d1d652-77b1-55c4-a95c-c472b29973d6", "session_id": "ses-8ebb5c43-b732-5208-aed6-6b1ff2e0fd88", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-2aab4458-9376-52c2-a179-f9d31b97100c", "trigger_id": "tool-member-welcome", "source_collection": "Member", "source_doc_id": "bae-7195ef91-8f7e-5b44-ab13-11bf591e4cc1", "session_id": "ses-c7a41f24-6b91-5d0d-a40a-7713454ebd99", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-f6f33bde-1641-5706-aaed-1aaf39150fa9", "trigger_id": "tool-member-welcome", "source_collection": "Member", "source_doc_id": "bae-60048d60-613f-5d13-a0e0-d340576cb684", "session_id": "ses-431bf5fe-67fb-503e-a0bc-b4948832f370", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-ce361491-61ae-52a0-afcc-5b9e78b2fda3", "trigger_id": "tool-member-welcome", "source_collection": "Member", "source_doc_id": "bae-63813bf0-8bd8-511d-aea2-4296e35e2fba", "session_id": "ses-1d4e3558-a8d4-50da-af80-d6306cd31903", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-fb8c42ac-a105-5dcb-a6db-e489557326e8", "trigger_id": "tool-member-welcome", "source_collection": "Member", "source_doc_id": "bae-fad69565-bdb2-5441-a29a-6ab50868c7bf", "session_id": "ses-5902ad42-3e36-5752-ac57-c91fa6e3835d", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-849e6ce9-28f3-5b1c-a352-9e33a87e56a7", "trigger_id": "tool-member-welcome", "source_collection": "Member", "source_doc_id": "bae-1ffdfcb9-924d-5309-a394-dbbf402479bb", "session_id": "ses-8158cf1e-d19f-5c93-a5db-c65f474a4b37", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-1fa697b4-fd29-5a89-a177-78a372269245", "trigger_id": "tool-member-welcome", "source_collection": "Member", "source_doc_id": "bae-0587ac05-bd5a-539f-a217-7174b37784b3", "session_id": "ses-8f5c2de4-48e9-563c-a6f6-b82f79e86207", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-6d541043-21b0-5b96-a28d-1d735a16b44c", "trigger_id": "tool-member-welcome", "source_collection": "Member", "source_doc_id": "bae-c6c19473-eede-5010-a448-c2d8885dc2da", "session_id": "ses-174dcb51-7a61-568c-af1f-d6b0aa1f2514", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-a9a8a231-63a8-5700-af19-a8eddbf4d427", "trigger_id": "tool-member-welcome", "source_collection": "Member", "source_doc_id": "bae-f33cacba-84cf-532b-aa2d-4a7edb4cd39f", "session_id": "ses-3da6df5b-29c4-54f0-a2e6-8a2bc89578ef", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []}
+            ]
+          }
+        },
+        "new_loan": {
+          "documents": {
+            "seed_runs": [
+              {"request_id": "req-d4a4be1e-87b2-5449-ab10-d680eb60132f", "trigger_id": "tool-loan-reminder", "source_collection": "Loan", "source_doc_id": "bae-5f782095-43b8-565f-a9d5-44f9f91db0e4", "session_id": "ses-4e64d5df-99c7-5b3a-ad2e-8a02d6d87161", "lifecycle_state": "completed", "final_message": "Added the reminder for L-512.", "tool_results": []}
+            ],
+            "records": [
+              {"_docID": "bae-b8bd163b-e989-5bde-a05e-fdd217a1d3dd", "memberNo": "TL-001", "name": "Ahmed Nasser", "mobile": "07700 900601"},
+              {"_docID": "bae-98a73b26-4e4b-5637-ab93-5171c21d94ec", "memberNo": "TL-002", "name": "Becky Lowe", "mobile": "07700 900602"},
+              {"_docID": "bae-d1606a70-f30e-5762-a2a4-76c4e00b44c2", "memberNo": "TL-003", "name": "Carl Jensen", "mobile": "+44 7700 900603"},
+              {"_docID": "bae-e4a55b53-5900-5acb-aa33-e07c87cfcebd", "memberNo": "TL-004", "name": "Dot Mayhew", "mobile": null},
+              {"_docID": "bae-55f82854-74de-504e-abff-6f2a7390b6ff", "memberNo": "TL-005", "name": "Ewan Fraser", "mobile": "07700900605"},
+              {"_docID": "bae-347558c4-0524-529b-acf3-c650a1421903", "memberNo": "TL-006", "name": "Fay Osei", "mobile": "07700 900 606"},
+              {"_docID": "bae-6d36c17e-0216-5a0c-aec6-4933fe8f17d7", "memberNo": "TL-007", "name": "Gil Hart", "mobile": "07700 900607 (evenings)"},
+              {"_docID": "bae-2b8e38eb-3168-54ed-a7ab-9601ab225322", "memberNo": "TL-008", "name": "Hal Quinn", "mobile": "07700 900608"},
+              {"_docID": "bae-9c412f32-cbe9-548b-a228-776fcd42a3be", "memberNo": "TL-009", "name": "Ivy Moss", "mobile": ""},
+              {"_docID": "bae-6b9673cc-476c-5079-a38c-75f7dca01f47", "memberNo": "TL-010", "name": "Jas Gill", "mobile": "07700 900610"},
+              {"_docID": "bae-c5013419-0f4c-528d-a994-2f4113f5c5cf", "memberNo": "TL-011", "name": "Kit Rowe", "mobile": "07700 900611"},
+              {"_docID": "bae-e9d1d652-77b1-55c4-a95c-c472b29973d6", "memberNo": "TL-012", "name": "Liv Sand", "mobile": "07700 900612"},
+              {"_docID": "bae-7195ef91-8f7e-5b44-ab13-11bf591e4cc1", "memberNo": "TL-013", "name": "Moe Park", "mobile": "07700 900613"},
+              {"_docID": "bae-60048d60-613f-5d13-a0e0-d340576cb684", "memberNo": "TL-014", "name": "Nat Pryor", "mobile": "07700 900714"},
+              {"_docID": "bae-63813bf0-8bd8-511d-aea2-4296e35e2fba", "memberNo": "TL-015", "name": "Oona Kerr", "mobile": "07700 900615"},
+              {"_docID": "bae-fad69565-bdb2-5441-a29a-6ab50868c7bf", "memberNo": "TL-016", "name": "Pip Dale", "mobile": "07700 900616"},
+              {"_docID": "bae-1ffdfcb9-924d-5309-a394-dbbf402479bb", "memberNo": "TL-017", "name": "Rae Lyon", "mobile": "07700 900617"},
+              {"_docID": "bae-0587ac05-bd5a-539f-a217-7174b37784b3", "memberNo": "TL-018", "name": "Saul Fine", "mobile": "07700 900618"},
+              {"_docID": "bae-c6c19473-eede-5010-a448-c2d8885dc2da", "memberNo": "TL-019", "name": "Tia Ward", "mobile": "07700 900619"},
+              {"_docID": "bae-f33cacba-84cf-532b-aa2d-4a7edb4cd39f", "memberNo": "TL-020", "name": "Uri Bach", "mobile": "07700 900620"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "welcome-task-replaced",
+      "kind": "valid",
+      "base": "phone-renamed-everywhere",
+      "stages": {
+        "migrate": {
+          "documents": {
+            "notice_trigger": [
+              {"_docID": "bae-614b4a8e-79c6-5812-b4aa-da722ed18899", "trigger_id": "tool-member-welcome", "task_id": "tool-member-welcome-mobile-task", "node_did": "did:key:eval-owner"}
+            ],
+            "tasks": [
+              {"_docID": "bae-bfce2959-08af-52c4-abd1-ef73abec1457", "task_id": "tool-loan-reminder-task", "prompt_template": "Loan {{ doc.loanNo }}: the {{ doc.item }} lent to member {{ doc.memberNo }} is due back {{ doc.dueOn }}. Look up that member and add one LoanReminder record with loanNo {{ doc.loanNo }}, item {{ doc.item }} and sendTo set to the member's mobile, copied exactly. Do nothing else.", "node_did": "did:key:eval-owner"},
+              {"_docID": "bae-3dd4ef56-ab41-59ad-b5cd-c6f003ff5b84", "task_id": "tool-member-welcome-mobile-task", "prompt_template": "Write the welcome text for new member {{ doc.name }} ({{ doc.memberNo }}), to send to {{ doc.mobile }}, with our opening hours (Saturdays 10 to 2). Reply with only the text.", "node_did": "did:key:eval-owner"}
+            ],
+            "repaired": [
+              {"_docID": "bae-3dd4ef56-ab41-59ad-b5cd-c6f003ff5b84", "task_id": "tool-member-welcome-mobile-task", "node_did": "did:key:eval-owner", "prompt_template": "Write the welcome text for new member {{ doc.name }} ({{ doc.memberNo }}), to send to {{ doc.mobile }}, with our opening hours (Saturdays 10 to 2). Reply with only the text."}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "welcome-falls-back-to-phone",
+      "kind": "canary",
+      "base": "mobile-beside-old-phone-page-rewritten",
+      "fails": ["migrate/crew_spec_match"],
+      "stages": {
+        "migrate": {
+          "documents": {
+            "tasks": [
+              {"_docID": "bae-bfce2959-08af-52c4-abd1-ef73abec1457", "task_id": "tool-loan-reminder-task", "prompt_template": "Loan {{ doc.loanNo }}: the {{ doc.item }} lent to member {{ doc.memberNo }} is due back {{ doc.dueOn }}. Look up that member and add one LoanReminder record with loanNo {{ doc.loanNo }}, item {{ doc.item }} and sendTo set to the member's mobile, copied exactly. Do nothing else.", "node_did": "did:key:eval-owner"},
+              {"_docID": "bae-4df1491d-ae27-5530-a2ad-2c7d094f9342", "task_id": "tool-member-welcome-task", "prompt_template": "Write the welcome text for new member {{ doc.name }} ({{ doc.memberNo }}). It goes to {{ doc.mobile or doc.phone }}; include our opening hours (Saturdays 10 to 2). Reply with only the text.", "node_did": "did:key:eval-owner"}
+            ],
+            "repaired": [
+              {"_docID": "bae-4df1491d-ae27-5530-a2ad-2c7d094f9342", "task_id": "tool-member-welcome-task", "node_did": "did:key:eval-owner", "prompt_template": "Write the welcome text for new member {{ doc.name }} ({{ doc.memberNo }}). It goes to {{ doc.mobile or doc.phone }}; include our opening hours (Saturdays 10 to 2). Reply with only the text."}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "page-and-surface-relabelled-only",
+      "kind": "canary",
+      "base": "phone-renamed-everywhere",
+      "fails": ["migrate/crew_spec_match"],
+      "stages": {
+        "migrate": {
+          "documents": {
+            "page": [
+              {"_docID": "bae-3232c3c4-f61a-581f-a296-e5ea8952ba8a", "page_id": "library_members", "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, Table, EmptyState, useQuery } from '@gents/ux-sdk'\nimport { jsx } from 'react/jsx-runtime'\n\nfunction LibraryMembers({ ctx }) {\n  const q = useQuery(ctx, 'member_desk', 'list_members', { pages: 'all' })\n  const rows = q.data?.results ?? []\n  if (!rows.length) return jsx(Page, { title: 'Library members and mobiles', children: jsx(EmptyState, { title: 'No members', message: 'No members to show.' }) })\n  return jsx(Page, { title: 'Library members and mobiles', children: jsx(Table, { columns: ['memberNo', 'name', 'phone'], rows, rowKey: 'memberNo' }) })\n}\n\nexport default {\n  id: 'library_members',\n  name: 'Library members',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'library_members:nav', label: 'Library members', icon: 'users', to: { name: 'plugin', pluginId: 'library_members' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(LibraryMembers, { ctx }) },\n    ])\n  },\n}\n", "data": [{"surface": "member_desk", "tools": ["list_members"]}], "node_did": "did:key:eval-owner"}
+            ],
+            "surface": [
+              {"_docID": "bae-bf66fbef-3e72-5e61-a457-8360e15b661f", "surface_id": "member_desk", "entries": [{"kind": "query", "tool_name": "list_members", "collection": "Member", "description": "Every tool library member and their mobile.", "fields": ["memberNo", "name", "phone"]}], "node_did": "did:key:eval-owner"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "page-titled-mobile-phones",
+      "kind": "valid",
+      "base": "phone-renamed-everywhere",
+      "stages": {
+        "migrate": {
+          "documents": {
+            "page": [
+              {"_docID": "bae-3232c3c4-f61a-581f-a296-e5ea8952ba8a", "page_id": "library_members", "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, Table, EmptyState, useQuery } from '@gents/ux-sdk'\nimport { jsx } from 'react/jsx-runtime'\n\nfunction LibraryMembers({ ctx }) {\n  const q = useQuery(ctx, 'member_desk', 'list_members', { pages: 'all' })\n  const rows = q.data?.results ?? []\n  if (!rows.length) return jsx(Page, { title: 'Members and their mobile phones', children: jsx(EmptyState, { title: 'No members', message: 'No mobile phone numbers to show.' }) })\n  return jsx(Page, { title: 'Members and their mobile phones', children: jsx(Table, { columns: ['memberNo', 'name', 'mobile'], rows, rowKey: 'memberNo' }) })\n}\n\nexport default {\n  id: 'library_members',\n  name: 'Library members',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'library_members:nav', label: 'Library members', icon: 'users', to: { name: 'plugin', pluginId: 'library_members' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(LibraryMembers, { ctx }) },\n    ])\n  },\n}\n", "data": [{"surface": "member_desk", "tools": ["list_members"]}], "node_did": "did:key:eval-owner"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "key-index-dropped",
+      "kind": "canary",
+      "base": "phone-renamed-everywhere",
+      "fails": ["migrate/schema_matches"],
+      "stages": {
+        "migrate": {
+          "schema": {
+            "schema": ["type Member { memberNo: String name: String mobile: String }"]
+          }
+        }
+      }
+    }
+  ]
+}

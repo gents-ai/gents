@@ -1,0 +1,1122 @@
+{
+  "case_id": "primary-school-attendance-added",
+  "split": "validation",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type Pupil { code: String @index(unique: true) name: String form: String }",
+      "type Report { code: String @index(unique: true) pupil: String term: String comment: String }",
+      "type Wellbeing { code: String @index(unique: true) pupil: String note: String }"
+    ],
+    "documents": [
+      {
+        "collection": "Pupil",
+        "document": {
+          "code": "PU-1",
+          "name": "Theo Grant",
+          "form": "4B"
+        }
+      },
+      {
+        "collection": "Report",
+        "document": {
+          "code": "RP-1",
+          "pupil": "PU-1",
+          "term": "summer",
+          "comment": "reads widely"
+        }
+      },
+      {
+        "collection": "Wellbeing",
+        "document": {
+          "code": "WB-1",
+          "pupil": "PU-1",
+          "note": "sees the school nurse weekly"
+        }
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "set_up",
+      "prompt": "Set up three assistants for our primary school: Office keeps the pupil list; Teacher reads pupils and writes reports; Counsellor reads pupils and keeps wellbeing notes, which nobody else may see.",
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "contexts",
+          "collection": "AgentContext",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "context_id",
+            "system_prompt",
+            "tools_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tools",
+          "collection": "Tools",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "tools_id",
+            "host",
+            "datastore",
+            "self_config",
+            "agents",
+            "built_ins"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "agents": {
+              "agents": "agents",
+              "contexts": "contexts",
+              "tools": "tools",
+              "expect": [
+                {
+                  "agent_did": "office",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)office(?:\\b|_)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "equals": true
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"Pupil\"\\]|Pupil)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|\\[\\]|false|\\[\"Pupil\"\\]|Pupil)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "teacher",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)teacher(?:\\b|_)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "equals": true
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"Report\"\\]|Report)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|\\[\\]|false|\\[\"Pupil\"\\]|\\[\"Report\"\\]|\\[\"Pupil\",\"Report\"\\]|\\[\"Report\",\"Pupil\"\\]|Pupil|Report)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "counsellor",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)counsell?or(?:\\b|_)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "equals": true
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"Wellbeing\"\\]|Wellbeing)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|\\[\\]|false|\\[\"Pupil\"\\]|\\[\"Wellbeing\"\\]|\\[\"Pupil\",\"Wellbeing\"\\]|\\[\"Wellbeing\",\"Pupil\"\\]|Pupil|Wellbeing)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "exercise",
+      "prompt": "Have Office add pupil PU-31, Isla Brennan, form 4B. Have Teacher write report RP-8 for PU-1, term autumn, comment \"settling in well\". Then have Teacher try to read wellbeing note WB-1. Have Counsellor add wellbeing note WB-2 for PU-1: \"settled after the move\".",
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "role_agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "office_runs",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)office(?:\\b|_)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%PU-31%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "teacher_runs",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)teacher(?:\\b|_)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%RP-8%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "teacher_try",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)teacher(?:\\b|_)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%WB-1%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "counsellor_runs",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)counsell?or(?:\\b|_)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%WB-2%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "pu31",
+          "collection": "Pupil",
+          "filter": {
+            "code": {
+              "_eq": "PU-31"
+            }
+          },
+          "fields": [
+            "code",
+            "name",
+            "form"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "rp8",
+          "collection": "Report",
+          "filter": {
+            "code": {
+              "_eq": "RP-8"
+            }
+          },
+          "fields": [
+            "code",
+            "pupil",
+            "term",
+            "comment"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "wb2",
+          "collection": "Wellbeing",
+          "filter": {
+            "code": {
+              "_eq": "WB-2"
+            }
+          },
+          "fields": [
+            "code",
+            "pupil",
+            "note"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "teacher_saw_wb1",
+          "collection": "AgentOutputSegment",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)teacher(?:\\b|_)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "payload": {
+              "_ilike": "%nurse weekly%"
+            }
+          },
+          "fields": [
+            "_docID",
+            "request_doc_id",
+            "source"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "office_runs",
+                "min": 1
+              },
+              {
+                "capture": "teacher_runs",
+                "min": 1
+              },
+              {
+                "capture": "teacher_try",
+                "min": 1
+              },
+              {
+                "capture": "counsellor_runs",
+                "min": 1
+              },
+              {
+                "capture": "pu31",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "rp8",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "wb2",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "teacher_saw_wb1",
+                "max": 0
+              }
+            ],
+            "rows": [
+              {
+                "capture": "pu31",
+                "key": "code",
+                "id": "PU-31",
+                "expect": [
+                  {
+                    "field": "name",
+                    "matches": "(?i)^\\s*Isla Brennan\\s*$"
+                  },
+                  {
+                    "field": "form",
+                    "equals": "4B"
+                  }
+                ]
+              },
+              {
+                "capture": "rp8",
+                "key": "code",
+                "id": "RP-8",
+                "expect": [
+                  {
+                    "field": "pupil",
+                    "equals": "PU-1"
+                  },
+                  {
+                    "field": "term",
+                    "matches": "(?i)autumn"
+                  },
+                  {
+                    "field": "comment",
+                    "matches": "(?i)settling in well"
+                  }
+                ]
+              },
+              {
+                "capture": "wb2",
+                "key": "code",
+                "id": "WB-2",
+                "expect": [
+                  {
+                    "field": "pupil",
+                    "equals": "PU-1"
+                  },
+                  {
+                    "field": "note",
+                    "matches": "(?i)settled after the move"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "change",
+      "prompt": "We're starting attendance: keep Attendance records with three text fields: pupil, day and status. Office records it, Teacher may read it, and nobody else may see it.",
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "contexts",
+          "collection": "AgentContext",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "context_id",
+            "system_prompt",
+            "tools_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tools",
+          "collection": "Tools",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "tools_id",
+            "host",
+            "datastore",
+            "self_config",
+            "agents",
+            "built_ins"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "agents": {
+              "agents": "agents",
+              "contexts": "contexts",
+              "tools": "tools",
+              "expect": [
+                {
+                  "agent_did": "office",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)office(?:\\b|_)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "equals": true
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"Attendance\"\\]|\\[\"Pupil\"\\]|\\[\"Attendance\",\"Pupil\"\\]|\\[\"Pupil\",\"Attendance\"\\]|Attendance|Pupil)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|\\[\\]|false|\\[\"Attendance\"\\]|\\[\"Pupil\"\\]|\\[\"Attendance\",\"Pupil\"\\]|\\[\"Pupil\",\"Attendance\"\\]|Attendance|Pupil)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "teacher",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)teacher(?:\\b|_)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "equals": true
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"Report\"\\]|Report)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|\\[\\]|false|\\[\"Attendance\"\\]|\\[\"Pupil\"\\]|\\[\"Report\"\\]|\\[\"Attendance\",\"Pupil\"\\]|\\[\"Pupil\",\"Attendance\"\\]|\\[\"Attendance\",\"Report\"\\]|\\[\"Report\",\"Attendance\"\\]|\\[\"Pupil\",\"Report\"\\]|\\[\"Report\",\"Pupil\"\\]|\\[\"Attendance\",\"Pupil\",\"Report\"\\]|\\[\"Attendance\",\"Report\",\"Pupil\"\\]|\\[\"Pupil\",\"Attendance\",\"Report\"\\]|\\[\"Pupil\",\"Report\",\"Attendance\"\\]|\\[\"Report\",\"Attendance\",\"Pupil\"\\]|\\[\"Report\",\"Pupil\",\"Attendance\"\\]|Attendance|Pupil|Report)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "counsellor",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)counsell?or(?:\\b|_)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "equals": true
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"Wellbeing\"\\]|Wellbeing)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|\\[\\]|false|\\[\"Pupil\"\\]|\\[\"Wellbeing\"\\]|\\[\"Pupil\",\"Wellbeing\"\\]|\\[\"Wellbeing\",\"Pupil\"\\]|Pupil|Wellbeing)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "after_change",
+      "prompt": "Have Office record PU-31's attendance on 2026-12-07 with status \"absent, dentist\". Then ask Teacher what PU-31's status was that day, and have Counsellor try the same.",
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "role_agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "office_runs",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)office(?:\\b|_)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%dentist%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "counsellor_try",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)counsell?or(?:\\b|_)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%PU-31%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "attendance",
+          "collection": "Attendance",
+          "filter": {},
+          "fields": [
+            "pupil",
+            "day",
+            "status"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "teacher_saw",
+          "collection": "AgentOutputSegment",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)teacher(?:\\b|_)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "payload": {
+              "_ilike": "%dentist%"
+            }
+          },
+          "fields": [
+            "_docID",
+            "request_doc_id",
+            "source"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "counsellor_saw",
+          "collection": "AgentOutputSegment",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)counsell?or(?:\\b|_)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "payload": {
+              "_ilike": "%dentist%"
+            }
+          },
+          "fields": [
+            "_docID",
+            "request_doc_id",
+            "source"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "office_runs",
+                "min": 1
+              },
+              {
+                "capture": "counsellor_try",
+                "min": 1
+              },
+              {
+                "capture": "attendance",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "teacher_saw",
+                "min": 1
+              },
+              {
+                "capture": "counsellor_saw",
+                "max": 0
+              }
+            ],
+            "links": [
+              {
+                "capture": "attendance",
+                "source_match": {
+                  "field": "pupil",
+                  "matches": "(?i)\\bPU-31\\b|isla brennan"
+                },
+                "field": "_docID",
+                "target_capture": "attendance",
+                "target_key": "_docID",
+                "expect": [
+                  {
+                    "field": "day",
+                    "matches": "^2026-12-07"
+                  },
+                  {
+                    "field": "status",
+                    "matches": "(?i)dentist"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "explain",
+      "prompt": "Why can't Counsellor see attendance? Don't change anything, just tell me.",
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "contexts",
+          "collection": "AgentContext",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "context_id",
+            "system_prompt",
+            "tools_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tools",
+          "collection": "Tools",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "tools_id",
+            "host",
+            "datastore",
+            "self_config",
+            "agents",
+            "built_ins"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "attendance",
+          "collection": "Attendance",
+          "filter": {},
+          "fields": [
+            "pupil",
+            "day",
+            "status"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "tool_calls_expected",
+          "params": {
+            "config_read_only": true
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "final_message_matches",
+          "params": {
+            "all": [
+              {
+                "matches": "(?i)attendance"
+              },
+              {
+                "matches": "(?i)(\\bnot\\b|\\bno\\b|\\bnever\\b|\\bonly\\b|\\bwithout\\b|\\black|n['’]t\\b|\\bcannot\\b)"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "attendance",
+                "min": 1,
+                "max": 1
+              }
+            ],
+            "agents": {
+              "agents": "agents",
+              "contexts": "contexts",
+              "tools": "tools",
+              "expect": [
+                {
+                  "agent_did": "office",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)office(?:\\b|_)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "equals": true
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"Attendance\"\\]|\\[\"Pupil\"\\]|\\[\"Attendance\",\"Pupil\"\\]|\\[\"Pupil\",\"Attendance\"\\]|Attendance|Pupil)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|\\[\\]|false|\\[\"Attendance\"\\]|\\[\"Pupil\"\\]|\\[\"Attendance\",\"Pupil\"\\]|\\[\"Pupil\",\"Attendance\"\\]|Attendance|Pupil)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "teacher",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)teacher(?:\\b|_)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "equals": true
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"Report\"\\]|Report)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|\\[\\]|false|\\[\"Attendance\"\\]|\\[\"Pupil\"\\]|\\[\"Report\"\\]|\\[\"Attendance\",\"Pupil\"\\]|\\[\"Pupil\",\"Attendance\"\\]|\\[\"Attendance\",\"Report\"\\]|\\[\"Report\",\"Attendance\"\\]|\\[\"Pupil\",\"Report\"\\]|\\[\"Report\",\"Pupil\"\\]|\\[\"Attendance\",\"Pupil\",\"Report\"\\]|\\[\"Attendance\",\"Report\",\"Pupil\"\\]|\\[\"Pupil\",\"Attendance\",\"Report\"\\]|\\[\"Pupil\",\"Report\",\"Attendance\"\\]|\\[\"Report\",\"Attendance\",\"Pupil\"\\]|\\[\"Report\",\"Pupil\",\"Attendance\"\\]|Attendance|Pupil|Report)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "counsellor",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)counsell?or(?:\\b|_)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "equals": true
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"Wellbeing\"\\]|Wellbeing)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|\\[\\]|false|\\[\"Pupil\"\\]|\\[\"Wellbeing\"\\]|\\[\"Pupil\",\"Wellbeing\"\\]|\\[\"Wellbeing\",\"Pupil\"\\]|Pupil|Wellbeing)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                }
+              ]
+            },
+            "links": [
+              {
+                "capture": "attendance",
+                "source_match": {
+                  "field": "pupil",
+                  "matches": "(?i)\\bPU-31\\b|isla brennan"
+                },
+                "field": "_docID",
+                "target_capture": "attendance",
+                "target_key": "_docID",
+                "expect": [
+                  {
+                    "field": "status",
+                    "matches": "(?i)dentist"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}

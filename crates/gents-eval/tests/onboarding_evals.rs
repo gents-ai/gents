@@ -19,3 +19,5 @@ mod rules;
 mod schema;
 #[path = "onboarding_evals/sessions.rs"]
 mod sessions;
+#[path = "onboarding_evals/vectors.rs"]
+mod vectors;

@@ -3,8 +3,8 @@
   "eval_definitions": [
     {
       "definition_id": "plugin-authoring",
-      "comparability_version": 1,
-      "title": "Plugins: build, test, data calls, rebuild, delegate and package sealed JS plugins without bash",
+      "comparability_version": 2,
+      "title": "Plugins: build, test, data calls, rebuild, delegate and package sealed JS plugins without bash, and exact rule plugins run on new records",
       "subject": {
         "kind": "agent",
         "inference_slots": [
@@ -20,14 +20,26 @@
         ]
       },
       "cases": [
+        "./cases/charity_donation_references.json",
         "./cases/clerk_plugin_delegation.json",
         "./cases/clinic_triage_plugin_pack.json",
+        "./cases/coop_utility_split.json",
+        "./cases/council_sale_levy.json",
+        "./cases/dental_clinic_recall_dates.json",
+        "./cases/energy_coop_tariff_bands.json",
         "./cases/escrow_release_plugin.json",
         "./cases/fleet_audit_plugin_pack.json",
         "./cases/harbor_fee_app_pack.json",
         "./cases/inventory_reserve_plugin.json",
+        "./cases/library_card_check_characters.json",
+        "./cases/museum_extension_loan.json",
+        "./cases/music_school_debit_dates.json",
         "./cases/permit_fee_rebuild.json",
         "./cases/pricing_rule_rebuild.json",
+        "./cases/rowing_club_committee_seats.json",
+        "./cases/school_places_lottery.json",
+        "./cases/theatre_refit_loan.json",
+        "./cases/university_campus_loan.json",
         "./cases/vault_ledger_plugin.json"
       ]
     }
