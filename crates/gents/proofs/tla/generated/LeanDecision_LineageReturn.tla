@@ -12,4 +12,14 @@ quiet_table ==
 quiet(terminal, owed) ==
   quiet_table[<<terminal, owed>>]
 
+\* Lean `LineageReturn.useRetry`.
+useRetry_table ==
+  ((<<FALSE, FALSE>> :> FALSE
+    @@ <<FALSE, TRUE>> :> FALSE)
+   @@ (<<TRUE, FALSE>> :> FALSE
+       @@ <<TRUE, TRUE>> :> TRUE))
+
+useRetry(failed_wake, verified_retry) ==
+  useRetry_table[<<failed_wake, verified_retry>>]
+
 ====

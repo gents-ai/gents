@@ -1,0 +1,3 @@
+---- MODULE MCLineageWakeRetry ----
+EXTENDS LineageWakeRetry
+====

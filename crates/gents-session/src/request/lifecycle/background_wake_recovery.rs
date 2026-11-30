@@ -10,7 +10,7 @@ use crate::request::lifecycle::materialize::{
 };
 use crate::request::lifecycle::ExecutionOrigin;
 use gents_protocol::background_completion::BACKGROUND_COMPLETION_WAKE_PROMPT;
-use gents_store::config_client::ConfigApplyTxn;
+use gents_store::config_client::{ConfigAccess, ConfigApplyTxn, ConfigClientError};
 use gents_store::graphql::escape_graphql_string;
 
 use super::queue::{row_queue, RequestQueue};
@@ -26,6 +26,88 @@ enum RedriveOutcome {
     AlreadyCreated,
     Coalesced,
     Ineligible,
+}
+
+pub(super) fn verify_background_wake_retry(
+    parent: &AgentRequestRow,
+    retry: &AgentRequestRow,
+    node_did: &str,
+    requester: &str,
+) -> Result<()> {
+    let parent_doc = required_str(parent.doc_id.as_deref(), "_docID")?;
+    anyhow::ensure!(
+        parent.lifecycle_state == Some(RequestLifecycleState::Failed)
+            && parent
+                .input
+                .as_ref()
+                .is_some_and(super::is_background_completion_request)
+            && retry.retry_parent_request.as_deref() == Some(parent.request_id.as_str())
+            && retry.retry_parent_request_doc_id.as_deref() == Some(parent_doc)
+            && retry.caused_by_parent_request_doc_id.as_deref() == Some(parent_doc),
+        "background retry does not name its physical failed wake"
+    );
+    gents_store::identity::request_receipt::verify_runtime_local_control_receipt(
+        retry,
+        node_did,
+        &parent.request_id,
+        requester,
+    )?;
+    Ok(())
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum BackgroundWakeRetryReadError {
+    #[error("reading the background wake retry failed")]
+    Read(#[from] ConfigClientError),
+    #[error("decoding the background wake retry failed")]
+    Decode(#[source] anyhow::Error),
+}
+
+pub async fn load_background_wake_retry(
+    access: &ConfigAccess,
+    failed: &AgentRequestRow,
+) -> Result<Option<String>, BackgroundWakeRetryReadError> {
+    use gents_protocol::document_query::{
+        fields::agent_request as fields, Filter, Query, Selection,
+    };
+    let (Some(doc), Some(node), Some(session), Some(requester), Some(agent)) = (
+        failed.doc_id.as_deref(),
+        failed.node_did.as_deref(),
+        failed.session_id.as_deref(),
+        failed.requester_did.as_deref(),
+        failed.agent_did.as_deref(),
+    ) else {
+        return Ok(None);
+    };
+    let rendered = Query::select(Selection::owned(
+        gents_protocol::request_admission::SIGNED_REQUEST_FIELDS,
+    ))
+    .filter(Filter::eq(
+        fields::RETRY_KEY,
+        background_wake_retry_key(doc),
+    ))
+    .filter(Filter::eq(fields::NODE_DID, node))
+    .filter(Filter::eq(fields::SESSION_ID, session))
+    .filter(Filter::eq(fields::REQUESTER_DID, requester))
+    .filter(Filter::eq(fields::AGENT_DID, agent))
+    .limit(2)
+    .render();
+    let response = access.read(&rendered).await?;
+    let rows = agent_request_rows(&response["data"], "AgentRequest")
+        .map_err(BackgroundWakeRetryReadError::Decode)?;
+    match rows.as_slice() {
+        [retry]
+            if retry.input == failed.input
+                && verify_background_wake_retry(failed, retry, node, requester).is_ok() =>
+        {
+            Ok(retry.doc_id.clone())
+        }
+        _ => Ok(None),
+    }
+}
+
+fn background_wake_retry_key(doc_id: &str) -> String {
+    format!("retry:doc:{doc_id}")
 }
 
 impl RequestLifecycle {
@@ -476,10 +558,7 @@ async fn redrive_in_transaction(
     pin: Option<i64>,
     request_id: &str,
 ) -> Result<RedriveOutcome> {
-    let retry_key = format!(
-        "retry:doc:{}",
-        required_str(candidate.doc_id.as_deref(), "_docID")?
-    );
+    let retry_key = background_wake_retry_key(required_str(candidate.doc_id.as_deref(), "_docID")?);
     let response = txn
         .execute(&precondition_query(candidate, &retry_key)?)
         .await?;

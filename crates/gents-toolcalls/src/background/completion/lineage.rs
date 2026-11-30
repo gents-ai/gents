@@ -19,6 +19,10 @@ pub(crate) fn quiet(terminal: bool, owed: bool) -> bool {
     terminal && !owed
 }
 
+fn use_retry(failed_wake: bool, verified_retry: bool) -> bool {
+    failed_wake && verified_retry
+}
+
 /// Lean `LineageReturn.decide`: the rank of the request that answers, or
 /// none while the lineage is not quiet.
 pub(crate) fn answer_rank(nodes: &[LineageNode]) -> Option<u64> {
@@ -31,6 +35,7 @@ pub(crate) fn answer_rank(nodes: &[LineageNode]) -> Option<u64> {
 struct Observed {
     doc_id: String,
     wake: bool,
+    retried: bool,
     created_at: String,
     request_id: String,
     terminal: bool,
@@ -102,6 +107,16 @@ pub(crate) async fn answering_request(
             }
         }
         let terminal = state.is_some_and(RequestLifecycleState::is_terminal);
+        let failed_wake = wake && state == Some(RequestLifecycleState::Failed);
+        let retry = if failed_wake {
+            gents_session::request::lifecycle::load_background_wake_retry(access, &request).await?
+        } else {
+            None
+        };
+        let retried = use_retry(failed_wake, retry.is_some());
+        if let Some(retry) = retry.filter(|_| retried) {
+            pending.push_back((retry, true));
+        }
         let mut owed = false;
         if terminal {
             for call in session_message_calls(access, &doc_id).await? {
@@ -115,6 +130,7 @@ pub(crate) async fn answering_request(
         observed.push(Observed {
             doc_id,
             wake,
+            retried,
             created_at: request.created_at.clone().unwrap_or_default(),
             request_id: request.request_id.clone(),
             terminal,
@@ -122,7 +138,12 @@ pub(crate) async fn answering_request(
         });
     }
     observed.sort_by(|a, b| {
-        (a.wake, &a.created_at, &a.request_id).cmp(&(b.wake, &b.created_at, &b.request_id))
+        (!a.retried, a.wake, &a.created_at, &a.request_id).cmp(&(
+            !b.retried,
+            b.wake,
+            &b.created_at,
+            &b.request_id,
+        ))
     });
     let nodes: Vec<LineageNode> = observed
         .iter()
@@ -152,7 +173,9 @@ async fn lineage_request(access: &ConfigAccess, doc_id: &str) -> Result<Option<A
             .field(fields::REQUEST_ID)
             .field(fields::NODE_DID)
             .field(fields::REQUESTER_DID)
+            .field(fields::AGENT_DID)
             .field(fields::SESSION_ID)
+            .field(fields::INPUT)
             .field(fields::LIFECYCLE_STATE)
             .field(fields::FAILURE_REASON)
             .field(fields::SUPERSEDED_BY_REQUEST_DOC_ID)
@@ -237,12 +260,19 @@ async fn delivered_wake(
 
 #[cfg(test)]
 mod conformance {
-    use super::{answer_rank, quiet, LineageNode};
+    use super::{answer_rank, quiet, use_retry, LineageNode};
 
     #[test]
     fn quiet_matches_lean() {
         gents_lean_vocab::families::lineage_return_quiet::replay(|input| {
             quiet(input.terminal, input.owed)
+        });
+    }
+
+    #[test]
+    fn verified_wake_retry_matches_lean() {
+        gents_lean_vocab::families::lineage_return_use_retry::replay(|input| {
+            use_retry(input.failed_wake, input.verified_retry)
         });
     }
 

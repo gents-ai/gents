@@ -29,6 +29,16 @@ after the one that commits the wake carrying it, so a quiet call's wake is
 already observable. -/
 def quiet (terminal owed : Bool) : Bool := terminal && !owed
 
+/-- A retry replaces a failed wake as a possible answer only when the
+settler observes the managed Agent's signed retry bound to that exact wake.
+The failed wake's calls remain dependencies. A retry that is published after
+the observation cannot change the answer the settler has already selected. -/
+def useRetry (failedWake verifiedRetry : Bool) : Bool := failedWake && verifiedRetry
+
+theorem useRetry_iff (failedWake verifiedRetry : Bool) :
+    useRetry failedWake verifiedRetry = true ↔ failedWake = true ∧ verifiedRetry = true := by
+  simp [useRetry]
+
 inductive Decision where
   | wait
   | answer (rank : Nat)
