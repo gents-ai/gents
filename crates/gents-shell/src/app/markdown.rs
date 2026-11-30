@@ -162,6 +162,7 @@ fn opened(source: &str, tag: &Tag, range: &Range<usize>, cuts: &mut Vec<Range<us
                 let after = &source[range.start + hashes..range.end];
                 let spaces = after.len() - after.trim_start_matches([' ', '\t']).len();
                 cuts.push(range.start..range.start + hashes + spaces);
+                closing_hashes(source, range.start + hashes, range, cuts);
             }
             Look::styled(Modifier::BOLD)
         }
@@ -171,6 +172,15 @@ fn opened(source: &str, tag: &Tag, range: &Range<usize>, cuts: &mut Vec<Range<us
         }
         Tag::CodeBlock(CodeBlockKind::Indented) => Look::CODE,
         _ => Look::default(),
+    }
+}
+
+/// Cuts an ATX heading's closing hashes, which follow a space, and the spaces before them.
+fn closing_hashes(source: &str, opened: usize, range: &Range<usize>, cuts: &mut Vec<Range<usize>>) {
+    let end = range.start + source[range.clone()].trim_end().len();
+    let text = source[opened..end].trim_end_matches('#');
+    if text.len() < end - opened && text.ends_with([' ', '\t']) {
+        cuts.push(opened + text.trim_end_matches([' ', '\t']).len()..end);
     }
 }
 
@@ -197,22 +207,21 @@ fn fences(source: &str, range: &Range<usize>, cuts: &mut Vec<Range<usize>>) {
         return;
     };
     let closing = &source[last..range.end];
-    let trimmed = closing.trim();
+    let fenced = closing.trim_start_matches(|at: char| at.is_whitespace() || at == '>');
+    let trimmed = fenced.trim_end();
     if trimmed.len() >= fence && trimmed.bytes().all(|at| at == mark) {
-        let at = last + closing.len() - closing.trim_start().len();
+        let at = last + closing.len() - fenced.len();
         cuts.push(fence_line(source, at, range.end));
     }
 }
 
-/// The fence at `start..end` with the whitespace before it on its line, and its newline, or
+/// The fence at `start..end` with the whitespace and quote markers before it on its line, and
+/// its newline, or
 /// the one before it when it ends the text.
 fn fence_line(source: &str, start: usize, end: usize) -> Range<usize> {
     let line = source[..start].rfind('\n').map_or(0, |at| at + 1);
-    let start = if source[line..start].trim().is_empty() {
-        line
-    } else {
-        start
-    };
+    let before = source[line..start].trim_start_matches(|at: char| at.is_whitespace() || at == '>');
+    let start = if before.is_empty() { line } else { start };
     if source[end..].starts_with('\n') {
         start..end + 1
     } else if source[..start].ends_with('\n') {
@@ -294,6 +303,11 @@ mod tests {
             shown("## Fix\nnext"),
             ("Fix\nnext".to_string(), marked(&[("Fix", bold())]))
         );
+        assert_eq!(
+            shown("## Summary ##\nnext"),
+            ("Summary\nnext".to_string(), marked(&[("Summary", bold())]))
+        );
+        assert_eq!(render("# C#").0, "C#", "a hash not after a space is text");
     }
 
     #[test]
@@ -308,6 +322,7 @@ mod tests {
         assert_eq!(render("x\n```\ncode\n```").0, "x\ncode");
         assert_eq!(render("- item\n  ```\n  code\n  ```").0, "- item\n  code");
         assert_eq!(render("```\n```").0, "");
+        assert_eq!(render("> ```\n> code\n> ```\nafter").0, "> code\nafter");
     }
 
     #[test]
