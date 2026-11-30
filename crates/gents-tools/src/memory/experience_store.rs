@@ -13,12 +13,15 @@ use super::experience_rows::{
 };
 use super::{
     agent_doc_id_in_txn, created_at_millis, nullable_string, vector_literal, MemoryParams,
-    MemoryStore, MAX_ALIAS_ROWS, MAX_ATTEMPTS_PER_PAGE, MAX_OUTCOMES_PER_PAGE, MAX_PAGE,
-    MAX_RECALL_PROBLEMS, PROBLEM_NEIGHBORS,
+    MemoryStore, MAX_ATTEMPTS_PER_PAGE, MAX_OUTCOMES_PER_PAGE, MAX_PAGE, MAX_RECALL_PROBLEMS,
+    PROBLEM_NEIGHBORS,
 };
 
 const DEFAULT_PAGE: usize = 25;
 const RRF_K: f64 = 60.0;
+const RECALL_ATTEMPTS_PER_PROBLEM: usize = 6;
+const RECALL_OUTCOMES_PER_ATTEMPT: usize = 4;
+const NEWEST_UNRESOLVED_SCAN: usize = 50;
 
 fn page(args: &MemoryParams) -> (usize, usize) {
     let limit = args.limit.unwrap_or(DEFAULT_PAGE).clamp(1, MAX_PAGE);
@@ -80,6 +83,7 @@ pub(super) struct RecallPage {
     pub(super) ranks: Vec<String>,
     pub(super) experience: Experience,
     pub(super) history_truncated: bool,
+    pub(super) retrieval_capped: bool,
 }
 
 pub(super) struct NewProblem<'a> {
@@ -267,15 +271,38 @@ impl MemoryStore<'_> {
     }
 
     async fn aliases(&self) -> anyhow::Result<Vec<(String, String)>> {
-        let value = self
-            .read(&format!(
-                "{{AgentMemoryAlias(filter: {{_and: [{{agent_did: {{_eq: \"{agent}\"}}}}, {{agent_doc_id: {{_eq: \"{doc}\"}}}}]}}, limit: {}) {{ from_problem_key to_problem_key }}}}",
-                MAX_ALIAS_ROWS + 1,
-                agent = gents_store::graphql::escape_graphql_string(self.agent_did),
-                doc = gents_store::graphql::escape_graphql_string(&self.agent_doc_id),
-            ))
-            .await?;
-        parse_aliases(&value)
+        let mut aliases = Vec::new();
+        let mut after: Option<String> = None;
+        loop {
+            let filter = match &after {
+                Some(key) => format!(
+                    "{{_and: [{{agent_did: {{_eq: \"{agent}\"}}}}, {{agent_doc_id: {{_eq: \"{doc}\"}}}}, {{from_problem_key: {{_gt: \"{key}\"}}}}]}}",
+                    agent = gents_store::graphql::escape_graphql_string(self.agent_did),
+                    doc = gents_store::graphql::escape_graphql_string(&self.agent_doc_id),
+                    key = gents_store::graphql::escape_graphql_string(key),
+                ),
+                None => format!(
+                    "{{_and: [{{agent_did: {{_eq: \"{agent}\"}}}}, {{agent_doc_id: {{_eq: \"{doc}\"}}}}]}}",
+                    agent = gents_store::graphql::escape_graphql_string(self.agent_did),
+                    doc = gents_store::graphql::escape_graphql_string(&self.agent_doc_id),
+                ),
+            };
+            let value = self
+                .read(&format!(
+                    "{{AgentMemoryAlias(filter: {filter}, order: [{{from_problem_key: ASC}}], limit: {MAX_PAGE}) {{ from_problem_key to_problem_key }}}}",
+                ))
+                .await?;
+            let page = parse_aliases(&value)?;
+            let full = page.len() == MAX_PAGE;
+            if let Some((last, _)) = page.last() {
+                after = Some(last.clone());
+            }
+            aliases.extend(page);
+            if !full {
+                break;
+            }
+        }
+        Ok(aliases)
     }
 
     async fn problems_by_key(&self, keys: &[String]) -> anyhow::Result<Vec<ProblemRecord>> {
@@ -355,6 +382,29 @@ impl MemoryStore<'_> {
         Ok(json!({"ranking": ranking, "hits": hits}))
     }
 
+    async fn newest_problem_keys(&self, limit: usize) -> anyhow::Result<Vec<String>> {
+        let value = self
+            .read(&format!(
+                "{{AgentMemoryProblem(filter: {{_and: [{{agent_did: {{_eq: \"{agent}\"}}}}, {{agent_doc_id: {{_eq: \"{doc}\"}}}}]}}, order: [{{created_at: DESC}}], limit: {limit}) {{ problem_key }}}}",
+                agent = gents_store::graphql::escape_graphql_string(self.agent_did),
+                doc = gents_store::graphql::escape_graphql_string(&self.agent_doc_id),
+            ))
+            .await?;
+        Ok(value
+            .pointer("/data/AgentMemoryProblem")
+            .and_then(Value::as_array)
+            .map(|rows| {
+                rows.iter()
+                    .filter_map(|row| {
+                        row.get("problem_key")
+                            .and_then(Value::as_str)
+                            .map(str::to_owned)
+                    })
+                    .collect()
+            })
+            .unwrap_or_default())
+    }
+
     async fn hybrid_problems(
         &self,
         query: &str,
@@ -379,8 +429,20 @@ impl MemoryStore<'_> {
             "{{AgentMemoryProblem(filter: {filter}, limit: {limit}, order: [{{_alias: {{_score: DESC}}}}]) {{ _docID problem_key name created_at _score: SIMILARITY(embedding: {{vector: [{literal}]}}) }}}}",
         );
         let (bm25, dense) = tokio::join!(self.read(&bm25_query), self.read(&dense_query));
-        let bm25_rows = bm25.map(|value| problem_hits(&value)).unwrap_or_default();
-        let dense_rows = dense.map(|value| problem_hits(&value)).unwrap_or_default();
+        let bm25_rows = match bm25 {
+            Ok(value) => problem_hits(&value),
+            Err(error) => {
+                tracing::warn!(%error, "memory problem BM25 search failed");
+                Vec::new()
+            }
+        };
+        let dense_rows = match dense {
+            Ok(value) => problem_hits(&value),
+            Err(error) => {
+                tracing::warn!(%error, "memory problem dense search failed");
+                Vec::new()
+            }
+        };
         let ranking = match (bm25_rows.is_empty(), dense_rows.is_empty()) {
             (false, false) => "hybrid",
             (false, true) => "bm25",
@@ -395,18 +457,9 @@ impl MemoryStore<'_> {
         query: &str,
         current: &Current,
     ) -> anyhow::Result<RecallPage> {
-        let (ranking, hits) = self.hybrid_problems(query, MAX_RECALL_PROBLEMS).await?;
-        if hits.is_empty() {
-            return Ok(RecallPage {
-                ranking,
-                ranks: Vec::new(),
-                experience: Experience {
-                    problems: Vec::new(),
-                    unattached: Vec::new(),
-                },
-                history_truncated: false,
-            });
-        }
+        let (ranking, mut hits) = self.hybrid_problems(query, MAX_RECALL_PROBLEMS + 1).await?;
+        let retrieval_capped = hits.len() > MAX_RECALL_PROBLEMS;
+        hits.truncate(MAX_RECALL_PROBLEMS);
         let aliases = self.aliases().await?;
         let mut ranks: Vec<String> = Vec::new();
         let mut keys: Vec<String> = Vec::new();
@@ -417,22 +470,38 @@ impl MemoryStore<'_> {
             }
             keys.extend(citation_keys(&aliases, &canonical));
         }
+        for key in self.newest_problem_keys(NEWEST_UNRESOLVED_SCAN).await? {
+            keys.extend(citation_keys(&aliases, &resolve(&aliases, &key)));
+        }
+        if keys.is_empty() {
+            return Ok(RecallPage {
+                ranking,
+                ranks,
+                experience: Experience {
+                    problems: Vec::new(),
+                    unattached: Vec::new(),
+                },
+                history_truncated: false,
+                retrieval_capped,
+            });
+        }
         keys.sort();
         keys.dedup();
         let problems = self.problems_by_key(&keys).await?;
-        let mut attempts = self
-            .attempts_for_keys(&keys, MAX_ATTEMPTS_PER_PAGE + 1, 0)
-            .await?;
-        let attempts_truncated = attempts.len() > MAX_ATTEMPTS_PER_PAGE;
-        attempts.truncate(MAX_ATTEMPTS_PER_PAGE);
+        let attempt_limit = (keys.len() * RECALL_ATTEMPTS_PER_PROBLEM).min(MAX_ATTEMPTS_PER_PAGE);
+        let mut attempts = self.attempts_for_keys(&keys, attempt_limit + 1, 0).await?;
+        let attempts_truncated = attempts.len() > attempt_limit;
+        attempts.truncate(attempt_limit);
         let attempt_keys: Vec<String> = attempts
             .iter()
             .map(|attempt| attempt.attempt_key.clone())
             .collect();
+        let outcome_limit =
+            (attempt_keys.len() * RECALL_OUTCOMES_PER_ATTEMPT).min(MAX_OUTCOMES_PER_PAGE);
         let (outcomes, outcomes_truncated) = self
-            .outcomes_for_attempts(&attempt_keys, MAX_OUTCOMES_PER_PAGE)
+            .outcomes_for_attempts(&attempt_keys, outcome_limit)
             .await?;
-        let experience = fold(
+        let mut experience = fold(
             current,
             &Rows {
                 problems: problems.iter().map(ProblemRecord::row).collect(),
@@ -441,11 +510,15 @@ impl MemoryStore<'_> {
                 aliases,
             },
         );
+        experience.problems.retain(|problem| {
+            ranks.contains(&problem.problem_key) || unresolved_count(problem) > 0
+        });
         Ok(RecallPage {
             ranking,
             ranks,
             experience,
             history_truncated: attempts_truncated || outcomes_truncated,
+            retrieval_capped,
         })
     }
 

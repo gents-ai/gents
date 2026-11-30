@@ -296,6 +296,38 @@ async fn a_preview_records_no_attempt() {
 }
 
 #[tokio::test]
+async fn experience_is_refused_on_a_read_or_delete() {
+    let fixture = SelfConfigFixture::new("config-experience-read").await;
+    fixture.grant_selected_configuration().await;
+    let runtime = config_runtime(
+        fixture.agent_did(),
+        "request-config-read",
+        "session-config-read",
+    );
+    for argv in [
+        json!(["tools", "get"]),
+        json!(["tools", "delete", "a-target"]),
+    ] {
+        let error = call_config(
+            &fixture,
+            &["tools"],
+            json!({
+                "argv": argv,
+                "experience": {
+                    "new_problem": "a read cannot carry an attempt",
+                    "rationale": "nothing is written"
+                }
+            }),
+            &runtime,
+        )
+        .await
+        .expect_err("the call is refused");
+        assert!(error.contains("recorded only by"), "{error}");
+    }
+    assert!(attempts(&fixture).await.is_empty());
+}
+
+#[tokio::test]
 async fn an_unknown_problem_refuses_the_whole_write() {
     let fixture = SelfConfigFixture::new("config-experience-unknown").await;
     fixture.grant_selected_configuration().await;

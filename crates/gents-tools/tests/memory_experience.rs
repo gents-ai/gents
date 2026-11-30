@@ -688,6 +688,83 @@ async fn recall_names_the_current_model_and_states_omissions() {
 }
 
 #[tokio::test]
+async fn recall_includes_the_newest_unresolved_problem_without_a_match() {
+    let db = AgentHome::start("memory-recall-unresolved").await;
+    let tool = memory_tool(&db).await;
+    let request = ClaimedRequest::client_signed(&db.home, &db.binding)
+        .ids(
+            "request-memory-recall-unresolved",
+            "session-memory-recall-unresolved",
+        )
+        .drive(Stage::Executing)
+        .await;
+    let runtime = runtime_for(&db, &request);
+    let problem = call(
+        tool.as_ref(),
+        json!({"action": "problem", "name": "a stale cache survived the migration"}),
+        Some(runtime.clone()),
+    )
+    .await;
+    let attempt = call(
+        tool.as_ref(),
+        json!({
+            "action": "attempt",
+            "problem_key": problem["problem_key"],
+            "what": "drop the cache before the first read",
+            "predicted": ["the stale read is gone"]
+        }),
+        Some(runtime.clone()),
+    )
+    .await;
+    assert!(attempt["attempt_key"].is_string(), "{attempt}");
+
+    let setting = RecallSetting {
+        model_name: "current-model",
+        profile_id: None,
+        backend_id: None,
+        configuration_version: None,
+    };
+    let section = gents_tools::memory::inject(
+        &db.node,
+        db.node_did(),
+        db.agent_did(),
+        &db.agent_access,
+        "an unrelated question about widget ordering",
+        &setting,
+    )
+    .await
+    .expect("the experience block is retrieved");
+    let key = problem["problem_key"].as_str().expect("problem key");
+    assert!(section.contains(key), "{key} is not in {section}");
+    assert!(section.contains("unresolved 1"), "{section}");
+}
+
+#[tokio::test]
+async fn an_over_long_attempt_input_is_refused() {
+    let db = AgentHome::start("memory-bounds").await;
+    let tool = memory_tool(&db).await;
+    let request = ClaimedRequest::client_signed(&db.home, &db.binding)
+        .ids("request-memory-bounds", "session-memory-bounds")
+        .drive(Stage::Executing)
+        .await;
+    let runtime = runtime_for(&db, &request);
+    let error = call_error(
+        tool.as_ref(),
+        json!({
+            "action": "attempt",
+            "new_problem": "a bounded input",
+            "what": "x".repeat(4097),
+            "rationale": "why"
+        }),
+        Some(runtime),
+    )
+    .await;
+    assert!(error.contains("exceeds 4096 characters"), "{error}");
+    let stored = rows(&db, "{AgentMemoryAttempt { attempt_key }}").await;
+    assert!(stored.is_empty(), "nothing is stored: {stored:?}");
+}
+
+#[tokio::test]
 async fn recall_renders_nothing_without_experience_rows() {
     let db = AgentHome::start("memory-recall-empty").await;
     let tool = memory_tool(&db).await;

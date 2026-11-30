@@ -533,8 +533,21 @@ fn experience_header(setting: &RecallSetting<'_>, ranking: &str) -> String {
     }
 }
 
-fn omitted_line(omitted: u64) -> String {
-    format!("{omitted} more not shown; call memory problems to list them.")
+fn omitted_line(omitted: u64, retrieval_capped: bool) -> String {
+    match (omitted, retrieval_capped) {
+        (0, false) => String::new(),
+        (0, true) => format!(
+            "Retrieval is capped at {} problems; call memory problems to list them.",
+            super::MAX_RECALL_PROBLEMS
+        ),
+        (count, false) => {
+            format!("{count} more not shown; call memory problems to list them.")
+        }
+        (count, true) => format!(
+            "{count} more not shown, and retrieval is capped at {} problems; call memory problems to list them.",
+            super::MAX_RECALL_PROBLEMS
+        ),
+    }
 }
 
 const PARTIAL_HISTORY_LINE: &str =
@@ -549,7 +562,8 @@ fn experience_section(
         return None;
     }
     let header = experience_header(setting, page.ranking);
-    let omitted_reserve = omitted_line(page.experience.problems.len() as u64);
+    let omitted_reserve =
+        omitted_line(page.experience.problems.len() as u64, page.retrieval_capped);
     let frame = "<experience>\n".chars().count()
         + header.chars().count()
         + 1
@@ -570,9 +584,10 @@ fn experience_section(
         section.push('\n');
         section.push_str(line);
     }
-    if index.omitted > 0 {
+    let omitted = omitted_line(index.omitted, page.retrieval_capped);
+    if !omitted.is_empty() {
         section.push('\n');
-        section.push_str(&omitted_line(index.omitted));
+        section.push_str(&omitted);
     }
     if page.history_truncated {
         section.push('\n');

@@ -35,7 +35,6 @@ pub use facts::{inject, inject_with_experience_budget, merge_context, RecallSett
 pub const MEMORY_COLLECTION: &str = gents_protocol::schemas::AGENT_MEMORY_NAME;
 
 pub(crate) const MAX_PAGE: usize = 100;
-pub(crate) const MAX_ALIAS_ROWS: usize = 1024;
 pub(crate) const MAX_ATTEMPTS_PER_PAGE: usize = 500;
 pub(crate) const MAX_OUTCOMES_PER_PAGE: usize = 1000;
 pub(crate) const PROBLEM_NEIGHBORS: usize = 3;
@@ -127,6 +126,67 @@ pub struct MemoryParams {
     pub include_facts: Option<bool>,
 }
 
+pub(crate) const MAX_PROBLEM_NAME_CHARS: usize = 1024;
+pub(crate) const MAX_WHAT_CHARS: usize = 4096;
+pub(crate) const MAX_RATIONALE_CHARS: usize = 8192;
+pub(crate) const MAX_NOTE_CHARS: usize = 8192;
+pub(crate) const MAX_LIST_ITEMS: usize = 32;
+pub(crate) const MAX_LIST_ITEM_CHARS: usize = 512;
+
+fn bounded(label: &str, value: Option<&str>, limit: usize) -> anyhow::Result<()> {
+    match value {
+        Some(text) if text.chars().count() > limit => {
+            anyhow::bail!("{label} exceeds {limit} characters; shorten it and retry")
+        }
+        _ => Ok(()),
+    }
+}
+
+fn bounded_list(label: &str, items: &[String]) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        items.len() <= MAX_LIST_ITEMS,
+        "{label} has {} items; pass at most {MAX_LIST_ITEMS}",
+        items.len()
+    );
+    all_bounded(label, items, MAX_LIST_ITEM_CHARS)
+}
+
+fn all_bounded(label: &str, items: &[String], limit: usize) -> anyhow::Result<()> {
+    for item in items {
+        anyhow::ensure!(
+            item.chars().count() <= limit,
+            "{label} has an item over {limit} characters; shorten it and retry"
+        );
+    }
+    Ok(())
+}
+
+impl MemoryParams {
+    /// Every free-text and list input is capped where it arrives, so a caller
+    /// cannot store an unbounded value or an unbounded page of them.
+    pub(crate) fn validate_bounds(&self) -> anyhow::Result<()> {
+        bounded("name", self.name.as_deref(), MAX_PROBLEM_NAME_CHARS)?;
+        bounded(
+            "new_problem",
+            self.new_problem.as_deref(),
+            MAX_PROBLEM_NAME_CHARS,
+        )?;
+        bounded("what", self.what.as_deref(), MAX_WHAT_CHARS)?;
+        bounded("rationale", self.rationale.as_deref(), MAX_RATIONALE_CHARS)?;
+        bounded("note", self.note.as_deref(), MAX_NOTE_CHARS)?;
+        if let Some(predicted) = &self.predicted {
+            bounded_list("predicted", predicted)?;
+        }
+        if let Some(fixed) = &self.fixed {
+            bounded_list("fixed", fixed)?;
+        }
+        if let Some(missed) = &self.missed {
+            bounded_list("missed", missed)?;
+        }
+        Ok(())
+    }
+}
+
 /// The attempt a write records in its own transaction: one cited problem or
 /// one new root cause, the change and why it should work.
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -161,6 +221,18 @@ impl ExperienceArgs {
                 "experience needs problem_key from memory problems, or new_problem when none explains the failure"
             ),
         }
+        bounded(
+            "experience.new_problem",
+            self.new_problem.as_deref(),
+            MAX_PROBLEM_NAME_CHARS,
+        )?;
+        bounded("experience.what", self.what.as_deref(), MAX_WHAT_CHARS)?;
+        bounded(
+            "experience.rationale",
+            Some(&self.rationale),
+            MAX_RATIONALE_CHARS,
+        )?;
+        bounded_list("experience.predicted", &self.predicted)?;
         Ok(())
     }
 }
@@ -562,6 +634,9 @@ impl Tool for MemoryTool {
                 "list"
             }
         });
+        if action != "help" {
+            args.validate_bounds()?;
+        }
         let store = self.store().await?;
         let value = match action {
             "help" => json!({"help": help_text(args.topic.as_deref())}),

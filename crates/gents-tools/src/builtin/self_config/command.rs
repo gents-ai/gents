@@ -486,6 +486,11 @@ Agent IDs are DIDs; copy the exact agent_did from a creation receipt or ["agent"
                 );
             }
             let argv = args.into_argv()?;
+            if experience.is_some() && !accepts_experience(&argv) && argv.first().map(String::as_str) != Some("batch") {
+                anyhow::bail!(
+                    "experience is recorded only by an edit, create, clone, disable or default write; remove it from this call, or record the attempt with memory attempt"
+                );
+            }
             previewing = argv.iter().any(|word| word == "preview");
             deleting = argv.first().is_some_and(|word| word == "cleanup")
                 || argv.iter().take(3).any(|word| word == "delete")
@@ -684,6 +689,25 @@ impl ConfigCommandTool {
             ),
         }
     }
+}
+
+/// Whether `argv` names a write that records an experience attempt: the edit,
+/// create, clone, disable or default write of a resource, including its
+/// `preview` form, which reports that nothing was recorded. A read, delete,
+/// cleanup or policy call records nothing, so experience is refused before it
+/// can run.
+fn accepts_experience(argv: &[String]) -> bool {
+    let Some((_, rest)) = argv.split_first() else {
+        return false;
+    };
+    let rest = match rest.first().map(String::as_str) {
+        Some("preview") => &rest[1..],
+        _ => &rest[..],
+    };
+    matches!(
+        rest.first().map(String::as_str),
+        Some("edit" | "create" | "clone" | "disable" | "default" | "update")
+    )
 }
 
 fn normalize_verbs(argv: &mut Vec<String>) {
