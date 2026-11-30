@@ -334,10 +334,12 @@ impl App {
             Action::ClosePane => {
                 self.layers.pop();
             }
-            Action::ToggleSessions if !sessions_can_dock(width) => {
+            Action::ToggleSessions | Action::Bracket(false) if !sessions_can_dock(width) => {
                 self.toggle_layer(LayerKind::Sessions);
             }
-            Action::ToggleSidebar if !sidebar_can_dock(width) => self.toggle_sidebar(),
+            Action::ToggleSidebar | Action::Bracket(true) if !sidebar_can_dock(width) => {
+                self.toggle_sidebar();
+            }
             Action::OpenBar if self.ctx() == KeyCtx::Menu => self.push_layer(LayerKind::Jump),
             Action::NewTab => self.push_layer(LayerKind::Picker),
             Action::OpenKeys => self.push_layer(LayerKind::Keys),

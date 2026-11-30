@@ -76,6 +76,9 @@ pub enum Action {
     ClosePane,
     ToggleSessions,
     ToggleSidebar,
+    /// Vim's `]` (forward) or `[`: the next or previous mailbox item while its view has the
+    /// keys, else `ToggleSidebar` or `ToggleSessions`.
+    Bracket(bool),
     OpenBar,
     /// `ctrl-p` in vim outside lists: the jump bar, or up while the slash list is open.
     Palette,
@@ -310,10 +313,10 @@ impl Keymap {
             (KeyCtx::Normal, 'h') => Action::MoveFocus(Dir::Left),
             (KeyCtx::Normal, 'l') => Action::MoveFocus(Dir::Right),
             (KeyCtx::Normal | KeyCtx::Menu, '[') if self.set == KeySet::Vim => {
-                Action::ToggleSessions
+                Action::Bracket(false)
             }
             (KeyCtx::Normal | KeyCtx::Menu, ']') if self.set == KeySet::Vim => {
-                Action::ToggleSidebar
+                Action::Bracket(true)
             }
             (KeyCtx::Normal, '/') => Action::OpenSearch,
             (KeyCtx::Normal, '?') => Action::OpenKeys,
@@ -391,7 +394,7 @@ mod tests {
         (Normal, ":", A::OpenBar), (Normal, "/", A::OpenSearch), (Normal, "?", A::OpenKeys),
         (Normal, "j", A::Next), (Normal, "k", A::Prev), (Normal, "ctrl-n", A::Next), (Normal, "ctrl-p", A::Palette), (Normal, "down", A::Next), (Normal, "up", A::Prev),
         (Normal, "h", A::MoveFocus(Dir::Left)), (Normal, "l", A::MoveFocus(Dir::Right)),
-        (Normal, "[", A::ToggleSessions), (Normal, "]", A::ToggleSidebar), (Menu, "[", A::ToggleSessions), (Menu, "]", A::ToggleSidebar),
+        (Normal, "[", A::Bracket(false)), (Normal, "]", A::Bracket(true)), (Menu, "[", A::Bracket(false)), (Menu, "]", A::Bracket(true)),
         (Input, "ctrl-p", A::Palette), (Input, "h", A::Insert('h')), (Input, "[", A::Insert('[')), (Filter, "]", A::Insert(']')),
         (Menu, "ctrl-p", A::Prev), (Filter, "ctrl-p", A::Prev), (SearchLine, "ctrl-p", A::Prev),
         (Normal, "enter", A::Submit), (Normal, "esc", A::Back), (Normal, "ctrl-g", A::Back), (Normal, "ctrl-c", A::Interrupt),

@@ -1009,14 +1009,9 @@ impl App {
             Action::NextTab => self.step_tab(1),
             Action::PrevTab => self.step_tab(self.tabs.len() - 1),
             Action::ClosePane => self.close_pane(),
-            Action::ToggleSessions if self.keymap.set() == KeySet::Vim && self.item_has_keys() => {
-                self.step_item(false);
-            }
-            Action::ToggleSidebar if self.keymap.set() == KeySet::Vim && self.item_has_keys() => {
-                self.step_item(true);
-            }
-            Action::ToggleSessions => self.toggle_sessions(),
-            Action::ToggleSidebar => self.toggle_sidebar(),
+            Action::Bracket(forward) if self.item_has_keys() => self.step_item(forward),
+            Action::ToggleSessions | Action::Bracket(false) => self.toggle_sessions(),
+            Action::ToggleSidebar | Action::Bracket(true) => self.toggle_sidebar(),
             Action::PageUp if self.focus == Pane::Agent => self.scroll_agent(true, By::Page),
             Action::PageDown if self.focus == Pane::Agent => self.scroll_agent(false, By::Page),
             Action::PageUp if self.focus == Pane::Sidebar => self.scroll_sidebar(true, By::Page),

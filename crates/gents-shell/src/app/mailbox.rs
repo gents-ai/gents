@@ -936,6 +936,11 @@ mod tests {
             app.tabs[0].sidebar && app.sessions_wanted,
             "the brackets step instead of toggling the panes"
         );
+        press(&mut app, "ctrl-w [");
+        assert_eq!(app.shown_item.as_deref(), Some("i2"));
+        assert!(!app.sessions_wanted, "ctrl-w [ still hides the sessions");
+        press(&mut app, "ctrl-w ]");
+        assert!(!app.tabs[0].sidebar, "ctrl-w ] still hides the pane");
         let (mut app, _) = shown(Regular, vec![entry("i1", "ask"), entry("i2", "ask")]);
         press(&mut app, "ctrl-r");
         assert!(!app.tabs[0].sidebar, "ctrl-r still hides the pane");
