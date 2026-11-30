@@ -205,7 +205,11 @@ async fn a_body_is_verified_only_on_a_home_that_holds_replicated_changes() -> an
     Ok(())
 }
 
-async fn rename(access: &ConfigAccess, agent_doc: &str, name: &str) -> anyhow::Result<bool> {
+async fn rename(
+    access: &ConfigAccess,
+    agent_doc: &str,
+    name: &str,
+) -> Result<bool, ConfigClientError> {
     let updated = access
         .write_with_variables(
             "test.body.rename",
@@ -262,9 +266,7 @@ async fn a_refused_edit_keeps_the_verified_heads_and_an_allowed_edit_moves_them(
 
     let refusal = refused.expect_err("a write without the update permission must fail");
     assert!(
-        refusal.chain().any(|cause| cause
-            .downcast_ref::<ConfigClientError>()
-            .is_some_and(ConfigClientError::is_missing_or_denied_write)),
+        refusal.is_missing_or_denied_write(),
         "expected the DefraDB access refusal, got {refusal:#}"
     );
     assert_eq!(after_refusal, before);

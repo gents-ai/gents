@@ -815,7 +815,9 @@ impl ConfigClientError {
 
     /// The GraphQL errors DefraDB answered over HTTP, whichever owner carried
     /// them; each wraps them transparently, so `source()` cannot reach them.
-    fn database_failure(&self) -> Option<&gents_protocol::database_error::GraphqlFailure> {
+    pub(super) fn database_failure(
+        &self,
+    ) -> Option<&gents_protocol::database_error::GraphqlFailure> {
         match self {
             Self::Database(failure)
             | Self::Response(crate::graphql::GraphqlResponseError::Database(failure)) => {

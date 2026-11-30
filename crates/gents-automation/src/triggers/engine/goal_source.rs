@@ -2012,6 +2012,7 @@ mod tests {
 
         let snapshot = ActiveRuntimeSnapshot {
             placement_basis: Default::default(),
+            placement_bodies: Default::default(),
             generation: 1,
             node: None,
             local_did: owner_did.clone(),
@@ -2235,6 +2236,7 @@ mod tests {
 
         let snapshot = ActiveRuntimeSnapshot {
             placement_basis: Default::default(),
+            placement_bodies: Default::default(),
             generation: 1,
             node: None,
             local_did: owner_did.clone(),
@@ -2421,6 +2423,7 @@ mod tests {
 
         let snapshot = ActiveRuntimeSnapshot {
             placement_basis: Default::default(),
+            placement_bodies: Default::default(),
             generation: 1,
             node: None,
             local_did: owner_did.clone(),

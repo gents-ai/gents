@@ -144,8 +144,9 @@ impl ConfigClientError {
                         item.message == gents_protocol::database_error::DOCUMENT_MISSING_OR_DENIED
                     })
             }
-            ConfigClientError::Database(error) => error.is_missing_or_denied_write(),
-            _ => false,
+            _ => self.database_failure().is_some_and(
+                gents_protocol::database_error::GraphqlFailure::is_missing_or_denied_write,
+            ),
         }
     }
 
