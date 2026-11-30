@@ -805,7 +805,7 @@ async fn rollback_skips_collections_already_published_before_or_during_apply() {
         .await
         .unwrap();
 
-    let applied_raced = apply_planned_pack_graph_schemas(&node_access, plan)
+    let applied_raced = apply_planned_pack_graph_schemas(&node_access, Some(owner), plan)
         .await
         .unwrap();
     assert_eq!(
@@ -945,6 +945,465 @@ async fn schema_patch_prevalidation_rejects_runtime_targets_and_malformed_json_b
         "dependency schema must not be published when root patch JSON is malformed"
     );
     assert!(node.get_collection("RootNote").unwrap().is_none());
+
+    node.shutdown().await.unwrap();
+}
+
+fn build_pack_archive_with_policies(
+    coordinate: &str,
+    collections: &[(String, String)],
+    policy_files: &[(String, String)],
+    dependencies: &[String],
+    tools_id: &str,
+    tools_display_name: &str,
+) -> PackArchive {
+    let (namespace, name) = crate::pack::registry::split_pack_coordinate(coordinate);
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("README.md"), "# Test Pack\n").unwrap();
+    let mut assets = vec!["README.md".to_owned(), "pack_config.json".to_owned()];
+    let mut schemas = Vec::new();
+    if !collections.is_empty() {
+        std::fs::create_dir_all(dir.path().join("schemas")).unwrap();
+        for (index, (col_name, sdl)) in collections.iter().enumerate() {
+            let rel = format!("schemas/col_{index}_{}.graphql", col_name.to_lowercase());
+            std::fs::write(dir.path().join(&rel), sdl).unwrap();
+            assets.push(rel.clone());
+            schemas.push(rel);
+        }
+    }
+    let mut policies = Vec::new();
+    if !policy_files.is_empty() {
+        std::fs::create_dir_all(dir.path().join("policies")).unwrap();
+        for (file_name, body) in policy_files {
+            let rel = format!("policies/{file_name}");
+            std::fs::write(dir.path().join(&rel), body).unwrap();
+            assets.push(rel.clone());
+            policies.push(rel);
+        }
+    }
+    let config = json!({
+        "node": { "node_did": "${GENTS_PACK_NODE_DID}" },
+        "tools": [{
+            "tools_id": tools_id,
+            "node_did": "${GENTS_PACK_NODE_DID}",
+            "display_name": tools_display_name,
+        }]
+    });
+    std::fs::write(
+        dir.path().join("pack_config.json"),
+        serde_json::to_vec(&config).unwrap(),
+    )
+    .unwrap();
+    let manifest = json!({
+        "manifest_version": 1,
+        "name": name,
+        "namespace": namespace,
+        "version": "1.0.0",
+        "description": "Collection policy test pack",
+        "kind": "documents",
+        "authors": ["Test"],
+        "assets": assets,
+        "dependencies": dependencies,
+        "config": "pack_config.json",
+        "schemas": schemas,
+        "policies": policies,
+    });
+    std::fs::write(
+        dir.path().join("manifest.json"),
+        serde_json::to_vec(&manifest).unwrap(),
+    )
+    .unwrap();
+    let (bytes, _) = pack_dir(dir.path()).unwrap();
+    PackArchive::from_bytes(&bytes).unwrap()
+}
+
+#[tokio::test]
+async fn pack_declared_application_policy_enforces_acp_and_refuses_unsafe_bindings() {
+    use crate::pack::collection_policy::CollectionPolicyError;
+    use gents_store::config_client::NodePermission;
+
+    let (_dir, runtime, node, access) = super::super::agent_bindings::tests::fixture().await;
+    let owner = runtime.did();
+    let node_access = ConfigAccess::local_as(node.clone(), identity::Did::new(owner).unwrap());
+
+    let policy_json = json!({
+        "name": "ScopedNotes",
+        "resources": [{
+            "name": "note",
+            "relations": [{ "name": "reader", "types": ["actor"] }],
+            "permissions": [
+                { "name": "read", "relations": ["reader"] },
+                { "name": "update", "relations": [] },
+                { "name": "delete", "relations": [] }
+            ]
+        }]
+    })
+    .to_string();
+    let protected_sdl =
+        r#"type ProtectedNote @policy(id: "$ScopedNotes", resource: "note") { body: String }"#;
+
+    let protected_pack = build_pack_archive_with_policies(
+        "acme/protected_notes",
+        &[("ProtectedNote".into(), protected_sdl.into())],
+        &[("scoped_notes.json".into(), policy_json.clone())],
+        &[],
+        "protected-notes-tools",
+        "ProtectedNotes",
+    );
+
+    install_archive_graph(&access, &node, &runtime, &protected_pack, &[])
+        .await
+        .unwrap();
+
+    // Idempotent reinstall with the same declared policy and schema must succeed.
+    install_archive_graph(&access, &node, &runtime, &protected_pack, &[])
+        .await
+        .unwrap();
+
+    // Shared-collection co-ownership & preview_pack idempotency: a second pack
+    // declaring the same policy and protected collection shares it cleanly and
+    // schema preview reports no publication required.
+    let sibling_protected_pack = build_pack_archive_with_policies(
+        "beta/protected_notes_sibling",
+        &[("ProtectedNote".into(), protected_sdl.into())],
+        &[("scoped_notes.json".into(), policy_json.clone())],
+        &[],
+        "protected-notes-sibling-tools",
+        "ProtectedNotesSibling",
+    );
+    let preview_plan = plan_pack_graph_schemas(
+        &node_access,
+        owner,
+        &[PackSchemaInput::from_archive(&sibling_protected_pack).unwrap()],
+    )
+    .await
+    .unwrap();
+    assert!(
+        preview_plan.publications.is_empty(),
+        "preview of already-installed policy-protected collection must not republish"
+    );
+    assert_eq!(preview_plan.shared_collections, vec!["ProtectedNote"]);
+    install_archive_graph(&access, &node, &runtime, &sibling_protected_pack, &[])
+        .await
+        .unwrap();
+
+    let managed_agent = |nonce: &str| {
+        let derived = gents_store::identity::derive_agent_identity(&runtime, nonce).unwrap();
+        let resolved = gents_store::identity::resolve_agent_identity(
+            &runtime,
+            &gents_protocol::agent_identity::AgentIdentityBinding {
+                agent_did: derived.did().to_owned(),
+                creation_nonce: nonce.to_owned(),
+            },
+        )
+        .unwrap();
+        let did = identity::Did::new(resolved.did()).unwrap();
+        let access =
+            ConfigAccess::local_managed_agent(node.clone(), did.clone(), resolved.as_ref())
+                .unwrap();
+        (did, access)
+    };
+
+    // Verify real ACP enforcement on ProtectedNote:
+    // 1. A non-admin managed Agent creates a ProtectedNote row.
+    let (creator_did, creator_access) =
+        managed_agent("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+    for permission in [
+        NodePermission::CollectionGet,
+        NodePermission::DocumentRead,
+        NodePermission::DocumentUpdate,
+        NodePermission::DacRelationAdd,
+        NodePermission::DacRelationDelete,
+    ] {
+        node_access
+            .grant_node_permission(&creator_did, permission)
+            .await
+            .unwrap();
+    }
+
+    let created = creator_access
+        .write(
+            "test.pack_policy.create_note",
+            r#"mutation { create_ProtectedNote(input: { body: "classified" }) { _docID } }"#,
+        )
+        .await
+        .unwrap();
+    let note_doc_id = gents_store::graphql::created_doc_id(&created, "ProtectedNote").unwrap();
+
+    // 2. A managed Agent (even when granted NAC admin!) cannot read the row while ungranted
+    //    because ConfigAccess::local_managed_agent enforces deny_dac_bypass.
+    let (agent_did, agent_access) =
+        managed_agent("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb");
+    node_access.grant_node_admin(&agent_did).await.unwrap();
+
+    let denied_rows = agent_access
+        .execute("{ ProtectedNote { _docID body } }")
+        .await
+        .unwrap();
+    assert!(
+        denied_rows["data"]["ProtectedNote"]
+            .as_array()
+            .unwrap()
+            .is_empty(),
+        "ungranted managed Agent must see zero rows on policy-protected pack collection"
+    );
+
+    // 3. Creator grants `reader` to the Agent -> now Agent reads the row.
+    creator_access
+        .transact_write("test.pack_policy.grant_reader", |txn| {
+            let note_doc_id = &note_doc_id;
+            let agent_did = &agent_did;
+            Box::pin(async move {
+                txn.add_actor_relationship("ProtectedNote", note_doc_id, "reader", agent_did)
+                    .await
+            })
+        })
+        .await
+        .unwrap();
+    let allowed_rows = agent_access
+        .execute("{ ProtectedNote { _docID body } }")
+        .await
+        .unwrap();
+    assert_eq!(
+        allowed_rows["data"]["ProtectedNote"],
+        json!([{"_docID": note_doc_id, "body": "classified"}])
+    );
+
+    // 4. Creator revokes `reader` -> Agent sees zero rows again.
+    creator_access
+        .transact_write("test.pack_policy.revoke_reader", |txn| {
+            let note_doc_id = &note_doc_id;
+            let agent_did = &agent_did;
+            Box::pin(async move {
+                txn.delete_actor_relationship("ProtectedNote", note_doc_id, "reader", agent_did)
+                    .await
+            })
+        })
+        .await
+        .unwrap();
+    let revoked_rows = agent_access
+        .execute("{ ProtectedNote { _docID body } }")
+        .await
+        .unwrap();
+    assert!(
+        revoked_rows["data"]["ProtectedNote"]
+            .as_array()
+            .unwrap()
+            .is_empty(),
+        "revoked managed Agent must see zero rows again"
+    );
+
+    // 5. Refusals:
+    // (a) Built-in runtime policy placeholder ($household) and literal built-in policy ID
+    let builtin_pack = build_pack_archive_with_policies(
+        "acme/bad_builtin",
+        &[(
+            "BadBuiltin".into(),
+            r#"type BadBuiltin @policy(id: "$household", resource: "agents") { body: String }"#
+                .into(),
+        )],
+        &[],
+        &[],
+        "bad-builtin-tools",
+        "BadBuiltin",
+    );
+    let err = install_archive_graph(&access, &node, &runtime, &builtin_pack, &[])
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(
+            gents_protocol::error_chain::find_source::<CollectionPolicyError>(err.as_ref()),
+            Some(CollectionPolicyError::BuiltInPolicyRef { collection, .. }) if collection == "BadBuiltin"
+        ),
+        "expected BuiltInPolicyRef, got: {err:#}"
+    );
+    assert!(node.get_collection("BadBuiltin").unwrap().is_none());
+
+    let literal_builtin_id = gents_protocol::schemas::HomePolicyIds::node_store()
+        .id(gents_protocol::schemas::BuiltInPolicy::Household);
+    let literal_builtin_pack = build_pack_archive_with_policies(
+        "acme/bad_literal_builtin",
+        &[(
+            "BadLiteralBuiltin".into(),
+            format!(
+                r#"type BadLiteralBuiltin @policy(id: "{literal_builtin_id}", resource: "agents") {{ body: String }}"#
+            ),
+        )],
+        &[],
+        &[],
+        "bad-literal-builtin-tools",
+        "BadLiteralBuiltin",
+    );
+    let err = install_archive_graph(&access, &node, &runtime, &literal_builtin_pack, &[])
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(
+            gents_protocol::error_chain::find_source::<CollectionPolicyError>(err.as_ref()),
+            Some(CollectionPolicyError::BuiltInPolicyRef { collection, .. }) if collection == "BadLiteralBuiltin"
+        ),
+        "expected BuiltInPolicyRef for literal ID, got: {err:#}"
+    );
+    assert!(node.get_collection("BadLiteralBuiltin").unwrap().is_none());
+
+    // (a2) Arbitrary concrete policy ID outside manifest.policies must be refused
+    let concrete_pack = build_pack_archive_with_policies(
+        "acme/bad_concrete",
+        &[(
+            "BadConcrete".into(),
+            r#"type BadConcrete @policy(id: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", resource: "note") { body: String }"#
+                .into(),
+        )],
+        &[],
+        &[],
+        "bad-concrete-tools",
+        "BadConcrete",
+    );
+    let err = install_archive_graph(&access, &node, &runtime, &concrete_pack, &[])
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(
+            gents_protocol::error_chain::find_source::<CollectionPolicyError>(err.as_ref()),
+            Some(CollectionPolicyError::ConcretePolicyRef { collection, .. }) if collection == "BadConcrete"
+        ),
+        "expected ConcretePolicyRef, got: {err:#}"
+    );
+    assert!(node.get_collection("BadConcrete").unwrap().is_none());
+
+    // (b) Undeclared $policy placeholder
+    let undeclared_policy_pack = build_pack_archive_with_policies(
+        "acme/bad_undeclared_policy",
+        &[(
+            "BadUndeclared".into(),
+            r#"type BadUndeclared @policy(id: "$MissingPolicy", resource: "note") { body: String }"#.into(),
+        )],
+        &[],
+        &[],
+        "bad-undeclared-tools",
+        "BadUndeclared",
+    );
+    let err = install_archive_graph(&access, &node, &runtime, &undeclared_policy_pack, &[])
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(
+            gents_protocol::error_chain::find_source::<CollectionPolicyError>(err.as_ref()),
+            Some(CollectionPolicyError::UndeclaredPolicy { name, .. }) if name == "MissingPolicy"
+        ),
+        "expected UndeclaredPolicy, got: {err:#}"
+    );
+    assert!(node.get_collection("BadUndeclared").unwrap().is_none());
+
+    // (c) Undeclared resource inside declared policy
+    let undeclared_resource_pack = build_pack_archive_with_policies(
+        "acme/bad_resource",
+        &[(
+            "BadResource".into(),
+            r#"type BadResource @policy(id: "$ScopedNotes", resource: "secret") { body: String }"#
+                .into(),
+        )],
+        &[("scoped_notes.json".into(), policy_json.clone())],
+        &[],
+        "bad-resource-tools",
+        "BadResource",
+    );
+    let err = install_archive_graph(&access, &node, &runtime, &undeclared_resource_pack, &[])
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(
+            gents_protocol::error_chain::find_source::<CollectionPolicyError>(err.as_ref()),
+            Some(CollectionPolicyError::UndeclaredResource { resource, .. }) if resource == "secret"
+        ),
+        "expected UndeclaredResource, got: {err:#}"
+    );
+    assert!(node.get_collection("BadResource").unwrap().is_none());
+
+    // (d) Unprotected live collection cannot satisfy a policy-protected pack declaration.
+    node.add_collection("type DriftNote { body: String }")
+        .await
+        .unwrap();
+    let drift_pack = build_pack_archive_with_policies(
+        "acme/drift_protected",
+        &[(
+            "DriftNote".into(),
+            r#"type DriftNote @policy(id: "$ScopedNotes", resource: "note") { body: String }"#
+                .into(),
+        )],
+        &[("scoped_notes.json".into(), policy_json)],
+        &[],
+        "drift-tools",
+        "Drift",
+    );
+    let err = install_archive_graph(&access, &node, &runtime, &drift_pack, &[])
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(
+            gents_protocol::error_chain::find_source::<CollectionOwnershipError>(err.as_ref()),
+            Some(CollectionOwnershipError::SchemaConflict { collection, .. }) if collection == "DriftNote"
+        ),
+        "expected SchemaConflict when live collection lacks declared @policy, got: {err:#}"
+    );
+
+    // (e) Directory-based `apply_pack_schemas_if_present` must preview before registering
+    //     any new policy so a schema conflict leaves no orphan policy behind.
+    let orphan_dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(orphan_dir.path().join("schemas")).unwrap();
+    std::fs::create_dir_all(orphan_dir.path().join("policies")).unwrap();
+    let orphan_policy: gents_store::identity::ApplicationPolicy = serde_json::from_value(json!({
+        "name": "OrphanCheckPolicy",
+        "resources": [{
+            "name": "note",
+            "relations": [{ "name": "reader", "types": ["actor"] }],
+            "permissions": [
+                { "name": "read", "relations": ["reader"] },
+                { "name": "update", "relations": [] },
+                { "name": "delete", "relations": [] }
+            ]
+        }]
+    }))
+    .unwrap();
+    let orphan_policy_id = node_access
+        .predict_document_policy_id(&orphan_policy, Some(owner))
+        .await
+        .unwrap();
+    std::fs::write(
+        orphan_dir.path().join("policies/orphan.json"),
+        serde_json::to_vec(&json!({
+            "name": "OrphanCheckPolicy",
+            "resources": [{
+                "name": "note",
+                "relations": [{ "name": "reader", "types": ["actor"] }],
+                "permissions": [
+                    { "name": "read", "relations": ["reader"] },
+                    { "name": "update", "relations": [] },
+                    { "name": "delete", "relations": [] }
+                ]
+            }]
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    std::fs::write(
+        orphan_dir.path().join("schemas/drift.graphql"),
+        r#"type DriftNote @policy(id: "$OrphanCheckPolicy", resource: "note") { body: String }"#,
+    )
+    .unwrap();
+    assert!(
+        crate::pack::schema_apply::apply_pack_schemas_if_present(&node_access, orphan_dir.path())
+            .await
+            .is_err(),
+        "conflicting schema must fail during preview"
+    );
+    assert!(
+        !node_access
+            .has_document_policy(&orphan_policy_id)
+            .await
+            .unwrap(),
+        "failed schema preview must not leave an orphan policy registered"
+    );
 
     node.shutdown().await.unwrap();
 }

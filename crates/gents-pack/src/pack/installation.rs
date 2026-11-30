@@ -22,7 +22,7 @@ pub use host_roots::listed_root_agents;
 mod hosted;
 pub use documents::declared_collections;
 pub(crate) use documents::{
-    prepare_document_pack_archive_with_provisioner, sdl_paths, StageRecord,
+    policy_paths, prepare_document_pack_archive_with_provisioner, sdl_paths, StageRecord,
 };
 mod refusal;
 mod removal;

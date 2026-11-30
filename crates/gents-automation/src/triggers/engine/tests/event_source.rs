@@ -404,19 +404,25 @@ async fn scenario_selection_seeding_and_branchable(node: &Arc<defra_node::Node>)
     );
     let (_tx, rx) = watch::channel(snapshot_with_event_triggers(1, RapidHashMap::default()));
     let source = EventSource::new(rx, node.clone(), CancellationToken::new());
-    assert!(event_delivery::probe_document(
-        node,
-        &trigger.source_collection,
-        &id,
-        trigger.filter.as_deref(),
-        Some(identity::Did::new(agent_did).unwrap()),
-    )
-    .await
-    .unwrap()
-    .is_some());
+    let agent_access = gents_store::config_client::ConfigAccess::local_as(
+        node.clone(),
+        identity::Did::new(agent_did).unwrap(),
+    );
+    assert_eq!(
+        event_delivery::probe_document(
+            &agent_access,
+            &trigger.source_collection,
+            &id,
+            trigger.filter.as_deref(),
+        )
+        .await
+        .unwrap()
+        .outcome(),
+        gents_documents::event_source_cursor::SourceProbeOutcome::Matched
+    );
     assert_eq!(
         source
-            .read_source_doc("SelectionProbe", &id, agent_did)
+            .read_source_doc(&agent_access, "SelectionProbe", &id)
             .await
             .unwrap()
             .unwrap()["message"],

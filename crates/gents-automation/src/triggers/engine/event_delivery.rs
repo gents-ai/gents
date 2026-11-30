@@ -204,49 +204,76 @@ fn digest(value: &Value) -> String {
 }
 
 pub(crate) async fn probe_document(
-    node: &std::sync::Arc<defra_node::Node>,
+    access: &gents_store::config_client::ConfigAccess,
     collection: &str,
     id: &str,
     filter: Option<&str>,
-    actor: Option<identity::Did>,
-) -> Result<Option<String>> {
-    gents_store::graphql::validate_collection_identifier(collection)?;
-    let filter = gents_store::graphql::selection_filter(filter, Some(("_docID", id)))?;
-    let query = format!(
-        "{{{collection}(filter:{filter},limit:1){{_docID _version{{cid height fieldName}}}}}}"
+) -> Result<gents_documents::event_source_cursor::SourceProbeResult> {
+    anyhow::ensure!(
+        access.actor_did().is_some(),
+        "event selection probe requires an explicit actor identity"
     );
-    let response = gents_store::config_client::ConfigAccess::transact_local_readonly(
-        node,
-        actor,
-        "event.selection_probe",
-        |txn| {
-            let query = &query;
-            Box::pin(async move { txn.execute_local_response(query).await })
-        },
-    )
-    .await?;
-    let rows = gents_store::graphql::rows::<Value>(&response, collection)?;
-    rows.first()
-        .map(|row| {
-            gents_store::graphql::document_composite_version(row, "event selection probe")?
-                .context("event source lacks composite version")
-                .map(|v| v.cid)
+    access
+        .transact_readonly("event.selection_probe", |txn| {
+            Box::pin(async move {
+                gents_documents::event_source_cursor::probe_document_in_txn(
+                    txn, collection, id, filter,
+                )
+                .await
+            })
         })
-        .transpose()
+        .await
+}
+
+/// Checks admission receipts for every `(cursor, doc_id)` pair inside one
+/// readonly snapshot transaction so a page scan never opens one transaction
+/// per arrival.
+pub(crate) async fn batch_admitted_arrivals(
+    access: &gents_store::config_client::ConfigAccess,
+    operation: &'static str,
+    owner: &str,
+    consumer: &EventConsumer,
+    collection: &str,
+    entries: &[(u64, &str)],
+) -> Result<rapidhash::RapidHashSet<u64>> {
+    use rapidhash::{HashSetExt, RapidHashSet};
+    if entries.is_empty() {
+        return Ok(RapidHashSet::new());
+    }
+    access
+        .transact_readonly(operation, |txn| {
+            Box::pin(async move {
+                let mut admitted = RapidHashSet::with_capacity(entries.len());
+                for &(cursor, doc_id) in entries {
+                    if gents_documents::event_source_cursor::arrival_admitted(
+                        txn, owner, consumer, collection, doc_id,
+                    )
+                    .await?
+                    {
+                        admitted.insert(cursor);
+                    }
+                }
+                Ok(admitted)
+            })
+        })
+        .await
 }
 
 /// Callback result creation and its ACP1 parent grant are separate commits.
 /// Missing and unlinked rows remain pending until the agent can observe the
 /// marked revision; a permanently hidden or deleted row blocks that cursor.
 pub(crate) async fn callback_result_ready(
-    node: &std::sync::Arc<defra_node::Node>,
+    access: &gents_store::config_client::ConfigAccess,
     collection: &str,
     doc_id: &str,
-    actor: &str,
 ) -> Result<bool> {
     if collection != "CallbackResult" {
         return Ok(true);
     }
+    anyhow::ensure!(
+        access.actor_did().is_some(),
+        "callback result readiness requires an explicit actor identity"
+    );
     use gents_protocol::document_query::{
         fields::callback_result as fields, Filter, Query, Selection,
     };
@@ -254,10 +281,6 @@ pub(crate) async fn callback_result_ready(
         .filter(Filter::eq(fields::DOC_ID, doc_id))
         .limit(2)
         .render();
-    let access = gents_store::config_client::ConfigAccess::local_as(
-        node.clone(),
-        identity::Did::new(actor)?,
-    );
     let response = access.read(&query).await?;
     let rows = response["data"]["CallbackResult"]
         .as_array()

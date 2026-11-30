@@ -54,6 +54,11 @@ pub(crate) struct CallbackEngine {
     source_schema_cache: scan::SourceSchemaCache,
     seen_docs: RapidHashMap<String, RapidHashMap<String, RapidHashSet<String>>>,
     cursor_bindings: RapidHashMap<String, String>,
+    settled_cursors: RapidHashMap<String, (String, RapidHashSet<u64>)>,
+    #[cfg(test)]
+    arrival_batch_readonly_txns: usize,
+    #[cfg(test)]
+    arrival_checkpoint_txns: usize,
     group_collections: RapidHashSet<String>,
     group_actors: RapidHashMap<String, RapidHashSet<String>>,
     collection_id_to_name: RapidHashMap<String, String>,

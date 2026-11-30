@@ -17,6 +17,12 @@ pub trait ContextCalls {
         context: &RequestContext,
         policy: &str,
     ) -> impl Future<Output = defra_node::Result<String>> + Send;
+    fn add_dac_policy_with_nonce_as(
+        &self,
+        context: &RequestContext,
+        policy: &str,
+        nonce: acp::PolicyNonce,
+    ) -> impl Future<Output = defra_node::Result<String>> + Send;
     fn add_dac_policy_with_counter_as(
         &self,
         context: &RequestContext,
@@ -265,6 +271,16 @@ impl ContextCalls for Node {
         policy: &str,
     ) -> defra_node::Result<String> {
         scoped(self, context)?.add_dac_policy(policy, None).await
+    }
+    async fn add_dac_policy_with_nonce_as(
+        &self,
+        context: &RequestContext,
+        policy: &str,
+        nonce: acp::PolicyNonce,
+    ) -> defra_node::Result<String> {
+        scoped(self, context)?
+            .add_dac_policy(policy, Some(nonce))
+            .await
     }
     async fn add_dac_policy_with_counter_as(
         &self,

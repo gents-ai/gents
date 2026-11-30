@@ -16,6 +16,7 @@ pub use agent_bindings::{
 };
 pub mod authoring;
 pub mod collection_ownership;
+pub mod collection_policy;
 pub mod command_authority;
 pub mod core_packs;
 pub mod home_install;
@@ -206,6 +207,13 @@ pub struct PackManifest {
     )]
     #[schemars(transform = gents_documents::accepts_null)]
     pub schemas: Vec<String>,
+    #[serde(
+        default,
+        deserialize_with = "gents_documents::deserialize_default_on_null",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    #[schemars(transform = gents_documents::accepts_null)]
+    pub policies: Vec<String>,
     #[serde(
         default,
         deserialize_with = "gents_documents::deserialize_default_on_null",

@@ -3,7 +3,153 @@ use gents_protocol::event_delivery::EventConsumer;
 use gents_protocol::trigger_delivery::EventSourceCursor;
 use gents_store::config_client::ConfigApplyTxn;
 use gents_store::graphql::escape_graphql_string;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
+
+/// Lean `EventDelivery.ReadAccess.SourceProbeOutcome`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SourceProbeOutcome {
+    Matched,
+    FilterMiss,
+    Unreadable,
+}
+
+/// Lean `EventDelivery.ReadAccess.ProbeAction`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProbeAction {
+    Deliver,
+    SettleFilterMiss,
+    DeferUnreadable,
+}
+
+/// Lean `EventDelivery.ReadAccess.classifyProbe`.
+pub fn classify_probe(
+    policy_protected: bool,
+    has_filter: bool,
+    visible: bool,
+    matched: bool,
+) -> SourceProbeOutcome {
+    if !visible {
+        if policy_protected {
+            SourceProbeOutcome::Unreadable
+        } else {
+            SourceProbeOutcome::FilterMiss
+        }
+    } else if !has_filter {
+        if matched {
+            SourceProbeOutcome::Matched
+        } else if policy_protected {
+            SourceProbeOutcome::Unreadable
+        } else {
+            SourceProbeOutcome::FilterMiss
+        }
+    } else if matched {
+        SourceProbeOutcome::Matched
+    } else {
+        SourceProbeOutcome::FilterMiss
+    }
+}
+
+/// Lean `EventDelivery.ReadAccess.probeAction`.
+pub fn probe_action(outcome: SourceProbeOutcome) -> ProbeAction {
+    match outcome {
+        SourceProbeOutcome::Matched => ProbeAction::Deliver,
+        SourceProbeOutcome::FilterMiss => ProbeAction::SettleFilterMiss,
+        SourceProbeOutcome::Unreadable => ProbeAction::DeferUnreadable,
+    }
+}
+
+/// Lean `EventDelivery.ReadAccess.cursorMayAdvance`.
+pub fn cursor_may_advance(all_visible: bool, outcome: SourceProbeOutcome, admitted: bool) -> bool {
+    if !all_visible {
+        false
+    } else {
+        match outcome {
+            SourceProbeOutcome::Unreadable => false,
+            SourceProbeOutcome::FilterMiss => true,
+            SourceProbeOutcome::Matched => admitted,
+        }
+    }
+}
+
+/// Outcome of probing a source document inside a read snapshot, carrying the
+/// composite version CID on a match.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SourceProbeResult {
+    Matched(String),
+    FilterMiss,
+    Unreadable,
+}
+
+impl SourceProbeResult {
+    pub fn outcome(&self) -> SourceProbeOutcome {
+        match self {
+            Self::Matched(_) => SourceProbeOutcome::Matched,
+            Self::FilterMiss => SourceProbeOutcome::FilterMiss,
+            Self::Unreadable => SourceProbeOutcome::Unreadable,
+        }
+    }
+}
+
+fn has_effective_filter(filter: Option<&str>) -> bool {
+    filter
+        .map(str::trim)
+        .is_some_and(|trimmed| !trimmed.is_empty() && trimmed != "{}")
+}
+
+/// Probes `doc_id` in `collection` inside one snapshot transaction, separating
+/// a genuine filter miss (document readable without filter) from an ACP-denied
+/// or absent read (`SourceProbeResult::Unreadable`).
+pub async fn probe_document_in_txn(
+    txn: &ConfigApplyTxn<'_>,
+    collection: &str,
+    doc_id: &str,
+    filter: Option<&str>,
+) -> Result<SourceProbeResult> {
+    gents_store::graphql::validate_collection_identifier(collection)?;
+    let policy_protected = !txn.collection_has_no_document_policy(collection);
+    let has_filter = has_effective_filter(filter);
+    let combined = gents_store::graphql::selection_filter(filter, Some(("_docID", doc_id)))?;
+    let matched_query = format!(
+        "{{{collection}(filter:{combined},limit:1){{_docID _version{{cid height fieldName}}}}}}"
+    );
+    let matched_response = txn.execute(&matched_query).await?;
+    let matched_rows = matched_response["data"][collection]
+        .as_array()
+        .context("event selection probe omitted rows")?;
+    if let Some(row) = matched_rows.first() {
+        let cid = gents_store::graphql::document_composite_version(row, "event selection probe")?
+            .context("event source lacks composite version")?
+            .cid;
+        debug_assert_eq!(
+            classify_probe(policy_protected, has_filter, true, true),
+            SourceProbeOutcome::Matched
+        );
+        return Ok(SourceProbeResult::Matched(cid));
+    }
+    let visible = if policy_protected && has_filter {
+        let visible_query = format!(
+            "{{{collection}(filter:{{_docID:{{_eq:\"{}\"}}}},limit:1){{_docID}}}}",
+            escape_graphql_string(doc_id)
+        );
+        let visible_response = txn.execute(&visible_query).await?;
+        !visible_response["data"][collection]
+            .as_array()
+            .context("event visibility probe omitted rows")?
+            .is_empty()
+    } else {
+        false
+    };
+    Ok(
+        match classify_probe(policy_protected, has_filter, visible, false) {
+            SourceProbeOutcome::FilterMiss => SourceProbeResult::FilterMiss,
+            SourceProbeOutcome::Unreadable => SourceProbeResult::Unreadable,
+            SourceProbeOutcome::Matched => unreachable!("empty match never classifies as matched"),
+        },
+    )
+}
 
 /// Receiving-node offsets must not replicate with shared EventSource configuration.
 pub struct CursorRecord {
@@ -274,36 +420,42 @@ pub(crate) async fn checkpoint_prefix_for_binding(
             if !enabled {
                 return Ok(false);
             }
-            let filter = gents_store::graphql::selection_filter(
-                filter.as_deref(),
-                Some(("_docID", doc_id)),
-            )?;
-            let matched = txn
-                .execute(&format!(
-                    "{{{collection}(filter: {filter}, limit: 1) {{_docID}}}}"
-                ))
-                .await?;
-            let matched = !matched["data"][collection]
-                .as_array()
-                .context("filter probe omitted rows")?
-                .is_empty();
-            if !matched {
+            let outcome = probe_document_in_txn(txn, collection, doc_id, filter.as_deref())
+                .await?
+                .outcome();
+            if cursor_may_advance(true, outcome, false) {
                 continue;
             }
-            if serial_exclusion && !excluded_busy && position == through_position {
+            if outcome == SourceProbeOutcome::Matched
+                && serial_exclusion
+                && !excluded_busy
+                && position == through_position
+            {
                 excluded_busy = true;
                 continue;
             }
             return Ok(false);
         }
         let end = next.min(through_position);
-        if !enabled && visible != end - after {
+        let all_visible = visible == end - after;
+        if !cursor_may_advance(all_visible, SourceProbeOutcome::FilterMiss, false) {
             return Ok(false);
         }
         after = end;
     }
     persist_checkpoint(txn, owner, consumer, collection, through, agent_did).await?;
     Ok(true)
+}
+
+/// Whether `source_doc_id` already has a committed admission receipt for `consumer`.
+pub async fn arrival_admitted(
+    txn: &ConfigApplyTxn<'_>,
+    owner: &str,
+    consumer: &EventConsumer,
+    source_collection: &str,
+    source_doc_id: &str,
+) -> Result<bool> {
+    admitted_arrival(txn, owner, consumer, source_collection, source_doc_id).await
 }
 
 async fn admitted_arrival(
