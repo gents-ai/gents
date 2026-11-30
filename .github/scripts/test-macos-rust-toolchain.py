@@ -86,6 +86,8 @@ class ToolchainSetupTests(unittest.TestCase):
         env["GENTS_PROBE_CC"] = str(self.bin / "cc")
         env.pop("GENTS_DEVELOPER_DIR", None)
         env.pop("GENTS_SKIP_CARGO_PROBE", None)
+        env.pop("GENTS_REQUIRE_IOS_SDK", None)
+        env["GENTS_XCODE_APPLICATIONS_DIR"] = str(self.root)
         env.update(env_overrides)
         return subprocess.run(
             ["/bin/bash", str(SCRIPT)],
@@ -140,6 +142,34 @@ class ToolchainSetupTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(self.exported()["DEVELOPER_DIR"], str(other))
         self.assertEqual(self.exported()["SDKROOT"], str(other_sdk))
+
+    def test_selects_an_installed_xcode_with_the_ios_simulator_sdk(self):
+        alternate = self.root / "Xcode.app" / "Contents" / "Developer"
+        mac_sdk = alternate / "MacOSX.sdk"
+        sim_sdk = alternate / "iPhoneSimulator.sdk"
+        mac_sdk.mkdir(parents=True)
+        sim_sdk.mkdir()
+        self.fake_xcode_select(self.developer)
+        self.write_tool(
+            "xcrun",
+            "#!/bin/sh\n"
+            f'if [ "$DEVELOPER_DIR" != "{alternate}" ]; then exit 1; fi\n'
+            f'case "$2" in iphonesimulator) echo "{sim_sdk}";; macosx) echo "{mac_sdk}";; esac\n',
+        )
+        self.fake_cc()
+        self.fake_cargo()
+        result = self.run_script(GENTS_REQUIRE_IOS_SDK="1")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(self.exported(), {"DEVELOPER_DIR": str(alternate), "SDKROOT": str(mac_sdk)})
+
+    def test_missing_ios_sdk_fails_before_compiler_probes(self):
+        self.fake_xcode_select(self.developer)
+        self.write_tool("xcrun", "#!/bin/sh\nexit 1\n")
+        self.fake_cc()
+        result = self.run_script(GENTS_REQUIRE_IOS_SDK="1")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("No iOS simulator SDK", result.stdout)
+        self.assertFalse(self.cc_log.exists())
 
     def test_probes_the_compiler_the_tests_spawn(self):
         self.fake_xcode_select(self.developer)
@@ -264,6 +294,8 @@ class ToolchainSetupTests(unittest.TestCase):
         env.pop("GITHUB_ENV", None)
         env.pop("GENTS_DEVELOPER_DIR", None)
         env.pop("GENTS_SKIP_CARGO_PROBE", None)
+        env.pop("GENTS_REQUIRE_IOS_SDK", None)
+        env["GENTS_XCODE_APPLICATIONS_DIR"] = str(self.root)
         env["GENTS_PROBE_CC"] = str(self.bin / "cc")
         result = subprocess.run(
             ["/bin/bash", str(SCRIPT)], env=env, capture_output=True, text=True

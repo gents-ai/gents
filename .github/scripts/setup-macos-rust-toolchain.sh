@@ -41,6 +41,29 @@ if ! command -v xcrun >/dev/null 2>&1; then
   exit 1
 fi
 
+has_ios_sdk() {
+  local sdk
+  sdk="$(DEVELOPER_DIR="$1" xcrun --sdk iphonesimulator --show-sdk-path 2>/dev/null)" &&
+    [[ -n "${sdk}" && -d "${sdk}" ]]
+}
+
+if [[ "${GENTS_REQUIRE_IOS_SDK:-}" == "1" ]] && ! has_ios_sdk "${developer_dir}"; then
+  if [[ -z "${GENTS_DEVELOPER_DIR:-}" ]]; then
+    for app in "${GENTS_XCODE_APPLICATIONS_DIR:-/Applications}"/Xcode.app \
+      "${GENTS_XCODE_APPLICATIONS_DIR:-/Applications}"/Xcode*.app; do
+      candidate="${app}/Contents/Developer"
+      if [[ -d "${candidate}" && "${candidate}" != "${developer_dir}" ]] && has_ios_sdk "${candidate}"; then
+        developer_dir="${candidate}"
+        break
+      fi
+    done
+  fi
+  if ! has_ios_sdk "${developer_dir}"; then
+    echo "::error::No iOS simulator SDK under ${developer_dir}. Select an Xcode installation with the iOS platform."
+    exit 1
+  fi
+fi
+
 export DEVELOPER_DIR="${developer_dir}"
 sdk_path="$(DEVELOPER_DIR="${developer_dir}" xcrun --sdk macosx --show-sdk-path)"
 if [[ -z "${sdk_path}" || ! -d "${sdk_path}" ]]; then

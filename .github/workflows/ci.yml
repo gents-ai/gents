@@ -1105,6 +1105,7 @@ jobs:
     timeout-minutes: 120
     env:
       GATE_PLAN: ${{ needs.plan.outputs.plan }}
+      GENTS_REQUIRE_IOS_SDK: '1'
     steps:
       - *checkout-self-hosted-macos
       - *checkout-elsewhere
