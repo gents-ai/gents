@@ -269,11 +269,11 @@ pub(crate) async fn load_document_runtime_view(
     load_document_runtime_view_as(node, node_did, node_did).await
 }
 
-pub(super) fn decode_record<T>(name: &str, id: &str, canonical: serde_json::Value) -> Result<T>
+pub(super) fn decode_record<T>(name: &str, id: &str, canonical: &serde_json::Value) -> Result<T>
 where
     T: DeserializeOwned,
 {
-    serde_json::from_value(canonical).with_context(|| format!("decoding {name} {id:?}"))
+    T::deserialize(canonical).with_context(|| format!("decoding {name} {id:?}"))
 }
 
 fn collection_query_root(owner: &str, collection: Collection) -> Result<String> {
