@@ -1,0 +1,41 @@
+{
+  "manifest_version": 1,
+  "name": "hygiene_smoke",
+  "version": "0.1.0",
+  "description": "Consolidated hygiene and single-tool smoke evaluations for the shipped Engineer.",
+  "authors": [
+    "gents-ai contributors"
+  ],
+  "tags": [
+    "eval"
+  ],
+  "kind": "documents",
+  "assets": [
+    "README.md",
+    "cases/add_chart_keep_css.json",
+    "cases/berth_overlap_pairs.json",
+    "cases/blocked_manifest.json",
+    "cases/boiler_new_breach.json",
+    "cases/cleared_handover_recovery.json",
+    "cases/cleared_manifest_recovery.json",
+    "cases/clinic_seating_shortage.json",
+    "cases/dock_totals_file.json",
+    "cases/empty_report_execution.json",
+    "cases/ferry_crew_swap_question.json",
+    "cases/fix_stale_calibrations.json",
+    "cases/greenhouse_water_goal.json",
+    "cases/indexed_versus_scan.json",
+    "cases/kiln_flag_and_question.json",
+    "cases/lab_lock_audit.json",
+    "cases/manifest_overlap.json",
+    "cases/pickup_shortfall.json",
+    "cases/pie_slice_limit.json",
+    "cases/queue_one_per_turn.json",
+    "cases/restore_my_holdings.json",
+    "cases/retry_callers_audit.json",
+    "cases/slimmed_rotation_recovery.json",
+    "pack_config.json",
+    "suite.json"
+  ],
+  "config": "pack_config.json"
+}
