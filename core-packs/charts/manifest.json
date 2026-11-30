@@ -1,19 +1,11 @@
 {
   "assets": [
     "README.md",
-    "agent_behaviors/chart_maker/system_prompt.md",
     "notice.md",
     "pack_config.json",
     "plugins/charts.afb",
     "plugins/charts/TOOL.md",
-    "schemas/chart_request.graphql",
-    "schemas/chart_result.graphql",
     "tests/content.json",
-    "tests/graph_error.json",
-    "tests/graph_inline.json",
-    "tests/graph_read_only.json",
-    "tests/graph_render.json",
-    "tests/graph_save.json",
     "tests/install.json"
   ],
   "authors": [
@@ -21,16 +13,7 @@
   ],
   "config": "pack_config.json",
   "dependencies": [],
-  "description": "Draws line, area, bar, scatter, bubble, histogram, box, pie, donut, heatmap and combined charts from rows or CSV and JSON files as SVG and PNG images, as a Chart maker agent and a plugin.",
-  "inference_slots": [
-    {
-      "agents": [
-        "chart-maker"
-      ],
-      "description": "Turns the user's data and request into a chart with the charts tool. Any capable profile; one that accepts images also checks the picture.",
-      "name": "chart_maker"
-    }
-  ],
+  "description": "Draws line, area, bar, scatter, bubble, histogram, box, pie, donut, heatmap and combined charts from rows or CSV and JSON files as SVG and PNG images.",
   "kind": "documents",
   "manifest_version": 1,
   "name": "charts",
@@ -360,10 +343,6 @@
       "name": "charts",
       "source": "plugins/charts"
     }
-  ],
-  "schemas": [
-    "schemas/chart_request.graphql",
-    "schemas/chart_result.graphql"
   ],
   "tags": [
     "charts",

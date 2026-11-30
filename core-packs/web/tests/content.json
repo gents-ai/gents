@@ -20,6 +20,10 @@
     {
       "name": "web_crawl always stays on the starting origin and has no same_host parameter",
       "expr": "(plugin(\"web_crawl\").input_schema.properties | has(\"same_host\") | not) and (.assets[\"plugins/web_crawl/TOOL.md\"] | contains(\"same_host\") | not) and (.assets[\"plugins/web_crawl/TOOL.md\"] | contains(\"The crawl stays on the\\nstarting origin\")) and (.assets[\"README.md\"] | contains(\"same_host\") | not)"
+    },
+    {
+      "name": "the pack ships tools only and no default agent or inference slot",
+      "expr": "(.config.agents // []) == [] and (.manifest.inference_slots // []) == []"
     }
   ]
 }

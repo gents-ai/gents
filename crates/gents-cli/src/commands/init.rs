@@ -1934,7 +1934,10 @@ fn engineer_tools(
         target_node_did: node_did.to_string(),
         agent_did: agent_did.to_string(),
         name: ENGINEER_TARGET_ID.to_string(),
-        description: Some("Start another session of this Engineer.".to_string()),
+        description: Some(
+            "Spawn an Engineer subagent in its own session for a focused standalone subtask (research, plugin, page, verification) and return its result."
+                .to_string(),
+        ),
         tags: Vec::new(),
     };
     tools.agents = Some(AgentTools {

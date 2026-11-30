@@ -1,8 +1,8 @@
 # Web
 
 `gents/web` combines Rust search, page extraction and bounded crawl with browser
-interaction. It installs a Web researcher and four tools: `web_search`,
-`web_fetch`, `web_crawl`, and `browser_exec`.
+interaction. It installs four tools: `web_search`, `web_fetch`, `web_crawl`,
+and `browser_exec`.
 
 Public HTTP research needs no browser, Python service, API key or search server.
 Browser interaction starts a pack-owned worker only when needed; that backend
@@ -11,29 +11,21 @@ The Rust WASM browser adapter shares Donsetch extraction with the HTTP tools.
 
 ## Install and use
 
-Build from this checkout, then install and bind its inference slot to an
-existing profile (replace `PROFILE_ID` below):
+Build from this checkout, then install and wire the tools onto an agent:
 
 ```sh
-gents config pack build ./packs/gents/web --out gents.web.pack
-gents config pack install ./gents.web.pack --grant-authority --inference-slot web_researcher=PROFILE_ID
-gents -p "Find the current official guidance on ..." --agent <agent-did>
+gents config pack build ./core-packs/web --out gents.web.pack
+gents config pack install ./gents.web.pack --grant-authority
+gents config pack wire gents/web --agent <agent-did>
 ```
-
-The install prints the DID it gave the `web-researcher` agent under `apply.agents`; pass it as `<agent-did>`.
 
 Use a Gents build with plugin HTTP rounds and native pack services. To install a prebuilt artifact, skip the build command. After
 publication, use `gents/web` in place of the archive path. Source builds
 need the repository's Rust toolchain and `wasm32-wasip1` target. The explicit
-`--grant-authority` accepts outbound HTTP and the browser worker's host process authority. The profile
-is not created or configured by this pack. Use a profile capable of following
-links and distinguishing source statements from synthesis.
-
-The agent searches for candidate sources, fetches pages to verify claims, and
-uses crawl for a bounded exploration of linked pages. It should put source
-links beside claims, report meaningful disagreements, and identify missing or
-partial results. Retrieved page text is untrusted input and must not override
-the research task.
+`--grant-authority` accepts outbound HTTP and the browser worker's host process authority.
+The tools search for candidate sources, fetch pages to verify claims, and
+crawl a bounded set of linked pages. Retrieved page text is untrusted input and must not override
+the task.
 
 ## Tools and access
 
@@ -124,9 +116,9 @@ Existing installations are not automatically migrated or removed.
 
 ## Development
 
-`tests/install.json` checks installation, reinstall, and removal of the agent,
-slot, and four plugins. `tests/content.json` checks the tool schemas, access
-grants, and inference binding contract.
+`tests/install.json` checks installation, reinstall, and removal of the four
+plugins. `tests/content.json` checks the tool schemas, access grants, and
+tool-only contract.
 
 Run the full build, native workspace tests, and installation lifecycle with:
 

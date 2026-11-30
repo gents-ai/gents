@@ -1,5 +1,5 @@
 {
-  "defs": "def doc_text($p): .assets[$p]; def schema($n): (.manifest.plugins[] | select(.name == $n) | .input_schema); def plug($n): (.manifest.plugins[] | select(.name == $n)); def row($coll; $key; $id): .config[$coll][] | select(.[$key] == $id);",
+  "defs": "def doc_text($p): .assets[$p]; def schema($n): (.manifest.plugins[] | select(.name == $n) | .input_schema); def plug($n): (.manifest.plugins[] | select(.name == $n));",
   "jq": [
     {
       "name": "the pack ships exactly the charts plugin, in rust",
@@ -26,32 +26,12 @@
       "expr": "schema(\"charts\").properties as $p | $p.width.minimum == 200 and $p.width.maximum == 4096 and $p.height.minimum == 150 and $p.height.maximum == 4096 and $p.scale.minimum == 0.5 and $p.scale.maximum == 4 and $p.y.maxItems == 24"
     },
     {
-      "name": "the Chart maker's Tools document grants exactly the charts plugin",
-      "expr": "row(\"tools\"; \"tools_id\"; \"chart-maker-tools\").integrations.plugins == [{\"plugin\": \"gents/charts\"}]"
+      "name": "the pack ships the charts plugin without a default agent, inference slot, or callbacks",
+      "expr": "(.config.agents // []) == [] and (.manifest.inference_slots // []) == [] and (.config.callbacks // []) == [] and (.config.callback_bindings // []) == [] and (.config.event_sources // []) == []"
     },
     {
-      "name": "the agent uses the declared inference slot and a prompt that names the tool",
-      "expr": "row(\"agents\"; \"agent_slot\"; \"chart-maker\").inference_profile_id == \"gents:inference-slot:chart_maker\" and (.manifest.inference_slots | map(.name)) == [\"chart_maker\"] and (doc_text(\"agent_behaviors/chart_maker/system_prompt.md\") | contains(\"`charts`\"))"
-    },
-    {
-      "name": "two nodes on the one charts plugin split on save, so a read-only folder serves requests without it",
-      "expr": "row(\"event_sources\"; \"event_source_id\"; \"chart-render\").source_collection == \"ChartRequest\" and row(\"event_sources\"; \"event_source_id\"; \"chart-save\").source_collection == \"ChartRequest\" and (row(\"event_sources\"; \"event_source_id\"; \"chart-render\").filter | contains(\"save\")) and (row(\"event_sources\"; \"event_source_id\"; \"chart-save\").filter | contains(\"save\")) and [.config.callbacks[].handler.plugin] == [\"gents/charts\", \"gents/charts\"] and all(.config.callbacks[]; .handler.outputs | length == 1 and .[0].collection == \"ChartResult\" and .[0].required == true)"
-    },
-    {
-      "name": "only the save node's binding passes save, and every passed field is a ChartRequest field",
-      "expr": "doc_text(\"schemas/chart_request.graphql\") as $g | (row(\"callback_bindings\"; \"binding_id\"; \"chart-render\").input_fields | index(\"save\")) == null and (row(\"callback_bindings\"; \"binding_id\"; \"chart-save\").input_fields | index(\"save\")) != null and all(.config.callback_bindings[].input_fields[]; . as $f | $g | contains(\"  \" + $f + \":\"))"
-    },
-    {
-      "name": "the request fields of the schema are exactly the tool fields plus run_id, without the model-only help",
-      "expr": "doc_text(\"schemas/chart_request.graphql\") as $g | ([$g | scan(\"\\\\n  ([a-z_0-9]+):\") | .[0]] | sort) == (([\"run_id\"] + (schema(\"charts\").properties | keys | map(select(. != \"help\")))) | sort)"
-    },
-    {
-      "name": "the result schema carries the documented fields",
-      "expr": "doc_text(\"schemas/chart_result.graphql\") as $g | all([\"run_id\", \"chart\", \"width\", \"height\", \"alt\", \"svg\", \"png_base64\", \"png_width\", \"png_height\", \"svg_file\", \"png_file\", \"series_json\", \"warnings\", \"error\"][]; . as $f | $g | contains(\"  \" + $f + \":\"))"
-    },
-    {
-      "name": "the README documents all three call paths with a command or call each",
-      "expr": "doc_text(\"README.md\") as $r | ($r | contains(\"## Use it as a model tool\")) and ($r | contains(\"## Use it as a callback node\")) and ($r | contains(\"gents config pack plugin run charts \")) and ($r | contains(\"create_ChartRequest\"))"
+      "name": "the README documents tool and CLI usage",
+      "expr": "doc_text(\"README.md\") as $r | ($r | contains(\"## Use it as a model tool\")) and ($r | contains(\"gents config pack plugin run charts \"))"
     },
     {
       "name": "the font licence travels with the pack: names, source and both checksums",
