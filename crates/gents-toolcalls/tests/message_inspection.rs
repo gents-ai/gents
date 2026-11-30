@@ -328,3 +328,259 @@ async fn trigger_worker_inspection_reads_canonical_output_status_and_goal() {
     node.shutdown().await.expect("shut down test node");
     std::fs::remove_dir_all(&message.admission.path).unwrap();
 }
+
+#[tokio::test]
+async fn agent_session_read_surfaces_failed_tool_error_previews_in_one_hop() {
+    use gents_loop::tool_call_lifecycle::FailureClass;
+    use gents_protocol::tool_call::AwaitMode;
+    use gents_session::session::tool_presentation::INLINE_ERROR_PREVIEW_MAX_BYTES;
+    use gents_store::identity::NodeIdentity;
+    use gents_toolcalls::call::lifecycle::admission_fixture::{
+        publish_accepted_on_claimed_request, AcceptedFixtureCall,
+    };
+
+    let (message, caller, _) = gents_toolcalls::call::lifecycle::admission_fixture::started(
+        "agent-session-inspection-errors",
+        gents_session::test_support::no_lifecycle_plugins(),
+    )
+    .await;
+    let node = message.admission.node.clone();
+    let identity = gents_store::identity::KeyIdentity::load_existing(
+        message.admission.path.join("node.key"),
+        None,
+    )
+    .unwrap();
+    let caller_access = message.admission.tool.access().unwrap();
+    let signer = caller_access.managed_agent_signer().unwrap();
+    caller_access
+        .transact_write("test.inspection.error_worker_session", |txn| {
+            Box::pin(gents_session::session::ensure_session_in_txn(
+                txn,
+                gents_session::session::NewAgentSession {
+                    session_id: "error-worker",
+                    node_did: identity.did(),
+                    agent_did: signer.did(),
+                    requester_did: Some(signer.did()),
+                    title: None,
+                    provenance: None,
+                    created_at: "2026-11-04T00:00:00Z",
+                },
+            ))
+        })
+        .await
+        .unwrap();
+    let mut opening = gents_protocol::request_admission::AgentRequestCreate::base(
+        gents_protocol::request_admission::RequestPurpose::Normal,
+        "error-worker-request",
+        gents_protocol::request_admission::RequestScope::new(
+            identity.did(),
+            signer.did(),
+            signer.did(),
+            "error-worker",
+        ),
+        "run rules plugin",
+        "interactive",
+        "2026-11-04T00:00:00Z",
+        gents_protocol::request_admission::AgentRequestAdmissionRecord::local_self(signer.did()),
+    );
+    opening.caused_by_trigger_id = Some("shard-assignment".into());
+    opening.caused_by_trigger_kind = Some("schedule".into());
+    opening.caused_by_correlation = Some("R3a".into());
+    gents_session::request::admission::sign_agent_request_create(&signer, &mut opening)
+        .await
+        .unwrap();
+    let created = caller_access
+        .write(
+            "test.inspection.error_worker_request",
+            &opening.graphql_mutation().unwrap(),
+        )
+        .await
+        .unwrap();
+    let request_doc = gents_store::graphql::created_doc_id(&created, "AgentRequest").unwrap();
+    let escaped = escape_graphql_string(&request_doc);
+    let row = caller_access
+        .execute(&format!(
+            r#"{{AgentRequest(filter: {{_docID: {{_eq: "{escaped}"}}}}) {{{}}}}}"#,
+            gents_protocol::row::AGENT_REQUEST_FIELDS
+        ))
+        .await
+        .unwrap();
+    let row: gents_protocol::row::AgentRequestRow =
+        serde_json::from_value(row["data"]["AgentRequest"][0].clone()).unwrap();
+    let mut worker = gents_session::request::lifecycle::RequestLifecycle::new_with_node_did(
+        node.clone(),
+        row.try_into().unwrap(),
+        60,
+    );
+    worker.bind_managed_agent(&signer).unwrap();
+    assert_eq!(
+        worker.claim().await.unwrap(),
+        gents_session::request::lifecycle::ClaimOutcome::Claimed
+    );
+
+    let mut ok_tool = publish_accepted_on_claimed_request(
+        node.clone(),
+        &mut worker,
+        identity.did(),
+        AcceptedFixtureCall {
+            turn: 0,
+            tool_name: "read_file",
+            tool_call_id: "worker-ok",
+            arguments: json!({"path": "rules.json"}),
+            await_mode: AwaitMode::Foreground,
+            start_running: true,
+        },
+    )
+    .await
+    .unwrap();
+    ok_tool.complete(&"S".repeat(1500)).await.unwrap();
+
+    let mut failed_tool = publish_accepted_on_claimed_request(
+        node.clone(),
+        &mut worker,
+        identity.did(),
+        AcceptedFixtureCall {
+            turn: 1,
+            tool_name: "ember_isles_rules",
+            tool_call_id: "worker-plugin-fail",
+            arguments: json!({"turn": 7}),
+            await_mode: AwaitMode::Foreground,
+            start_running: true,
+        },
+    )
+    .await
+    .unwrap();
+    let large_error = format!(
+        "ember_isles_rules failed: invalid state transition from dawn to dusk\n{}",
+        "trace-detail ".repeat(130)
+    );
+    assert!(large_error.len() > 1500);
+    failed_tool
+        .fail(&large_error, FailureClass::ToolReturnedError)
+        .await
+        .unwrap();
+
+    let mut denied_tool = publish_accepted_on_claimed_request(
+        node.clone(),
+        &mut worker,
+        identity.did(),
+        AcceptedFixtureCall {
+            turn: 2,
+            tool_name: "bash",
+            tool_call_id: "worker-denied",
+            arguments: json!({"command": "rm -rf /tmp/state"}),
+            await_mode: AwaitMode::Foreground,
+            start_running: true,
+        },
+    )
+    .await
+    .unwrap();
+    denied_tool
+        .fail("denied by command policy", FailureClass::PolicyDenied)
+        .await
+        .unwrap();
+    let denied_doc = escape_graphql_string(denied_tool.doc_id().unwrap());
+    caller_access
+        .write(
+            "test.inspection.denial_reason",
+            &format!(
+                r#"mutation {{ update_AgentToolCall(filter: {{ _docID: {{ _eq: "{denied_doc}" }} }}, input: {{ denial_reason: "commandNotAllowlisted" }}) {{ _docID }} }}"#
+            ),
+        )
+        .await
+        .unwrap();
+
+    let tools = AgentToolConfig {
+        enabled: true,
+        targets: Vec::new(),
+    };
+
+    // 1. view=last on the latest assistant message (which made the denied call)
+    //    immediately surfaces failure_class, denial_reason, error_preview, and full_output.
+    let last = agent_session_read(
+        &node,
+        &ReadWorkerGoal,
+        &caller,
+        &tools,
+        &AgentSessionReadArgs {
+            session_id: "error-worker".to_owned(),
+            view: ReadView::Last,
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    let last_tool = &last["messages"]["items"][0]["tools"]["items"][0];
+    assert_eq!(last_tool["name"], "bash");
+    assert_eq!(last_tool["status"], "failed");
+    assert_eq!(last_tool["failure_class"], "policyDenied");
+    assert_eq!(last_tool["denial_reason"], "commandNotAllowlisted");
+    assert_eq!(last_tool["error_preview"], "denied by command policy");
+    assert_eq!(
+        last_tool["full_output"],
+        json!({"argv": ["output"], "options": {"session_id": "error-worker", "call_id": "fixture-provider-call-2"}})
+    );
+
+    // 2. view=recent surfaces the failed plugin call's failure_class + bounded single-line
+    //    error_preview + recovery pointer, while keeping the large successful call bounded.
+    let recent = agent_session_read(
+        &node,
+        &ReadWorkerGoal,
+        &caller,
+        &tools,
+        &AgentSessionReadArgs {
+            session_id: "error-worker".to_owned(),
+            view: ReadView::Recent,
+            limit: Some(6),
+            cursor: None,
+        },
+    )
+    .await
+    .unwrap();
+    let items = recent["messages"]["items"].as_array().unwrap();
+    let plugin_summaries: Vec<&serde_json::Value> = items
+        .iter()
+        .filter_map(|msg| msg["tools"]["items"].as_array())
+        .flatten()
+        .filter(|tool| tool["name"] == "ember_isles_rules")
+        .collect();
+    assert_eq!(
+        plugin_summaries.len(),
+        2,
+        "both assistant ToolCall and TOOL result entries should be present"
+    );
+    for summary in plugin_summaries {
+        assert_eq!(summary["status"], "failed");
+        assert_eq!(summary["failure_class"], "toolReturnedError");
+        let preview = summary["error_preview"].as_str().unwrap();
+        assert!(
+            preview
+                .contains("ember_isles_rules failed: invalid state transition from dawn to dusk"),
+            "{summary}"
+        );
+        assert!(!preview.contains('\n'), "{preview}");
+        assert!(preview.len() <= INLINE_ERROR_PREVIEW_MAX_BYTES);
+        assert_eq!(summary["error_preview_truncated"], true);
+        assert_eq!(
+            summary["full_output"],
+            json!({"argv": ["output"], "options": {"session_id": "error-worker", "call_id": "fixture-provider-call-1"}})
+        );
+    }
+
+    let ok_result = items
+        .iter()
+        .filter(|msg| msg["role"] == "TOOL")
+        .filter_map(|msg| msg["tools"]["items"].as_array())
+        .flatten()
+        .find(|tool| tool["name"] == "read_file")
+        .expect("successful read_file summary");
+    assert_eq!(ok_result["status"], "completed");
+    assert_eq!(ok_result["result_preview"], "S".repeat(TOOL_PREVIEW_CHARS));
+    assert_eq!(ok_result["preview_truncated"], true);
+    assert!(ok_result.get("failure_class").is_none());
+    assert!(ok_result.get("error_preview").is_none());
+
+    drop(worker);
+    node.shutdown().await.expect("shut down test node");
+    std::fs::remove_dir_all(&message.admission.path).unwrap();
+}
