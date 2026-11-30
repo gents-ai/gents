@@ -235,8 +235,8 @@ async fn modeled_dispatch_permissions_gate_real_tool_invocation() {
         while let Some(item) = stream.next().await {
             match item {
                 Ok(crate::loop_stream::LoopStreamItem::AuthoredInputReady { reply, .. })
-                | Ok(crate::loop_stream::LoopStreamItem::SteeringBoundary { reply }) => {
-                    reply.send(Ok(Vec::new())).unwrap();
+                | Ok(crate::loop_stream::LoopStreamItem::SteeringBoundary { reply, .. }) => {
+                    reply.send(Ok(Default::default())).unwrap();
                 }
                 Ok(crate::loop_stream::LoopStreamItem::FinishOrIntake { reply, .. }) => {
                     reply
@@ -310,8 +310,8 @@ async fn cancelling_pending_settlement_drops_hook_in_the_callers_scope() {
             loop {
                 match stream.next().await.unwrap().unwrap() {
                     crate::loop_stream::LoopStreamItem::AuthoredInputReady { reply, .. }
-                    | crate::loop_stream::LoopStreamItem::SteeringBoundary { reply } => {
-                        reply.send(Ok(Vec::new())).unwrap();
+                    | crate::loop_stream::LoopStreamItem::SteeringBoundary { reply, .. } => {
+                        reply.send(Ok(Default::default())).unwrap();
                     }
                     crate::loop_stream::LoopStreamItem::ProviderTurnReady { .. } => break,
                     _ => {}
@@ -366,7 +366,7 @@ async fn modeled_unsafe_stream_boundaries_never_intake_or_finish_before_provider
 
 async fn modeled_unsafe_stream_boundaries_never_intake_or_finish_before_provider_publication_scoped(
 ) {
-    use crate::loop_stream::{run_loop_stream, FoldedPrompt, LoopStreamItem};
+    use crate::loop_stream::{run_loop_stream, LoopStreamItem};
     use futures::StreamExt;
     for case in gents_lean_vocab::families::fold_queue_contracts_publication_unsafe_boundary::cases::<
         String,
@@ -402,7 +402,7 @@ async fn modeled_unsafe_stream_boundaries_never_intake_or_finish_before_provider
         while let Some(item) = stream.next().await {
             match item.unwrap() {
                 LoopStreamItem::AuthoredInputReady { reply, .. } => {
-                    reply.send(Ok(Vec::new())).unwrap();
+                    reply.send(Ok(Default::default())).unwrap();
                 }
                 LoopStreamItem::Text(_) => {
                     streaming = true;
@@ -417,20 +417,24 @@ async fn modeled_unsafe_stream_boundaries_never_intake_or_finish_before_provider
                     streaming = false;
                     publications += 1;
                 }
-                LoopStreamItem::SteeringBoundary { reply } => {
+                LoopStreamItem::SteeringBoundary { reply, .. } => {
                     intake_while_streaming |= streaming;
                     let inputs = if pending {
                         assert_eq!(publications, 1);
                         pending = false;
                         delivered = true;
-                        vec![FoldedPrompt {
-                            key: "late".into(),
-                            message: Message::user("late correction"),
-                        }]
+                        vec![crate::loop_stream::TaggedMessage::unassociated(
+                            Message::user("late correction"),
+                        )]
                     } else {
                         Vec::new()
                     };
-                    reply.send(Ok(inputs)).unwrap();
+                    reply
+                        .send(Ok(crate::loop_stream::AuthoredInputPublication {
+                            prompt_time: None,
+                            folded: inputs,
+                        }))
+                        .unwrap();
                 }
                 LoopStreamItem::FinishOrIntake { reply, .. } => {
                     intake_while_streaming |= streaming;
@@ -491,13 +495,13 @@ async fn the_accepted_assistant_message_records_the_final_responses_request_id()
             while let Some(item) = futures::StreamExt::next(&mut stream).await {
                 match item.expect("scripted loop completes") {
                     crate::loop_stream::LoopStreamItem::AuthoredInputReady { reply, .. } => {
-                        reply.send(Ok(Vec::new())).unwrap();
+                        reply.send(Ok(Default::default())).unwrap();
                     }
                     crate::loop_stream::LoopStreamItem::ProviderTurnReady { message, .. } => {
                         accepted.push(message);
                     }
-                    crate::loop_stream::LoopStreamItem::SteeringBoundary { reply } => {
-                        reply.send(Ok(Vec::new())).unwrap();
+                    crate::loop_stream::LoopStreamItem::SteeringBoundary { reply, .. } => {
+                        reply.send(Ok(Default::default())).unwrap();
                     }
                     crate::loop_stream::LoopStreamItem::FinishOrIntake { reply, .. } => {
                         reply
@@ -562,8 +566,8 @@ async fn serial_and_parallel_admission_follow_the_accepted_turn_and_stop_without
                     .expect("stream succeeds")
                 {
                     crate::loop_stream::LoopStreamItem::AuthoredInputReady { reply, .. }
-                    | crate::loop_stream::LoopStreamItem::SteeringBoundary { reply } => {
-                        reply.send(Ok(Vec::new())).unwrap();
+                    | crate::loop_stream::LoopStreamItem::SteeringBoundary { reply, .. } => {
+                        reply.send(Ok(Default::default())).unwrap();
                     }
                     crate::loop_stream::LoopStreamItem::ProviderTurnReady { .. } => break,
                     _ => {}

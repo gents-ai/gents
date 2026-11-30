@@ -42,8 +42,8 @@ async fn owned_hook_observes_retry_and_clears_after_execution() {
         loop {
             match stream.next().await.unwrap().unwrap() {
                 LoopStreamItem::AuthoredInputReady { reply, .. }
-                | LoopStreamItem::SteeringBoundary { reply } => {
-                    reply.send(Ok(Vec::new())).unwrap();
+                | LoopStreamItem::SteeringBoundary { reply, .. } => {
+                    reply.send(Ok(Default::default())).unwrap();
                 }
                 LoopStreamItem::AttemptFailed { will_retry, .. } => {
                     assert!(will_retry);
@@ -66,8 +66,8 @@ async fn owned_hook_observes_retry_and_clears_after_execution() {
         while let Some(item) = stream.next().await {
             match item.unwrap() {
                 LoopStreamItem::AuthoredInputReady { reply, .. }
-                | LoopStreamItem::SteeringBoundary { reply } => {
-                    let _ = reply.send(Ok(Vec::new()));
+                | LoopStreamItem::SteeringBoundary { reply, .. } => {
+                    let _ = reply.send(Ok(Default::default()));
                 }
                 LoopStreamItem::FinishOrIntake { reply, .. } => {
                     let _ = reply.send(Ok(gents_loop::loop_stream::FinishOrIntake::Finished));

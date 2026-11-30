@@ -1014,6 +1014,38 @@ async fn a_fork_of_a_fork_and_a_fork_without_its_source_read_from_their_own_copi
     let grandchild = fork_on(&client, fork_of(child, 2)).await.unwrap();
     assert_eq!(grandchild.copied_messages, 2);
 
+    let times = async |session: &str| {
+        let recorded = message_times::load(
+            &client,
+            &gents_protocol::session::SessionScope {
+                node_did: node_did.to_owned(),
+                session_id: session.to_owned(),
+                requester_did: Some(user.did().to_owned()),
+            },
+            None,
+        )
+        .await
+        .unwrap();
+        load_sequenced_history_projection_on(
+            &client,
+            session,
+            node_did,
+            Some(user.did()),
+            None,
+            None,
+            None,
+        )
+        .await
+        .unwrap()
+        .into_iter()
+        .filter_map(|message| recorded.get(&message.document_id).copied())
+        .collect::<Vec<_>>()
+    };
+    let originals = times(SOURCE).await;
+    assert_eq!(originals.len(), 3);
+    assert_eq!(times(child).await, originals[..2]);
+    assert_eq!(times(&grandchild.session_id).await, originals[..2]);
+
     let sharee =
         tokio::task::spawn_blocking(|| gents_store::test_support::test_identity("fork-sharee"))
             .await
@@ -1093,6 +1125,8 @@ async fn a_fork_of_a_fork_and_a_fork_without_its_source_read_from_their_own_copi
             "deleting the source keeps the fork readable"
         );
     }
+    assert!(times(child).await.is_empty());
+    assert!(times(&grandchild.session_id).await.is_empty());
     db.node.shutdown().await.expect("shut down test node");
 }
 

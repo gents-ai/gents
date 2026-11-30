@@ -725,6 +725,7 @@ pub(super) mod tests {
             max_turns: 2,
             max_turns_provenance: gents_inference::resolved::MaxTurnsProvenance::Default,
             system_prompt: "system".to_string(),
+            message_time_mode: Default::default(),
             compaction: None,
             compaction_inference: None,
             max_total_tokens: None,

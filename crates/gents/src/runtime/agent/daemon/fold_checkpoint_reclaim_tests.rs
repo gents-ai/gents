@@ -213,6 +213,7 @@ async fn seeded_replay_of_a_folded_turn_keeps_authored_input_through_checkpoint_
             ];
             let row =
                 |_| gents_session::session::provider_context_reduction::ReplayRowAssociation {
+                    message_time: None,
                     source: None,
                     physical_header: None,
                     block_indices: Vec::new(),

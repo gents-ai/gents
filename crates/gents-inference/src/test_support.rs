@@ -174,6 +174,7 @@ pub fn resolved_agent(
         max_output_tokens: DEFAULT_MAX_OUTPUT_TOKENS,
         max_turns: DEFAULT_MAX_TURNS,
         max_turns_provenance: MaxTurnsProvenance::Default,
+        message_time_mode: Default::default(),
         system_prompt: String::new(),
         compaction: None,
         compaction_inference: None,

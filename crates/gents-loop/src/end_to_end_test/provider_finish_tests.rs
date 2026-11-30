@@ -124,7 +124,9 @@ async fn owned_loop_uses_each_turns_wire_finish_reason_for_tool_errors() {
         use crate::loop_stream::{FinishOrIntake, LoopStreamItem};
         match item.unwrap() {
             LoopStreamItem::AuthoredInputReady { reply, .. }
-            | LoopStreamItem::SteeringBoundary { reply } => reply.send(Ok(Vec::new())).unwrap(),
+            | LoopStreamItem::SteeringBoundary { reply, .. } => {
+                reply.send(Ok(Default::default())).unwrap()
+            }
             LoopStreamItem::FinishOrIntake { reply, .. } => {
                 reply.send(Ok(FinishOrIntake::Finished)).unwrap()
             }
@@ -339,7 +341,9 @@ async fn responses_outcomes(turns: Vec<String>) -> (Vec<String>, Vec<String>, Op
             };
             match item {
                 LoopStreamItem::AuthoredInputReady { reply, .. }
-                | LoopStreamItem::SteeringBoundary { reply } => reply.send(Ok(Vec::new())).unwrap(),
+                | LoopStreamItem::SteeringBoundary { reply, .. } => {
+                    reply.send(Ok(Default::default())).unwrap()
+                }
                 LoopStreamItem::FinishOrIntake { reply, .. } => {
                     reply.send(Ok(FinishOrIntake::Finished)).unwrap()
                 }

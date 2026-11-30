@@ -706,6 +706,7 @@ impl PendingAgent {
             } else {
                 gents_inference::resolved::MaxTurnsProvenance::Default
             },
+            message_time_mode: Default::default(),
             system_prompt: self.system_prompt,
             compaction: Some(compaction),
             compaction_inference: None,

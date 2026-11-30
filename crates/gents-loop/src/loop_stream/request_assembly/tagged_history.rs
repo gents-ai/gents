@@ -31,6 +31,7 @@ pub fn select_tagged_assistant_blocks(
         .map(|(index, block)| (index, block.clone()))
         .unzip();
     Ok(TaggedMessage {
+        message_time: source.message_time,
         message: Message::Assistant {
             request_id: request_id.clone(),
             id: id.clone(),
@@ -142,6 +143,7 @@ pub(super) fn tagged_from_sourced(
                         ));
                     }
                     TaggedMessage {
+                        message_time: original.message_time,
                         message: original.message.clone(),
                         source: original.source.clone(),
                         physical_header: None,
@@ -172,6 +174,7 @@ pub(super) fn tagged_from_sourced(
                 let kept = crate::compaction::history::tool_result_keys(&item.message)
                     .collect::<rapidhash::RapidHashSet<_>>();
                 Ok(TaggedMessage {
+                    message_time: original.message_time,
                     stub_receipts: original
                         .stub_receipts
                         .iter()

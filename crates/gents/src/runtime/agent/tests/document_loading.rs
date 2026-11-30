@@ -34,6 +34,130 @@ async fn document_constructor_rejects_node_without_signing_did_before_migrations
 }
 
 #[tokio::test]
+async fn opted_in_operator_times_stay_on_the_same_messages_across_provider_requests() {
+    use crate::support::interrupt::wait_for_request_terminal_state;
+    use crate::test_support::running_runtime::{AgentRuntimeHome, BootedRuntime};
+    use gents_inference::test_support::scripted_backend::{
+        ScriptedBackend, StreamPlan, StreamResponse, StreamScript,
+    };
+    use gents_protocol::message_time::{MessageTimeKind, MessageTimeMode};
+    use gents_protocol::request_lifecycle::RequestLifecycleState;
+    use gents_protocol::session::SessionScope;
+    use serde_json::Value;
+
+    let first = "time-first operator text";
+    let second = "time-second operator text";
+    let session = "session-provider-message-time";
+    let backend = ScriptedBackend::start_with_plans(
+        "default",
+        [first, second]
+            .into_iter()
+            .map(|prompt| {
+                StreamPlan::current_authored_user(
+                    prompt,
+                    vec![StreamResponse::Stream(StreamScript::completes(
+                        prompt,
+                        ["done"],
+                    ))],
+                )
+            })
+            .collect(),
+    )
+    .unwrap();
+    let home = AgentRuntimeHome::start(
+        "provider-message-time",
+        None,
+        backend.endpoint(),
+        1,
+        gents_inference::backends::registry::HEALTHY_PROBE_STATUS,
+    )
+    .await;
+    let node = home.home.node_did();
+    let agent = &home.binding.agent_did;
+    let mut context = load_installed_context(&home.home.user_access, node, agent).await;
+    context.message_time_mode = Some(MessageTimeMode::User);
+    upsert_context(&home.home.user_access, &context).await;
+    let runtime = BootedRuntime::boot(
+        &home,
+        DocumentRuntimeOptions {
+            tool_ceiling: ToolCeiling::meta_only(),
+            ..Default::default()
+        },
+    )
+    .await;
+    for (id, prompt) in [
+        ("time-request-first", first),
+        ("time-request-second", second),
+    ] {
+        let doc = home.submit_request(agent, id, session, prompt).await;
+        let state = wait_for_request_terminal_state(&home.home.user_access, &doc).await;
+        assert_eq!(state, RequestLifecycleState::Completed);
+    }
+    let transcript_times = gents_session::session::message_times::load(
+        &home.agent_access(),
+        &SessionScope {
+            node_did: node.to_owned(),
+            session_id: session.to_owned(),
+            requester_did: Some(home.home.user.did().to_owned()),
+        },
+        None,
+    )
+    .await
+    .unwrap();
+    let operator_times = transcript_times
+        .values()
+        .filter(|time| time.kind == MessageTimeKind::Operator)
+        .collect::<Vec<_>>();
+    let first_time = operator_times
+        .iter()
+        .find(|time| time.predecessor.is_none())
+        .unwrap()
+        .created;
+    let second_time = operator_times
+        .iter()
+        .find(|time| time.predecessor == Some(first_time))
+        .unwrap()
+        .created;
+    assert_eq!(operator_times.len(), 2);
+    let iso_time = |seconds| {
+        chrono::DateTime::from_timestamp(seconds, 0)
+            .unwrap()
+            .to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
+    };
+    let user_message = |request: &Value, prompt: &str| {
+        request["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|message| message["role"] == "user")
+            .find_map(|message| match &message["content"] {
+                Value::String(text) if text.contains(prompt) => Some(text.clone()),
+                Value::Array(parts) => parts
+                    .iter()
+                    .filter_map(|part| part["text"].as_str())
+                    .find(|text| text.contains(prompt))
+                    .map(str::to_owned),
+                _ => None,
+            })
+            .expect("the provider's real user message")
+    };
+    let calls = backend.observed_turn_completion_bodies();
+    let [original, replay] = calls.as_slice() else {
+        panic!("expected two provider calls, got {}", calls.len())
+    };
+    assert_eq!(
+        user_message(original, first),
+        format!("[at: {}]\n{first}", iso_time(first_time))
+    );
+    assert_eq!(user_message(replay, first), user_message(original, first));
+    let latest = user_message(replay, second);
+    assert!(latest.starts_with(&format!("[at: {} · +", iso_time(second_time))));
+    assert!(latest.ends_with(&format!(" since previous turn]\n{second}")));
+    runtime.shutdown().await.unwrap();
+    backend.shutdown().await;
+}
+
+#[tokio::test]
 async fn from_default_agent_documents_composes_behavior_and_inference_profile() {
     let (db, _owner_identity, owner) = test_node("composed-profile").await;
     let node = db.node.clone();
