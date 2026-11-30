@@ -1,0 +1,950 @@
+use std::collections::BTreeMap;
+
+use gents_documents::{DesiredStateApplyDocument, DesiredStateApplyPlan};
+use gents_store::collection::Collection;
+use gents_store::config_client::{collection_schema_contract_digest, ConfigAccess};
+use gents_store::identity::NodeIdentity;
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+
+use super::*;
+use crate::pack::archive::{pack_dir, PackArchive};
+use crate::pack::{
+    apply_pack_graph_schemas_for_prepared, install_prepared_document_graph_with_finality,
+    prepare_document_pack_archive_with_runtime, remove_pack, DocumentGraphPolicy, DriftPolicy,
+    InstallTarget, PackGraphInputs, PackInferenceBindings,
+};
+
+#[test]
+fn admit_collection_matches_lean() {
+    gents_lean_vocab::families::pack_collection_ownership_admit_collection::replay::<
+        CollectionInstallOutcome,
+        LiveCollectionState,
+    >(|input| admit_collection(input.is_runtime, input.live));
+}
+
+#[test]
+fn removal_decision_matches_lean() {
+    gents_lean_vocab::families::pack_collection_ownership_removal_decision::replay::<
+        CollectionRemovalOutcome,
+    >(|input| {
+        removal_decision(
+            input.with_collections,
+            input.is_runtime,
+            input.exists_on_node,
+            input.pack_owned,
+            input.other_pack_users,
+            input.other_node_users,
+        )
+    });
+}
+
+fn sdl_for(name: &str, version: &str) -> String {
+    match version {
+        "v1" => format!("type {name} {{ message: String }}"),
+        "v2" => format!("type {name} {{ message: Int }}"),
+        other => panic!("unexpected schema tag {other:?}"),
+    }
+}
+
+fn digest_of_sdl(sdl: &str) -> String {
+    let parsed = query::parse_sdl(sdl).unwrap();
+    collection_schema_contract_digest(&serde_json::to_value(&parsed[0]).unwrap()).unwrap()
+}
+
+fn digest_tag_for(collection: &str, digest: &str) -> String {
+    for tag in ["v1", "v2"] {
+        if digest_of_sdl(&sdl_for(collection, tag)) == digest {
+            return tag.to_owned();
+        }
+    }
+    panic!("unrecognized schema digest {digest} for {collection}")
+}
+
+fn build_pack_archive(
+    coordinate: &str,
+    collections: &[(String, String)],
+    dependencies: &[String],
+    tools_id: &str,
+    tools_display_name: &str,
+) -> PackArchive {
+    let (namespace, name) = crate::pack::registry::split_pack_coordinate(coordinate);
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("README.md"), "# Test Pack\n").unwrap();
+    let mut assets = vec!["README.md".to_owned(), "pack_config.json".to_owned()];
+    let mut schemas = Vec::new();
+    if !collections.is_empty() {
+        std::fs::create_dir_all(dir.path().join("schemas")).unwrap();
+        for (index, (col_name, sdl)) in collections.iter().enumerate() {
+            let rel = format!("schemas/col_{index}_{}.graphql", col_name.to_lowercase());
+            std::fs::write(dir.path().join(&rel), sdl).unwrap();
+            assets.push(rel.clone());
+            schemas.push(rel);
+        }
+    }
+    let config = json!({
+        "node": { "node_did": "${GENTS_PACK_NODE_DID}" },
+        "tools": [{
+            "tools_id": tools_id,
+            "node_did": "${GENTS_PACK_NODE_DID}",
+            "display_name": tools_display_name,
+        }]
+    });
+    std::fs::write(
+        dir.path().join("pack_config.json"),
+        serde_json::to_vec(&config).unwrap(),
+    )
+    .unwrap();
+    let manifest = json!({
+        "manifest_version": 1,
+        "name": name,
+        "namespace": namespace,
+        "version": "1.0.0",
+        "description": "Collection ownership test pack",
+        "kind": "documents",
+        "authors": ["Test"],
+        "assets": assets,
+        "dependencies": dependencies,
+        "config": "pack_config.json",
+        "schemas": schemas,
+    });
+    std::fs::write(
+        dir.path().join("manifest.json"),
+        serde_json::to_vec(&manifest).unwrap(),
+    )
+    .unwrap();
+    let (bytes, _) = pack_dir(dir.path()).unwrap();
+    PackArchive::from_bytes(&bytes).unwrap()
+}
+
+async fn install_archive_graph(
+    access: &ConfigAccess,
+    node: &std::sync::Arc<defra_node::Node>,
+    runtime: &gents_store::identity::KeyIdentity,
+    root: &PackArchive,
+    dependencies: &[&PackArchive],
+) -> anyhow::Result<()> {
+    let owner = runtime.did();
+    let local_user = ConfigAccess::local_as(
+        node.clone(),
+        identity::Did::new(access.actor_did().unwrap())?,
+    );
+    let node_access = ConfigAccess::local_as(node.clone(), identity::Did::new(owner)?);
+    let prepared = prepare_document_pack_archive_with_runtime(
+        &InstallTarget {
+            access: &local_user,
+            owner,
+            plugin_home: None,
+        },
+        root,
+        &PackGraphInputs {
+            dependencies,
+            requested: &PackInferenceBindings::new(),
+            environment: &|_| None,
+            overrides: &BTreeMap::new(),
+        },
+        runtime,
+    )
+    .await
+    .map_err(crate::pack::PackChangeError::into_anyhow)?;
+    let applied_schemas =
+        apply_pack_graph_schemas_for_prepared(&node_access, owner, root, &prepared).await?;
+    match install_prepared_document_graph_with_finality(
+        &InstallTarget {
+            access,
+            owner,
+            plugin_home: None,
+        },
+        root,
+        &prepared,
+        DocumentGraphPolicy {
+            drift: DriftPolicy::Refuse,
+            profiles: &gents_inference::resolved::ProviderProfilePolicy,
+        },
+        false,
+        true,
+    )
+    .await
+    {
+        Ok(_) => Ok(()),
+        Err((error, rejected)) => {
+            if rejected {
+                applied_schemas.rollback(&node_access).await?;
+            }
+            Err((*error).into_anyhow())
+        }
+    }
+}
+
+async fn seed_tools_doc(access: &ConfigAccess, owner: &str, tools_id: &str, display_name: &str) {
+    let doc = json!({
+        "tools_id": tools_id,
+        "node_did": owner,
+        "display_name": display_name,
+    });
+    let plan = DesiredStateApplyPlan::new(vec![DesiredStateApplyDocument {
+        collection: Collection::Tools,
+        add: doc.clone(),
+        update: doc,
+    }])
+    .unwrap();
+    access
+        .transact_write("test.collection_ownership.seed_tools", |txn| {
+            let plan = &plan;
+            Box::pin(async move {
+                gents_documents::apply_desired_state_plan(
+                    txn,
+                    plan,
+                    &gents_inference::resolved::ProviderProfilePolicy,
+                )
+                .await
+            })
+        })
+        .await
+        .unwrap();
+}
+
+async fn seed_event_source(access: &ConfigAccess, owner: &str, id: &str, collection: &str) {
+    let doc = json!({
+        "event_source_id": id,
+        "node_did": owner,
+        "source_collection": collection,
+        "event_kind": "created",
+    });
+    let plan = DesiredStateApplyPlan::new(vec![DesiredStateApplyDocument {
+        collection: Collection::EventSource,
+        add: doc.clone(),
+        update: doc,
+    }])
+    .unwrap();
+    access
+        .transact_write("test.collection_ownership.seed_event_source", |txn| {
+            let plan = &plan;
+            Box::pin(async move {
+                gents_documents::apply_desired_state_plan(
+                    txn,
+                    plan,
+                    &gents_inference::resolved::ProviderProfilePolicy,
+                )
+                .await
+            })
+        })
+        .await
+        .unwrap();
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum LifecycleAction {
+    Install,
+    Remove,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum LifecycleOutcome {
+    Installed,
+    RefusedRuntime,
+    RefusedConflict,
+    RolledBack,
+    Removed,
+    NotInstalled,
+}
+
+#[tokio::test]
+async fn collection_lifecycle_conforms_to_lean() {
+    use gents_lean_vocab::families::pack_collection_lifecycle as family;
+
+    for case in family::cases::<LifecycleAction, LifecycleOutcome>() {
+        let (_dir, runtime, node, access) = super::super::agent_bindings::tests::fixture().await;
+        let owner = runtime.did();
+        let node_access = ConfigAccess::local_as(node.clone(), identity::Did::new(owner).unwrap());
+
+        for pre in &case.input.pre_existing {
+            node_access
+                .add_collection(&sdl_for(&pre.name, &pre.schema_digest))
+                .await
+                .unwrap();
+        }
+
+        let mut outcomes = Vec::new();
+        for (step_idx, step) in case.input.steps.iter().enumerate() {
+            match step.action {
+                LifecycleAction::Install => {
+                    assert!(
+                        !step.packs.is_empty() && step.packs.len() <= 2,
+                        "script {:?} step {step_idx} has {} packs",
+                        case.input.name,
+                        step.packs.len()
+                    );
+                    let archives: Vec<PackArchive> = if step.packs.len() == 2 {
+                        let dep = &step.packs[0];
+                        let root = &step.packs[1];
+                        let dep_cols: Vec<_> = dep
+                            .collections
+                            .iter()
+                            .map(|c| (c.name.clone(), sdl_for(&c.name, &c.schema_digest)))
+                            .collect();
+                        let root_cols: Vec<_> = root
+                            .collections
+                            .iter()
+                            .map(|c| (c.name.clone(), sdl_for(&c.name, &c.schema_digest)))
+                            .collect();
+                        let dep_tools = format!("tools-{}", dep.coordinate.replace('/', "-"));
+                        let root_tools = format!("tools-{}", root.coordinate.replace('/', "-"));
+                        if !step.commit_succeeds {
+                            seed_tools_doc(&access, owner, &root_tools, "Pre-existing conflicting")
+                                .await;
+                        }
+                        vec![
+                            build_pack_archive(
+                                &dep.coordinate,
+                                &dep_cols,
+                                &[],
+                                &dep_tools,
+                                "Dep Tools",
+                            ),
+                            build_pack_archive(
+                                &root.coordinate,
+                                &root_cols,
+                                std::slice::from_ref(&dep.coordinate),
+                                &root_tools,
+                                "Root Tools",
+                            ),
+                        ]
+                    } else {
+                        let root = &step.packs[0];
+                        let root_cols: Vec<_> = root
+                            .collections
+                            .iter()
+                            .map(|c| (c.name.clone(), sdl_for(&c.name, &c.schema_digest)))
+                            .collect();
+                        let root_tools = format!("tools-{}", root.coordinate.replace('/', "-"));
+                        if !step.commit_succeeds {
+                            seed_tools_doc(&access, owner, &root_tools, "Pre-existing conflicting")
+                                .await;
+                        }
+                        vec![build_pack_archive(
+                            &root.coordinate,
+                            &root_cols,
+                            &[],
+                            &root_tools,
+                            "Root Tools",
+                        )]
+                    };
+                    let (root, deps): (&PackArchive, Vec<&PackArchive>) = if archives.len() == 2 {
+                        (&archives[1], vec![&archives[0]])
+                    } else {
+                        (&archives[0], vec![])
+                    };
+                    let outcome = match install_archive_graph(&access, &node, &runtime, root, &deps)
+                        .await
+                    {
+                        Ok(()) => LifecycleOutcome::Installed,
+                        Err(error) => {
+                            match gents_protocol::error_chain::find_source::<CollectionOwnershipError>(
+                                error.as_ref(),
+                            ) {
+                                Some(CollectionOwnershipError::RuntimeCollision { .. }) => {
+                                    LifecycleOutcome::RefusedRuntime
+                                }
+                                Some(CollectionOwnershipError::SchemaConflict { .. }) => {
+                                    LifecycleOutcome::RefusedConflict
+                                }
+                                None => LifecycleOutcome::RolledBack,
+                            }
+                        }
+                    };
+                    outcomes.push(outcome);
+                }
+                LifecycleAction::Remove => {
+                    for (user_idx, col) in step.external_users.iter().enumerate() {
+                        seed_event_source(
+                            &access,
+                            owner,
+                            &format!("ext-{step_idx}-{user_idx}"),
+                            col,
+                        )
+                        .await;
+                    }
+                    let declared = if step.with_collections {
+                        pack_collections(&node_access, None, owner, &step.coordinate)
+                            .await
+                            .ok()
+                    } else {
+                        None
+                    };
+                    let outcome = match remove_pack(
+                        &access,
+                        owner,
+                        &step.coordinate,
+                        DriftPolicy::Refuse,
+                        &gents_inference::resolved::ProviderProfilePolicy,
+                    )
+                    .await
+                    {
+                        Ok(_) => {
+                            if let Some(declared) = declared {
+                                remove_unused_collections(&node_access, None, owner, &declared)
+                                    .await
+                                    .unwrap();
+                            }
+                            LifecycleOutcome::Removed
+                        }
+                        Err(_) => LifecycleOutcome::NotInstalled,
+                    };
+                    outcomes.push(outcome);
+                }
+            }
+        }
+
+        let mut live: Vec<String> = node_access
+            .collection_names()
+            .await
+            .unwrap()
+            .into_iter()
+            .filter(|name| !gents_store::schema::catalog::is_runtime_collection(name))
+            .collect();
+        live.sort();
+
+        let records = list_pack_collection_records(&node_access, owner)
+            .await
+            .unwrap();
+        let mut installations: Vec<family::PackRecord> = records
+            .into_iter()
+            .map(|(coordinate, cols)| {
+                let mut collections: Vec<family::RecordedCollection> = cols
+                    .into_iter()
+                    .map(|entry| family::RecordedCollection {
+                        schema_digest: digest_tag_for(&entry.name, &entry.schema_digest),
+                        name: entry.name,
+                        pack_owned: entry.pack_owned,
+                    })
+                    .collect();
+                collections.sort_by(|a, b| a.name.cmp(&b.name));
+                family::PackRecord {
+                    coordinate,
+                    collections,
+                }
+            })
+            .collect();
+        installations.sort_by(|a, b| a.coordinate.cmp(&b.coordinate));
+
+        case.check(family::CollectionScriptResult {
+            outcomes,
+            live,
+            installations,
+        });
+        node.shutdown().await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn shared_collection_preserves_data_across_co_owner_removal_and_cleans_up_on_last() {
+    let (_dir, runtime, node, access) = super::super::agent_bindings::tests::fixture().await;
+    let owner = runtime.did();
+    let node_access = ConfigAccess::local_as(node.clone(), identity::Did::new(owner).unwrap());
+
+    let shared_sdl = "type SharedNote { title: String }";
+    let pack_a = build_pack_archive(
+        "acme/alpha",
+        &[("SharedNote".into(), shared_sdl.into())],
+        &[],
+        "alpha-tools",
+        "Alpha",
+    );
+    let pack_b = build_pack_archive(
+        "beta/bravo",
+        &[("SharedNote".into(), shared_sdl.into())],
+        &[],
+        "bravo-tools",
+        "Bravo",
+    );
+
+    install_archive_graph(&access, &node, &runtime, &pack_a, &[])
+        .await
+        .unwrap();
+    node_access
+        .write(
+            "test.seed_shared_note",
+            r#"mutation { create_SharedNote(input: { title: "preserve me" }) { _docID } }"#,
+        )
+        .await
+        .unwrap();
+
+    install_archive_graph(&access, &node, &runtime, &pack_b, &[])
+        .await
+        .unwrap();
+
+    // Remove pack A with collection cleanup: pack B still co-owns SharedNote,
+    // so both the collection and its data remain intact.
+    let declared_a = pack_collections(&node_access, None, owner, "acme/alpha")
+        .await
+        .unwrap();
+    assert!(declared_a.created.contains("SharedNote"));
+    remove_pack(
+        &access,
+        owner,
+        "acme/alpha",
+        DriftPolicy::Refuse,
+        &gents_inference::resolved::ProviderProfilePolicy,
+    )
+    .await
+    .unwrap();
+    let cleanup_a = remove_unused_collections(&node_access, None, owner, &declared_a)
+        .await
+        .unwrap();
+    assert_eq!(cleanup_a.len(), 1);
+    assert!(!cleanup_a[0].removed, "{cleanup_a:?}");
+    assert!(
+        cleanup_a[0].kept_for[0]
+            .user
+            .contains("installed pack beta/bravo declares it"),
+        "{cleanup_a:?}"
+    );
+    let rows = node_access
+        .execute("{ SharedNote { title } }")
+        .await
+        .unwrap();
+    assert_eq!(
+        rows["data"]["SharedNote"],
+        json!([{"title": "preserve me"}])
+    );
+
+    // Removing the last owner (pack B) with --with-collections now cleans up
+    // SharedNote cleanly without needing a local home directory.
+    let declared_b = pack_collections(&node_access, None, owner, "beta/bravo")
+        .await
+        .unwrap();
+    assert!(
+        declared_b.created.contains("SharedNote"),
+        "co-ownership carries pack_owned to beta/bravo"
+    );
+    remove_pack(
+        &access,
+        owner,
+        "beta/bravo",
+        DriftPolicy::Refuse,
+        &gents_inference::resolved::ProviderProfilePolicy,
+    )
+    .await
+    .unwrap();
+    let cleanup_b = remove_unused_collections(&node_access, None, owner, &declared_b)
+        .await
+        .unwrap();
+    assert_eq!(cleanup_b.len(), 1);
+    assert!(cleanup_b[0].removed, "{cleanup_b:?}");
+    assert_eq!(cleanup_b[0].documents_removed, Some(1));
+    assert!(node.get_collection("SharedNote").unwrap().is_none());
+
+    node.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn incompatible_schema_conflict_names_existing_owner_and_publishes_nothing() {
+    let (_dir, runtime, node, access) = super::super::agent_bindings::tests::fixture().await;
+    let owner = runtime.did();
+    let node_access = ConfigAccess::local_as(node.clone(), identity::Did::new(owner).unwrap());
+
+    let pack_a = build_pack_archive(
+        "acme/alpha",
+        &[(
+            "SharedNote".into(),
+            "type SharedNote { title: String }".into(),
+        )],
+        &[],
+        "alpha-tools",
+        "Alpha",
+    );
+    install_archive_graph(&access, &node, &runtime, &pack_a, &[])
+        .await
+        .unwrap();
+    node_access
+        .write(
+            "test.seed_note",
+            r#"mutation { create_SharedNote(input: { title: "intact" }) { _docID } }"#,
+        )
+        .await
+        .unwrap();
+
+    // Pack B declares a brand-new collection BEFORE the conflicting one;
+    // pre-publish validation must refuse before publishing BrandNew.
+    let pack_b = build_pack_archive(
+        "beta/bravo",
+        &[
+            ("BrandNew".into(), "type BrandNew { label: String }".into()),
+            ("SharedNote".into(), "type SharedNote { title: Int }".into()),
+        ],
+        &[],
+        "bravo-tools",
+        "Bravo",
+    );
+    let error = install_archive_graph(&access, &node, &runtime, &pack_b, &[])
+        .await
+        .unwrap_err();
+    let message = format!("{error:#}");
+    assert!(message.contains("beta/bravo"), "{message}");
+    assert!(message.contains("SharedNote"), "{message}");
+    assert!(message.contains("acme/alpha"), "{message}");
+    assert!(message.contains("Nothing was published"), "{message}");
+    assert!(
+        node.get_collection("BrandNew").unwrap().is_none(),
+        "no schema may be published when a later collection conflicts"
+    );
+    let rows = node_access
+        .execute("{ SharedNote { title } }")
+        .await
+        .unwrap();
+    assert_eq!(rows["data"]["SharedNote"], json!([{"title": "intact"}]));
+
+    node.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn cross_pack_document_ownership_refusal_rolls_back_new_collection_and_keeps_shared_data() {
+    let (_dir, runtime, node, access) = super::super::agent_bindings::tests::fixture().await;
+    let owner = runtime.did();
+    let node_access = ConfigAccess::local_as(node.clone(), identity::Did::new(owner).unwrap());
+
+    let shared_sdl = "type SharedNote { title: String }";
+    let owner_pack = build_pack_archive(
+        "acme/demo",
+        &[("SharedNote".into(), shared_sdl.into())],
+        &[],
+        "shared-tools",
+        "Acme",
+    );
+    install_archive_graph(&access, &node, &runtime, &owner_pack, &[])
+        .await
+        .unwrap();
+    node_access
+        .write(
+            "test.seed_note_3537",
+            r#"mutation { create_SharedNote(input: { title: "keep" }) { _docID } }"#,
+        )
+        .await
+        .unwrap();
+
+    let intruder = build_pack_archive(
+        "other/demo",
+        &[
+            ("SharedNote".into(), shared_sdl.into()),
+            (
+                "IntruderOnly".into(),
+                "type IntruderOnly { v: String }".into(),
+            ),
+        ],
+        &[],
+        "shared-tools",
+        "Other",
+    );
+    let error = install_archive_graph(&access, &node, &runtime, &intruder, &[])
+        .await
+        .unwrap_err();
+    assert!(
+        format!("{error:#}").contains("shared-tools")
+            || format!("{error:#}").contains("belongs to pack"),
+        "{error:#}"
+    );
+    assert!(
+        node.get_collection("IntruderOnly").unwrap().is_none(),
+        "newly published collection must be rolled back on confirmed document rejection"
+    );
+    assert!(
+        node.get_collection("SharedNote").unwrap().is_some(),
+        "shared collection must survive another pack's rejected install"
+    );
+    let rows = node_access
+        .execute("{ SharedNote { title } }")
+        .await
+        .unwrap();
+    assert_eq!(rows["data"]["SharedNote"], json!([{"title": "keep"}]));
+
+    node.shutdown().await.unwrap();
+}
+
+fn build_pack_archive_with_patches(
+    coordinate: &str,
+    collections: &[(String, String)],
+    patches: &[(String, String)],
+    dependencies: &[String],
+    tools_id: &str,
+    tools_display_name: &str,
+) -> PackArchive {
+    let (namespace, name) = crate::pack::registry::split_pack_coordinate(coordinate);
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("README.md"), "# Test Pack\n").unwrap();
+    let mut assets = vec!["README.md".to_owned(), "pack_config.json".to_owned()];
+    let mut schemas = Vec::new();
+    if !collections.is_empty() || !patches.is_empty() {
+        std::fs::create_dir_all(dir.path().join("schemas")).unwrap();
+    }
+    for (index, (col_name, sdl)) in collections.iter().enumerate() {
+        let rel = format!("schemas/col_{index}_{}.graphql", col_name.to_lowercase());
+        std::fs::write(dir.path().join(&rel), sdl).unwrap();
+        assets.push(rel.clone());
+        schemas.push(rel);
+    }
+    for (file_name, body) in patches {
+        let rel = format!("schemas/{file_name}");
+        std::fs::write(dir.path().join(&rel), body).unwrap();
+        assets.push(rel);
+    }
+    let config = json!({
+        "node": { "node_did": "${GENTS_PACK_NODE_DID}" },
+        "tools": [{
+            "tools_id": tools_id,
+            "node_did": "${GENTS_PACK_NODE_DID}",
+            "display_name": tools_display_name,
+        }]
+    });
+    std::fs::write(
+        dir.path().join("pack_config.json"),
+        serde_json::to_vec(&config).unwrap(),
+    )
+    .unwrap();
+    let manifest = json!({
+        "manifest_version": 1,
+        "name": name,
+        "namespace": namespace,
+        "version": "1.0.0",
+        "description": "Collection ownership patch test pack",
+        "kind": "documents",
+        "authors": ["Test"],
+        "assets": assets,
+        "dependencies": dependencies,
+        "config": "pack_config.json",
+        "schemas": schemas,
+    });
+    std::fs::write(
+        dir.path().join("manifest.json"),
+        serde_json::to_vec(&manifest).unwrap(),
+    )
+    .unwrap();
+    let (bytes, _) = pack_dir(dir.path()).unwrap();
+    PackArchive::from_bytes(&bytes).unwrap()
+}
+
+#[tokio::test]
+async fn rollback_skips_collections_already_published_before_or_during_apply() {
+    let (_dir, runtime, node, _access) = super::super::agent_bindings::tests::fixture().await;
+    let owner = runtime.did();
+    let node_access = ConfigAccess::local_as(node.clone(), identity::Did::new(owner).unwrap());
+
+    // Case 1: PreExisting is already live before apply_pack_graph_schemas runs.
+    let pre_sdl = "type PreExisting { title: String }";
+    let fresh1_sdl = "type FreshFirst { title: String }";
+    node_access.add_collection(pre_sdl).await.unwrap();
+    node_access
+        .write(
+            "test.seed_pre_existing",
+            r#"mutation { create_PreExisting(input: { title: "stay" }) { _docID } }"#,
+        )
+        .await
+        .unwrap();
+
+    let pack_pre = build_pack_archive(
+        "acme/pre",
+        &[
+            ("PreExisting".into(), pre_sdl.into()),
+            ("FreshFirst".into(), fresh1_sdl.into()),
+        ],
+        &[],
+        "pre-tools",
+        "Pre",
+    );
+    let applied_pre = apply_pack_graph_schemas(
+        &node_access,
+        owner,
+        &[PackSchemaInput::from_archive(&pack_pre).unwrap()],
+    )
+    .await
+    .unwrap();
+    assert_eq!(applied_pre.published_collections, vec!["FreshFirst"]);
+    applied_pre.rollback(&node_access).await.unwrap();
+    assert!(node.get_collection("FreshFirst").unwrap().is_none());
+    assert!(node.get_collection("PreExisting").unwrap().is_some());
+    let rows = node_access
+        .execute("{ PreExisting { title } }")
+        .await
+        .unwrap();
+    assert_eq!(rows["data"]["PreExisting"], json!([{"title": "stay"}]));
+
+    // Case 2: RacedNote is missing during plan_pack_graph_schemas, then published
+    // concurrently before apply_planned_pack_graph_schemas executes. Because
+    // apply_schema_install returns receipt.requires_publication == false, rollback
+    // must NOT drop RacedNote.
+    let raced_sdl = "type RacedNote { title: String }";
+    let fresh2_sdl = "type FreshSecond { title: String }";
+    let pack_raced = build_pack_archive(
+        "acme/raced",
+        &[
+            ("RacedNote".into(), raced_sdl.into()),
+            ("FreshSecond".into(), fresh2_sdl.into()),
+        ],
+        &[],
+        "raced-tools",
+        "Raced",
+    );
+    let plan = plan_pack_graph_schemas(
+        &node_access,
+        owner,
+        &[PackSchemaInput::from_archive(&pack_raced).unwrap()],
+    )
+    .await
+    .unwrap();
+    assert_eq!(plan.publications.len(), 2);
+
+    // Concurrent installer publishes RacedNote and writes data between plan and apply.
+    node_access.add_collection(raced_sdl).await.unwrap();
+    node_access
+        .write(
+            "test.seed_raced_note",
+            r#"mutation { create_RacedNote(input: { title: "concurrent" }) { _docID } }"#,
+        )
+        .await
+        .unwrap();
+
+    let applied_raced = apply_planned_pack_graph_schemas(&node_access, plan)
+        .await
+        .unwrap();
+    assert_eq!(
+        applied_raced.published_collections,
+        vec!["FreshSecond"],
+        "collections with receipt.requires_publication == false must not be marked for rollback"
+    );
+    applied_raced.rollback(&node_access).await.unwrap();
+    assert!(node.get_collection("FreshSecond").unwrap().is_none());
+    assert!(
+        node.get_collection("RacedNote").unwrap().is_some(),
+        "concurrently published collection must survive rollback"
+    );
+    let rows = node_access
+        .execute("{ RacedNote { title } }")
+        .await
+        .unwrap();
+    assert_eq!(rows["data"]["RacedNote"], json!([{"title": "concurrent"}]));
+
+    node.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn schema_patch_prevalidation_rejects_runtime_targets_and_malformed_json_before_publishing() {
+    let (_dir, runtime, node, _access) = super::super::agent_bindings::tests::fixture().await;
+    let owner = runtime.did();
+    let node_access = ConfigAccess::local_as(node.clone(), identity::Did::new(owner).unwrap());
+
+    let dep = build_pack_archive(
+        "acme/dep",
+        &[("DepOwned".into(), "type DepOwned { label: String }".into())],
+        &[],
+        "dep-tools",
+        "Dep",
+    );
+    let dep_input = PackSchemaInput::from_archive(&dep).unwrap();
+
+    // 1. Direct patch targeting built-in runtime collection `Agent`.
+    let root_runtime_patch = build_pack_archive_with_patches(
+        "acme/root_runtime_patch",
+        &[("RootNote".into(), "type RootNote { body: String }".into())],
+        &[(
+            "bad.patch.json".into(),
+            json!([
+                {"op": "add", "path": "/Agent/Fields/-", "value": {"Name": "extra", "Kind": "String"}}
+            ])
+            .to_string(),
+        )],
+        &["acme/dep".into()],
+        "root-runtime-tools",
+        "RootRuntime",
+    );
+    let err = apply_pack_graph_schemas(
+        &node_access,
+        owner,
+        &[
+            dep_input.clone(),
+            PackSchemaInput::from_archive(&root_runtime_patch).unwrap(),
+        ],
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        matches!(
+            gents_protocol::error_chain::find_source::<CollectionOwnershipError>(err.as_ref()),
+            Some(CollectionOwnershipError::RuntimeCollision { collection, .. }) if collection == "Agent"
+        ),
+        "expected RuntimeCollision for Agent, got: {err:#}"
+    );
+    assert!(
+        node.get_collection("DepOwned").unwrap().is_none(),
+        "dependency schema must not be published when root patch targets a runtime collection"
+    );
+    assert!(node.get_collection("RootNote").unwrap().is_none());
+
+    // 2. Multi-op patch whose second op targets a built-in runtime collection.
+    let root_multiop_patch = build_pack_archive_with_patches(
+        "acme/root_multiop_patch",
+        &[("RootNote".into(), "type RootNote { body: String }".into())],
+        &[(
+            "sneaky.patch.json".into(),
+            json!([
+                {"op": "add", "path": "/RootNote/Fields/-", "value": {"Name": "ok", "Kind": "String"}},
+                {"op": "add", "path": "/Agent/Fields/-", "value": {"Name": "sneaky", "Kind": "String"}}
+            ])
+            .to_string(),
+        )],
+        &["acme/dep".into()],
+        "root-multiop-tools",
+        "RootMultiop",
+    );
+    let err = apply_pack_graph_schemas(
+        &node_access,
+        owner,
+        &[
+            dep_input.clone(),
+            PackSchemaInput::from_archive(&root_multiop_patch).unwrap(),
+        ],
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        matches!(
+            gents_protocol::error_chain::find_source::<CollectionOwnershipError>(err.as_ref()),
+            Some(CollectionOwnershipError::RuntimeCollision { collection, .. }) if collection == "Agent"
+        ),
+        "expected RuntimeCollision for Agent in multi-op patch, got: {err:#}"
+    );
+    assert!(node.get_collection("DepOwned").unwrap().is_none());
+    assert!(node.get_collection("RootNote").unwrap().is_none());
+
+    // 3. Malformed patch JSON must also fail pre-validation before publishing anything.
+    let root_malformed_patch = build_pack_archive_with_patches(
+        "acme/root_malformed_patch",
+        &[("RootNote".into(), "type RootNote { body: String }".into())],
+        &[("broken.patch.json".into(), "{ not valid json".into())],
+        &["acme/dep".into()],
+        "root-malformed-tools",
+        "RootMalformed",
+    );
+    let err = apply_pack_graph_schemas(
+        &node_access,
+        owner,
+        &[
+            dep_input,
+            PackSchemaInput::from_archive(&root_malformed_patch).unwrap(),
+        ],
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        format!("{err:#}").contains("parsing schema patch JSON"),
+        "expected malformed JSON error, got: {err:#}"
+    );
+    assert!(
+        node.get_collection("DepOwned").unwrap().is_none(),
+        "dependency schema must not be published when root patch JSON is malformed"
+    );
+    assert!(node.get_collection("RootNote").unwrap().is_none());
+
+    node.shutdown().await.unwrap();
+}

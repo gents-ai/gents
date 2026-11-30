@@ -1,6 +1,7 @@
 import Proofs.Pack.Operations
 import Proofs.Pack.CorePacks
 import Proofs.Pack.HostedRefusal
+import Proofs.Pack.CollectionOwnership
 import Proofs.Conformance.Pack
 import Proofs.Conformance.Family
 
@@ -57,3 +58,11 @@ deriving instance Lean.ToJson for Failure
 attribute [conformance_function] showsRuntimeText namesEditedDocument
 
 end Pack.HostedRefusal
+
+namespace Pack.CollectionOwnership
+
+deriving instance Lean.ToJson for LiveState, InstallOutcome, RemovalOutcome
+
+attribute [conformance_function] admitCollection removalDecision
+
+end Pack.CollectionOwnership

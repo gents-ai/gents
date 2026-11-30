@@ -539,6 +539,10 @@ impl<'a> NodePacks<'a> {
         distribution: &Distribution,
     ) -> Result<Vec<SchemaInstallPlan>> {
         let mut schemas = Vec::new();
+        let input =
+            super::collection_ownership::PackSchemaInput::from_archive(distribution.archive())?;
+        super::collection_ownership::plan_pack_graph_schemas(self.access, self.node_did, &[input])
+            .await?;
         for path in super::document_pack_schema_paths(distribution.manifest())? {
             let sdl = std::str::from_utf8(distribution.archive().asset(path)?)?;
             schemas

@@ -605,14 +605,45 @@ pub async fn install_documents_pack_resolved_inner(
         .collect();
     let schema_access = local.map_or(access, |local| &local.schema);
     let writer = local.map_or(access, |local| &local.writer);
-    let created_collections =
-        crate::pack::collections_install_creates(schema_access, pack.archive()).await?;
-    crate::pack::apply_prepared_dependency_schemas(schema_access, &prepared).await?;
-    let schemas =
-        crate::pack::schema_apply::apply_pack_schemas_if_present(schema_access, temp.path())
-            .await
-            .context("pack install schemas")?;
-    let (apply, plugins) = crate::pack::install_prepared_document_graph(
+    let root_coordinate = format!(
+        "{}/{}",
+        pack.manifest().metadata.namespace,
+        pack.manifest().name
+    );
+    let applied_schemas = crate::pack::apply_pack_graph_schemas_for_prepared(
+        schema_access,
+        owner,
+        pack.archive(),
+        &prepared,
+    )
+    .await
+    .context("pack install schemas")?;
+    let created_collections = applied_schemas.plan.owned_collections_for(&root_coordinate);
+    let schemas = match crate::pack::schema_apply::apply_pack_schemas_if_present(
+        schema_access,
+        temp.path(),
+    )
+    .await
+    .context("pack install schemas")
+    {
+        Ok(mut schemas) => {
+            if let Some(phase) = schemas.as_mut() {
+                phase.mark_published(&applied_schemas.published_collections);
+            }
+            schemas
+        }
+        Err(error) => {
+            if let Err(rollback_err) = applied_schemas.rollback(schema_access).await {
+                tracing::warn!(
+                    error = %gents_protocol::error_chain::ErrorChain(rollback_err.as_ref()),
+                    collections = ?applied_schemas.published_collections,
+                    "failed to roll back newly published pack collections after root schema apply error"
+                );
+            }
+            return Err(error.into());
+        }
+    };
+    let (apply, plugins) = match crate::pack::install_prepared_document_graph_with_finality(
         &crate::pack::InstallTarget {
             access: writer,
             owner,
@@ -628,12 +659,22 @@ pub async fn install_documents_pack_resolved_inner(
         args.grant_authority,
         explicit,
     )
-    .await?;
-    let root_coordinate = format!(
-        "{}/{}",
-        pack.manifest().metadata.namespace,
-        pack.manifest().name
-    );
+    .await
+    {
+        Ok(done) => done,
+        Err((error, rejected)) => {
+            if rejected {
+                if let Err(rollback_err) = applied_schemas.rollback(schema_access).await {
+                    tracing::warn!(
+                        error = %gents_protocol::error_chain::ErrorChain(rollback_err.as_ref()),
+                        collections = ?applied_schemas.published_collections,
+                        "failed to roll back newly published pack collections after rejected document transaction"
+                    );
+                }
+            }
+            return Err(*error);
+        }
+    };
     let mut identity = crate::pack::PackIdentity::new(
         pack.manifest(),
         pack.digest(),
