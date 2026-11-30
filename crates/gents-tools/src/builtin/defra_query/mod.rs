@@ -152,7 +152,7 @@ impl Tool for DefraQueryTool {
                     "options": {
                         "type": "object",
                         "additionalProperties": true,
-                        "description": "Verb options; run argv:[\"help\",VERB] for fields."
+                        "description": "Verb options (find: {fields,filter?,order?,limit?,offset?}; count: {filter?}); see argv:[\"help\",VERB]."
                     }
                 }
             }),

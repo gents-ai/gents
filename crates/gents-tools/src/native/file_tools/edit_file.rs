@@ -61,7 +61,7 @@ impl Tool for EditFileTool {
                     },
                     "new_text": {
                         "type": "string",
-                        "description": "Replacement ($1..)."
+                        "description": "Replacement (regex: $1..)."
                     },
                     "replace_all": {
                         "type": "boolean",

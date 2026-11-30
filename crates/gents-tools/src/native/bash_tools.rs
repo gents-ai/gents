@@ -291,7 +291,7 @@ impl Tool for UnrestrictedBashTool {
         ToolDefinition {
             name: Self::NAME.to_string(),
             description: format!(
-                "Run a command under workspace/root. Policy: {policy_description}; {network_description}{credential_description}. Empty args runs /bin/sh -lc."
+                "Run a command under workspace/root. Policy: {policy_description}; {network_description}{credential_description}."
             ),
             parameters: serde_json::json!({
                 "type": "object",

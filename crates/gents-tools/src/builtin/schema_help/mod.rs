@@ -681,7 +681,7 @@ impl Tool for SchemaTool {
     async fn definition(&self, _prompt: String) -> ToolDefinition {
         ToolDefinition {
             name: Self::NAME.into(),
-            description: "Manage DefraDB schemas: collection (list|get|create|update|materialize|empty|remove), version (list|get|activate), view (create), migration (set), batch. Put ID in target_id or after verb (never first in argv). Help: [\"help\"].".into(),
+            description: "Manage DefraDB schemas: collection (list|get|create|update|materialize|empty|remove), version (list|get|activate), view (create), migration (set), batch. Put ID in target_id or after verb (never first in argv). Help: [\"help\"] or [RESOURCE,VERB,\"--help\"].".into(),
             parameters: json!({"type":"object","required":["argv"],"additionalProperties":false,"properties":{
                 "argv":{"type":"array","items":{"type":"string"},"minItems":1,"description":"Start with singular resource (collection|...), never a collection name."},
                 "target_id":{"type":"string","description":"Collection/VersionID."},

@@ -90,7 +90,7 @@ impl Tool for WriteFileTool {
     async fn definition(&self, _prompt: String) -> ToolDefinition {
         ToolDefinition {
             name: Self::NAME.to_string(),
-            description: "Write a full file under workspace/root (prefer edit_file for edits). Overwriting an existing file requires expected_content_hash or overwrite=true.".to_string(),
+            description: "Write a full file under workspace/root (prefer edit_file for edits). Overwriting an existing file requires expected_content_hash or overwrite=true (not both).".to_string(),
             parameters: serde_json::json!({
                 "type": "object",
                 "properties": {
