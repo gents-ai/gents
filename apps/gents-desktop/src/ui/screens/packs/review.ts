@@ -8,6 +8,7 @@ import type { NodeView } from "../../../hooks/fleetStore";
 import { packOrigin } from "../agent/ListDetail";
 import { nodeDocuments, PACK_KINDS, type PackItem } from "../agent/packContents";
 import type { PackPart } from "./model";
+import type { PackReviewRequest } from "@/lib/packReview";
 
 /** The file a path names, for the review's title. */
 export const fileName = (path: string) => path.slice(path.search(/[^/\\]*$/));
@@ -113,6 +114,32 @@ export function folderAccessOf(
 ): PackFolderAccess | null {
   const roots = report?.host_tool_roots;
   return roots && !Array.isArray(roots) ? roots : null;
+}
+
+export function packAuthorityScope(
+  report: PackInstallReport,
+  refusal: string | null = null,
+) {
+  return JSON.stringify([
+    report.digest,
+    report.authority ?? [],
+    folderAccessOf(report),
+    refusal,
+  ]);
+}
+
+export type PackReviewApproval = { request: PackReviewRequest; authority: string };
+
+export function packReviewApproved(
+  approval: PackReviewApproval | null,
+  request: PackReviewRequest | null,
+  authority: string | null,
+): boolean {
+  return (
+    approval !== null &&
+    approval.request === request &&
+    approval.authority === authority
+  );
 }
 
 /** Why a pack can't be installed, when reading it again would fail the same

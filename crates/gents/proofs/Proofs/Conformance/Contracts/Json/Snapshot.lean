@@ -29,6 +29,7 @@ import Proofs.Conformance.DocumentSigner
 import Proofs.Conformance.Identity.RuntimeActorAuthority
 import Proofs.Conformance.StoreMigration
 import Proofs.Conformance.ImmutableCompaction
+import Proofs.Conformance.ClientShellPackReview
 
 namespace Conformance.Contracts
 
