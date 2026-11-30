@@ -112,7 +112,7 @@ const HELP_INDEX: &[(&str, &str)] = &[
 
 const HELP_GRAMMAR: &str = "Documents: list, get, create, update, delete. target_id names the document; set writes fields, clear removes optional fields. list takes options.limit/cursor. create requires a new ID; update requires an existing ID. agent create takes options instead of set and allocates its ID and Context/Tools.
 Preview: [RESOURCE,preview,VERB]. Delete needs options.digest from preview. batch takes options.operations: ordered config calls; each commits separately, stopping on error. Packs use installation workflows. Collections and migrations use the separate schema tool.
-Experience: a write may carry an experience object beside argv with one of problem_key (from memory problems) or new_problem, plus rationale, and optional what and predicted. It records an attempt in the same transaction and returns its attempt_key; preview records nothing.";
+Experience: see memory attempt help.";
 
 #[derive(Debug, thiserror::Error)]
 #[error("{message}")]
