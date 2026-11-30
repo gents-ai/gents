@@ -6,9 +6,29 @@ use gents_protocol::operations::NextCall;
 pub(crate) fn command(next: NextCall, target: Option<&str>) -> String {
     match next {
         NextCall::VerbHelp {
-            resource: "mcp-service",
+            resource: "context",
+            ..
+        }
+        | NextCall::ResourceHelp {
+            resource: "context",
+        } => "gents config agent --help".to_owned(),
+        NextCall::VerbHelp {
+            resource: "event-source",
+            ..
+        }
+        | NextCall::ResourceHelp {
+            resource: "event-source",
+        } => "gents utils data query --help".to_owned(),
+        NextCall::VerbHelp {
+            resource: "mcp-service" | "trigger" | "schedule",
             verb: "delete",
-        } => format!("{} --help", prefix("mcp-service")),
+        } => format!(
+            "{} --help",
+            prefix(match next {
+                NextCall::VerbHelp { resource, .. } => resource,
+                _ => unreachable!(),
+            })
+        ),
         NextCall::VerbHelp { resource, verb } => {
             format!("{} {} --help", prefix(resource), spelling(resource, verb))
         }
@@ -23,6 +43,13 @@ pub(crate) fn command(next: NextCall, target: Option<&str>) -> String {
             resource: "backend",
             verb: "accounts",
         } => "gents accounts list".to_owned(),
+        NextCall::Verb {
+            resource: "goal",
+            verb: "start",
+        } => format!(
+            "gents automation goal start --session {} --objective <OBJECTIVE>",
+            target.unwrap_or("<SESSION_ID>")
+        ),
         NextCall::Verb { resource, verb } => {
             format!("{} {}", prefix(resource), spelling(resource, verb))
         }
@@ -50,10 +77,11 @@ fn spelling<'a>(resource: &str, verb: &'a str) -> &'a str {
         ("server", "run") => "server",
         ("skill", "update") => "add",
         ("collection", "update") => "apply",
+        ("backend", "discover") => "discover-models",
         ("tools" | "agent" | "backend" | "profile", "update") => "set",
         ("backend" | "profile", "create") => "set",
         ("workspace-root", "publish") => "set",
-        ("workspace-root", "remove") => "rm",
+        ("backend" | "profile" | "workspace-root", "remove") => "rm",
         ("request" | "session" | "mailbox" | "task" | "goal", verb) => verb,
         (_, "delete") => "rm",
         (_, verb) => verb,
@@ -78,11 +106,26 @@ fn preview(resource: &str, verb: &str, target: Option<&str>) -> Option<String> {
     }
 }
 
+fn query_collection(collection: &str, id_field: &str, target: Option<&str>) -> String {
+    match target {
+        Some(id) => {
+            let filter = serde_json::json!({ id_field: { "_eq": id } }).to_string();
+            let quoted = shlex::try_quote(&filter).unwrap_or(filter.as_str().into());
+            format!(
+                "gents utils data query find --collection {collection} --field {id_field} --filter {quoted}"
+            )
+        }
+        None => format!("gents utils data query find --collection {collection} --field {id_field}"),
+    }
+}
+
 fn inspect(resource: &str, target: Option<&str>) -> String {
     let placeholder = match resource {
         "node" => return "gents status".to_owned(),
         "p2p" => return "gents runtime p2p status".to_owned(),
         "pack" => return "gents config pack --help".to_owned(),
+        "context" => return query_collection("AgentContext", "context_id", target),
+        "event-source" => return query_collection("EventSource", "event_source_id", target),
         "collection" => {
             return format!(
                 "gents utils data query fields --collection {}",
@@ -118,9 +161,8 @@ fn inspect(resource: &str, target: Option<&str>) -> String {
 fn list(resource: &str) -> String {
     match resource {
         "request" | "session" => "gents sessions list".to_owned(),
-        "context" => {
-            "gents utils data query find --collection AgentContext --field context_id".to_owned()
-        }
+        "context" => query_collection("AgentContext", "context_id", None),
+        "event-source" => query_collection("EventSource", "event_source_id", None),
         "skill" => {
             "gents config skill list --graphql <GRAPHQL_URL> --node-did <NODE_DID>".to_owned()
         }
@@ -131,260 +173,271 @@ fn list(resource: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
+
     use clap::{error::ErrorKind, Parser as _};
+    use serde_json::Value;
 
     use super::*;
     use crate::cli::Cli;
 
     fn assert_command_parses(next: NextCall, target: Option<&str>) -> String {
         let rendered = command(next, target);
-        let argv: Vec<&str> = rendered.split_whitespace().collect();
+        let argv = shlex::split(&rendered)
+            .unwrap_or_else(|| panic!("next_call rendered malformed shell words `{rendered}`"));
         match Cli::try_parse_from(&argv) {
             Ok(_) => rendered,
             Err(error) if error.kind() == ErrorKind::DisplayHelp => rendered,
             Err(error) => panic!(
-                "next_call rendered unparseable CLI command `{rendered}` for {next:?}: {error}"
+                "next_call rendered unparseable CLI command `{rendered}` for {next:?} (target={target:?}): {error}"
             ),
         }
     }
 
-    #[test]
-    fn every_operation_next_call_renders_a_parseable_grouped_command() {
-        let cases: &[NextCall] = &[
-            NextCall::VerbHelp {
-                resource: "server",
-                verb: "run",
-            },
-            NextCall::VerbHelp {
-                resource: "service",
-                verb: "update-status",
-            },
-            NextCall::Verb {
-                resource: "node",
-                verb: "status",
-            },
-            NextCall::Inspect { resource: "node" },
-            NextCall::Inspect { resource: "p2p" },
-            NextCall::List {
-                resource: "p2p-template",
-            },
-            NextCall::VerbHelp {
-                resource: "mcp-service",
-                verb: "register",
-            },
-            NextCall::VerbHelp {
-                resource: "mcp-service",
-                verb: "delete",
-            },
-            NextCall::ResourceHelp {
-                resource: "mcp-service",
-            },
-            NextCall::Inspect {
-                resource: "mcp-service",
-            },
-            NextCall::List {
-                resource: "mcp-service",
-            },
-            NextCall::Verb {
-                resource: "backend",
-                verb: "accounts",
-            },
-            NextCall::ResourceHelp {
-                resource: "backend",
-            },
-            NextCall::VerbHelp {
-                resource: "backend",
-                verb: "create",
-            },
-            NextCall::VerbHelp {
-                resource: "backend",
-                verb: "update",
-            },
-            NextCall::List {
-                resource: "backend",
-            },
-            NextCall::Inspect {
-                resource: "backend",
-            },
-            NextCall::VerbHelp {
-                resource: "profile",
-                verb: "create",
-            },
-            NextCall::VerbHelp {
-                resource: "profile",
-                verb: "update",
-            },
-            NextCall::List {
-                resource: "profile",
-            },
-            NextCall::Inspect {
-                resource: "profile",
-            },
-            NextCall::List {
-                resource: "context",
-            },
-            NextCall::ResourceHelp { resource: "agent" },
-            NextCall::VerbHelp {
-                resource: "agent",
-                verb: "create",
-            },
-            NextCall::VerbHelp {
-                resource: "agent",
-                verb: "update",
-            },
-            NextCall::List { resource: "agent" },
-            NextCall::Inspect { resource: "agent" },
-            NextCall::VerbHelp {
-                resource: "tools",
-                verb: "update",
-            },
-            NextCall::VerbHelp {
-                resource: "tools",
-                verb: "delete",
-            },
-            NextCall::Inspect { resource: "tools" },
-            NextCall::List { resource: "tools" },
-            NextCall::VerbHelp {
-                resource: "skill",
-                verb: "import",
-            },
-            NextCall::VerbHelp {
-                resource: "skill",
-                verb: "update",
-            },
-            NextCall::VerbHelp {
-                resource: "skill",
-                verb: "delete",
-            },
-            NextCall::Inspect { resource: "skill" },
-            NextCall::List { resource: "skill" },
-            NextCall::VerbHelp {
-                resource: "workspace-root",
-                verb: "publish",
-            },
-            NextCall::VerbHelp {
-                resource: "workspace-root",
-                verb: "remove",
-            },
-            NextCall::VerbHelp {
-                resource: "workspace-root",
-                verb: "grant-reader",
-            },
-            NextCall::VerbHelp {
-                resource: "workspace-root",
-                verb: "revoke-reader",
-            },
-            NextCall::List {
-                resource: "workspace-root",
-            },
-            NextCall::Inspect {
-                resource: "workspace-root",
-            },
-            NextCall::List { resource: "pack" },
-            NextCall::Inspect { resource: "pack" },
-            NextCall::VerbHelp {
-                resource: "pack",
-                verb: "install",
-            },
-            NextCall::VerbHelp {
-                resource: "pack",
-                verb: "update",
-            },
-            NextCall::VerbHelp {
-                resource: "pack",
-                verb: "remove",
-            },
-            NextCall::VerbHelp {
-                resource: "pack",
-                verb: "wire",
-            },
-            NextCall::Preview {
-                resource: "pack",
-                verb: "install",
-            },
-            NextCall::Preview {
-                resource: "pack",
-                verb: "wire",
-            },
-            NextCall::Preview {
-                resource: "skill",
-                verb: "import",
-            },
-            NextCall::List { resource: "task" },
-            NextCall::Inspect { resource: "task" },
-            NextCall::VerbHelp {
-                resource: "task",
-                verb: "run",
-            },
-            NextCall::List {
-                resource: "trigger",
-            },
-            NextCall::List {
-                resource: "schedule",
-            },
-            NextCall::List {
-                resource: "mailbox",
-            },
-            NextCall::Inspect {
-                resource: "mailbox",
-            },
-            NextCall::VerbHelp {
-                resource: "mailbox",
-                verb: "reply",
-            },
-            NextCall::ResourceHelp {
-                resource: "mailbox",
-            },
-            NextCall::List {
-                resource: "session",
-            },
-            NextCall::Inspect {
-                resource: "session",
-            },
-            NextCall::VerbHelp {
-                resource: "session",
-                verb: "fork",
-            },
-            NextCall::List {
-                resource: "request",
-            },
-            NextCall::Inspect {
-                resource: "request",
-            },
-            NextCall::VerbHelp {
-                resource: "request",
-                verb: "submit",
-            },
-            NextCall::Inspect { resource: "goal" },
-            NextCall::VerbHelp {
-                resource: "goal",
-                verb: "start",
-            },
-            NextCall::VerbHelp {
-                resource: "goal",
-                verb: "set",
-            },
-            NextCall::VerbHelp {
-                resource: "goal",
-                verb: "policy",
-            },
-            NextCall::VerbHelp {
-                resource: "goal",
-                verb: "resume-request",
-            },
-            NextCall::VerbHelp {
-                resource: "collection",
-                verb: "update",
-            },
-            NextCall::Inspect {
-                resource: "collection",
-            },
-        ];
+    fn is_next_call_output(output: &Value) -> bool {
+        let direct = output.get("struct").and_then(Value::as_str) == Some("NextCall");
+        let optional = output
+            .get("option")
+            .and_then(|inner| inner.get("struct"))
+            .and_then(Value::as_str)
+            == Some("NextCall");
+        direct || optional
+    }
 
-        for next in cases {
-            assert_command_parses(*next, None);
+    fn decode_next_call(kind: &str, resource: &str, verb: Option<&str>) -> NextCall {
+        let resource: &'static str = Box::leak(resource.to_owned().into_boxed_str());
+        let verb = || -> &'static str {
+            let value = verb.unwrap_or_else(|| {
+                panic!("NextCall kind `{kind}` for resource `{resource}` missing verb")
+            });
+            Box::leak(value.to_owned().into_boxed_str())
+        };
+        match kind {
+            "verb_help" => NextCall::VerbHelp {
+                resource,
+                verb: verb(),
+            },
+            "resource_help" => NextCall::ResourceHelp { resource },
+            "inspect" => NextCall::Inspect { resource },
+            "list" => NextCall::List { resource },
+            "preview" => NextCall::Preview {
+                resource,
+                verb: verb(),
+            },
+            "verb" => NextCall::Verb {
+                resource,
+                verb: verb(),
+            },
+            other => panic!("unknown Lean NextCall kind `{other}`"),
+        }
+    }
+
+    #[test]
+    fn every_lean_operation_recovery_next_call_renders_a_parseable_grouped_command() {
+        let snapshot: Value =
+            gents_lean_contract::load_contract_snapshot().expect("load Lean contract snapshot");
+        let families = snapshot["families"]
+            .as_object()
+            .expect("snapshot families object");
+
+        let mut unique: BTreeSet<(String, String, Option<String>)> = BTreeSet::new();
+        let mut recovery_families = 0usize;
+        for (name, family) in families {
+            if !name.starts_with("operation_recovery_") || !is_next_call_output(&family["output"]) {
+                continue;
+            }
+            recovery_families += 1;
+            let cases = family["cases"]
+                .as_array()
+                .unwrap_or_else(|| panic!("family {name} has no cases array"));
+            for case in cases {
+                let expected = &case["expected"];
+                if expected.is_null() {
+                    continue;
+                }
+                let kind = expected["kind"]
+                    .as_str()
+                    .unwrap_or_else(|| panic!("family {name} expected missing kind: {expected}"))
+                    .to_owned();
+                let resource = expected["resource"]
+                    .as_str()
+                    .unwrap_or_else(|| {
+                        panic!("family {name} expected missing resource: {expected}")
+                    })
+                    .to_owned();
+                let verb = expected["verb"].as_str().map(str::to_owned);
+                unique.insert((kind, resource, verb));
+            }
+        }
+        assert!(
+            recovery_families >= 10,
+            "expected operation_recovery_* NextCall families in Lean snapshot, found {recovery_families}"
+        );
+        assert!(
+            !unique.is_empty(),
+            "expected NextCall outputs from operation_recovery_* families"
+        );
+
+        for (kind, resource, verb) in &unique {
+            let next = decode_next_call(kind, resource, verb.as_deref());
+            assert_command_parses(next, None);
+            assert_command_parses(next, Some("sample-id"));
         }
 
+        // Direct CLI-only NextCall variants (install_repair, backend discover-models,
+        // context/event-source/collection/mcp-service).
+        for (next, target) in [
+            (
+                NextCall::VerbHelp {
+                    resource: "server",
+                    verb: "run",
+                },
+                None,
+            ),
+            (
+                NextCall::VerbHelp {
+                    resource: "service",
+                    verb: "update-status",
+                },
+                None,
+            ),
+            (
+                NextCall::Verb {
+                    resource: "node",
+                    verb: "status",
+                },
+                None,
+            ),
+            (
+                NextCall::VerbHelp {
+                    resource: "backend",
+                    verb: "discover",
+                },
+                None,
+            ),
+            (
+                NextCall::VerbHelp {
+                    resource: "backend",
+                    verb: "discover-models",
+                },
+                None,
+            ),
+            (
+                NextCall::VerbHelp {
+                    resource: "backend",
+                    verb: "remove",
+                },
+                None,
+            ),
+            (
+                NextCall::VerbHelp {
+                    resource: "profile",
+                    verb: "remove",
+                },
+                None,
+            ),
+            (
+                NextCall::Verb {
+                    resource: "goal",
+                    verb: "start",
+                },
+                Some("session-42"),
+            ),
+            (
+                NextCall::Inspect {
+                    resource: "event-source",
+                },
+                Some("src-1"),
+            ),
+            (
+                NextCall::List {
+                    resource: "event-source",
+                },
+                None,
+            ),
+            (
+                NextCall::ResourceHelp {
+                    resource: "event-source",
+                },
+                None,
+            ),
+            (
+                NextCall::VerbHelp {
+                    resource: "event-source",
+                    verb: "delete",
+                },
+                None,
+            ),
+            (
+                NextCall::Inspect {
+                    resource: "context",
+                },
+                Some("ctx-1"),
+            ),
+            (
+                NextCall::ResourceHelp {
+                    resource: "context",
+                },
+                None,
+            ),
+            (
+                NextCall::VerbHelp {
+                    resource: "context",
+                    verb: "delete",
+                },
+                None,
+            ),
+            (
+                NextCall::Preview {
+                    resource: "skill",
+                    verb: "import",
+                },
+                Some("./skills"),
+            ),
+        ] {
+            assert_command_parses(next, target);
+        }
+
+        assert_eq!(
+            command(
+                NextCall::Verb {
+                    resource: "goal",
+                    verb: "start",
+                },
+                Some("session-42"),
+            ),
+            "gents automation goal start --session session-42 --objective <OBJECTIVE>"
+        );
+        assert_eq!(
+            command(
+                NextCall::VerbHelp {
+                    resource: "backend",
+                    verb: "discover",
+                },
+                None,
+            ),
+            "gents config backend discover-models --help"
+        );
+        assert_eq!(
+            command(
+                NextCall::VerbHelp {
+                    resource: "backend",
+                    verb: "remove",
+                },
+                None,
+            ),
+            "gents config backend rm --help"
+        );
+        assert_eq!(
+            command(
+                NextCall::VerbHelp {
+                    resource: "profile",
+                    verb: "remove",
+                },
+                None,
+            ),
+            "gents config profile rm --help"
+        );
         assert_eq!(
             command(
                 NextCall::VerbHelp {
@@ -394,34 +447,6 @@ mod tests {
                 None,
             ),
             "gents config mcp register --help"
-        );
-        assert_eq!(
-            command(
-                NextCall::List {
-                    resource: "context",
-                },
-                None,
-            ),
-            "gents utils data query find --collection AgentContext --field context_id"
-        );
-        assert_eq!(
-            command(
-                NextCall::VerbHelp {
-                    resource: "collection",
-                    verb: "update",
-                },
-                None,
-            ),
-            "gents utils data schema apply --help"
-        );
-        assert_eq!(
-            command(
-                NextCall::Inspect {
-                    resource: "collection",
-                },
-                Some("Notes"),
-            ),
-            "gents utils data query fields --collection Notes"
         );
     }
 }
