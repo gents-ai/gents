@@ -67,7 +67,7 @@ pub(crate) async fn load_document_runtime_view_as(
                     &owner,
                     Collection::Node,
                     &mut ignored_unknown_kinds,
-                        Some(&mut bodies),
+                    Some(&mut bodies),
                 )?;
                 let principal = principals
                     .remove(&owner)
