@@ -634,6 +634,43 @@ mod tests {
     }
 
     #[test]
+    fn a_note_stays_with_its_item_when_another_is_answered() {
+        let next = asked("q2", false, "Which channel ships next?", &CHANNELS);
+        let (mut app, intended) = shown(Vim, vec![several(), next]);
+        press(&mut app, "i");
+        type_text(&mut app, "after a day");
+        press(&mut app, "esc ] i");
+        assert_eq!(app.shown_item.as_deref(), Some("q2"));
+        assert_eq!(bound(&app), Some("q1"));
+        assert_eq!(
+            app.notice.as_deref(),
+            Some("the box answers \"q1 title\": empty it and esc to answer \"q2 title\"")
+        );
+        press(&mut app, "enter");
+        assert_eq!(sent(&intended), [noted("after a day", Vec::new())]);
+    }
+
+    #[test]
+    fn a_gone_items_title_shortens_before_the_way_out() {
+        let long = MailboxEntry {
+            prompt: Prompt {
+                title: "a question whose title runs on well past the box's edge".to_string(),
+                ..several().prompt
+            },
+            ..several()
+        };
+        let (mut app, _) = shown(Vim, vec![long]);
+        press(&mut app, "i");
+        type_text(&mut app, "after a day");
+        app.apply(Update::Mailbox(Vec::new()));
+        let gone = app.answering(60).expect("the box holds the note");
+        let out = "\" is no longer waiting · esc to message the agent";
+        assert!(gone.ends_with(out), "{gone}");
+        assert!(gone.contains('…'), "{gone}");
+        assert!(gone.chars().count() <= 60, "{gone}");
+    }
+
+    #[test]
     fn an_item_answered_elsewhere_drops_its_ticks_and_holds_the_note() {
         let next = asked("q2", true, "Which channels ship next?", &CHANNELS);
         let (mut app, _) = shown(Vim, vec![several(), next.clone()]);

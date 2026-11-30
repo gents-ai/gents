@@ -211,9 +211,9 @@ impl App {
     pub fn answering(&self, room: usize) -> Option<String> {
         let (_, title) = self.tabs[self.active].answering.as_ref()?;
         let Some(entry) = self.bound_entry() else {
-            return Some(format!(
-                "\"{title}\" is no longer waiting · esc to message the agent"
-            ));
+            let out = "\" is no longer waiting · esc to message the agent";
+            let title = clip(title, room.saturating_sub(1 + Span::raw(out).width()));
+            return Some(format!("\"{title}{out}"));
         };
         let options = match &entry.prompt.answer {
             Answer::Choose { options, .. } => options.as_slice(),
@@ -233,9 +233,22 @@ impl App {
         Some(format!("answering \"{title}\"{ticked}"))
     }
 
-    /// The box answers the shown item, and takes the keys.
+    /// The box answers the shown item, and takes the keys; text it holds for another item stays
+    /// that item's.
     pub(super) fn start_answer(&mut self) {
+        let tab = &self.tabs[self.active];
+        let held = tab.answering.as_ref().filter(|_| !tab.input.is_empty());
         let shown = self.shown_entry().map(|entry| &entry.prompt);
+        let elsewhere = held
+            .zip(shown)
+            .filter(|((item, _), prompt)| *item != prompt.item);
+        if let Some(((_, title), prompt)) = elsewhere {
+            let to = &prompt.title;
+            let notice =
+                format!("the box answers \"{title}\": empty it and esc to answer \"{to}\"");
+            self.notice = Some(notice);
+            return self.enter_input();
+        }
         let note = shown.and_then(note_row);
         self.tabs[self.active].answering =
             shown.map(|prompt| (prompt.item.clone(), prompt.title.clone()));
