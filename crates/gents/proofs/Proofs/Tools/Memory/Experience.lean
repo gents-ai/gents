@@ -20,12 +20,14 @@ structure ProblemRow where
   createdAt : Nat
   deriving DecidableEq, Repr
 
-/-- An attempt row (`AgentMemoryAttempt`): one committed change, filed under
-the problem key it cites, possibly a merged one, with the fixes it predicted
-before the change was tested and the executed model of the request that
-recorded it, when that request named one. Decision (arXiv 2611.18856): attempts
-are append-only, so failures, regressions and later-replaced edits stay in the
-record, and only a committed edit records an attempt
+/-- An attempt row (`AgentMemoryAttempt`): one change the agent tried, filed
+under the problem key it cites, possibly a merged one, with the fixes it
+predicted before the change was tested and the executed model of the request
+that recorded it, when that request named one. Decision (arXiv 2611.18856):
+attempts are append-only, so failures, regressions and later-replaced edits
+stay in the record. `memory attempt` records one without any configuration
+edit; a self-configuration write that carries one records it only when its edit
+commits, in the edit's own transaction
 (`SelfConfig.StructuredConfig.experienceStaged`). -/
 structure AttemptRow where
   attemptKey : String
@@ -898,8 +900,9 @@ theorem fold_attempt_is_filed_row (current : Current) (rows : Rows) {problem : F
   obtain ⟨hrow, hresolve⟩ := List.mem_filter.mp (List.mem_mergeSort.mp hattempt)
   exact ⟨attempt, hrow, rfl, by simpa using hresolve⟩
 
-/-- With distinct attempt keys, as the store keeps them, each attempt is filed
-under exactly one problem. -/
+/-- With distinct attempt keys, as the store keeps them for one Agent
+(`Identity.AgentMemoryAccess.keyTaken`), each attempt is filed under exactly
+one problem. -/
 theorem fold_files_each_attempt_once (current : Current) (rows : Rows)
     (hunique : (rows.attempts.map (·.attemptKey)).Nodup) (attempt : AttemptRow)
     (h : attempt ∈ rows.attempts) :

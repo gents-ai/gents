@@ -1,11 +1,15 @@
 ---- MODULE MemoryAliasMerge ----
 \* lean: none
 \* crates: gents-tools
-\* models: Tools.Memory.Experience.resolve, Tools.Memory.Experience.mergeAdmitted, TransactionFence.conflicts, TransactionReplay.disposition
+\* models: Tools.Memory.Experience.resolve, Tools.Memory.Experience.mergeAdmitted, TransactionFence.conflicts, TransactionReplay.disposition, Identity.AgentMemoryAccess.keyTaken
 \* Concurrent requests of one agent writing its experience memory: problems
 \* under a unique `problem_key`, append-only attempts citing a key as given
 \* (possibly a merged one), and append-only alias rows (`AgentMemoryAlias`,
 \* unique `from_problem_key` -> `to_problem_key`) that `memory merge` writes.
+\* Each value is unique per Agent (`Identity.AgentMemoryAccess.keyTaken`: every
+\* unique index is composite with `agent_doc_id`, and the alias guard is
+\* unique on `agent_doc_id` alone), so only the agent's own rows collide with
+\* its inserts: another Agent's rows neither refuse nor abort them.
 \*
 \* Each operation is one transaction of the owner the memory tool writes
 \* through (`ConfigAccess::transact_write`, `TransactionMode::ConflictRetry`):

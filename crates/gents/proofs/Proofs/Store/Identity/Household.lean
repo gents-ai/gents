@@ -133,7 +133,11 @@ the Agent's `memory_write`: the Agent itself, its `executor`, or whoever holds
 `session_admin` on it (an `administrator`, and the Node's delete). The create
 gate checks it when the row is created and when a parent link is added
 (`gatedCreateAllowed`, `parentLinkAllowed`), so no other Agent files a row under
-it (`only_the_agent_and_its_administrators_file_memory`). Rows are selected by
+it (`only_the_agent_and_its_administrators_file_memory`). Decision (operator,
+re-review H2): every unique index of the memory collections is composite with
+the gated parent field `agent_doc_id`, so a row another Agent files under its
+own Agent never takes one of this Agent's values
+(`Identity.AgentMemoryAccess.keyTaken`). Rows are selected by
 the `agent_did` field their creator wrote, which no permission checks: the gate
 is what makes that field trustworthy, because a row under an Agent was written
 by that Agent or its administrators, so a reader selecting an Agent's rows by
