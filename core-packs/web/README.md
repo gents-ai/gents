@@ -16,8 +16,11 @@ Build from this checkout, then install and wire the tools onto an agent:
 ```sh
 gents config pack build ./core-packs/web --out gents.web.pack
 gents config pack install ./gents.web.pack --grant-authority
-gents config pack wire gents/web --agent <agent-did>
+gents config pack wire gents/web_search --agent <agent-did>
 ```
+
+Repeat `gents config pack wire` for the other plugins in the pack you want to
+expose (`gents/web_fetch`, `gents/web_crawl`, `gents/browser_exec`).
 
 Use a Gents build with plugin HTTP rounds and native pack services. To install a prebuilt artifact, skip the build command. After
 publication, use `gents/web` in place of the archive path. Source builds
@@ -123,7 +126,7 @@ tool-only contract.
 Run the full build, native workspace tests, and installation lifecycle with:
 
 ```sh
-GENTS=/path/to/current/gents scripts/test-pack.sh packs/gents/web
+GENTS=/path/to/current/gents core-packs/test-pack.sh core-packs/web
 ```
 
 The included runtime and core source are licensed under AGPL-3.0, and the pack

@@ -2057,15 +2057,16 @@ pub(crate) mod tests {
             .await
             .expect("the Engineer can submit a self-delegated subagent session");
         let rows = as_engineer
-            .execute(&format!(
-                "{{ AgentRequest(filter: {{ request_id: {{ _eq: \"engineer-self-subagent-request\" }} }}) {{ {} }} }}",
-                gents_protocol::request_admission::SIGNED_REQUEST_FIELDS
-            ))
+            .read_view(
+                &gents_session::views::requests::RequestRows::new(
+                    gents_session::views::transcript::Scope::Node(owner.clone()),
+                )
+                .request_ids(vec!["engineer-self-subagent-request".into()])
+                .limit(1),
+            )
             .await
             .unwrap();
-        let row: gents_protocol::row::AgentRequestRow =
-            serde_json::from_value(rows["data"]["AgentRequest"][0].clone()).unwrap();
-        let request = gents_protocol::row::AgentRequest::try_from(row).unwrap();
+        let request = gents_protocol::row::AgentRequest::try_from(rows[0].clone()).unwrap();
         let (_authority_owner, authority) =
             gents_p2p::p2p_reconcile::enrollment_authority_channel();
         let verifier = gents_session::request::admission::AgentRequestAdmissionVerifier::new(

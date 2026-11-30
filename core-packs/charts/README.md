@@ -104,7 +104,6 @@ types. In short:
   gents turns `parts` into an image the model and the desktop show.
   `response` has `chart`, `width`, `height`, `alt`, `series`, `warnings`, `png`
   (size), `svg` only for `output: "svg"`, and `files` when `save` is set.
-- A callback node returns one flat `ChartResult` (see above).
 - `output` picks `both`, `svg` or `png`; `scale` sets the PNG density; the
   picture is at most 16 million pixels.
 
@@ -131,9 +130,8 @@ scatter marks, 2000 bubbles, 200 histogram bins, 16 million pixels, a tool
 reply whose text stays under 45 KiB (the agent loop keeps only 50 KiB, so a
 longer SVG is left out with a warning) and whose image is at most 1568 pixels
 on its long side (Claude resizes larger ones to that and refuses any side over
-8000), the whole reply under 4 MiB (the PNG is drawn smaller past that), and a
-callback record under 2 MB (the SVG text is left out first, then the PNG is drawn
-smaller). A table is read in one streaming pass and only the columns the chart
+8000), and the whole reply under 4 MiB (the PNG is drawn smaller past that). A
+table is read in one streaming pass and only the columns the chart
 names are kept, so memory follows the chart, not the file.
 
 ## Completion and failure
@@ -144,17 +142,16 @@ axis is logarithmic but column "v" has 1 values at or below zero (first is 0 in
 row 2); remove them or use a linear axis`, `the file looks binary, not CSV or
 JSON data`, `the chart is too small for its labels and legend; make it larger,
 shorten the labels or move the legend`. As a tool or CLI call the plugin exits
-non-zero with that sentence; as a callback node the sentence is the `error` of a
-`ChartResult`. Partial results are never silent: what a chart left out, reduced
+non-zero with that sentence. Partial results are never silent: what a chart left out, reduced
 or could not draw is in `warnings`.
 
 ## Validation
 
 ```sh
-gents config pack check ./packs/gents/charts
-gents config pack test ./packs/gents/charts
-GENTS=gents scripts/test-pack.sh packs/gents/charts
-cargo test --manifest-path packs/gents/charts/plugins/charts/Cargo.toml
+gents config pack check ./core-packs/charts
+gents config pack test ./core-packs/charts
+GENTS=gents core-packs/test-pack.sh core-packs/charts
+cargo test --manifest-path core-packs/charts/plugins/charts/Cargo.toml
 ```
 
 ## Operational history

@@ -78,7 +78,7 @@ To write a result, add `output`: `gents config pack plugin run gents/data_tables
   files exactly. Use ocr to read a scanned or office document, then query the tables it exposes (export them to
   CSV, or pass the rows inline).
 - **charts**: a `data_tables` result (`{"response": {"columns": [...], "rows": [[...]]}}`) is accepted unchanged as
-  `charts` `data`, or pass `DataResult.columns` and `DataRow.values` in a callback chain.
+  `charts` `data`.
 - **itself**: `tables` accepts a `data_tables` result unchanged (or bare `columns` and `rows`), so a query can read a
   previous query's output without a file.
 
