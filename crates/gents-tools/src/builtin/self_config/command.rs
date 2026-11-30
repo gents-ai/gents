@@ -702,7 +702,7 @@ fn accepts_experience(argv: &[String]) -> bool {
     };
     let rest = match rest.first().map(String::as_str) {
         Some("preview") => &rest[1..],
-        _ => &rest[..],
+        _ => rest,
     };
     matches!(
         rest.first().map(String::as_str),
