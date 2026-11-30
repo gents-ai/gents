@@ -2,6 +2,7 @@ use std::time::Instant;
 
 use ratatui::layout::Rect;
 
+use super::markdown::Marks;
 use super::picks::{pick_key_row, pickable};
 use super::transcript::{elapsed, joined_rows, Tab};
 use super::{App, Mode, Pane};
@@ -188,8 +189,13 @@ impl App {
     /// The active tab's conversation, with its first prompt under it, or `working…` and how long
     /// since the send while a turn it sent runs.
     pub fn conversation_rows(&self, width: u16) -> Vec<(String, Tone)> {
+        self.conversation(width).0
+    }
+
+    /// `conversation_rows`, and the marks of the conversation's own rows.
+    pub(crate) fn conversation(&self, width: u16) -> (Vec<(String, Tone)>, Vec<Marks>) {
         let tab = &self.tabs[self.active];
-        let mut rows = tab.wrapped_rows(width);
+        let (mut rows, marks) = tab.marked_rows(width);
         if !tab.prompts.is_empty() {
             let shown = self.first_prompt(width).into_iter();
             rows.extend(shown.map(|(row, tone, _)| (row, tone)));
@@ -202,7 +208,7 @@ impl App {
             };
             rows.push((working, Tone::Label));
         }
-        rows
+        (rows, marks)
     }
 
     /// The sidebar's subagent's first prompt, pinned to the top of `rows`, and the rows below it

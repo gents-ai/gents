@@ -41,8 +41,8 @@ pub fn draw(app: &App, area: Rect, sessions_docked: bool, buf: &mut Buffer) {
         startup(area, message.y, sessions_docked, typing, buf);
     } else {
         let rows = app.visible_rows(Pane::Agent, app.conversation_rect(area));
-        let shown = app.conversation_rows(rows.width);
-        chat(&shown, &tab.row_marks(rows.width), tab.scroll, rows, buf);
+        let (shown, marks) = app.conversation(rows.width);
+        chat(&shown, &marks, tab.scroll, rows, buf);
         if let Some(selection) = app.selection {
             selected(selection, shown.len(), tab.scroll, rows, buf);
         }
@@ -744,7 +744,10 @@ mod tests {
     fn a_reply_row_marks_its_styled_columns() {
         let tab = tab_with(&[("**bold** and `code`", Tone::Reply)]);
         assert_eq!(rows_at(&tab, 80), ["bold and code"]);
-        assert_eq!(tab.row_marks(80), [vec![(0..4, bold()), (9..13, code())]]);
+        assert_eq!(
+            tab.marked_rows(80).1,
+            [vec![(0..4, bold()), (9..13, code())]]
+        );
     }
 
     #[test]
@@ -762,7 +765,7 @@ mod tests {
         let tab = tab_with(&[("aaaa **bb cc**", Tone::Reply)]);
         assert_eq!(rows_at(&tab, 7), ["aaaa bb", "cc"]);
         assert_eq!(
-            tab.row_marks(7),
+            tab.marked_rows(7).1,
             [vec![(5..7, bold())], vec![(0..2, bold())]]
         );
     }
@@ -771,26 +774,26 @@ mod tests {
     fn styles_land_on_columns_not_bytes() {
         let tab = tab_with(&[("é😀 **x**", Tone::Reply)]);
         assert_eq!(rows_at(&tab, 80), ["é😀 x"]);
-        assert_eq!(tab.row_marks(80), [vec![(4..5, bold())]]);
+        assert_eq!(tab.marked_rows(80).1, [vec![(4..5, bold())]]);
     }
 
     #[test]
     fn a_tab_in_a_reply_neither_breaks_its_rows_nor_moves_its_styles() {
         let tab = tab_with(&[("field\t`état` ok", Tone::Reply)]);
         assert_eq!(rows_at(&tab, 80), ["fieldétat ok"]);
-        assert_eq!(tab.row_marks(80), [vec![(5..9, code())]]);
+        assert_eq!(tab.marked_rows(80).1, [vec![(5..9, code())]]);
         let long = format!("key:\t{}→ next", "x".repeat(74));
         let tab = tab_with(&[(long.as_str(), Tone::Reply)]);
         let first = format!("key:{}→", "x".repeat(74));
         assert_eq!(rows_at(&tab, 80), [first.as_str(), "next"]);
-        assert_eq!(tab.row_marks(80), [Vec::new(), Vec::new()]);
+        assert_eq!(tab.marked_rows(80).1, [Vec::new(), Vec::new()]);
     }
 
     #[test]
     fn a_reply_table_draws_as_columns() {
         let tab = tab_with(&[("| a | bb |\n|---|---|\n| c😀 | `d` |", Tone::Reply)]);
         assert_eq!(rows_at(&tab, 80), ["a   │ bb", "────┼───", "c😀 │ d"]);
-        let marks = tab.row_marks(80);
+        let marks = tab.marked_rows(80).1;
         assert_eq!(
             (&marks[0], &marks[2]),
             (&vec![(0..1, bold()), (6..8, bold())], &vec![(6..7, code())])
@@ -827,7 +830,7 @@ mod tests {
             (rows[0].trim_start(), rows[1].as_str()),
             ("**hi**", "**x**")
         );
-        assert!(tab.row_marks(80).iter().all(Vec::is_empty));
+        assert!(tab.marked_rows(80).1.iter().all(Vec::is_empty));
     }
 
     fn reply_app(text: &str) -> App {

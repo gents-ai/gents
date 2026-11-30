@@ -135,10 +135,11 @@ impl Tab {
         rows.map(|(row, tone, ..)| (row, tone)).collect()
     }
 
-    /// How each of `wrapped_rows` styles its text, as display columns of the row.
-    pub(crate) fn row_marks(&self, width: u16) -> Vec<Marks> {
+    /// `wrapped_rows`, and how each styles its text, as display columns of the row.
+    pub(crate) fn marked_rows(&self, width: u16) -> (Vec<(String, Tone)>, Vec<Marks>) {
         let rows = self.rows_of_lines(width).into_iter();
-        rows.map(|(.., marks, _)| marks).collect()
+        rows.map(|(row, tone, _, marks, _)| ((row, tone), marks))
+            .unzip()
     }
 
     /// What joins each of `wrapped_rows` to the row before it in a copy: a newline where its line

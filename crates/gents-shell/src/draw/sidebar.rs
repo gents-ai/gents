@@ -119,10 +119,7 @@ fn draw_subagent(app: &App, shown: &Tab, area: Rect, buf: &mut Buffer) {
     for ((text, tone), y) in prompt.iter().zip(area.top()..below.top()) {
         draw_row(buf, area, y, text, *tone, false);
     }
-    let (rows, marks) = (
-        shown.wrapped_rows(below.width),
-        shown.row_marks(below.width),
-    );
+    let (rows, marks) = shown.marked_rows(below.width);
     agent::chat(&rows, &marks, shown.scroll, below, buf);
 }
 
