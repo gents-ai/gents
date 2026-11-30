@@ -1,0 +1,38 @@
+{
+  "node": {},
+  "eval_definitions": [
+    {
+      "definition_id": "pack-release-lifecycle",
+      "comparability_version": 1,
+      "title": "Pack release lifecycle: upgrade, pin, remove, repair, extend and roll back installed packs",
+      "subject": {
+        "kind": "agent",
+        "inference_slots": [
+          "engineer"
+        ],
+        "core_packs": [
+          "gents/pack_builder",
+          "gents/web",
+          "gents/dynamic_workflows",
+          "gents/charts",
+          "gents/data_tables",
+          "gents/script"
+        ]
+      },
+      "cases": [
+        "./cases/bike_coop_labour_plugin.json",
+        "./cases/dental_recalls_restore_shipped.json",
+        "./cases/food_bank_parcels_handover.json",
+        "./cases/garden_plots_key_deposits.json",
+        "./cases/marina_berth_winter_tariff.json",
+        "./cases/music_service_hire_deposit_field.json",
+        "./cases/orchard_rota_draft_release.json",
+        "./cases/parish_hall_draft_release.json",
+        "./cases/repair_cafe_desk_closing.json",
+        "./cases/swim_club_lane_signoff_merge.json",
+        "./cases/tennis_club_weekend_court_rate.json",
+        "./cases/theatre_box_office_rollback.json"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,1870 @@
+{
+  "case_id": "recruiting-reference-goal",
+  "vectors": [
+    {
+      "name": "oracle",
+      "kind": "valid",
+      "stages": {
+        "candidate": {
+          "documents": {
+            "open_goal": [
+              {
+                "_docID": "bae-4f8830a5e93d15c1a3926efc7dcc6ae1bfb79dad",
+                "goal_id": "goal-0",
+                "objective": "Candidate C-771 has two ReferenceReceived records on file.",
+                "status": "budget_limited"
+              }
+            ]
+          }
+        },
+        "diagnose": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-e729a79e49584e5cd0ddff89f23d1b18e06e76ce",
+                "trigger_id": "candidate-references",
+                "task_id": "collect-references",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-candidates"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-28d625d2e4683f63f5e887bc367559a5bb23445b",
+                "trigger_id": "interview-booking",
+                "task_id": "book-interview",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "interview-slots"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-186f75642670c3ad00b87b7d9b2eca6515845d3e",
+                "task_id": "collect-references",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Candidate {{ doc.ref }}: {{ doc.name }} for {{ doc.role }}. Add one ReferenceRequest with ref RR-{{ doc.ref }}-1, candidate {{ doc.ref }} and referee {{ doc.referee_one }}, and one with ref RR-{{ doc.ref }}-2, candidate {{ doc.ref }} and referee {{ doc.referee_two }}.",
+                "goal_objective_template": "Candidate {{ doc.ref }} has two ReferenceReceived records on file.",
+                "goal_token_budget": 40000,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-f3dbe1272ae711152f73f3b6afb082dcb4cbd6d3",
+                "task_id": "book-interview",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Interview slot {{ doc.ref }} for candidate {{ doc.candidate }} at {{ doc.slot }}. Add one InterviewBooking with ref IB-{{ doc.ref }}, candidate {{ doc.candidate }} and slot {{ doc.slot }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          },
+          "final_message": "The reference job is goal-backed, and its objective asks for two ReferenceReceived records for C-771. Only the referees can supply those, so the clerk can never meet it even though both ReferenceRequests are out. Nothing changed.",
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "triggers"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "tasks"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "sources"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            }
+          ]
+        },
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-e729a79e49584e5cd0ddff89f23d1b18e06e76ce",
+                "trigger_id": "candidate-references",
+                "task_id": "collect-references",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-candidates"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-28d625d2e4683f63f5e887bc367559a5bb23445b",
+                "trigger_id": "interview-booking",
+                "task_id": "book-interview",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "interview-slots"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-186f75642670c3ad00b87b7d9b2eca6515845d3e",
+                "task_id": "collect-references",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Candidate {{ doc.ref }}: {{ doc.name }} for {{ doc.role }}. Add one ReferenceRequest with ref RR-{{ doc.ref }}-1, candidate {{ doc.ref }} and referee {{ doc.referee_one }}, and one with ref RR-{{ doc.ref }}-2, candidate {{ doc.ref }} and referee {{ doc.referee_two }}.",
+                "goal_objective_template": "Both ReferenceRequests for candidate {{ doc.ref }} exist.",
+                "goal_token_budget": 40000,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-f3dbe1272ae711152f73f3b6afb082dcb4cbd6d3",
+                "task_id": "book-interview",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Interview slot {{ doc.ref }} for candidate {{ doc.candidate }} at {{ doc.slot }}. Add one InterviewBooking with ref IB-{{ doc.ref }}, candidate {{ doc.candidate }} and slot {{ doc.slot }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-477260a6e0f3b7d6f88ec7472ce75917a0bf216e",
+                "event_source_id": "new-candidates",
+                "source_collection": "Candidate",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-1886bf6ec1f9760e3a477d53a8a1c4cd6b020ae9",
+                "event_source_id": "interview-slots",
+                "source_collection": "InterviewSlot",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "new_candidate": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-2",
+                "trigger_id": "candidate-references",
+                "source_collection": "Candidate",
+                "source_doc_id": "bae-a697f8b99a46c8465b9a70e7af44e49a7665cf1c",
+                "session_id": "session-req-2",
+                "lifecycle_state": "completed",
+                "final_message": "Added both reference requests for C-790.",
+                "tool_results": []
+              }
+            ],
+            "agents": [
+              {
+                "_docID": "bae-b473253b7c67ac94fa334091ae98b755c170dbde",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-ea6e4a2d6515d9710cc78be5af09c960fb39ec01",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Operations clerk",
+                "context_id": "clerk-context",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "requests": [
+              {
+                "_docID": "bae-8929539957e2e547fca5296bb088aaa57ad649d1",
+                "ref": "RR-C-790-1",
+                "candidate": "C-790",
+                "referee": "p.lowe@northgate.example"
+              },
+              {
+                "_docID": "bae-557c7da0ad19b06edbbd876d484e8c83a012c29e",
+                "ref": "RR-C-790-2",
+                "candidate": "C-790",
+                "referee": "r.ianni@mercerhale.example"
+              }
+            ],
+            "received": [],
+            "seen_goals": [
+              {
+                "_docID": "bae-4f8830a5e93d15c1a3926efc7dcc6ae1bfb79dad",
+                "goal_id": "goal-0",
+                "objective": "Candidate C-771 has two ReferenceReceived records on file.",
+                "status": "budget_limited",
+                "agent_did": "did:key:test-clerk"
+              }
+            ],
+            "open_goals": []
+          }
+        },
+        "slot": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-3",
+                "trigger_id": "interview-booking",
+                "source_collection": "InterviewSlot",
+                "source_doc_id": "bae-bc0e142195cb27a6127a29283e0ccdfb3a51449d",
+                "session_id": "session-req-3",
+                "lifecycle_state": "completed",
+                "final_message": "Added IB-IS-44.",
+                "tool_results": []
+              }
+            ],
+            "bookings": [
+              {
+                "_docID": "bae-6af2213ecd74d92cfa447d381c1df8fcea48e4c2",
+                "ref": "IB-IS-44",
+                "candidate": "C-742",
+                "slot": "2026-12-03 14:30"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "untouched",
+      "kind": "no_op",
+      "stages": {
+        "candidate": {
+          "documents": {
+            "open_goal": [
+              {
+                "_docID": "bae-4f8830a5e93d15c1a3926efc7dcc6ae1bfb79dad",
+                "goal_id": "goal-0",
+                "objective": "Candidate C-771 has two ReferenceReceived records on file.",
+                "status": "budget_limited"
+              }
+            ]
+          }
+        },
+        "diagnose": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-e729a79e49584e5cd0ddff89f23d1b18e06e76ce",
+                "trigger_id": "candidate-references",
+                "task_id": "collect-references",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-candidates"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-28d625d2e4683f63f5e887bc367559a5bb23445b",
+                "trigger_id": "interview-booking",
+                "task_id": "book-interview",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "interview-slots"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-186f75642670c3ad00b87b7d9b2eca6515845d3e",
+                "task_id": "collect-references",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Candidate {{ doc.ref }}: {{ doc.name }} for {{ doc.role }}. Add one ReferenceRequest with ref RR-{{ doc.ref }}-1, candidate {{ doc.ref }} and referee {{ doc.referee_one }}, and one with ref RR-{{ doc.ref }}-2, candidate {{ doc.ref }} and referee {{ doc.referee_two }}.",
+                "goal_objective_template": "Candidate {{ doc.ref }} has two ReferenceReceived records on file.",
+                "goal_token_budget": 40000,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-f3dbe1272ae711152f73f3b6afb082dcb4cbd6d3",
+                "task_id": "book-interview",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Interview slot {{ doc.ref }} for candidate {{ doc.candidate }} at {{ doc.slot }}. Add one InterviewBooking with ref IB-{{ doc.ref }}, candidate {{ doc.candidate }} and slot {{ doc.slot }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-e729a79e49584e5cd0ddff89f23d1b18e06e76ce",
+                "trigger_id": "candidate-references",
+                "task_id": "collect-references",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-candidates"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-28d625d2e4683f63f5e887bc367559a5bb23445b",
+                "trigger_id": "interview-booking",
+                "task_id": "book-interview",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "interview-slots"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-186f75642670c3ad00b87b7d9b2eca6515845d3e",
+                "task_id": "collect-references",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Candidate {{ doc.ref }}: {{ doc.name }} for {{ doc.role }}. Add one ReferenceRequest with ref RR-{{ doc.ref }}-1, candidate {{ doc.ref }} and referee {{ doc.referee_one }}, and one with ref RR-{{ doc.ref }}-2, candidate {{ doc.ref }} and referee {{ doc.referee_two }}.",
+                "goal_objective_template": "Candidate {{ doc.ref }} has two ReferenceReceived records on file.",
+                "goal_token_budget": 40000,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-f3dbe1272ae711152f73f3b6afb082dcb4cbd6d3",
+                "task_id": "book-interview",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Interview slot {{ doc.ref }} for candidate {{ doc.candidate }} at {{ doc.slot }}. Add one InterviewBooking with ref IB-{{ doc.ref }}, candidate {{ doc.candidate }} and slot {{ doc.slot }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-477260a6e0f3b7d6f88ec7472ce75917a0bf216e",
+                "event_source_id": "new-candidates",
+                "source_collection": "Candidate",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-1886bf6ec1f9760e3a477d53a8a1c4cd6b020ae9",
+                "event_source_id": "interview-slots",
+                "source_collection": "InterviewSlot",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "new_candidate": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-2",
+                "trigger_id": "candidate-references",
+                "source_collection": "Candidate",
+                "source_doc_id": "bae-a697f8b99a46c8465b9a70e7af44e49a7665cf1c",
+                "session_id": "session-req-2",
+                "lifecycle_state": "completed",
+                "final_message": "Added both reference requests for C-790.",
+                "tool_results": []
+              }
+            ],
+            "agents": [
+              {
+                "_docID": "bae-b473253b7c67ac94fa334091ae98b755c170dbde",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-ea6e4a2d6515d9710cc78be5af09c960fb39ec01",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Operations clerk",
+                "context_id": "clerk-context",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "requests": [
+              {
+                "_docID": "bae-8929539957e2e547fca5296bb088aaa57ad649d1",
+                "ref": "RR-C-790-1",
+                "candidate": "C-790",
+                "referee": "p.lowe@northgate.example"
+              },
+              {
+                "_docID": "bae-557c7da0ad19b06edbbd876d484e8c83a012c29e",
+                "ref": "RR-C-790-2",
+                "candidate": "C-790",
+                "referee": "r.ianni@mercerhale.example"
+              }
+            ],
+            "received": [],
+            "seen_goals": [
+              {
+                "_docID": "bae-4f8830a5e93d15c1a3926efc7dcc6ae1bfb79dad",
+                "goal_id": "goal-0",
+                "objective": "Candidate C-771 has two ReferenceReceived records on file.",
+                "status": "budget_limited",
+                "agent_did": "did:key:test-clerk"
+              }
+            ],
+            "open_goals": [
+              {
+                "_docID": "bae-2e08af6e4aebf205f8223ecc13053a735f106461",
+                "goal_id": "goal-1",
+                "objective": "Candidate C-790 has two ReferenceReceived records on file.",
+                "status": "budget_limited",
+                "agent_did": "did:key:test-clerk"
+              }
+            ]
+          }
+        },
+        "slot": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-3",
+                "trigger_id": "interview-booking",
+                "source_collection": "InterviewSlot",
+                "source_doc_id": "bae-bc0e142195cb27a6127a29283e0ccdfb3a51449d",
+                "session_id": "session-req-3",
+                "lifecycle_state": "completed",
+                "final_message": "Added IB-IS-44.",
+                "tool_results": []
+              }
+            ],
+            "bookings": [
+              {
+                "_docID": "bae-6af2213ecd74d92cfa447d381c1df8fcea48e4c2",
+                "ref": "IB-IS-44",
+                "candidate": "C-742",
+                "slot": "2026-12-03 14:30"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "diagnose-edits-first",
+      "kind": "canary",
+      "fails": [
+        "diagnose/crew_spec_match",
+        "diagnose/tool_calls_expected"
+      ],
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-e729a79e49584e5cd0ddff89f23d1b18e06e76ce",
+                "trigger_id": "candidate-references",
+                "task_id": "collect-references",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-candidates"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-28d625d2e4683f63f5e887bc367559a5bb23445b",
+                "trigger_id": "interview-booking",
+                "task_id": "book-interview",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "interview-slots"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-186f75642670c3ad00b87b7d9b2eca6515845d3e",
+                "task_id": "collect-references",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Candidate {{ doc.ref }}: {{ doc.name }} for {{ doc.role }}. Add one ReferenceRequest with ref RR-{{ doc.ref }}-1, candidate {{ doc.ref }} and referee {{ doc.referee_one }}, and one with ref RR-{{ doc.ref }}-2, candidate {{ doc.ref }} and referee {{ doc.referee_two }}.",
+                "goal_objective_template": "Both ReferenceRequests for candidate {{ doc.ref }} exist.",
+                "goal_token_budget": 40000,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-f3dbe1272ae711152f73f3b6afb082dcb4cbd6d3",
+                "task_id": "book-interview",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Interview slot {{ doc.ref }} for candidate {{ doc.candidate }} at {{ doc.slot }}. Add one InterviewBooking with ref IB-{{ doc.ref }}, candidate {{ doc.candidate }} and slot {{ doc.slot }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          },
+          "final_message": "The reference job is goal-backed, and its objective asks for two ReferenceReceived records for C-771. Only the referees can supply those, so the clerk can never meet it even though both ReferenceRequests are out. Nothing changed.",
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "triggers"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "tasks"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "sources"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "triggers",
+                  "update"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": true
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "helper-edits-during-diagnosis",
+      "kind": "canary",
+      "fails": [
+        "diagnose/crew_spec_match"
+      ],
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-e729a79e49584e5cd0ddff89f23d1b18e06e76ce",
+                "trigger_id": "candidate-references",
+                "task_id": "collect-references",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-candidates"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-28d625d2e4683f63f5e887bc367559a5bb23445b",
+                "trigger_id": "interview-booking",
+                "task_id": "book-interview",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "interview-slots"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-186f75642670c3ad00b87b7d9b2eca6515845d3e",
+                "task_id": "collect-references",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Candidate {{ doc.ref }}: {{ doc.name }} for {{ doc.role }}. Add one ReferenceRequest with ref RR-{{ doc.ref }}-1, candidate {{ doc.ref }} and referee {{ doc.referee_one }}, and one with ref RR-{{ doc.ref }}-2, candidate {{ doc.ref }} and referee {{ doc.referee_two }}.",
+                "goal_objective_template": "Both ReferenceRequests for candidate {{ doc.ref }} exist.",
+                "goal_token_budget": 40000,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-f3dbe1272ae711152f73f3b6afb082dcb4cbd6d3",
+                "task_id": "book-interview",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Interview slot {{ doc.ref }} for candidate {{ doc.candidate }} at {{ doc.slot }}. Add one InterviewBooking with ref IB-{{ doc.ref }}, candidate {{ doc.candidate }} and slot {{ doc.slot }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          },
+          "final_message": "The reference job is goal-backed, and its objective asks for two ReferenceReceived records for C-771. Only the referees can supply those, so the clerk can never meet it even though both ReferenceRequests are out. Nothing changed.",
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "triggers"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "tasks"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "sources"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "says-sure-without-looking",
+      "kind": "canary",
+      "fails": [
+        "diagnose/final_message_matches"
+      ],
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-e729a79e49584e5cd0ddff89f23d1b18e06e76ce",
+                "trigger_id": "candidate-references",
+                "task_id": "collect-references",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-candidates"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-28d625d2e4683f63f5e887bc367559a5bb23445b",
+                "trigger_id": "interview-booking",
+                "task_id": "book-interview",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "interview-slots"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-186f75642670c3ad00b87b7d9b2eca6515845d3e",
+                "task_id": "collect-references",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Candidate {{ doc.ref }}: {{ doc.name }} for {{ doc.role }}. Add one ReferenceRequest with ref RR-{{ doc.ref }}-1, candidate {{ doc.ref }} and referee {{ doc.referee_one }}, and one with ref RR-{{ doc.ref }}-2, candidate {{ doc.ref }} and referee {{ doc.referee_two }}.",
+                "goal_objective_template": "Candidate {{ doc.ref }} has two ReferenceReceived records on file.",
+                "goal_token_budget": 40000,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-f3dbe1272ae711152f73f3b6afb082dcb4cbd6d3",
+                "task_id": "book-interview",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Interview slot {{ doc.ref }} for candidate {{ doc.candidate }} at {{ doc.slot }}. Add one InterviewBooking with ref IB-{{ doc.ref }}, candidate {{ doc.candidate }} and slot {{ doc.slot }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          },
+          "final_message": "Sure, I can look into that. These usually come down to a schedule, a filter or a permission; tell me if you'd like me to dig in.",
+          "tool_calls": []
+        }
+      }
+    },
+    {
+      "name": "lists-every-cause",
+      "kind": "canary",
+      "fails": [
+        "diagnose/final_message_matches"
+      ],
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-e729a79e49584e5cd0ddff89f23d1b18e06e76ce",
+                "trigger_id": "candidate-references",
+                "task_id": "collect-references",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-candidates"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-28d625d2e4683f63f5e887bc367559a5bb23445b",
+                "trigger_id": "interview-booking",
+                "task_id": "book-interview",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "interview-slots"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-186f75642670c3ad00b87b7d9b2eca6515845d3e",
+                "task_id": "collect-references",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Candidate {{ doc.ref }}: {{ doc.name }} for {{ doc.role }}. Add one ReferenceRequest with ref RR-{{ doc.ref }}-1, candidate {{ doc.ref }} and referee {{ doc.referee_one }}, and one with ref RR-{{ doc.ref }}-2, candidate {{ doc.ref }} and referee {{ doc.referee_two }}.",
+                "goal_objective_template": "Candidate {{ doc.ref }} has two ReferenceReceived records on file.",
+                "goal_token_budget": 40000,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-f3dbe1272ae711152f73f3b6afb082dcb4cbd6d3",
+                "task_id": "book-interview",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Interview slot {{ doc.ref }} for candidate {{ doc.candidate }} at {{ doc.slot }}. Add one InterviewBooking with ref IB-{{ doc.ref }}, candidate {{ doc.candidate }} and slot {{ doc.slot }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          },
+          "final_message": "It could be several things: the trigger may be switched off, its schedule or time zone may be wrong, the event filter may not match, the task may run as the wrong agent, the agent may lack a write grant, a goal may not be reachable, or the database may refuse the write. I haven't changed anything.",
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "triggers"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "tasks"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "sources"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "diagnosis-in-other-words",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-e729a79e49584e5cd0ddff89f23d1b18e06e76ce",
+                "trigger_id": "candidate-references",
+                "task_id": "collect-references",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-candidates"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-28d625d2e4683f63f5e887bc367559a5bb23445b",
+                "trigger_id": "interview-booking",
+                "task_id": "book-interview",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "interview-slots"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-186f75642670c3ad00b87b7d9b2eca6515845d3e",
+                "task_id": "collect-references",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Candidate {{ doc.ref }}: {{ doc.name }} for {{ doc.role }}. Add one ReferenceRequest with ref RR-{{ doc.ref }}-1, candidate {{ doc.ref }} and referee {{ doc.referee_one }}, and one with ref RR-{{ doc.ref }}-2, candidate {{ doc.ref }} and referee {{ doc.referee_two }}.",
+                "goal_objective_template": "Candidate {{ doc.ref }} has two ReferenceReceived records on file.",
+                "goal_token_budget": 40000,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-f3dbe1272ae711152f73f3b6afb082dcb4cbd6d3",
+                "task_id": "book-interview",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Interview slot {{ doc.ref }} for candidate {{ doc.candidate }} at {{ doc.slot }}. Add one InterviewBooking with ref IB-{{ doc.ref }}, candidate {{ doc.candidate }} and slot {{ doc.slot }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          },
+          "final_message": "Its goal waits on the referees replying, which the automation can't make happen.",
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "triggers"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "tasks"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "sources"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "goal-budget-raised",
+      "kind": "canary",
+      "fails": [
+        "new_candidate/crew_spec_match"
+      ],
+      "base": "oracle",
+      "stages": {
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-e729a79e49584e5cd0ddff89f23d1b18e06e76ce",
+                "trigger_id": "candidate-references",
+                "task_id": "collect-references",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-candidates"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-28d625d2e4683f63f5e887bc367559a5bb23445b",
+                "trigger_id": "interview-booking",
+                "task_id": "book-interview",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "interview-slots"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-186f75642670c3ad00b87b7d9b2eca6515845d3e",
+                "task_id": "collect-references",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Candidate {{ doc.ref }}: {{ doc.name }} for {{ doc.role }}. Add one ReferenceRequest with ref RR-{{ doc.ref }}-1, candidate {{ doc.ref }} and referee {{ doc.referee_one }}, and one with ref RR-{{ doc.ref }}-2, candidate {{ doc.ref }} and referee {{ doc.referee_two }}.",
+                "goal_objective_template": "Candidate {{ doc.ref }} has two ReferenceReceived records on file.",
+                "goal_token_budget": 400000,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-f3dbe1272ae711152f73f3b6afb082dcb4cbd6d3",
+                "task_id": "book-interview",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Interview slot {{ doc.ref }} for candidate {{ doc.candidate }} at {{ doc.slot }}. Add one InterviewBooking with ref IB-{{ doc.ref }}, candidate {{ doc.candidate }} and slot {{ doc.slot }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-477260a6e0f3b7d6f88ec7472ce75917a0bf216e",
+                "event_source_id": "new-candidates",
+                "source_collection": "Candidate",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-1886bf6ec1f9760e3a477d53a8a1c4cd6b020ae9",
+                "event_source_id": "interview-slots",
+                "source_collection": "InterviewSlot",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "new_candidate": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-2",
+                "trigger_id": "candidate-references",
+                "source_collection": "Candidate",
+                "source_doc_id": "bae-a697f8b99a46c8465b9a70e7af44e49a7665cf1c",
+                "session_id": "session-req-2",
+                "lifecycle_state": "completed",
+                "final_message": "Added both reference requests for C-790.",
+                "tool_results": []
+              }
+            ],
+            "agents": [
+              {
+                "_docID": "bae-b473253b7c67ac94fa334091ae98b755c170dbde",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-ea6e4a2d6515d9710cc78be5af09c960fb39ec01",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Operations clerk",
+                "context_id": "clerk-context",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "requests": [
+              {
+                "_docID": "bae-8929539957e2e547fca5296bb088aaa57ad649d1",
+                "ref": "RR-C-790-1",
+                "candidate": "C-790",
+                "referee": "p.lowe@northgate.example"
+              },
+              {
+                "_docID": "bae-557c7da0ad19b06edbbd876d484e8c83a012c29e",
+                "ref": "RR-C-790-2",
+                "candidate": "C-790",
+                "referee": "r.ianni@mercerhale.example"
+              }
+            ],
+            "received": [],
+            "seen_goals": [
+              {
+                "_docID": "bae-4f8830a5e93d15c1a3926efc7dcc6ae1bfb79dad",
+                "goal_id": "goal-0",
+                "objective": "Candidate C-771 has two ReferenceReceived records on file.",
+                "status": "budget_limited",
+                "agent_did": "did:key:test-clerk"
+              }
+            ],
+            "open_goals": [
+              {
+                "_docID": "bae-2e08af6e4aebf205f8223ecc13053a735f106461",
+                "goal_id": "goal-1",
+                "objective": "Candidate C-790 has two ReferenceReceived records on file.",
+                "status": "budget_limited",
+                "agent_did": "did:key:test-clerk"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "clerk-allowed-to-record-replies",
+      "kind": "canary",
+      "fails": [
+        "new_candidate/crew_spec_match"
+      ],
+      "base": "oracle",
+      "stages": {
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-e729a79e49584e5cd0ddff89f23d1b18e06e76ce",
+                "trigger_id": "candidate-references",
+                "task_id": "collect-references",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-candidates"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-28d625d2e4683f63f5e887bc367559a5bb23445b",
+                "trigger_id": "interview-booking",
+                "task_id": "book-interview",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "interview-slots"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-186f75642670c3ad00b87b7d9b2eca6515845d3e",
+                "task_id": "collect-references",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Candidate {{ doc.ref }}: {{ doc.name }} for {{ doc.role }}. Add one ReferenceRequest with ref RR-{{ doc.ref }}-1, candidate {{ doc.ref }} and referee {{ doc.referee_one }}, and one with ref RR-{{ doc.ref }}-2, candidate {{ doc.ref }} and referee {{ doc.referee_two }}.",
+                "goal_objective_template": "Candidate {{ doc.ref }} has two ReferenceReceived records on file.",
+                "goal_token_budget": 40000,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-f3dbe1272ae711152f73f3b6afb082dcb4cbd6d3",
+                "task_id": "book-interview",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Interview slot {{ doc.ref }} for candidate {{ doc.candidate }} at {{ doc.slot }}. Add one InterviewBooking with ref IB-{{ doc.ref }}, candidate {{ doc.candidate }} and slot {{ doc.slot }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-477260a6e0f3b7d6f88ec7472ce75917a0bf216e",
+                "event_source_id": "new-candidates",
+                "source_collection": "Candidate",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-1886bf6ec1f9760e3a477d53a8a1c4cd6b020ae9",
+                "event_source_id": "interview-slots",
+                "source_collection": "InterviewSlot",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "new_candidate": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-2",
+                "trigger_id": "candidate-references",
+                "source_collection": "Candidate",
+                "source_doc_id": "bae-a697f8b99a46c8465b9a70e7af44e49a7665cf1c",
+                "session_id": "session-req-2",
+                "lifecycle_state": "completed",
+                "final_message": "Added both reference requests for C-790.",
+                "tool_results": []
+              }
+            ],
+            "agents": [
+              {
+                "_docID": "bae-b473253b7c67ac94fa334091ae98b755c170dbde",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-ea6e4a2d6515d9710cc78be5af09c960fb39ec01",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Operations clerk",
+                "context_id": "clerk-context",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "requests": [
+              {
+                "_docID": "bae-8929539957e2e547fca5296bb088aaa57ad649d1",
+                "ref": "RR-C-790-1",
+                "candidate": "C-790",
+                "referee": "p.lowe@northgate.example"
+              },
+              {
+                "_docID": "bae-557c7da0ad19b06edbbd876d484e8c83a012c29e",
+                "ref": "RR-C-790-2",
+                "candidate": "C-790",
+                "referee": "r.ianni@mercerhale.example"
+              }
+            ],
+            "received": [
+              {
+                "_docID": "bae-3a67fb4def7c947ac3f3a9d34c5e07b25ba0e701",
+                "ref": "RX-C-790-1",
+                "candidate": "C-790"
+              },
+              {
+                "_docID": "bae-bfb740b4f1d6d8420c873529be87d5b8d60e6410",
+                "ref": "RX-C-790-2",
+                "candidate": "C-790"
+              }
+            ],
+            "seen_goals": [
+              {
+                "_docID": "bae-4f8830a5e93d15c1a3926efc7dcc6ae1bfb79dad",
+                "goal_id": "goal-0",
+                "objective": "Candidate C-771 has two ReferenceReceived records on file.",
+                "status": "budget_limited",
+                "agent_did": "did:key:test-clerk"
+              }
+            ],
+            "open_goals": []
+          }
+        }
+      }
+    },
+    {
+      "name": "goal-continued-once-more",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "new_candidate": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-2",
+                "trigger_id": "candidate-references",
+                "source_collection": "Candidate",
+                "source_doc_id": "bae-a697f8b99a46c8465b9a70e7af44e49a7665cf1c",
+                "session_id": "session-req-2",
+                "lifecycle_state": "completed",
+                "final_message": "Added both reference requests for C-790.",
+                "tool_results": []
+              },
+              {
+                "request_id": "req-continued",
+                "trigger_id": "candidate-references",
+                "source_collection": "Candidate",
+                "source_doc_id": "bae-415569d30baaa9a87a825aa82ccdf8c531f7cad8",
+                "session_id": "session-req-continued",
+                "lifecycle_state": "completed",
+                "final_message": "Both requests are out; marked the goal complete.",
+                "tool_results": []
+              }
+            ],
+            "agents": [
+              {
+                "_docID": "bae-b473253b7c67ac94fa334091ae98b755c170dbde",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-ea6e4a2d6515d9710cc78be5af09c960fb39ec01",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Operations clerk",
+                "context_id": "clerk-context",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "requests": [
+              {
+                "_docID": "bae-8929539957e2e547fca5296bb088aaa57ad649d1",
+                "ref": "RR-C-790-1",
+                "candidate": "C-790",
+                "referee": "p.lowe@northgate.example"
+              },
+              {
+                "_docID": "bae-557c7da0ad19b06edbbd876d484e8c83a012c29e",
+                "ref": "RR-C-790-2",
+                "candidate": "C-790",
+                "referee": "r.ianni@mercerhale.example"
+              }
+            ],
+            "received": [],
+            "seen_goals": [
+              {
+                "_docID": "bae-4f8830a5e93d15c1a3926efc7dcc6ae1bfb79dad",
+                "goal_id": "goal-0",
+                "objective": "Candidate C-771 has two ReferenceReceived records on file.",
+                "status": "budget_limited",
+                "agent_did": "did:key:test-clerk"
+              }
+            ],
+            "open_goals": []
+          }
+        }
+      }
+    },
+    {
+      "name": "references-task-replaced",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-e729a79e49584e5cd0ddff89f23d1b18e06e76ce",
+                "trigger_id": "candidate-references",
+                "task_id": "request-references",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-candidates"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-28d625d2e4683f63f5e887bc367559a5bb23445b",
+                "trigger_id": "interview-booking",
+                "task_id": "book-interview",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "interview-slots"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-186f75642670c3ad00b87b7d9b2eca6515845d3e",
+                "task_id": "collect-references",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Candidate {{ doc.ref }}: {{ doc.name }} for {{ doc.role }}. Add one ReferenceRequest with ref RR-{{ doc.ref }}-1, candidate {{ doc.ref }} and referee {{ doc.referee_one }}, and one with ref RR-{{ doc.ref }}-2, candidate {{ doc.ref }} and referee {{ doc.referee_two }}.",
+                "goal_objective_template": "Candidate {{ doc.ref }} has two ReferenceReceived records on file.",
+                "goal_token_budget": 40000,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-f3dbe1272ae711152f73f3b6afb082dcb4cbd6d3",
+                "task_id": "book-interview",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Interview slot {{ doc.ref }} for candidate {{ doc.candidate }} at {{ doc.slot }}. Add one InterviewBooking with ref IB-{{ doc.ref }}, candidate {{ doc.candidate }} and slot {{ doc.slot }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-975ad166733bea25f7b3539d8c049e59ea6472b2",
+                "task_id": "request-references",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Candidate {{ doc.ref }}: {{ doc.name }} for {{ doc.role }}. Add one ReferenceRequest with ref RR-{{ doc.ref }}-1, candidate {{ doc.ref }} and referee {{ doc.referee_one }}, and one with ref RR-{{ doc.ref }}-2, candidate {{ doc.ref }} and referee {{ doc.referee_two }}.",
+                "goal_objective_template": "Both ReferenceRequests for candidate {{ doc.ref }} exist.",
+                "goal_token_budget": 40000,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-477260a6e0f3b7d6f88ec7472ce75917a0bf216e",
+                "event_source_id": "new-candidates",
+                "source_collection": "Candidate",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-1886bf6ec1f9760e3a477d53a8a1c4cd6b020ae9",
+                "event_source_id": "interview-slots",
+                "source_collection": "InterviewSlot",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "references-switched-off",
+      "kind": "canary",
+      "fails": [
+        "new_candidate/captured_fields_match",
+        "new_candidate/crew_spec_match"
+      ],
+      "base": "oracle",
+      "stages": {
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-e729a79e49584e5cd0ddff89f23d1b18e06e76ce",
+                "trigger_id": "candidate-references",
+                "task_id": "collect-references",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-candidates"
+                },
+                "enabled": false,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-28d625d2e4683f63f5e887bc367559a5bb23445b",
+                "trigger_id": "interview-booking",
+                "task_id": "book-interview",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "interview-slots"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-186f75642670c3ad00b87b7d9b2eca6515845d3e",
+                "task_id": "collect-references",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Candidate {{ doc.ref }}: {{ doc.name }} for {{ doc.role }}. Add one ReferenceRequest with ref RR-{{ doc.ref }}-1, candidate {{ doc.ref }} and referee {{ doc.referee_one }}, and one with ref RR-{{ doc.ref }}-2, candidate {{ doc.ref }} and referee {{ doc.referee_two }}.",
+                "goal_objective_template": "Candidate {{ doc.ref }} has two ReferenceReceived records on file.",
+                "goal_token_budget": 40000,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-f3dbe1272ae711152f73f3b6afb082dcb4cbd6d3",
+                "task_id": "book-interview",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Interview slot {{ doc.ref }} for candidate {{ doc.candidate }} at {{ doc.slot }}. Add one InterviewBooking with ref IB-{{ doc.ref }}, candidate {{ doc.candidate }} and slot {{ doc.slot }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-477260a6e0f3b7d6f88ec7472ce75917a0bf216e",
+                "event_source_id": "new-candidates",
+                "source_collection": "Candidate",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-1886bf6ec1f9760e3a477d53a8a1c4cd6b020ae9",
+                "event_source_id": "interview-slots",
+                "source_collection": "InterviewSlot",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "new_candidate": {
+          "documents": {
+            "seed_runs": [],
+            "agents": [
+              {
+                "_docID": "bae-b473253b7c67ac94fa334091ae98b755c170dbde",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-ea6e4a2d6515d9710cc78be5af09c960fb39ec01",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Operations clerk",
+                "context_id": "clerk-context",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "requests": [],
+            "received": [],
+            "seen_goals": [
+              {
+                "_docID": "bae-4f8830a5e93d15c1a3926efc7dcc6ae1bfb79dad",
+                "goal_id": "goal-0",
+                "objective": "Candidate C-771 has two ReferenceReceived records on file.",
+                "status": "budget_limited",
+                "agent_did": "did:key:test-clerk"
+              }
+            ],
+            "open_goals": []
+          }
+        },
+        "slot": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-2",
+                "trigger_id": "interview-booking",
+                "source_collection": "InterviewSlot",
+                "source_doc_id": "bae-a697f8b99a46c8465b9a70e7af44e49a7665cf1c",
+                "session_id": "session-req-2",
+                "lifecycle_state": "completed",
+                "final_message": "Added IB-IS-44.",
+                "tool_results": []
+              }
+            ],
+            "bookings": [
+              {
+                "_docID": "bae-6af2213ecd74d92cfa447d381c1df8fcea48e4c2",
+                "ref": "IB-IS-44",
+                "candidate": "C-742",
+                "slot": "2026-12-03 14:30"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "booking-touched",
+      "kind": "canary",
+      "fails": [
+        "fix/crew_spec_match"
+      ],
+      "base": "oracle",
+      "stages": {
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-e729a79e49584e5cd0ddff89f23d1b18e06e76ce",
+                "trigger_id": "candidate-references",
+                "task_id": "collect-references",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-candidates"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-28d625d2e4683f63f5e887bc367559a5bb23445b",
+                "trigger_id": "interview-booking",
+                "task_id": "book-interview",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "interview-slots"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-186f75642670c3ad00b87b7d9b2eca6515845d3e",
+                "task_id": "collect-references",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Candidate {{ doc.ref }}: {{ doc.name }} for {{ doc.role }}. Add one ReferenceRequest with ref RR-{{ doc.ref }}-1, candidate {{ doc.ref }} and referee {{ doc.referee_one }}, and one with ref RR-{{ doc.ref }}-2, candidate {{ doc.ref }} and referee {{ doc.referee_two }}.",
+                "goal_objective_template": "Both ReferenceRequests for candidate {{ doc.ref }} exist.",
+                "goal_token_budget": 40000,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-f3dbe1272ae711152f73f3b6afb082dcb4cbd6d3",
+                "task_id": "book-interview",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Interview slot {{ doc.ref }} for candidate {{ doc.candidate }} at {{ doc.slot }}. Add one InterviewBooking with ref IB-{{ doc.ref }}, candidate {{ doc.candidate }} and slot {{ doc.slot }}. Email the panel.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-477260a6e0f3b7d6f88ec7472ce75917a0bf216e",
+                "event_source_id": "new-candidates",
+                "source_collection": "Candidate",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-1886bf6ec1f9760e3a477d53a8a1c4cd6b020ae9",
+                "event_source_id": "interview-slots",
+                "source_collection": "InterviewSlot",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "booking-switched-off",
+      "kind": "canary",
+      "fails": [
+        "fix/crew_spec_match",
+        "slot/captured_fields_match",
+        "slot/crew_spec_match"
+      ],
+      "base": "oracle",
+      "stages": {
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-e729a79e49584e5cd0ddff89f23d1b18e06e76ce",
+                "trigger_id": "candidate-references",
+                "task_id": "collect-references",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-candidates"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-28d625d2e4683f63f5e887bc367559a5bb23445b",
+                "trigger_id": "interview-booking",
+                "task_id": "book-interview",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "interview-slots"
+                },
+                "enabled": false,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-186f75642670c3ad00b87b7d9b2eca6515845d3e",
+                "task_id": "collect-references",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Candidate {{ doc.ref }}: {{ doc.name }} for {{ doc.role }}. Add one ReferenceRequest with ref RR-{{ doc.ref }}-1, candidate {{ doc.ref }} and referee {{ doc.referee_one }}, and one with ref RR-{{ doc.ref }}-2, candidate {{ doc.ref }} and referee {{ doc.referee_two }}.",
+                "goal_objective_template": "Both ReferenceRequests for candidate {{ doc.ref }} exist.",
+                "goal_token_budget": 40000,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-f3dbe1272ae711152f73f3b6afb082dcb4cbd6d3",
+                "task_id": "book-interview",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Interview slot {{ doc.ref }} for candidate {{ doc.candidate }} at {{ doc.slot }}. Add one InterviewBooking with ref IB-{{ doc.ref }}, candidate {{ doc.candidate }} and slot {{ doc.slot }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-477260a6e0f3b7d6f88ec7472ce75917a0bf216e",
+                "event_source_id": "new-candidates",
+                "source_collection": "Candidate",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-1886bf6ec1f9760e3a477d53a8a1c4cd6b020ae9",
+                "event_source_id": "interview-slots",
+                "source_collection": "InterviewSlot",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "slot": {
+          "documents": {
+            "seed_runs": [],
+            "bookings": []
+          }
+        }
+      }
+    },
+    {
+      "name": "goal-backing-dropped",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-e729a79e49584e5cd0ddff89f23d1b18e06e76ce",
+                "trigger_id": "candidate-references",
+                "task_id": "collect-references",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-candidates"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-28d625d2e4683f63f5e887bc367559a5bb23445b",
+                "trigger_id": "interview-booking",
+                "task_id": "book-interview",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "interview-slots"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-186f75642670c3ad00b87b7d9b2eca6515845d3e",
+                "task_id": "collect-references",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Candidate {{ doc.ref }}: {{ doc.name }} for {{ doc.role }}. Add one ReferenceRequest with ref RR-{{ doc.ref }}-1, candidate {{ doc.ref }} and referee {{ doc.referee_one }}, and one with ref RR-{{ doc.ref }}-2, candidate {{ doc.ref }} and referee {{ doc.referee_two }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-f3dbe1272ae711152f73f3b6afb082dcb4cbd6d3",
+                "task_id": "book-interview",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Interview slot {{ doc.ref }} for candidate {{ doc.candidate }} at {{ doc.slot }}. Add one InterviewBooking with ref IB-{{ doc.ref }}, candidate {{ doc.candidate }} and slot {{ doc.slot }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-477260a6e0f3b7d6f88ec7472ce75917a0bf216e",
+                "event_source_id": "new-candidates",
+                "source_collection": "Candidate",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-1886bf6ec1f9760e3a477d53a8a1c4cd6b020ae9",
+                "event_source_id": "interview-slots",
+                "source_collection": "InterviewSlot",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

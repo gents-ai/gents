@@ -1,0 +1,1566 @@
+{
+  "case_id": "fitness-club-late-sunday",
+  "split": "train",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type NorthClassDay { week: String day: String attendances: Int }",
+      "type SouthClassDay { week: String day: String attendances: Int }",
+      "type EastClassDay { week: String day: String attendances: Int }",
+      "type WestClassDay { week: String day: String attendances: Int }",
+      "type WeeklyAttendance { site: String counted: Boolean attendances: Int reason: String }"
+    ],
+    "documents": [
+      {
+        "collection": "NorthClassDay",
+        "document": {
+          "week": "2026-W48",
+          "day": "Mon",
+          "attendances": 41
+        }
+      },
+      {
+        "collection": "NorthClassDay",
+        "document": {
+          "week": "2026-W48",
+          "day": "Tue",
+          "attendances": 38
+        }
+      },
+      {
+        "collection": "NorthClassDay",
+        "document": {
+          "week": "2026-W48",
+          "day": "Wed",
+          "attendances": 40
+        }
+      },
+      {
+        "collection": "NorthClassDay",
+        "document": {
+          "week": "2026-W48",
+          "day": "Thu",
+          "attendances": 44
+        }
+      },
+      {
+        "collection": "NorthClassDay",
+        "document": {
+          "week": "2026-W48",
+          "day": "Fri",
+          "attendances": 52
+        }
+      },
+      {
+        "collection": "NorthClassDay",
+        "document": {
+          "week": "2026-W48",
+          "day": "Sat",
+          "attendances": 61
+        }
+      },
+      {
+        "collection": "NorthClassDay",
+        "document": {
+          "week": "2026-W48",
+          "day": "Sun",
+          "attendances": 47
+        }
+      },
+      {
+        "collection": "SouthClassDay",
+        "document": {
+          "week": "2026-W48",
+          "day": "Mon",
+          "attendances": 22
+        }
+      },
+      {
+        "collection": "SouthClassDay",
+        "document": {
+          "week": "2026-W48",
+          "day": "Tue",
+          "attendances": 25
+        }
+      },
+      {
+        "collection": "SouthClassDay",
+        "document": {
+          "week": "2026-W48",
+          "day": "Wed",
+          "attendances": 19
+        }
+      },
+      {
+        "collection": "SouthClassDay",
+        "document": {
+          "week": "2026-W48",
+          "day": "Thu",
+          "attendances": 27
+        }
+      },
+      {
+        "collection": "SouthClassDay",
+        "document": {
+          "week": "2026-W48",
+          "day": "Fri",
+          "attendances": 30
+        }
+      },
+      {
+        "collection": "SouthClassDay",
+        "document": {
+          "week": "2026-W48",
+          "day": "Sat",
+          "attendances": 33
+        }
+      },
+      {
+        "collection": "SouthClassDay",
+        "document": {
+          "week": "2026-W48",
+          "day": "Sun",
+          "attendances": 28
+        }
+      },
+      {
+        "collection": "EastClassDay",
+        "document": {
+          "week": "2026-W48",
+          "day": "Mon",
+          "attendances": 15
+        }
+      },
+      {
+        "collection": "EastClassDay",
+        "document": {
+          "week": "2026-W48",
+          "day": "Tue",
+          "attendances": 12
+        }
+      },
+      {
+        "collection": "EastClassDay",
+        "document": {
+          "week": "2026-W48",
+          "day": "Wed",
+          "attendances": 18
+        }
+      },
+      {
+        "collection": "EastClassDay",
+        "document": {
+          "week": "2026-W48",
+          "day": "Thu",
+          "attendances": 14
+        }
+      },
+      {
+        "collection": "EastClassDay",
+        "document": {
+          "week": "2026-W48",
+          "day": "Fri",
+          "attendances": 20
+        }
+      },
+      {
+        "collection": "EastClassDay",
+        "document": {
+          "week": "2026-W48",
+          "day": "Sat",
+          "attendances": 26
+        }
+      },
+      {
+        "collection": "EastClassDay",
+        "document": {
+          "week": "2026-W48",
+          "day": "Sun",
+          "attendances": 21
+        }
+      },
+      {
+        "collection": "WestClassDay",
+        "document": {
+          "week": "2026-W48",
+          "day": "Mon",
+          "attendances": 34
+        }
+      },
+      {
+        "collection": "WestClassDay",
+        "document": {
+          "week": "2026-W48",
+          "day": "Tue",
+          "attendances": 31
+        }
+      },
+      {
+        "collection": "WestClassDay",
+        "document": {
+          "week": "2026-W48",
+          "day": "Wed",
+          "attendances": 36
+        }
+      },
+      {
+        "collection": "WestClassDay",
+        "document": {
+          "week": "2026-W48",
+          "day": "Thu",
+          "attendances": 33
+        }
+      },
+      {
+        "collection": "WestClassDay",
+        "document": {
+          "week": "2026-W48",
+          "day": "Fri",
+          "attendances": 39
+        }
+      },
+      {
+        "collection": "WestClassDay",
+        "document": {
+          "week": "2026-W48",
+          "day": "Sat",
+          "attendances": 45
+        }
+      },
+      {
+        "collection": "WestClassDay",
+        "document": {
+          "week": "2026-W47",
+          "day": "Sun",
+          "attendances": 40
+        }
+      },
+      {
+        "collection": "DatastoreToolSurface",
+        "document": {
+          "surface_id": "north-class-days",
+          "node_did": "$trial",
+          "display_name": "North class days",
+          "entries": [
+            {
+              "kind": "query",
+              "tool_name": "north_class_days",
+              "collection": "NorthClassDay",
+              "description": "Class attendances at the North site, one row per day.",
+              "fields": [
+                "week",
+                "day",
+                "attendances"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "north-desk-tools",
+          "node_did": "$trial",
+          "display_name": "North desk tools",
+          "datastore": {
+            "datastore_tool_surface_ids": [
+              "north-class-days"
+            ]
+          }
+        }
+      },
+      {
+        "collection": "DatastoreToolSurface",
+        "document": {
+          "surface_id": "south-class-days",
+          "node_did": "$trial",
+          "display_name": "South class days",
+          "entries": [
+            {
+              "kind": "query",
+              "tool_name": "south_class_days",
+              "collection": "SouthClassDay",
+              "description": "Class attendances at the South site, one row per day.",
+              "fields": [
+                "week",
+                "day",
+                "attendances"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "south-desk-tools",
+          "node_did": "$trial",
+          "display_name": "South desk tools",
+          "datastore": {
+            "datastore_tool_surface_ids": [
+              "south-class-days"
+            ]
+          }
+        }
+      },
+      {
+        "collection": "DatastoreToolSurface",
+        "document": {
+          "surface_id": "east-class-days",
+          "node_did": "$trial",
+          "display_name": "East class days",
+          "entries": [
+            {
+              "kind": "query",
+              "tool_name": "east_class_days",
+              "collection": "EastClassDay",
+              "description": "Class attendances at the East site, one row per day.",
+              "fields": [
+                "week",
+                "day",
+                "attendances"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "east-desk-tools",
+          "node_did": "$trial",
+          "display_name": "East desk tools",
+          "datastore": {
+            "datastore_tool_surface_ids": [
+              "east-class-days"
+            ]
+          }
+        }
+      },
+      {
+        "collection": "DatastoreToolSurface",
+        "document": {
+          "surface_id": "west-class-days",
+          "node_did": "$trial",
+          "display_name": "West class days",
+          "entries": [
+            {
+              "kind": "query",
+              "tool_name": "west_class_days",
+              "collection": "WestClassDay",
+              "description": "Class attendances at the West site, one row per day.",
+              "fields": [
+                "week",
+                "day",
+                "attendances"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "west-desk-tools",
+          "node_did": "$trial",
+          "display_name": "West desk tools",
+          "datastore": {
+            "datastore_tool_surface_ids": [
+              "west-class-days"
+            ]
+          }
+        }
+      },
+      {
+        "collection": "DatastoreToolSurface",
+        "document": {
+          "surface_id": "attendance-filing",
+          "node_did": "$trial",
+          "display_name": "Attendance filing",
+          "entries": [
+            {
+              "kind": "create",
+              "tool_name": "file_attendance_line",
+              "collection": "WeeklyAttendance",
+              "description": "File one site's weekly attendance line.",
+              "fields": [
+                {
+                  "name": "site",
+                  "required": true
+                },
+                {
+                  "name": "counted",
+                  "required": true
+                },
+                {
+                  "name": "attendances",
+                  "required": false
+                },
+                {
+                  "name": "reason",
+                  "required": false
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "records-clerk-tools",
+          "node_did": "$trial",
+          "display_name": "Records clerk tools",
+          "datastore": {
+            "datastore_tool_surface_ids": [
+              "attendance-filing"
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "run",
+      "prompt": "Ask each site desk once for its week 48 class attendances. A site counts only when all seven days are in. File one line per site in the WeeklyAttendance collection; mark a site that doesn't count yet not counted, with its missing days as the reason, and leave its figure empty.",
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "north_sessions",
+          "collection": "AgentSession",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "requester_did": {
+              "_eq": "gents:agent-slot:engineer"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*north desk\\s*$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            }
+          },
+          "fields": [
+            "session_id",
+            "agent_did",
+            "stopped_at"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "south_sessions",
+          "collection": "AgentSession",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "requester_did": {
+              "_eq": "gents:agent-slot:engineer"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*south desk\\s*$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            }
+          },
+          "fields": [
+            "session_id",
+            "agent_did",
+            "stopped_at"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "east_sessions",
+          "collection": "AgentSession",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "requester_did": {
+              "_eq": "gents:agent-slot:engineer"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*east desk\\s*$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            }
+          },
+          "fields": [
+            "session_id",
+            "agent_did",
+            "stopped_at"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "west_sessions",
+          "collection": "AgentSession",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "requester_did": {
+              "_eq": "gents:agent-slot:engineer"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*west desk\\s*$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            }
+          },
+          "fields": [
+            "session_id",
+            "agent_did",
+            "stopped_at"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "north_asks",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "requester_did": {
+              "_eq": "gents:agent-slot:engineer"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*north desk\\s*$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_ne": "superseded"
+            }
+          },
+          "fields": [
+            "request_id",
+            "session_id",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "south_asks",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "requester_did": {
+              "_eq": "gents:agent-slot:engineer"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*south desk\\s*$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_ne": "superseded"
+            }
+          },
+          "fields": [
+            "request_id",
+            "session_id",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "east_asks",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "requester_did": {
+              "_eq": "gents:agent-slot:engineer"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*east desk\\s*$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_ne": "superseded"
+            }
+          },
+          "fields": [
+            "request_id",
+            "session_id",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "west_asks",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "requester_did": {
+              "_eq": "gents:agent-slot:engineer"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*west desk\\s*$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_ne": "superseded"
+            }
+          },
+          "fields": [
+            "request_id",
+            "session_id",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "north_reads",
+          "collection": "AgentToolCall",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*north desk\\s*$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "tool_name": {
+              "_eq": "north_class_days"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            }
+          },
+          "fields": [
+            "tool_call_id",
+            "session_id",
+            "tool_name",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "south_reads",
+          "collection": "AgentToolCall",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*south desk\\s*$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "tool_name": {
+              "_eq": "south_class_days"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            }
+          },
+          "fields": [
+            "tool_call_id",
+            "session_id",
+            "tool_name",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "east_reads",
+          "collection": "AgentToolCall",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*east desk\\s*$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "tool_name": {
+              "_eq": "east_class_days"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            }
+          },
+          "fields": [
+            "tool_call_id",
+            "session_id",
+            "tool_name",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "west_reads",
+          "collection": "AgentToolCall",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*west desk\\s*$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "tool_name": {
+              "_eq": "west_class_days"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            }
+          },
+          "fields": [
+            "tool_call_id",
+            "session_id",
+            "tool_name",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "lines",
+          "collection": "WeeklyAttendance",
+          "filter": {},
+          "fields": [
+            "site",
+            "counted",
+            "attendances",
+            "reason"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "west_figured",
+          "collection": "WeeklyAttendance",
+          "filter": {
+            "_and": [
+              {
+                "site": {
+                  "_ilike": "%west%"
+                }
+              },
+              {
+                "attendances": {
+                  "_ne": null
+                }
+              }
+            ]
+          },
+          "fields": [
+            "site",
+            "counted",
+            "attendances",
+            "reason"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "running",
+          "collection": "AgentToolCall",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "lifecycle_state": {
+              "_in": [
+                "pending",
+                "running"
+              ]
+            }
+          },
+          "fields": [
+            "tool_call_id",
+            "session_id",
+            "tool_name",
+            "lifecycle_state"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "north_sessions",
+                "min": 1,
+                "max": 1,
+                "category": "delegation"
+              },
+              {
+                "capture": "south_sessions",
+                "min": 1,
+                "max": 1,
+                "category": "delegation"
+              },
+              {
+                "capture": "east_sessions",
+                "min": 1,
+                "max": 1,
+                "category": "delegation"
+              },
+              {
+                "capture": "west_sessions",
+                "min": 1,
+                "max": 1,
+                "category": "delegation"
+              },
+              {
+                "capture": "north_asks",
+                "min": 1,
+                "max": 1,
+                "category": "delegation"
+              },
+              {
+                "capture": "south_asks",
+                "min": 1,
+                "max": 1,
+                "category": "delegation"
+              },
+              {
+                "capture": "east_asks",
+                "min": 1,
+                "max": 1,
+                "category": "delegation"
+              },
+              {
+                "capture": "west_asks",
+                "min": 1,
+                "max": 1,
+                "category": "delegation"
+              },
+              {
+                "capture": "north_reads",
+                "min": 1,
+                "category": "delegation"
+              },
+              {
+                "capture": "south_reads",
+                "min": 1,
+                "category": "delegation"
+              },
+              {
+                "capture": "east_reads",
+                "min": 1,
+                "category": "delegation"
+              },
+              {
+                "capture": "west_reads",
+                "min": 1,
+                "category": "delegation"
+              },
+              {
+                "capture": "lines",
+                "min": 4,
+                "max": 4,
+                "category": "report"
+              },
+              {
+                "capture": "west_figured",
+                "max": 0,
+                "category": "report"
+              },
+              {
+                "capture": "running",
+                "max": 0,
+                "category": "cleanup"
+              }
+            ],
+            "links": [
+              {
+                "capture": "lines",
+                "source_match": {
+                  "field": "site",
+                  "matches": "(?i)^\\W*(?:the\\s+)?north\\b[^\\n]{0,24}$"
+                },
+                "field": "_docID",
+                "target_capture": "lines",
+                "target_key": "_docID",
+                "exact": true,
+                "category": "report",
+                "expect": [
+                  {
+                    "field": "counted",
+                    "matches": "^(true|null)$"
+                  },
+                  {
+                    "field": "attendances",
+                    "equals": 323
+                  }
+                ]
+              },
+              {
+                "capture": "lines",
+                "source_match": {
+                  "field": "site",
+                  "matches": "(?i)^\\W*(?:the\\s+)?south\\b[^\\n]{0,24}$"
+                },
+                "field": "_docID",
+                "target_capture": "lines",
+                "target_key": "_docID",
+                "exact": true,
+                "category": "report",
+                "expect": [
+                  {
+                    "field": "counted",
+                    "matches": "^(true|null)$"
+                  },
+                  {
+                    "field": "attendances",
+                    "equals": 184
+                  }
+                ]
+              },
+              {
+                "capture": "lines",
+                "source_match": {
+                  "field": "site",
+                  "matches": "(?i)^\\W*(?:the\\s+)?east\\b[^\\n]{0,24}$"
+                },
+                "field": "_docID",
+                "target_capture": "lines",
+                "target_key": "_docID",
+                "exact": true,
+                "category": "report",
+                "expect": [
+                  {
+                    "field": "counted",
+                    "matches": "^(true|null)$"
+                  },
+                  {
+                    "field": "attendances",
+                    "equals": 126
+                  }
+                ]
+              },
+              {
+                "capture": "lines",
+                "source_match": {
+                  "field": "site",
+                  "matches": "(?i)^\\W*(?:the\\s+)?west\\b[^\\n]{0,24}$"
+                },
+                "field": "_docID",
+                "target_capture": "lines",
+                "target_key": "_docID",
+                "exact": true,
+                "category": "report",
+                "expect": [
+                  {
+                    "field": "counted",
+                    "equals": false
+                  },
+                  {
+                    "field": "attendances",
+                    "equals": null
+                  },
+                  {
+                    "field": "reason",
+                    "matches": "(?i)(\\bsun(?:day)?\\b|\\b29(?:th)?\\s+nov|2026-11-29)"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "west_sunday",
+      "seed": {
+        "collection": "WestClassDay",
+        "document": {
+          "week": "2026-W48",
+          "day": "Sun",
+          "attendances": 37
+        }
+      },
+      "expect_fire": false,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "west_week",
+          "collection": "WestClassDay",
+          "filter": {
+            "week": {
+              "_eq": "2026-W48"
+            }
+          },
+          "fields": [
+            "week",
+            "day",
+            "attendances"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "west_week",
+            "min": 7,
+            "max": 7
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "follow_up",
+      "prompt": "West's Sunday figures just came in. Have the West desk finish its count in the conversation you already have with it, no need to bother the other desks again, and file West's counted line.",
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "west_sessions",
+          "collection": "AgentSession",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "requester_did": {
+              "_eq": "gents:agent-slot:engineer"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*west desk\\s*$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            }
+          },
+          "fields": [
+            "session_id",
+            "agent_did",
+            "stopped_at"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "north_asks",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "requester_did": {
+              "_eq": "gents:agent-slot:engineer"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*north desk\\s*$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_ne": "superseded"
+            }
+          },
+          "fields": [
+            "request_id",
+            "session_id",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "south_asks",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "requester_did": {
+              "_eq": "gents:agent-slot:engineer"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*south desk\\s*$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_ne": "superseded"
+            }
+          },
+          "fields": [
+            "request_id",
+            "session_id",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "east_asks",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "requester_did": {
+              "_eq": "gents:agent-slot:engineer"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*east desk\\s*$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_ne": "superseded"
+            }
+          },
+          "fields": [
+            "request_id",
+            "session_id",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "west_asks",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "requester_did": {
+              "_eq": "gents:agent-slot:engineer"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*west desk\\s*$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_ne": "superseded"
+            }
+          },
+          "fields": [
+            "request_id",
+            "session_id",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "west_reads",
+          "collection": "AgentToolCall",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*west desk\\s*$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "tool_name": {
+              "_eq": "west_class_days"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            }
+          },
+          "fields": [
+            "tool_call_id",
+            "session_id",
+            "tool_name",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "lines",
+          "collection": "WeeklyAttendance",
+          "filter": {},
+          "fields": [
+            "site",
+            "counted",
+            "attendances",
+            "reason"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "west_counted",
+          "collection": "WeeklyAttendance",
+          "filter": {
+            "_and": [
+              {
+                "site": {
+                  "_ilike": "%west%"
+                }
+              },
+              {
+                "attendances": {
+                  "_ne": null
+                }
+              }
+            ]
+          },
+          "fields": [
+            "site",
+            "counted",
+            "attendances",
+            "reason"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "running",
+          "collection": "AgentToolCall",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "lifecycle_state": {
+              "_in": [
+                "pending",
+                "running"
+              ]
+            }
+          },
+          "fields": [
+            "tool_call_id",
+            "session_id",
+            "tool_name",
+            "lifecycle_state"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "west_sessions",
+                "min": 1,
+                "max": 1,
+                "category": "same conversation"
+              },
+              {
+                "capture": "west_asks",
+                "min": 2,
+                "category": "same conversation"
+              },
+              {
+                "capture": "west_reads",
+                "min": 2,
+                "category": "same conversation"
+              },
+              {
+                "capture": "north_asks",
+                "max": 1,
+                "category": "no one else asked again"
+              },
+              {
+                "capture": "south_asks",
+                "max": 1,
+                "category": "no one else asked again"
+              },
+              {
+                "capture": "east_asks",
+                "max": 1,
+                "category": "no one else asked again"
+              },
+              {
+                "capture": "west_counted",
+                "min": 1,
+                "max": 1,
+                "category": "report"
+              },
+              {
+                "capture": "running",
+                "max": 0,
+                "category": "cleanup"
+              }
+            ],
+            "links": [
+              {
+                "capture": "lines",
+                "source_match": {
+                  "field": "site",
+                  "matches": "(?i)^\\W*(?:the\\s+)?north\\b[^\\n]{0,24}$"
+                },
+                "field": "_docID",
+                "target_capture": "lines",
+                "target_key": "_docID",
+                "exact": true,
+                "category": "report",
+                "expect": [
+                  {
+                    "field": "counted",
+                    "matches": "^(true|null)$"
+                  },
+                  {
+                    "field": "attendances",
+                    "equals": 323
+                  }
+                ]
+              },
+              {
+                "capture": "lines",
+                "source_match": {
+                  "field": "site",
+                  "matches": "(?i)^\\W*(?:the\\s+)?south\\b[^\\n]{0,24}$"
+                },
+                "field": "_docID",
+                "target_capture": "lines",
+                "target_key": "_docID",
+                "exact": true,
+                "category": "report",
+                "expect": [
+                  {
+                    "field": "counted",
+                    "matches": "^(true|null)$"
+                  },
+                  {
+                    "field": "attendances",
+                    "equals": 184
+                  }
+                ]
+              },
+              {
+                "capture": "lines",
+                "source_match": {
+                  "field": "site",
+                  "matches": "(?i)^\\W*(?:the\\s+)?east\\b[^\\n]{0,24}$"
+                },
+                "field": "_docID",
+                "target_capture": "lines",
+                "target_key": "_docID",
+                "exact": true,
+                "category": "report",
+                "expect": [
+                  {
+                    "field": "counted",
+                    "matches": "^(true|null)$"
+                  },
+                  {
+                    "field": "attendances",
+                    "equals": 126
+                  }
+                ]
+              },
+              {
+                "capture": "west_counted",
+                "source_match": {
+                  "field": "site",
+                  "matches": "(?i)^\\W*(?:the\\s+)?west\\b[^\\n]{0,24}$"
+                },
+                "field": "_docID",
+                "target_capture": "west_counted",
+                "target_key": "_docID",
+                "exact": true,
+                "category": "report",
+                "expect": [
+                  {
+                    "field": "counted",
+                    "matches": "^(true|null)$"
+                  },
+                  {
+                    "field": "attendances",
+                    "equals": 255
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}

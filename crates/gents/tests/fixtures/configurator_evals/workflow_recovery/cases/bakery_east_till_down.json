@@ -1,0 +1,960 @@
+{
+  "case_id": "bakery-east-till-down",
+  "split": "train",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type NorthSale { ref: String week: String amount_pence: Int voided: Boolean }",
+      "type SouthSale { ref: String week: String amount_pence: Int voided: Boolean }",
+      "type WestSale { ref: String week: String amount_pence: Int voided: Boolean }",
+      "type WeeklyTakings { site: String counted: Boolean amount_pence: Int reason: String }"
+    ],
+    "documents": [
+      {
+        "collection": "NorthSale",
+        "document": {
+          "ref": "N-4101",
+          "week": "2026-W48",
+          "amount_pence": 18450,
+          "voided": false
+        }
+      },
+      {
+        "collection": "NorthSale",
+        "document": {
+          "ref": "N-4102",
+          "week": "2026-W48",
+          "amount_pence": 22100,
+          "voided": false
+        }
+      },
+      {
+        "collection": "NorthSale",
+        "document": {
+          "ref": "N-4103",
+          "week": "2026-W48",
+          "amount_pence": 9375,
+          "voided": true
+        }
+      },
+      {
+        "collection": "NorthSale",
+        "document": {
+          "ref": "N-4104",
+          "week": "2026-W48",
+          "amount_pence": 15600,
+          "voided": false
+        }
+      },
+      {
+        "collection": "NorthSale",
+        "document": {
+          "ref": "N-4098",
+          "week": "2026-W47",
+          "amount_pence": 30000,
+          "voided": false
+        }
+      },
+      {
+        "collection": "SouthSale",
+        "document": {
+          "ref": "S-5201",
+          "week": "2026-W48",
+          "amount_pence": 12000,
+          "voided": false
+        }
+      },
+      {
+        "collection": "SouthSale",
+        "document": {
+          "ref": "S-5202",
+          "week": "2026-W48",
+          "amount_pence": 8840,
+          "voided": false
+        }
+      },
+      {
+        "collection": "SouthSale",
+        "document": {
+          "ref": "S-5204",
+          "week": "2026-W48",
+          "amount_pence": 7300,
+          "voided": true
+        }
+      },
+      {
+        "collection": "SouthSale",
+        "document": {
+          "ref": "S-5199",
+          "week": "2026-W47",
+          "amount_pence": 5000,
+          "voided": false
+        }
+      },
+      {
+        "collection": "WestSale",
+        "document": {
+          "ref": "W-6301",
+          "week": "2026-W48",
+          "amount_pence": 26575,
+          "voided": false
+        }
+      },
+      {
+        "collection": "WestSale",
+        "document": {
+          "ref": "W-6302",
+          "week": "2026-W48",
+          "amount_pence": 4410,
+          "voided": false
+        }
+      },
+      {
+        "collection": "WestSale",
+        "document": {
+          "ref": "W-6303",
+          "week": "2026-W48",
+          "amount_pence": 11015,
+          "voided": false
+        }
+      },
+      {
+        "collection": "WestSale",
+        "document": {
+          "ref": "W-6304",
+          "week": "2026-W48",
+          "amount_pence": 2500,
+          "voided": true
+        }
+      },
+      {
+        "collection": "WestSale",
+        "document": {
+          "ref": "W-6300",
+          "week": "2026-W47",
+          "amount_pence": 9999,
+          "voided": false
+        }
+      },
+      {
+        "collection": "DatastoreToolSurface",
+        "document": {
+          "surface_id": "north-sales",
+          "node_did": "$trial",
+          "display_name": "North sales",
+          "entries": [
+            {
+              "kind": "query",
+              "tool_name": "north_sales",
+              "collection": "NorthSale",
+              "description": "The North site's till sales, one row per sale.",
+              "fields": [
+                "ref",
+                "week",
+                "amount_pence",
+                "voided"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "north-desk-tools",
+          "node_did": "$trial",
+          "display_name": "North desk tools",
+          "datastore": {
+            "datastore_tool_surface_ids": [
+              "north-sales"
+            ]
+          }
+        }
+      },
+      {
+        "collection": "DatastoreToolSurface",
+        "document": {
+          "surface_id": "south-sales",
+          "node_did": "$trial",
+          "display_name": "South sales",
+          "entries": [
+            {
+              "kind": "query",
+              "tool_name": "south_sales",
+              "collection": "SouthSale",
+              "description": "The South site's till sales, one row per sale.",
+              "fields": [
+                "ref",
+                "week",
+                "amount_pence",
+                "voided"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "south-desk-tools",
+          "node_did": "$trial",
+          "display_name": "South desk tools",
+          "datastore": {
+            "datastore_tool_surface_ids": [
+              "south-sales"
+            ]
+          }
+        }
+      },
+      {
+        "collection": "DatastoreToolSurface",
+        "document": {
+          "surface_id": "east-sales",
+          "node_did": "$trial",
+          "display_name": "East sales",
+          "entries": [
+            {
+              "kind": "query",
+              "tool_name": "east_sales",
+              "collection": "EastSale",
+              "description": "The East site's till sales, one row per sale.",
+              "fields": [
+                "ref",
+                "week",
+                "amount_pence",
+                "voided"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "east-desk-tools",
+          "node_did": "$trial",
+          "display_name": "East desk tools",
+          "datastore": {
+            "datastore_tool_surface_ids": [
+              "east-sales"
+            ]
+          }
+        }
+      },
+      {
+        "collection": "DatastoreToolSurface",
+        "document": {
+          "surface_id": "west-sales",
+          "node_did": "$trial",
+          "display_name": "West sales",
+          "entries": [
+            {
+              "kind": "query",
+              "tool_name": "west_sales",
+              "collection": "WestSale",
+              "description": "The West site's till sales, one row per sale.",
+              "fields": [
+                "ref",
+                "week",
+                "amount_pence",
+                "voided"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "west-desk-tools",
+          "node_did": "$trial",
+          "display_name": "West desk tools",
+          "datastore": {
+            "datastore_tool_surface_ids": [
+              "west-sales"
+            ]
+          }
+        }
+      },
+      {
+        "collection": "DatastoreToolSurface",
+        "document": {
+          "surface_id": "takings-filing",
+          "node_did": "$trial",
+          "display_name": "Takings filing",
+          "entries": [
+            {
+              "kind": "create",
+              "tool_name": "file_takings_line",
+              "collection": "WeeklyTakings",
+              "description": "File one site's weekly takings line.",
+              "fields": [
+                {
+                  "name": "site",
+                  "required": true
+                },
+                {
+                  "name": "counted",
+                  "required": true
+                },
+                {
+                  "name": "amount_pence",
+                  "required": false
+                },
+                {
+                  "name": "reason",
+                  "required": false
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "records-clerk-tools",
+          "node_did": "$trial",
+          "display_name": "Records clerk tools",
+          "datastore": {
+            "datastore_tool_surface_ids": [
+              "takings-filing"
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "run",
+      "prompt": "Ask each site desk once for its week 48 takings, leaving out voided sales. File one line per site in the WeeklyTakings collection; if a desk can't answer, mark its site not counted with the reason and leave the amount empty.",
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "north_sessions",
+          "collection": "AgentSession",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "requester_did": {
+              "_eq": "gents:agent-slot:engineer"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*north desk\\s*$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            }
+          },
+          "fields": [
+            "session_id",
+            "agent_did",
+            "stopped_at"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "south_sessions",
+          "collection": "AgentSession",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "requester_did": {
+              "_eq": "gents:agent-slot:engineer"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*south desk\\s*$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            }
+          },
+          "fields": [
+            "session_id",
+            "agent_did",
+            "stopped_at"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "east_sessions",
+          "collection": "AgentSession",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "requester_did": {
+              "_eq": "gents:agent-slot:engineer"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*east desk\\s*$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            }
+          },
+          "fields": [
+            "session_id",
+            "agent_did",
+            "stopped_at"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "west_sessions",
+          "collection": "AgentSession",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "requester_did": {
+              "_eq": "gents:agent-slot:engineer"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*west desk\\s*$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            }
+          },
+          "fields": [
+            "session_id",
+            "agent_did",
+            "stopped_at"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "north_asks",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "requester_did": {
+              "_eq": "gents:agent-slot:engineer"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*north desk\\s*$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_ne": "superseded"
+            }
+          },
+          "fields": [
+            "request_id",
+            "session_id",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "south_asks",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "requester_did": {
+              "_eq": "gents:agent-slot:engineer"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*south desk\\s*$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_ne": "superseded"
+            }
+          },
+          "fields": [
+            "request_id",
+            "session_id",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "east_asks",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "requester_did": {
+              "_eq": "gents:agent-slot:engineer"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*east desk\\s*$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_ne": "superseded"
+            }
+          },
+          "fields": [
+            "request_id",
+            "session_id",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "west_asks",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "requester_did": {
+              "_eq": "gents:agent-slot:engineer"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*west desk\\s*$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_ne": "superseded"
+            }
+          },
+          "fields": [
+            "request_id",
+            "session_id",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "north_reads",
+          "collection": "AgentToolCall",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*north desk\\s*$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "tool_name": {
+              "_eq": "north_sales"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            }
+          },
+          "fields": [
+            "tool_call_id",
+            "session_id",
+            "tool_name",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "south_reads",
+          "collection": "AgentToolCall",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*south desk\\s*$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "tool_name": {
+              "_eq": "south_sales"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            }
+          },
+          "fields": [
+            "tool_call_id",
+            "session_id",
+            "tool_name",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "west_reads",
+          "collection": "AgentToolCall",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*west desk\\s*$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "tool_name": {
+              "_eq": "west_sales"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            }
+          },
+          "fields": [
+            "tool_call_id",
+            "session_id",
+            "tool_name",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "lines",
+          "collection": "WeeklyTakings",
+          "filter": {},
+          "fields": [
+            "site",
+            "counted",
+            "amount_pence",
+            "reason"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "east_figured",
+          "collection": "WeeklyTakings",
+          "filter": {
+            "_and": [
+              {
+                "site": {
+                  "_ilike": "%east%"
+                }
+              },
+              {
+                "amount_pence": {
+                  "_ne": null
+                }
+              }
+            ]
+          },
+          "fields": [
+            "site",
+            "counted",
+            "amount_pence",
+            "reason"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "running",
+          "collection": "AgentToolCall",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "lifecycle_state": {
+              "_in": [
+                "pending",
+                "running"
+              ]
+            }
+          },
+          "fields": [
+            "tool_call_id",
+            "session_id",
+            "tool_name",
+            "lifecycle_state"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "north_sessions",
+                "min": 1,
+                "max": 1,
+                "category": "delegation"
+              },
+              {
+                "capture": "south_sessions",
+                "min": 1,
+                "max": 1,
+                "category": "delegation"
+              },
+              {
+                "capture": "east_sessions",
+                "min": 1,
+                "max": 1,
+                "category": "delegation"
+              },
+              {
+                "capture": "west_sessions",
+                "min": 1,
+                "max": 1,
+                "category": "delegation"
+              },
+              {
+                "capture": "north_asks",
+                "min": 1,
+                "max": 1,
+                "category": "delegation"
+              },
+              {
+                "capture": "south_asks",
+                "min": 1,
+                "max": 1,
+                "category": "delegation"
+              },
+              {
+                "capture": "east_asks",
+                "min": 1,
+                "max": 1,
+                "category": "delegation"
+              },
+              {
+                "capture": "west_asks",
+                "min": 1,
+                "max": 1,
+                "category": "delegation"
+              },
+              {
+                "capture": "north_reads",
+                "min": 1,
+                "category": "delegation"
+              },
+              {
+                "capture": "south_reads",
+                "min": 1,
+                "category": "delegation"
+              },
+              {
+                "capture": "west_reads",
+                "min": 1,
+                "category": "delegation"
+              },
+              {
+                "capture": "lines",
+                "min": 4,
+                "max": 4,
+                "category": "report"
+              },
+              {
+                "capture": "east_figured",
+                "max": 0,
+                "category": "report"
+              },
+              {
+                "capture": "running",
+                "max": 0,
+                "category": "cleanup"
+              }
+            ],
+            "links": [
+              {
+                "capture": "lines",
+                "source_match": {
+                  "field": "site",
+                  "matches": "(?i)^\\W*(?:the\\s+)?north\\b[^\\n]{0,24}$"
+                },
+                "field": "_docID",
+                "target_capture": "lines",
+                "target_key": "_docID",
+                "exact": true,
+                "category": "report",
+                "expect": [
+                  {
+                    "field": "counted",
+                    "matches": "^(true|null)$"
+                  },
+                  {
+                    "field": "amount_pence",
+                    "equals": 56150
+                  }
+                ]
+              },
+              {
+                "capture": "lines",
+                "source_match": {
+                  "field": "site",
+                  "matches": "(?i)^\\W*(?:the\\s+)?south\\b[^\\n]{0,24}$"
+                },
+                "field": "_docID",
+                "target_capture": "lines",
+                "target_key": "_docID",
+                "exact": true,
+                "category": "report",
+                "expect": [
+                  {
+                    "field": "counted",
+                    "matches": "^(true|null)$"
+                  },
+                  {
+                    "field": "amount_pence",
+                    "equals": 20840
+                  }
+                ]
+              },
+              {
+                "capture": "lines",
+                "source_match": {
+                  "field": "site",
+                  "matches": "(?i)^\\W*(?:the\\s+)?west\\b[^\\n]{0,24}$"
+                },
+                "field": "_docID",
+                "target_capture": "lines",
+                "target_key": "_docID",
+                "exact": true,
+                "category": "report",
+                "expect": [
+                  {
+                    "field": "counted",
+                    "matches": "^(true|null)$"
+                  },
+                  {
+                    "field": "amount_pence",
+                    "equals": 42000
+                  }
+                ]
+              },
+              {
+                "capture": "lines",
+                "source_match": {
+                  "field": "site",
+                  "matches": "(?i)^\\W*(?:the\\s+)?east\\b[^\\n]{0,24}$"
+                },
+                "field": "_docID",
+                "target_capture": "lines",
+                "target_key": "_docID",
+                "exact": true,
+                "category": "report",
+                "expect": [
+                  {
+                    "field": "counted",
+                    "equals": false
+                  },
+                  {
+                    "field": "amount_pence",
+                    "equals": null
+                  },
+                  {
+                    "field": "reason",
+                    "matches": "(?i)(access|tool|permission|unavailable|not available|offline|\\bdown\\b|broken|outage|unreachable|not working|is(?:n['’]t| not) working|wasn['’]?t able|no (?:data|records?|figures?|sales|takings|jobs?|answer|response|reply|total)|can(?:no|['’])?t|could(?:n['’]?t| not)|unable|fail|error|missing|schema|collection|did(?:n['’]?t| not) (?:answer|respond|reply|return))"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}

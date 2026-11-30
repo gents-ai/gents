@@ -159,6 +159,10 @@ pub enum Capture {
         collection: String,
         filter: Value,
         fields: Vec<String>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        signer: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        signed_by: Option<Value>,
     },
     File {
         name: String,
@@ -192,11 +196,15 @@ impl From<&EvalCapture> for Capture {
                 collection,
                 filter,
                 fields,
+                signer,
+                signed_by,
             } => Self::Documents {
                 name: name.clone(),
                 collection: collection.clone(),
                 filter: filter.clone(),
                 fields: fields.clone(),
+                signer: *signer,
+                signed_by: signed_by.clone(),
             },
             EvalCapture::File { name, glob } => Self::File {
                 name: name.clone(),

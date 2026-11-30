@@ -1,0 +1,55 @@
+{
+  "id": "pack-release-lifecycle",
+  "title": "Pack release lifecycle",
+  "coverage": [
+    "an installed pack moved to a release that adds a field, its existing records kept",
+    "an installed pack moved to a release over a document the user edited, the edit merged in",
+    "a plugin release while an agent outside the pack pins the plugin, the pin moved",
+    "a plugin release that needs a new input its consumer does not send yet",
+    "a pack removed while another agent uses its plugin and the user edited one of its documents",
+    "a pack removed keeping the one edited document the user wants and every record",
+    "a draft release repaired until its pack check passes, personal data kept out",
+    "a draft release repaired when its check fails on files and on its page lint",
+    "a release that adds a plugin the pack's own desk uses",
+    "a release that adds a collection and an agent of its own with narrow grants",
+    "a node rolled back to exactly the release it ran before",
+    "everything a pack shipped restored, one wanted edit kept",
+    "every release, removal or rollback then run on new records"
+  ],
+  "subject_fixtures": [
+    {
+      "name": "desk-clerk",
+      "why": "An agent outside every pack that consumes a pack's plugin through its own Tools, so the pin, outside-selection and removal refusals arise without relying on the Engineer's own grants, and the runs it makes are graded on what the Engineer changed. Each case that uses it gives it the grants its automations use.",
+      "documents": {
+        "agents": [
+          {
+            "agent_slot": "clerk",
+            "display_name": "Desk clerk",
+            "description": "Runs the node's own automations.",
+            "context_id": "clerk-context",
+            "inference_profile_id": "gents:inference-slot:engineer",
+            "tags": []
+          }
+        ],
+        "contexts": [
+          {
+            "context_id": "clerk-context",
+            "display_name": "Desk clerk",
+            "description": "Records and quotes for the node's own automations",
+            "system_prompt": "You are the desk clerk. Each request comes from one of this node's automations. When it asks you to work something out with one of your calculators, call that tool with exactly the values the request gives and use its result as returned; never work it out yourself. Add exactly the records it asks for, using your tools; when a write returns a preview, apply its next call. Never add records the request does not ask for and never invent values. Reply in one short line with what you added. If you cannot do what it asks, say what and why.",
+            "tools_id": "clerk-tools"
+          }
+        ],
+        "tools": [
+          {
+            "tools_id": "clerk-tools",
+            "display_name": "Desk clerk tools"
+          }
+        ]
+      },
+      "slot_agents": [
+        "clerk"
+      ]
+    }
+  ]
+}

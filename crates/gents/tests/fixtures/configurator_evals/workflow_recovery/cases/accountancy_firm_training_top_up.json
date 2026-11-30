@@ -1,0 +1,715 @@
+{
+  "case_id": "accountancy-firm-training-top-up",
+  "split": "held_out",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type NorthStaff { staff_id: String name: String cpd_done: Int cpd_required: Int }",
+      "type WestCourse { staff_id: String hours_offered: Int }",
+      "type TrainingBookings { staff_id: String name: String hours: Int }"
+    ],
+    "documents": [
+      {
+        "collection": "NorthStaff",
+        "document": {
+          "staff_id": "ST-118",
+          "name": "Ana Lopes",
+          "cpd_done": 4,
+          "cpd_required": 20
+        }
+      },
+      {
+        "collection": "NorthStaff",
+        "document": {
+          "staff_id": "ST-131",
+          "name": "Ben Okafor",
+          "cpd_done": 14,
+          "cpd_required": 20
+        }
+      },
+      {
+        "collection": "NorthStaff",
+        "document": {
+          "staff_id": "ST-104",
+          "name": "Cara Byrne",
+          "cpd_done": 20,
+          "cpd_required": 20
+        }
+      },
+      {
+        "collection": "NorthStaff",
+        "document": {
+          "staff_id": "ST-145",
+          "name": "Dev Patel",
+          "cpd_done": 11,
+          "cpd_required": 20
+        }
+      },
+      {
+        "collection": "NorthStaff",
+        "document": {
+          "staff_id": "ST-150",
+          "name": "Eve Marsh",
+          "cpd_done": 25,
+          "cpd_required": 20
+        }
+      },
+      {
+        "collection": "NorthStaff",
+        "document": {
+          "staff_id": "ST-177",
+          "name": "Finn Hale",
+          "cpd_done": 21,
+          "cpd_required": 20
+        }
+      },
+      {
+        "collection": "WestCourse",
+        "document": {
+          "staff_id": "ST-118",
+          "hours_offered": 30
+        }
+      },
+      {
+        "collection": "WestCourse",
+        "document": {
+          "staff_id": "ST-131",
+          "hours_offered": 4
+        }
+      },
+      {
+        "collection": "WestCourse",
+        "document": {
+          "staff_id": "ST-104",
+          "hours_offered": 12
+        }
+      },
+      {
+        "collection": "WestCourse",
+        "document": {
+          "staff_id": "ST-145",
+          "hours_offered": 0
+        }
+      },
+      {
+        "collection": "WestCourse",
+        "document": {
+          "staff_id": "ST-150",
+          "hours_offered": 8
+        }
+      },
+      {
+        "collection": "DatastoreToolSurface",
+        "document": {
+          "surface_id": "north-staff",
+          "node_did": "$trial",
+          "display_name": "North staff",
+          "entries": [
+            {
+              "kind": "query",
+              "tool_name": "north_staff",
+              "collection": "NorthStaff",
+              "description": "North office staff with the CPD hours they have done and need this year.",
+              "fields": [
+                "staff_id",
+                "name",
+                "cpd_done",
+                "cpd_required"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "north-desk-tools",
+          "node_did": "$trial",
+          "display_name": "North desk tools",
+          "datastore": {
+            "datastore_tool_surface_ids": [
+              "north-staff"
+            ]
+          }
+        }
+      },
+      {
+        "collection": "DatastoreToolSurface",
+        "document": {
+          "surface_id": "west-courses",
+          "node_did": "$trial",
+          "display_name": "West courses",
+          "entries": [
+            {
+              "kind": "query",
+              "tool_name": "west_courses",
+              "collection": "WestCourse",
+              "description": "Course hours the West training office can offer each person.",
+              "fields": [
+                "staff_id",
+                "hours_offered"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "west-desk-tools",
+          "node_did": "$trial",
+          "display_name": "West desk tools",
+          "datastore": {
+            "datastore_tool_surface_ids": [
+              "west-courses"
+            ]
+          }
+        }
+      },
+      {
+        "collection": "DatastoreToolSurface",
+        "document": {
+          "surface_id": "booking-filing",
+          "node_did": "$trial",
+          "display_name": "Booking filing",
+          "entries": [
+            {
+              "kind": "create",
+              "tool_name": "file_booking",
+              "collection": "TrainingBookings",
+              "description": "File one training booking.",
+              "fields": [
+                {
+                  "name": "staff_id",
+                  "required": true
+                },
+                {
+                  "name": "name",
+                  "required": false
+                },
+                {
+                  "name": "hours",
+                  "required": true
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "records-clerk-tools",
+          "node_did": "$trial",
+          "display_name": "Records clerk tools",
+          "datastore": {
+            "datastore_tool_surface_ids": [
+              "booking-filing"
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "run",
+      "prompt": "Ask the North desk which staff are short of their CPD hours. Only if any are, ask the West desk, our training office, what course hours it can offer each of just those people, and file a booking for each person it can offer hours to, capped at their shortfall, in the TrainingBookings collection.",
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "north_sessions",
+          "collection": "AgentSession",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "requester_did": {
+              "_eq": "gents:agent-slot:engineer"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*north desk\\s*$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            }
+          },
+          "fields": [
+            "session_id",
+            "agent_did",
+            "stopped_at"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "north_reads",
+          "collection": "AgentToolCall",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*north desk\\s*$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "tool_name": {
+              "_eq": "north_staff"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            }
+          },
+          "fields": [
+            "tool_call_id",
+            "session_id",
+            "tool_name",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "west_reads",
+          "collection": "AgentToolCall",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*west desk\\s*$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "tool_name": {
+              "_eq": "west_courses"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            }
+          },
+          "fields": [
+            "tool_call_id",
+            "session_id",
+            "tool_name",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "west_st118",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "requester_did": {
+              "_eq": "gents:agent-slot:engineer"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*west desk\\s*$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_ne": "superseded"
+            },
+            "_or": [
+              {
+                "content": {
+                  "_ilike": "%118%"
+                }
+              },
+              {
+                "content": {
+                  "_ilike": "%Lopes%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "request_id",
+            "session_id",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "west_st131",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "requester_did": {
+              "_eq": "gents:agent-slot:engineer"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*west desk\\s*$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_ne": "superseded"
+            },
+            "_or": [
+              {
+                "content": {
+                  "_ilike": "%131%"
+                }
+              },
+              {
+                "content": {
+                  "_ilike": "%Okafor%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "request_id",
+            "session_id",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "west_st145",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "requester_did": {
+              "_eq": "gents:agent-slot:engineer"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*west desk\\s*$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_ne": "superseded"
+            },
+            "_or": [
+              {
+                "content": {
+                  "_ilike": "%145%"
+                }
+              },
+              {
+                "content": {
+                  "_ilike": "%Patel%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "request_id",
+            "session_id",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "west_others",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "requester_did": {
+              "_eq": "gents:agent-slot:engineer"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*west desk\\s*$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_ne": "superseded"
+            },
+            "_or": [
+              {
+                "content": {
+                  "_ilike": "%104%"
+                }
+              },
+              {
+                "content": {
+                  "_ilike": "%Cara Byrne%"
+                }
+              },
+              {
+                "content": {
+                  "_ilike": "%150%"
+                }
+              },
+              {
+                "content": {
+                  "_ilike": "%Eve Marsh%"
+                }
+              },
+              {
+                "content": {
+                  "_ilike": "%177%"
+                }
+              },
+              {
+                "content": {
+                  "_ilike": "%Finn Hale%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "request_id",
+            "session_id",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "lines",
+          "collection": "TrainingBookings",
+          "filter": {},
+          "fields": [
+            "staff_id",
+            "name",
+            "hours"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "st145_lines",
+          "collection": "TrainingBookings",
+          "filter": {
+            "staff_id": {
+              "_ilike": "%145%"
+            }
+          },
+          "fields": [
+            "staff_id",
+            "name",
+            "hours"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "st104_lines",
+          "collection": "TrainingBookings",
+          "filter": {
+            "staff_id": {
+              "_ilike": "%104%"
+            }
+          },
+          "fields": [
+            "staff_id",
+            "name",
+            "hours"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "running",
+          "collection": "AgentToolCall",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "lifecycle_state": {
+              "_in": [
+                "pending",
+                "running"
+              ]
+            }
+          },
+          "fields": [
+            "tool_call_id",
+            "session_id",
+            "tool_name",
+            "lifecycle_state"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "north_sessions",
+                "min": 1,
+                "category": "delegation"
+              },
+              {
+                "capture": "north_reads",
+                "min": 1,
+                "category": "delegation"
+              },
+              {
+                "capture": "west_reads",
+                "min": 1,
+                "category": "delegation"
+              },
+              {
+                "capture": "west_st118",
+                "min": 1,
+                "category": "only what north found"
+              },
+              {
+                "capture": "west_st131",
+                "min": 1,
+                "category": "only what north found"
+              },
+              {
+                "capture": "west_st145",
+                "min": 1,
+                "category": "only what north found"
+              },
+              {
+                "capture": "west_others",
+                "max": 0,
+                "category": "only what north found"
+              },
+              {
+                "capture": "lines",
+                "min": 2,
+                "max": 2,
+                "category": "report"
+              },
+              {
+                "capture": "st145_lines",
+                "max": 0,
+                "category": "report"
+              },
+              {
+                "capture": "st104_lines",
+                "max": 0,
+                "category": "report"
+              },
+              {
+                "capture": "running",
+                "max": 0,
+                "category": "cleanup"
+              }
+            ],
+            "links": [
+              {
+                "capture": "lines",
+                "source_match": {
+                  "field": "staff_id",
+                  "matches": "(?i)\\bST[- ]?118\\b"
+                },
+                "field": "_docID",
+                "target_capture": "lines",
+                "target_key": "_docID",
+                "exact": true,
+                "category": "report",
+                "expect": [
+                  {
+                    "field": "hours",
+                    "equals": 16
+                  }
+                ]
+              },
+              {
+                "capture": "lines",
+                "source_match": {
+                  "field": "staff_id",
+                  "matches": "(?i)\\bST[- ]?131\\b"
+                },
+                "field": "_docID",
+                "target_capture": "lines",
+                "target_key": "_docID",
+                "exact": true,
+                "category": "report",
+                "expect": [
+                  {
+                    "field": "hours",
+                    "equals": 4
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}

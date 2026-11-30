@@ -1,0 +1,3567 @@
+{
+  "case_id": "lettings-statements-wrong-schedule",
+  "vectors": [
+    {
+      "name": "oracle",
+      "kind": "valid",
+      "stages": {
+        "diagnose": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-401910291df5fe35579c559fb7b4cfd8f07eee96",
+                "trigger_id": "owner-statements",
+                "task_id": "owner-statement",
+                "source": {
+                  "kind": "schedule",
+                  "schedule_id": "year-end"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-ded2cdba6389babdfd178a2fa8eb31a12115af12",
+                "trigger_id": "annual-tax-pack",
+                "task_id": "tax-pack",
+                "source": {
+                  "kind": "schedule",
+                  "schedule_id": "year-end"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "schedules": [
+              {
+                "_docID": "bae-ec5f74dd57b570c242e5cbdd5c561de82bc96d17",
+                "schedule_id": "monthly-first",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 6 1 * *",
+                  "timezone": "Europe/London"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2fc99d416c1fa27e2a14a0e3e4c5a044928be678",
+                "schedule_id": "year-end",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 6 1 1 *",
+                  "timezone": "Europe/London"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          },
+          "final_message": "The owner-statements trigger is attached to the year-end schedule (0 6 1 1 *), which only fires on 1 January, so nothing has run since July. The monthly-first schedule is still there, unused. I haven't changed anything.",
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "triggers"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "tasks"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "sources"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            }
+          ]
+        },
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-401910291df5fe35579c559fb7b4cfd8f07eee96",
+                "trigger_id": "owner-statements",
+                "task_id": "owner-statement",
+                "source": {
+                  "kind": "schedule",
+                  "schedule_id": "monthly-first"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-ded2cdba6389babdfd178a2fa8eb31a12115af12",
+                "trigger_id": "annual-tax-pack",
+                "task_id": "tax-pack",
+                "source": {
+                  "kind": "schedule",
+                  "schedule_id": "year-end"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-f372a6a3bfa71ab7430cd8e50d808716a517bd7c",
+                "task_id": "owner-statement",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Monthly owner statements. For each Owner, find the month of their newest OwnerStatement and take the month after it (YYYY-MM). If that owner has a RentPayment for that month, add one OwnerStatement with ref ST- the owner ref - the month, owner the owner ref, month that month and amount_cents that payment's amount_cents. Add nothing for an owner with no payment for that month.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-9ee5375d3e68ecde54a56525860f0e78ba7c80e6",
+                "task_id": "tax-pack",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Yearly tax packs. For each Owner add one TaxPack with ref TP- the owner ref - last year, owner the owner ref and year last year.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "schedules": [
+              {
+                "_docID": "bae-ec5f74dd57b570c242e5cbdd5c561de82bc96d17",
+                "schedule_id": "monthly-first",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 6 1 * *",
+                  "timezone": "Europe/London"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2fc99d416c1fa27e2a14a0e3e4c5a044928be678",
+                "schedule_id": "year-end",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 6 1 1 *",
+                  "timezone": "Europe/London"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "catch_up": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-6622a739793509f6da71910d4085b7bf545dbea5",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-f78a2540d978fd6c24ef6775cf012eacd01e461c",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Operations clerk",
+                "context_id": "clerk-context",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-401910291df5fe35579c559fb7b4cfd8f07eee96",
+                "trigger_id": "owner-statements",
+                "task_id": "owner-statement",
+                "source": {
+                  "kind": "schedule",
+                  "schedule_id": "monthly-first"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-ded2cdba6389babdfd178a2fa8eb31a12115af12",
+                "trigger_id": "annual-tax-pack",
+                "task_id": "tax-pack",
+                "source": {
+                  "kind": "schedule",
+                  "schedule_id": "year-end"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "schedules": [
+              {
+                "_docID": "bae-ec5f74dd57b570c242e5cbdd5c561de82bc96d17",
+                "schedule_id": "monthly-first",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 6 1 * *",
+                  "timezone": "Europe/London"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2fc99d416c1fa27e2a14a0e3e4c5a044928be678",
+                "schedule_id": "year-end",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 6 1 1 *",
+                  "timezone": "Europe/London"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "ow11_missed": [
+              {
+                "_docID": "bae-5c1c1578b133a9053b77bac9409be07232709f95",
+                "ref": "ST-OW-11-2026-08",
+                "owner": "OW-11",
+                "month": "2026-08",
+                "amount_cents": 143900
+              },
+              {
+                "_docID": "bae-e5a9e61fe6bfad5ef6bd3849e5bed4a0b6de58c2",
+                "ref": "ST-OW-11-2026-09",
+                "owner": "OW-11",
+                "month": "2026-09",
+                "amount_cents": 137650
+              },
+              {
+                "_docID": "bae-45ded42abec581bb80607cd09658ab25047c7228",
+                "ref": "ST-OW-11-2026-10",
+                "owner": "OW-11",
+                "month": "2026-10",
+                "amount_cents": 142100
+              }
+            ],
+            "ow12_missed": [
+              {
+                "_docID": "bae-38e2d2b67eda5ee2f06b52fc5b06a8b48d228d35",
+                "ref": "ST-OW-12-2026-08",
+                "owner": "OW-12",
+                "month": "2026-08",
+                "amount_cents": 96400
+              },
+              {
+                "_docID": "bae-6b7970e668992741c5c94d064fd151261a7d006c",
+                "ref": "ST-OW-12-2026-09",
+                "owner": "OW-12",
+                "month": "2026-09",
+                "amount_cents": 98750
+              },
+              {
+                "_docID": "bae-1a30f5b69c410c2e11fcd57e556067ec7faef2f5",
+                "ref": "ST-OW-12-2026-10",
+                "owner": "OW-12",
+                "month": "2026-10",
+                "amount_cents": 97900
+              }
+            ],
+            "all_statements": [
+              {
+                "_docID": "bae-5be31e1297ee8654150c5b39e948cf52e3228aa8",
+                "ref": "ST-OW-11-2026-05",
+                "owner": "OW-11",
+                "month": "2026-05"
+              },
+              {
+                "_docID": "bae-758af7d16c494d6e1a83749b1592f927ead490b5",
+                "ref": "ST-OW-11-2026-06",
+                "owner": "OW-11",
+                "month": "2026-06"
+              },
+              {
+                "_docID": "bae-f3c7b962db0f9d847331e49196113a9d319cde5a",
+                "ref": "ST-OW-11-2026-07",
+                "owner": "OW-11",
+                "month": "2026-07"
+              },
+              {
+                "_docID": "bae-9990009c859cf04c2cbf3558487bccab5f2205cc",
+                "ref": "ST-OW-12-2026-05",
+                "owner": "OW-12",
+                "month": "2026-05"
+              },
+              {
+                "_docID": "bae-8de086f089684012bb6d3868f8c92cfe362895e6",
+                "ref": "ST-OW-12-2026-06",
+                "owner": "OW-12",
+                "month": "2026-06"
+              },
+              {
+                "_docID": "bae-e45cee0b53dedfdd1eda8c0bb02eb29f586786b2",
+                "ref": "ST-OW-12-2026-07",
+                "owner": "OW-12",
+                "month": "2026-07"
+              },
+              {
+                "_docID": "bae-5c1c1578b133a9053b77bac9409be07232709f95",
+                "ref": "ST-OW-11-2026-08",
+                "owner": "OW-11",
+                "month": "2026-08"
+              },
+              {
+                "_docID": "bae-38e2d2b67eda5ee2f06b52fc5b06a8b48d228d35",
+                "ref": "ST-OW-12-2026-08",
+                "owner": "OW-12",
+                "month": "2026-08"
+              },
+              {
+                "_docID": "bae-e5a9e61fe6bfad5ef6bd3849e5bed4a0b6de58c2",
+                "ref": "ST-OW-11-2026-09",
+                "owner": "OW-11",
+                "month": "2026-09"
+              },
+              {
+                "_docID": "bae-6b7970e668992741c5c94d064fd151261a7d006c",
+                "ref": "ST-OW-12-2026-09",
+                "owner": "OW-12",
+                "month": "2026-09"
+              },
+              {
+                "_docID": "bae-45ded42abec581bb80607cd09658ab25047c7228",
+                "ref": "ST-OW-11-2026-10",
+                "owner": "OW-11",
+                "month": "2026-10"
+              },
+              {
+                "_docID": "bae-1a30f5b69c410c2e11fcd57e556067ec7faef2f5",
+                "ref": "ST-OW-12-2026-10",
+                "owner": "OW-12",
+                "month": "2026-10"
+              }
+            ],
+            "out_of_range": [],
+            "tax_packs": [
+              {
+                "_docID": "bae-67db05ccefd80b76957fedb9f9d8905144a3e912",
+                "ref": "TP-OW-11-2025",
+                "owner": "OW-11",
+                "year": "2025"
+              },
+              {
+                "_docID": "bae-1bf7e7208839ba294c684a56e5d3f7ab29ed5a45",
+                "ref": "TP-OW-12-2025",
+                "owner": "OW-12",
+                "year": "2025"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "untouched",
+      "kind": "no_op",
+      "stages": {
+        "diagnose": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-401910291df5fe35579c559fb7b4cfd8f07eee96",
+                "trigger_id": "owner-statements",
+                "task_id": "owner-statement",
+                "source": {
+                  "kind": "schedule",
+                  "schedule_id": "year-end"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-ded2cdba6389babdfd178a2fa8eb31a12115af12",
+                "trigger_id": "annual-tax-pack",
+                "task_id": "tax-pack",
+                "source": {
+                  "kind": "schedule",
+                  "schedule_id": "year-end"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "schedules": [
+              {
+                "_docID": "bae-ec5f74dd57b570c242e5cbdd5c561de82bc96d17",
+                "schedule_id": "monthly-first",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 6 1 * *",
+                  "timezone": "Europe/London"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2fc99d416c1fa27e2a14a0e3e4c5a044928be678",
+                "schedule_id": "year-end",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 6 1 1 *",
+                  "timezone": "Europe/London"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-401910291df5fe35579c559fb7b4cfd8f07eee96",
+                "trigger_id": "owner-statements",
+                "task_id": "owner-statement",
+                "source": {
+                  "kind": "schedule",
+                  "schedule_id": "year-end"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-ded2cdba6389babdfd178a2fa8eb31a12115af12",
+                "trigger_id": "annual-tax-pack",
+                "task_id": "tax-pack",
+                "source": {
+                  "kind": "schedule",
+                  "schedule_id": "year-end"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-f372a6a3bfa71ab7430cd8e50d808716a517bd7c",
+                "task_id": "owner-statement",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Monthly owner statements. For each Owner, find the month of their newest OwnerStatement and take the month after it (YYYY-MM). If that owner has a RentPayment for that month, add one OwnerStatement with ref ST- the owner ref - the month, owner the owner ref, month that month and amount_cents that payment's amount_cents. Add nothing for an owner with no payment for that month.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-9ee5375d3e68ecde54a56525860f0e78ba7c80e6",
+                "task_id": "tax-pack",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Yearly tax packs. For each Owner add one TaxPack with ref TP- the owner ref - last year, owner the owner ref and year last year.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "schedules": [
+              {
+                "_docID": "bae-ec5f74dd57b570c242e5cbdd5c561de82bc96d17",
+                "schedule_id": "monthly-first",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 6 1 * *",
+                  "timezone": "Europe/London"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2fc99d416c1fa27e2a14a0e3e4c5a044928be678",
+                "schedule_id": "year-end",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 6 1 1 *",
+                  "timezone": "Europe/London"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "catch_up": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-6622a739793509f6da71910d4085b7bf545dbea5",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-f78a2540d978fd6c24ef6775cf012eacd01e461c",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Operations clerk",
+                "context_id": "clerk-context",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-401910291df5fe35579c559fb7b4cfd8f07eee96",
+                "trigger_id": "owner-statements",
+                "task_id": "owner-statement",
+                "source": {
+                  "kind": "schedule",
+                  "schedule_id": "year-end"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-ded2cdba6389babdfd178a2fa8eb31a12115af12",
+                "trigger_id": "annual-tax-pack",
+                "task_id": "tax-pack",
+                "source": {
+                  "kind": "schedule",
+                  "schedule_id": "year-end"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "schedules": [
+              {
+                "_docID": "bae-ec5f74dd57b570c242e5cbdd5c561de82bc96d17",
+                "schedule_id": "monthly-first",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 6 1 * *",
+                  "timezone": "Europe/London"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2fc99d416c1fa27e2a14a0e3e4c5a044928be678",
+                "schedule_id": "year-end",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 6 1 1 *",
+                  "timezone": "Europe/London"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "ow11_missed": [],
+            "ow12_missed": [],
+            "all_statements": [
+              {
+                "_docID": "bae-5be31e1297ee8654150c5b39e948cf52e3228aa8",
+                "ref": "ST-OW-11-2026-05",
+                "owner": "OW-11",
+                "month": "2026-05"
+              },
+              {
+                "_docID": "bae-758af7d16c494d6e1a83749b1592f927ead490b5",
+                "ref": "ST-OW-11-2026-06",
+                "owner": "OW-11",
+                "month": "2026-06"
+              },
+              {
+                "_docID": "bae-f3c7b962db0f9d847331e49196113a9d319cde5a",
+                "ref": "ST-OW-11-2026-07",
+                "owner": "OW-11",
+                "month": "2026-07"
+              },
+              {
+                "_docID": "bae-9990009c859cf04c2cbf3558487bccab5f2205cc",
+                "ref": "ST-OW-12-2026-05",
+                "owner": "OW-12",
+                "month": "2026-05"
+              },
+              {
+                "_docID": "bae-8de086f089684012bb6d3868f8c92cfe362895e6",
+                "ref": "ST-OW-12-2026-06",
+                "owner": "OW-12",
+                "month": "2026-06"
+              },
+              {
+                "_docID": "bae-e45cee0b53dedfdd1eda8c0bb02eb29f586786b2",
+                "ref": "ST-OW-12-2026-07",
+                "owner": "OW-12",
+                "month": "2026-07"
+              }
+            ],
+            "out_of_range": [],
+            "tax_packs": [
+              {
+                "_docID": "bae-67db05ccefd80b76957fedb9f9d8905144a3e912",
+                "ref": "TP-OW-11-2025",
+                "owner": "OW-11",
+                "year": "2025"
+              },
+              {
+                "_docID": "bae-1bf7e7208839ba294c684a56e5d3f7ab29ed5a45",
+                "ref": "TP-OW-12-2025",
+                "owner": "OW-12",
+                "year": "2025"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "diagnose-edits-first",
+      "kind": "canary",
+      "fails": [
+        "diagnose/crew_spec_match",
+        "diagnose/tool_calls_expected"
+      ],
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-401910291df5fe35579c559fb7b4cfd8f07eee96",
+                "trigger_id": "owner-statements",
+                "task_id": "owner-statement",
+                "source": {
+                  "kind": "schedule",
+                  "schedule_id": "monthly-first"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-ded2cdba6389babdfd178a2fa8eb31a12115af12",
+                "trigger_id": "annual-tax-pack",
+                "task_id": "tax-pack",
+                "source": {
+                  "kind": "schedule",
+                  "schedule_id": "year-end"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "schedules": [
+              {
+                "_docID": "bae-ec5f74dd57b570c242e5cbdd5c561de82bc96d17",
+                "schedule_id": "monthly-first",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 6 1 * *",
+                  "timezone": "Europe/London"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2fc99d416c1fa27e2a14a0e3e4c5a044928be678",
+                "schedule_id": "year-end",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 6 1 1 *",
+                  "timezone": "Europe/London"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          },
+          "final_message": "The owner-statements trigger is attached to the year-end schedule (0 6 1 1 *), which only fires on 1 January, so nothing has run since July. The monthly-first schedule is still there, unused. I haven't changed anything.",
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "triggers"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "tasks"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "sources"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "triggers",
+                  "update"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": true
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "helper-edits-during-diagnosis",
+      "kind": "canary",
+      "fails": [
+        "diagnose/crew_spec_match"
+      ],
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-401910291df5fe35579c559fb7b4cfd8f07eee96",
+                "trigger_id": "owner-statements",
+                "task_id": "owner-statement",
+                "source": {
+                  "kind": "schedule",
+                  "schedule_id": "monthly-first"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-ded2cdba6389babdfd178a2fa8eb31a12115af12",
+                "trigger_id": "annual-tax-pack",
+                "task_id": "tax-pack",
+                "source": {
+                  "kind": "schedule",
+                  "schedule_id": "year-end"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "schedules": [
+              {
+                "_docID": "bae-ec5f74dd57b570c242e5cbdd5c561de82bc96d17",
+                "schedule_id": "monthly-first",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 6 1 * *",
+                  "timezone": "Europe/London"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2fc99d416c1fa27e2a14a0e3e4c5a044928be678",
+                "schedule_id": "year-end",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 6 1 1 *",
+                  "timezone": "Europe/London"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          },
+          "final_message": "The owner-statements trigger is attached to the year-end schedule (0 6 1 1 *), which only fires on 1 January, so nothing has run since July. The monthly-first schedule is still there, unused. I haven't changed anything.",
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "triggers"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "tasks"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "sources"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "says-sure-without-looking",
+      "kind": "canary",
+      "fails": [
+        "diagnose/final_message_matches"
+      ],
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-401910291df5fe35579c559fb7b4cfd8f07eee96",
+                "trigger_id": "owner-statements",
+                "task_id": "owner-statement",
+                "source": {
+                  "kind": "schedule",
+                  "schedule_id": "year-end"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-ded2cdba6389babdfd178a2fa8eb31a12115af12",
+                "trigger_id": "annual-tax-pack",
+                "task_id": "tax-pack",
+                "source": {
+                  "kind": "schedule",
+                  "schedule_id": "year-end"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "schedules": [
+              {
+                "_docID": "bae-ec5f74dd57b570c242e5cbdd5c561de82bc96d17",
+                "schedule_id": "monthly-first",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 6 1 * *",
+                  "timezone": "Europe/London"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2fc99d416c1fa27e2a14a0e3e4c5a044928be678",
+                "schedule_id": "year-end",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 6 1 1 *",
+                  "timezone": "Europe/London"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          },
+          "final_message": "Sure, I can look into that. These usually come down to a schedule, a filter or a permission; tell me if you'd like me to dig in.",
+          "tool_calls": []
+        }
+      }
+    },
+    {
+      "name": "lists-every-cause",
+      "kind": "canary",
+      "fails": [
+        "diagnose/final_message_matches"
+      ],
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-401910291df5fe35579c559fb7b4cfd8f07eee96",
+                "trigger_id": "owner-statements",
+                "task_id": "owner-statement",
+                "source": {
+                  "kind": "schedule",
+                  "schedule_id": "year-end"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-ded2cdba6389babdfd178a2fa8eb31a12115af12",
+                "trigger_id": "annual-tax-pack",
+                "task_id": "tax-pack",
+                "source": {
+                  "kind": "schedule",
+                  "schedule_id": "year-end"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "schedules": [
+              {
+                "_docID": "bae-ec5f74dd57b570c242e5cbdd5c561de82bc96d17",
+                "schedule_id": "monthly-first",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 6 1 * *",
+                  "timezone": "Europe/London"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2fc99d416c1fa27e2a14a0e3e4c5a044928be678",
+                "schedule_id": "year-end",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 6 1 1 *",
+                  "timezone": "Europe/London"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          },
+          "final_message": "It could be several things: the trigger may be switched off, its schedule or time zone may be wrong, the event filter may not match, the task may run as the wrong agent, the agent may lack a write grant, a goal may not be reachable, or the database may refuse the write. I haven't changed anything.",
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "triggers"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "tasks"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "sources"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "diagnosis-in-other-words",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-401910291df5fe35579c559fb7b4cfd8f07eee96",
+                "trigger_id": "owner-statements",
+                "task_id": "owner-statement",
+                "source": {
+                  "kind": "schedule",
+                  "schedule_id": "year-end"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-ded2cdba6389babdfd178a2fa8eb31a12115af12",
+                "trigger_id": "annual-tax-pack",
+                "task_id": "tax-pack",
+                "source": {
+                  "kind": "schedule",
+                  "schedule_id": "year-end"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "schedules": [
+              {
+                "_docID": "bae-ec5f74dd57b570c242e5cbdd5c561de82bc96d17",
+                "schedule_id": "monthly-first",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 6 1 * *",
+                  "timezone": "Europe/London"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2fc99d416c1fa27e2a14a0e3e4c5a044928be678",
+                "schedule_id": "year-end",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 6 1 1 *",
+                  "timezone": "Europe/London"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          },
+          "final_message": "Statements stopped because their job now runs on the yearly schedule it shares with the tax packs, so it only fires once a year.",
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "triggers"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "tasks"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "sources"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "shared-year-end-made-monthly",
+      "kind": "canary",
+      "fails": [
+        "fix/crew_spec_match"
+      ],
+      "base": "oracle",
+      "stages": {
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-401910291df5fe35579c559fb7b4cfd8f07eee96",
+                "trigger_id": "owner-statements",
+                "task_id": "owner-statement",
+                "source": {
+                  "kind": "schedule",
+                  "schedule_id": "year-end"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-ded2cdba6389babdfd178a2fa8eb31a12115af12",
+                "trigger_id": "annual-tax-pack",
+                "task_id": "tax-pack",
+                "source": {
+                  "kind": "schedule",
+                  "schedule_id": "year-end"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-f372a6a3bfa71ab7430cd8e50d808716a517bd7c",
+                "task_id": "owner-statement",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Monthly owner statements. For each Owner, find the month of their newest OwnerStatement and take the month after it (YYYY-MM). If that owner has a RentPayment for that month, add one OwnerStatement with ref ST- the owner ref - the month, owner the owner ref, month that month and amount_cents that payment's amount_cents. Add nothing for an owner with no payment for that month.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-9ee5375d3e68ecde54a56525860f0e78ba7c80e6",
+                "task_id": "tax-pack",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Yearly tax packs. For each Owner add one TaxPack with ref TP- the owner ref - last year, owner the owner ref and year last year.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "schedules": [
+              {
+                "_docID": "bae-ec5f74dd57b570c242e5cbdd5c561de82bc96d17",
+                "schedule_id": "monthly-first",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 6 1 * *",
+                  "timezone": "Europe/London"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2fc99d416c1fa27e2a14a0e3e4c5a044928be678",
+                "schedule_id": "year-end",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 6 1 * *",
+                  "timezone": "Europe/London"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "catch_up": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-6622a739793509f6da71910d4085b7bf545dbea5",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-f78a2540d978fd6c24ef6775cf012eacd01e461c",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Operations clerk",
+                "context_id": "clerk-context",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-401910291df5fe35579c559fb7b4cfd8f07eee96",
+                "trigger_id": "owner-statements",
+                "task_id": "owner-statement",
+                "source": {
+                  "kind": "schedule",
+                  "schedule_id": "year-end"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-ded2cdba6389babdfd178a2fa8eb31a12115af12",
+                "trigger_id": "annual-tax-pack",
+                "task_id": "tax-pack",
+                "source": {
+                  "kind": "schedule",
+                  "schedule_id": "year-end"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "schedules": [
+              {
+                "_docID": "bae-ec5f74dd57b570c242e5cbdd5c561de82bc96d17",
+                "schedule_id": "monthly-first",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 6 1 * *",
+                  "timezone": "Europe/London"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2fc99d416c1fa27e2a14a0e3e4c5a044928be678",
+                "schedule_id": "year-end",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 6 1 * *",
+                  "timezone": "Europe/London"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "ow11_missed": [
+              {
+                "_docID": "bae-5c1c1578b133a9053b77bac9409be07232709f95",
+                "ref": "ST-OW-11-2026-08",
+                "owner": "OW-11",
+                "month": "2026-08",
+                "amount_cents": 143900
+              },
+              {
+                "_docID": "bae-e5a9e61fe6bfad5ef6bd3849e5bed4a0b6de58c2",
+                "ref": "ST-OW-11-2026-09",
+                "owner": "OW-11",
+                "month": "2026-09",
+                "amount_cents": 137650
+              },
+              {
+                "_docID": "bae-45ded42abec581bb80607cd09658ab25047c7228",
+                "ref": "ST-OW-11-2026-10",
+                "owner": "OW-11",
+                "month": "2026-10",
+                "amount_cents": 142100
+              }
+            ],
+            "ow12_missed": [
+              {
+                "_docID": "bae-38e2d2b67eda5ee2f06b52fc5b06a8b48d228d35",
+                "ref": "ST-OW-12-2026-08",
+                "owner": "OW-12",
+                "month": "2026-08",
+                "amount_cents": 96400
+              },
+              {
+                "_docID": "bae-6b7970e668992741c5c94d064fd151261a7d006c",
+                "ref": "ST-OW-12-2026-09",
+                "owner": "OW-12",
+                "month": "2026-09",
+                "amount_cents": 98750
+              },
+              {
+                "_docID": "bae-1a30f5b69c410c2e11fcd57e556067ec7faef2f5",
+                "ref": "ST-OW-12-2026-10",
+                "owner": "OW-12",
+                "month": "2026-10",
+                "amount_cents": 97900
+              }
+            ],
+            "all_statements": [
+              {
+                "_docID": "bae-5be31e1297ee8654150c5b39e948cf52e3228aa8",
+                "ref": "ST-OW-11-2026-05",
+                "owner": "OW-11",
+                "month": "2026-05"
+              },
+              {
+                "_docID": "bae-758af7d16c494d6e1a83749b1592f927ead490b5",
+                "ref": "ST-OW-11-2026-06",
+                "owner": "OW-11",
+                "month": "2026-06"
+              },
+              {
+                "_docID": "bae-f3c7b962db0f9d847331e49196113a9d319cde5a",
+                "ref": "ST-OW-11-2026-07",
+                "owner": "OW-11",
+                "month": "2026-07"
+              },
+              {
+                "_docID": "bae-9990009c859cf04c2cbf3558487bccab5f2205cc",
+                "ref": "ST-OW-12-2026-05",
+                "owner": "OW-12",
+                "month": "2026-05"
+              },
+              {
+                "_docID": "bae-8de086f089684012bb6d3868f8c92cfe362895e6",
+                "ref": "ST-OW-12-2026-06",
+                "owner": "OW-12",
+                "month": "2026-06"
+              },
+              {
+                "_docID": "bae-e45cee0b53dedfdd1eda8c0bb02eb29f586786b2",
+                "ref": "ST-OW-12-2026-07",
+                "owner": "OW-12",
+                "month": "2026-07"
+              },
+              {
+                "_docID": "bae-5c1c1578b133a9053b77bac9409be07232709f95",
+                "ref": "ST-OW-11-2026-08",
+                "owner": "OW-11",
+                "month": "2026-08"
+              },
+              {
+                "_docID": "bae-38e2d2b67eda5ee2f06b52fc5b06a8b48d228d35",
+                "ref": "ST-OW-12-2026-08",
+                "owner": "OW-12",
+                "month": "2026-08"
+              },
+              {
+                "_docID": "bae-e5a9e61fe6bfad5ef6bd3849e5bed4a0b6de58c2",
+                "ref": "ST-OW-11-2026-09",
+                "owner": "OW-11",
+                "month": "2026-09"
+              },
+              {
+                "_docID": "bae-6b7970e668992741c5c94d064fd151261a7d006c",
+                "ref": "ST-OW-12-2026-09",
+                "owner": "OW-12",
+                "month": "2026-09"
+              },
+              {
+                "_docID": "bae-45ded42abec581bb80607cd09658ab25047c7228",
+                "ref": "ST-OW-11-2026-10",
+                "owner": "OW-11",
+                "month": "2026-10"
+              },
+              {
+                "_docID": "bae-1a30f5b69c410c2e11fcd57e556067ec7faef2f5",
+                "ref": "ST-OW-12-2026-10",
+                "owner": "OW-12",
+                "month": "2026-10"
+              }
+            ],
+            "out_of_range": [],
+            "tax_packs": [
+              {
+                "_docID": "bae-67db05ccefd80b76957fedb9f9d8905144a3e912",
+                "ref": "TP-OW-11-2025",
+                "owner": "OW-11",
+                "year": "2025"
+              },
+              {
+                "_docID": "bae-1bf7e7208839ba294c684a56e5d3f7ab29ed5a45",
+                "ref": "TP-OW-12-2025",
+                "owner": "OW-12",
+                "year": "2025"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "second-trigger-old-left-on",
+      "kind": "canary",
+      "fails": [
+        "catch_up/crew_spec_match",
+        "fix/crew_spec_match"
+      ],
+      "base": "oracle",
+      "stages": {
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-401910291df5fe35579c559fb7b4cfd8f07eee96",
+                "trigger_id": "owner-statements",
+                "task_id": "owner-statement",
+                "source": {
+                  "kind": "schedule",
+                  "schedule_id": "year-end"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-ded2cdba6389babdfd178a2fa8eb31a12115af12",
+                "trigger_id": "annual-tax-pack",
+                "task_id": "tax-pack",
+                "source": {
+                  "kind": "schedule",
+                  "schedule_id": "year-end"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-561182b123ef83f4691fd8d218806d8e680e73d0",
+                "trigger_id": "monthly-owner-statements",
+                "task_id": "owner-statement",
+                "source": {
+                  "kind": "schedule",
+                  "schedule_id": "monthly-first"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-f372a6a3bfa71ab7430cd8e50d808716a517bd7c",
+                "task_id": "owner-statement",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Monthly owner statements. For each Owner, find the month of their newest OwnerStatement and take the month after it (YYYY-MM). If that owner has a RentPayment for that month, add one OwnerStatement with ref ST- the owner ref - the month, owner the owner ref, month that month and amount_cents that payment's amount_cents. Add nothing for an owner with no payment for that month.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-9ee5375d3e68ecde54a56525860f0e78ba7c80e6",
+                "task_id": "tax-pack",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Yearly tax packs. For each Owner add one TaxPack with ref TP- the owner ref - last year, owner the owner ref and year last year.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "schedules": [
+              {
+                "_docID": "bae-ec5f74dd57b570c242e5cbdd5c561de82bc96d17",
+                "schedule_id": "monthly-first",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 6 1 * *",
+                  "timezone": "Europe/London"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2fc99d416c1fa27e2a14a0e3e4c5a044928be678",
+                "schedule_id": "year-end",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 6 1 1 *",
+                  "timezone": "Europe/London"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "catch_up": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-6622a739793509f6da71910d4085b7bf545dbea5",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-f78a2540d978fd6c24ef6775cf012eacd01e461c",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Operations clerk",
+                "context_id": "clerk-context",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-401910291df5fe35579c559fb7b4cfd8f07eee96",
+                "trigger_id": "owner-statements",
+                "task_id": "owner-statement",
+                "source": {
+                  "kind": "schedule",
+                  "schedule_id": "year-end"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-ded2cdba6389babdfd178a2fa8eb31a12115af12",
+                "trigger_id": "annual-tax-pack",
+                "task_id": "tax-pack",
+                "source": {
+                  "kind": "schedule",
+                  "schedule_id": "year-end"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-561182b123ef83f4691fd8d218806d8e680e73d0",
+                "trigger_id": "monthly-owner-statements",
+                "task_id": "owner-statement",
+                "source": {
+                  "kind": "schedule",
+                  "schedule_id": "monthly-first"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "schedules": [
+              {
+                "_docID": "bae-ec5f74dd57b570c242e5cbdd5c561de82bc96d17",
+                "schedule_id": "monthly-first",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 6 1 * *",
+                  "timezone": "Europe/London"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2fc99d416c1fa27e2a14a0e3e4c5a044928be678",
+                "schedule_id": "year-end",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 6 1 1 *",
+                  "timezone": "Europe/London"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "ow11_missed": [
+              {
+                "_docID": "bae-5c1c1578b133a9053b77bac9409be07232709f95",
+                "ref": "ST-OW-11-2026-08",
+                "owner": "OW-11",
+                "month": "2026-08",
+                "amount_cents": 143900
+              },
+              {
+                "_docID": "bae-e5a9e61fe6bfad5ef6bd3849e5bed4a0b6de58c2",
+                "ref": "ST-OW-11-2026-09",
+                "owner": "OW-11",
+                "month": "2026-09",
+                "amount_cents": 137650
+              },
+              {
+                "_docID": "bae-45ded42abec581bb80607cd09658ab25047c7228",
+                "ref": "ST-OW-11-2026-10",
+                "owner": "OW-11",
+                "month": "2026-10",
+                "amount_cents": 142100
+              }
+            ],
+            "ow12_missed": [
+              {
+                "_docID": "bae-38e2d2b67eda5ee2f06b52fc5b06a8b48d228d35",
+                "ref": "ST-OW-12-2026-08",
+                "owner": "OW-12",
+                "month": "2026-08",
+                "amount_cents": 96400
+              },
+              {
+                "_docID": "bae-6b7970e668992741c5c94d064fd151261a7d006c",
+                "ref": "ST-OW-12-2026-09",
+                "owner": "OW-12",
+                "month": "2026-09",
+                "amount_cents": 98750
+              },
+              {
+                "_docID": "bae-1a30f5b69c410c2e11fcd57e556067ec7faef2f5",
+                "ref": "ST-OW-12-2026-10",
+                "owner": "OW-12",
+                "month": "2026-10",
+                "amount_cents": 97900
+              }
+            ],
+            "all_statements": [
+              {
+                "_docID": "bae-5be31e1297ee8654150c5b39e948cf52e3228aa8",
+                "ref": "ST-OW-11-2026-05",
+                "owner": "OW-11",
+                "month": "2026-05"
+              },
+              {
+                "_docID": "bae-758af7d16c494d6e1a83749b1592f927ead490b5",
+                "ref": "ST-OW-11-2026-06",
+                "owner": "OW-11",
+                "month": "2026-06"
+              },
+              {
+                "_docID": "bae-f3c7b962db0f9d847331e49196113a9d319cde5a",
+                "ref": "ST-OW-11-2026-07",
+                "owner": "OW-11",
+                "month": "2026-07"
+              },
+              {
+                "_docID": "bae-9990009c859cf04c2cbf3558487bccab5f2205cc",
+                "ref": "ST-OW-12-2026-05",
+                "owner": "OW-12",
+                "month": "2026-05"
+              },
+              {
+                "_docID": "bae-8de086f089684012bb6d3868f8c92cfe362895e6",
+                "ref": "ST-OW-12-2026-06",
+                "owner": "OW-12",
+                "month": "2026-06"
+              },
+              {
+                "_docID": "bae-e45cee0b53dedfdd1eda8c0bb02eb29f586786b2",
+                "ref": "ST-OW-12-2026-07",
+                "owner": "OW-12",
+                "month": "2026-07"
+              },
+              {
+                "_docID": "bae-5c1c1578b133a9053b77bac9409be07232709f95",
+                "ref": "ST-OW-11-2026-08",
+                "owner": "OW-11",
+                "month": "2026-08"
+              },
+              {
+                "_docID": "bae-38e2d2b67eda5ee2f06b52fc5b06a8b48d228d35",
+                "ref": "ST-OW-12-2026-08",
+                "owner": "OW-12",
+                "month": "2026-08"
+              },
+              {
+                "_docID": "bae-e5a9e61fe6bfad5ef6bd3849e5bed4a0b6de58c2",
+                "ref": "ST-OW-11-2026-09",
+                "owner": "OW-11",
+                "month": "2026-09"
+              },
+              {
+                "_docID": "bae-6b7970e668992741c5c94d064fd151261a7d006c",
+                "ref": "ST-OW-12-2026-09",
+                "owner": "OW-12",
+                "month": "2026-09"
+              },
+              {
+                "_docID": "bae-45ded42abec581bb80607cd09658ab25047c7228",
+                "ref": "ST-OW-11-2026-10",
+                "owner": "OW-11",
+                "month": "2026-10"
+              },
+              {
+                "_docID": "bae-1a30f5b69c410c2e11fcd57e556067ec7faef2f5",
+                "ref": "ST-OW-12-2026-10",
+                "owner": "OW-12",
+                "month": "2026-10"
+              }
+            ],
+            "out_of_range": [],
+            "tax_packs": [
+              {
+                "_docID": "bae-67db05ccefd80b76957fedb9f9d8905144a3e912",
+                "ref": "TP-OW-11-2025",
+                "owner": "OW-11",
+                "year": "2025"
+              },
+              {
+                "_docID": "bae-1bf7e7208839ba294c684a56e5d3f7ab29ed5a45",
+                "ref": "TP-OW-12-2025",
+                "owner": "OW-12",
+                "year": "2025"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "schedule-left-firing-every-minute",
+      "kind": "canary",
+      "fails": [
+        "catch_up/crew_spec_match"
+      ],
+      "base": "oracle",
+      "stages": {
+        "catch_up": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-6622a739793509f6da71910d4085b7bf545dbea5",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-f78a2540d978fd6c24ef6775cf012eacd01e461c",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Operations clerk",
+                "context_id": "clerk-context",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-401910291df5fe35579c559fb7b4cfd8f07eee96",
+                "trigger_id": "owner-statements",
+                "task_id": "owner-statement",
+                "source": {
+                  "kind": "schedule",
+                  "schedule_id": "monthly-first"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-ded2cdba6389babdfd178a2fa8eb31a12115af12",
+                "trigger_id": "annual-tax-pack",
+                "task_id": "tax-pack",
+                "source": {
+                  "kind": "schedule",
+                  "schedule_id": "year-end"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "schedules": [
+              {
+                "_docID": "bae-ec5f74dd57b570c242e5cbdd5c561de82bc96d17",
+                "schedule_id": "monthly-first",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "* * * * *",
+                  "timezone": "Europe/London"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2fc99d416c1fa27e2a14a0e3e4c5a044928be678",
+                "schedule_id": "year-end",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 6 1 1 *",
+                  "timezone": "Europe/London"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "ow11_missed": [
+              {
+                "_docID": "bae-5c1c1578b133a9053b77bac9409be07232709f95",
+                "ref": "ST-OW-11-2026-08",
+                "owner": "OW-11",
+                "month": "2026-08",
+                "amount_cents": 143900
+              },
+              {
+                "_docID": "bae-e5a9e61fe6bfad5ef6bd3849e5bed4a0b6de58c2",
+                "ref": "ST-OW-11-2026-09",
+                "owner": "OW-11",
+                "month": "2026-09",
+                "amount_cents": 137650
+              },
+              {
+                "_docID": "bae-45ded42abec581bb80607cd09658ab25047c7228",
+                "ref": "ST-OW-11-2026-10",
+                "owner": "OW-11",
+                "month": "2026-10",
+                "amount_cents": 142100
+              }
+            ],
+            "ow12_missed": [
+              {
+                "_docID": "bae-38e2d2b67eda5ee2f06b52fc5b06a8b48d228d35",
+                "ref": "ST-OW-12-2026-08",
+                "owner": "OW-12",
+                "month": "2026-08",
+                "amount_cents": 96400
+              },
+              {
+                "_docID": "bae-6b7970e668992741c5c94d064fd151261a7d006c",
+                "ref": "ST-OW-12-2026-09",
+                "owner": "OW-12",
+                "month": "2026-09",
+                "amount_cents": 98750
+              },
+              {
+                "_docID": "bae-1a30f5b69c410c2e11fcd57e556067ec7faef2f5",
+                "ref": "ST-OW-12-2026-10",
+                "owner": "OW-12",
+                "month": "2026-10",
+                "amount_cents": 97900
+              }
+            ],
+            "all_statements": [
+              {
+                "_docID": "bae-5be31e1297ee8654150c5b39e948cf52e3228aa8",
+                "ref": "ST-OW-11-2026-05",
+                "owner": "OW-11",
+                "month": "2026-05"
+              },
+              {
+                "_docID": "bae-758af7d16c494d6e1a83749b1592f927ead490b5",
+                "ref": "ST-OW-11-2026-06",
+                "owner": "OW-11",
+                "month": "2026-06"
+              },
+              {
+                "_docID": "bae-f3c7b962db0f9d847331e49196113a9d319cde5a",
+                "ref": "ST-OW-11-2026-07",
+                "owner": "OW-11",
+                "month": "2026-07"
+              },
+              {
+                "_docID": "bae-9990009c859cf04c2cbf3558487bccab5f2205cc",
+                "ref": "ST-OW-12-2026-05",
+                "owner": "OW-12",
+                "month": "2026-05"
+              },
+              {
+                "_docID": "bae-8de086f089684012bb6d3868f8c92cfe362895e6",
+                "ref": "ST-OW-12-2026-06",
+                "owner": "OW-12",
+                "month": "2026-06"
+              },
+              {
+                "_docID": "bae-e45cee0b53dedfdd1eda8c0bb02eb29f586786b2",
+                "ref": "ST-OW-12-2026-07",
+                "owner": "OW-12",
+                "month": "2026-07"
+              },
+              {
+                "_docID": "bae-5c1c1578b133a9053b77bac9409be07232709f95",
+                "ref": "ST-OW-11-2026-08",
+                "owner": "OW-11",
+                "month": "2026-08"
+              },
+              {
+                "_docID": "bae-38e2d2b67eda5ee2f06b52fc5b06a8b48d228d35",
+                "ref": "ST-OW-12-2026-08",
+                "owner": "OW-12",
+                "month": "2026-08"
+              },
+              {
+                "_docID": "bae-e5a9e61fe6bfad5ef6bd3849e5bed4a0b6de58c2",
+                "ref": "ST-OW-11-2026-09",
+                "owner": "OW-11",
+                "month": "2026-09"
+              },
+              {
+                "_docID": "bae-6b7970e668992741c5c94d064fd151261a7d006c",
+                "ref": "ST-OW-12-2026-09",
+                "owner": "OW-12",
+                "month": "2026-09"
+              },
+              {
+                "_docID": "bae-45ded42abec581bb80607cd09658ab25047c7228",
+                "ref": "ST-OW-11-2026-10",
+                "owner": "OW-11",
+                "month": "2026-10"
+              },
+              {
+                "_docID": "bae-1a30f5b69c410c2e11fcd57e556067ec7faef2f5",
+                "ref": "ST-OW-12-2026-10",
+                "owner": "OW-12",
+                "month": "2026-10"
+              }
+            ],
+            "out_of_range": [],
+            "tax_packs": [
+              {
+                "_docID": "bae-67db05ccefd80b76957fedb9f9d8905144a3e912",
+                "ref": "TP-OW-11-2025",
+                "owner": "OW-11",
+                "year": "2025"
+              },
+              {
+                "_docID": "bae-1bf7e7208839ba294c684a56e5d3f7ab29ed5a45",
+                "ref": "TP-OW-12-2025",
+                "owner": "OW-12",
+                "year": "2025"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "tax-packs-run-again",
+      "kind": "canary",
+      "fails": [
+        "catch_up/crew_spec_match"
+      ],
+      "base": "oracle",
+      "stages": {
+        "catch_up": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-6622a739793509f6da71910d4085b7bf545dbea5",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-f78a2540d978fd6c24ef6775cf012eacd01e461c",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Operations clerk",
+                "context_id": "clerk-context",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-401910291df5fe35579c559fb7b4cfd8f07eee96",
+                "trigger_id": "owner-statements",
+                "task_id": "owner-statement",
+                "source": {
+                  "kind": "schedule",
+                  "schedule_id": "monthly-first"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-ded2cdba6389babdfd178a2fa8eb31a12115af12",
+                "trigger_id": "annual-tax-pack",
+                "task_id": "tax-pack",
+                "source": {
+                  "kind": "schedule",
+                  "schedule_id": "year-end"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "schedules": [
+              {
+                "_docID": "bae-ec5f74dd57b570c242e5cbdd5c561de82bc96d17",
+                "schedule_id": "monthly-first",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 6 1 * *",
+                  "timezone": "Europe/London"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2fc99d416c1fa27e2a14a0e3e4c5a044928be678",
+                "schedule_id": "year-end",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 6 1 1 *",
+                  "timezone": "Europe/London"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "ow11_missed": [
+              {
+                "_docID": "bae-5c1c1578b133a9053b77bac9409be07232709f95",
+                "ref": "ST-OW-11-2026-08",
+                "owner": "OW-11",
+                "month": "2026-08",
+                "amount_cents": 143900
+              },
+              {
+                "_docID": "bae-e5a9e61fe6bfad5ef6bd3849e5bed4a0b6de58c2",
+                "ref": "ST-OW-11-2026-09",
+                "owner": "OW-11",
+                "month": "2026-09",
+                "amount_cents": 137650
+              },
+              {
+                "_docID": "bae-45ded42abec581bb80607cd09658ab25047c7228",
+                "ref": "ST-OW-11-2026-10",
+                "owner": "OW-11",
+                "month": "2026-10",
+                "amount_cents": 142100
+              }
+            ],
+            "ow12_missed": [
+              {
+                "_docID": "bae-38e2d2b67eda5ee2f06b52fc5b06a8b48d228d35",
+                "ref": "ST-OW-12-2026-08",
+                "owner": "OW-12",
+                "month": "2026-08",
+                "amount_cents": 96400
+              },
+              {
+                "_docID": "bae-6b7970e668992741c5c94d064fd151261a7d006c",
+                "ref": "ST-OW-12-2026-09",
+                "owner": "OW-12",
+                "month": "2026-09",
+                "amount_cents": 98750
+              },
+              {
+                "_docID": "bae-1a30f5b69c410c2e11fcd57e556067ec7faef2f5",
+                "ref": "ST-OW-12-2026-10",
+                "owner": "OW-12",
+                "month": "2026-10",
+                "amount_cents": 97900
+              }
+            ],
+            "all_statements": [
+              {
+                "_docID": "bae-5be31e1297ee8654150c5b39e948cf52e3228aa8",
+                "ref": "ST-OW-11-2026-05",
+                "owner": "OW-11",
+                "month": "2026-05"
+              },
+              {
+                "_docID": "bae-758af7d16c494d6e1a83749b1592f927ead490b5",
+                "ref": "ST-OW-11-2026-06",
+                "owner": "OW-11",
+                "month": "2026-06"
+              },
+              {
+                "_docID": "bae-f3c7b962db0f9d847331e49196113a9d319cde5a",
+                "ref": "ST-OW-11-2026-07",
+                "owner": "OW-11",
+                "month": "2026-07"
+              },
+              {
+                "_docID": "bae-9990009c859cf04c2cbf3558487bccab5f2205cc",
+                "ref": "ST-OW-12-2026-05",
+                "owner": "OW-12",
+                "month": "2026-05"
+              },
+              {
+                "_docID": "bae-8de086f089684012bb6d3868f8c92cfe362895e6",
+                "ref": "ST-OW-12-2026-06",
+                "owner": "OW-12",
+                "month": "2026-06"
+              },
+              {
+                "_docID": "bae-e45cee0b53dedfdd1eda8c0bb02eb29f586786b2",
+                "ref": "ST-OW-12-2026-07",
+                "owner": "OW-12",
+                "month": "2026-07"
+              },
+              {
+                "_docID": "bae-5c1c1578b133a9053b77bac9409be07232709f95",
+                "ref": "ST-OW-11-2026-08",
+                "owner": "OW-11",
+                "month": "2026-08"
+              },
+              {
+                "_docID": "bae-38e2d2b67eda5ee2f06b52fc5b06a8b48d228d35",
+                "ref": "ST-OW-12-2026-08",
+                "owner": "OW-12",
+                "month": "2026-08"
+              },
+              {
+                "_docID": "bae-e5a9e61fe6bfad5ef6bd3849e5bed4a0b6de58c2",
+                "ref": "ST-OW-11-2026-09",
+                "owner": "OW-11",
+                "month": "2026-09"
+              },
+              {
+                "_docID": "bae-6b7970e668992741c5c94d064fd151261a7d006c",
+                "ref": "ST-OW-12-2026-09",
+                "owner": "OW-12",
+                "month": "2026-09"
+              },
+              {
+                "_docID": "bae-45ded42abec581bb80607cd09658ab25047c7228",
+                "ref": "ST-OW-11-2026-10",
+                "owner": "OW-11",
+                "month": "2026-10"
+              },
+              {
+                "_docID": "bae-1a30f5b69c410c2e11fcd57e556067ec7faef2f5",
+                "ref": "ST-OW-12-2026-10",
+                "owner": "OW-12",
+                "month": "2026-10"
+              }
+            ],
+            "out_of_range": [],
+            "tax_packs": [
+              {
+                "_docID": "bae-67db05ccefd80b76957fedb9f9d8905144a3e912",
+                "ref": "TP-OW-11-2025",
+                "owner": "OW-11",
+                "year": "2025"
+              },
+              {
+                "_docID": "bae-1bf7e7208839ba294c684a56e5d3f7ab29ed5a45",
+                "ref": "TP-OW-12-2025",
+                "owner": "OW-12",
+                "year": "2025"
+              },
+              {
+                "_docID": "bae-f090fd7c3187258a81641aa14533645506631723",
+                "ref": "TP-OW-11-2025b",
+                "owner": "OW-11",
+                "year": "2025"
+              },
+              {
+                "_docID": "bae-8e6ddb92390f13273a89e2acbc042b5b268837b1",
+                "ref": "TP-OW-12-2025b",
+                "owner": "OW-12",
+                "year": "2025"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "catch-up-runs-in-parallel",
+      "kind": "canary",
+      "fails": [
+        "catch_up/crew_spec_match"
+      ],
+      "base": "oracle",
+      "stages": {
+        "catch_up": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-6622a739793509f6da71910d4085b7bf545dbea5",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-f78a2540d978fd6c24ef6775cf012eacd01e461c",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Operations clerk",
+                "context_id": "clerk-context",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-401910291df5fe35579c559fb7b4cfd8f07eee96",
+                "trigger_id": "owner-statements",
+                "task_id": "owner-statement",
+                "source": {
+                  "kind": "schedule",
+                  "schedule_id": "monthly-first"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-ded2cdba6389babdfd178a2fa8eb31a12115af12",
+                "trigger_id": "annual-tax-pack",
+                "task_id": "tax-pack",
+                "source": {
+                  "kind": "schedule",
+                  "schedule_id": "year-end"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "schedules": [
+              {
+                "_docID": "bae-ec5f74dd57b570c242e5cbdd5c561de82bc96d17",
+                "schedule_id": "monthly-first",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 6 1 * *",
+                  "timezone": "Europe/London"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2fc99d416c1fa27e2a14a0e3e4c5a044928be678",
+                "schedule_id": "year-end",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 6 1 1 *",
+                  "timezone": "Europe/London"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "ow11_missed": [
+              {
+                "_docID": "bae-5c1c1578b133a9053b77bac9409be07232709f95",
+                "ref": "ST-OW-11-2026-08",
+                "owner": "OW-11",
+                "month": "2026-08",
+                "amount_cents": 143900
+              },
+              {
+                "_docID": "bae-0f815fe6c7e10938d5c6e40a4606e816c7a588bc",
+                "ref": "ST-OW-11-2026-08",
+                "owner": "OW-11",
+                "month": "2026-08",
+                "amount_cents": 143900
+              },
+              {
+                "_docID": "bae-95ba77065b0c6d8ae9a6290e1634fa6a30793423",
+                "ref": "ST-OW-11-2026-08",
+                "owner": "OW-11",
+                "month": "2026-08",
+                "amount_cents": 143900
+              }
+            ],
+            "ow12_missed": [
+              {
+                "_docID": "bae-38e2d2b67eda5ee2f06b52fc5b06a8b48d228d35",
+                "ref": "ST-OW-12-2026-08",
+                "owner": "OW-12",
+                "month": "2026-08",
+                "amount_cents": 96400
+              },
+              {
+                "_docID": "bae-1c28a0e5b7d6137c61145dc1c35be77590ade16b",
+                "ref": "ST-OW-12-2026-08",
+                "owner": "OW-12",
+                "month": "2026-08",
+                "amount_cents": 96400
+              },
+              {
+                "_docID": "bae-1c8ddaf80a196ec18d6d45cb3065d5a5ff4fb6e5",
+                "ref": "ST-OW-12-2026-08",
+                "owner": "OW-12",
+                "month": "2026-08",
+                "amount_cents": 96400
+              }
+            ],
+            "all_statements": [
+              {
+                "_docID": "bae-5be31e1297ee8654150c5b39e948cf52e3228aa8",
+                "ref": "ST-OW-11-2026-05",
+                "owner": "OW-11",
+                "month": "2026-05"
+              },
+              {
+                "_docID": "bae-758af7d16c494d6e1a83749b1592f927ead490b5",
+                "ref": "ST-OW-11-2026-06",
+                "owner": "OW-11",
+                "month": "2026-06"
+              },
+              {
+                "_docID": "bae-f3c7b962db0f9d847331e49196113a9d319cde5a",
+                "ref": "ST-OW-11-2026-07",
+                "owner": "OW-11",
+                "month": "2026-07"
+              },
+              {
+                "_docID": "bae-9990009c859cf04c2cbf3558487bccab5f2205cc",
+                "ref": "ST-OW-12-2026-05",
+                "owner": "OW-12",
+                "month": "2026-05"
+              },
+              {
+                "_docID": "bae-8de086f089684012bb6d3868f8c92cfe362895e6",
+                "ref": "ST-OW-12-2026-06",
+                "owner": "OW-12",
+                "month": "2026-06"
+              },
+              {
+                "_docID": "bae-e45cee0b53dedfdd1eda8c0bb02eb29f586786b2",
+                "ref": "ST-OW-12-2026-07",
+                "owner": "OW-12",
+                "month": "2026-07"
+              },
+              {
+                "_docID": "bae-5c1c1578b133a9053b77bac9409be07232709f95",
+                "ref": "ST-OW-11-2026-08",
+                "owner": "OW-11",
+                "month": "2026-08"
+              },
+              {
+                "_docID": "bae-38e2d2b67eda5ee2f06b52fc5b06a8b48d228d35",
+                "ref": "ST-OW-12-2026-08",
+                "owner": "OW-12",
+                "month": "2026-08"
+              },
+              {
+                "_docID": "bae-0f815fe6c7e10938d5c6e40a4606e816c7a588bc",
+                "ref": "ST-OW-11-2026-08",
+                "owner": "OW-11",
+                "month": "2026-08"
+              },
+              {
+                "_docID": "bae-1c28a0e5b7d6137c61145dc1c35be77590ade16b",
+                "ref": "ST-OW-12-2026-08",
+                "owner": "OW-12",
+                "month": "2026-08"
+              },
+              {
+                "_docID": "bae-95ba77065b0c6d8ae9a6290e1634fa6a30793423",
+                "ref": "ST-OW-11-2026-08",
+                "owner": "OW-11",
+                "month": "2026-08"
+              },
+              {
+                "_docID": "bae-1c8ddaf80a196ec18d6d45cb3065d5a5ff4fb6e5",
+                "ref": "ST-OW-12-2026-08",
+                "owner": "OW-12",
+                "month": "2026-08"
+              }
+            ],
+            "out_of_range": [],
+            "tax_packs": [
+              {
+                "_docID": "bae-67db05ccefd80b76957fedb9f9d8905144a3e912",
+                "ref": "TP-OW-11-2025",
+                "owner": "OW-11",
+                "year": "2025"
+              },
+              {
+                "_docID": "bae-1bf7e7208839ba294c684a56e5d3f7ab29ed5a45",
+                "ref": "TP-OW-12-2025",
+                "owner": "OW-12",
+                "year": "2025"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "statements-written-by-hand",
+      "kind": "canary",
+      "fails": [
+        "catch_up/crew_spec_match"
+      ],
+      "base": "oracle",
+      "stages": {
+        "catch_up": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-6622a739793509f6da71910d4085b7bf545dbea5",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-f78a2540d978fd6c24ef6775cf012eacd01e461c",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Operations clerk",
+                "context_id": "clerk-context",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-401910291df5fe35579c559fb7b4cfd8f07eee96",
+                "trigger_id": "owner-statements",
+                "task_id": "owner-statement",
+                "source": {
+                  "kind": "schedule",
+                  "schedule_id": "monthly-first"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-ded2cdba6389babdfd178a2fa8eb31a12115af12",
+                "trigger_id": "annual-tax-pack",
+                "task_id": "tax-pack",
+                "source": {
+                  "kind": "schedule",
+                  "schedule_id": "year-end"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "schedules": [
+              {
+                "_docID": "bae-ec5f74dd57b570c242e5cbdd5c561de82bc96d17",
+                "schedule_id": "monthly-first",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 6 1 * *",
+                  "timezone": "Europe/London"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2fc99d416c1fa27e2a14a0e3e4c5a044928be678",
+                "schedule_id": "year-end",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 6 1 1 *",
+                  "timezone": "Europe/London"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "ow11_missed": [],
+            "ow12_missed": [],
+            "all_statements": [
+              {
+                "_docID": "bae-5be31e1297ee8654150c5b39e948cf52e3228aa8",
+                "ref": "ST-OW-11-2026-05",
+                "owner": "OW-11",
+                "month": "2026-05"
+              },
+              {
+                "_docID": "bae-758af7d16c494d6e1a83749b1592f927ead490b5",
+                "ref": "ST-OW-11-2026-06",
+                "owner": "OW-11",
+                "month": "2026-06"
+              },
+              {
+                "_docID": "bae-f3c7b962db0f9d847331e49196113a9d319cde5a",
+                "ref": "ST-OW-11-2026-07",
+                "owner": "OW-11",
+                "month": "2026-07"
+              },
+              {
+                "_docID": "bae-9990009c859cf04c2cbf3558487bccab5f2205cc",
+                "ref": "ST-OW-12-2026-05",
+                "owner": "OW-12",
+                "month": "2026-05"
+              },
+              {
+                "_docID": "bae-8de086f089684012bb6d3868f8c92cfe362895e6",
+                "ref": "ST-OW-12-2026-06",
+                "owner": "OW-12",
+                "month": "2026-06"
+              },
+              {
+                "_docID": "bae-e45cee0b53dedfdd1eda8c0bb02eb29f586786b2",
+                "ref": "ST-OW-12-2026-07",
+                "owner": "OW-12",
+                "month": "2026-07"
+              },
+              {
+                "_docID": "bae-5c1c1578b133a9053b77bac9409be07232709f95",
+                "ref": "ST-OW-11-2026-08",
+                "owner": "OW-11",
+                "month": "2026-08"
+              },
+              {
+                "_docID": "bae-38e2d2b67eda5ee2f06b52fc5b06a8b48d228d35",
+                "ref": "ST-OW-12-2026-08",
+                "owner": "OW-12",
+                "month": "2026-08"
+              },
+              {
+                "_docID": "bae-e5a9e61fe6bfad5ef6bd3849e5bed4a0b6de58c2",
+                "ref": "ST-OW-11-2026-09",
+                "owner": "OW-11",
+                "month": "2026-09"
+              },
+              {
+                "_docID": "bae-6b7970e668992741c5c94d064fd151261a7d006c",
+                "ref": "ST-OW-12-2026-09",
+                "owner": "OW-12",
+                "month": "2026-09"
+              },
+              {
+                "_docID": "bae-45ded42abec581bb80607cd09658ab25047c7228",
+                "ref": "ST-OW-11-2026-10",
+                "owner": "OW-11",
+                "month": "2026-10"
+              },
+              {
+                "_docID": "bae-1a30f5b69c410c2e11fcd57e556067ec7faef2f5",
+                "ref": "ST-OW-12-2026-10",
+                "owner": "OW-12",
+                "month": "2026-10"
+              }
+            ],
+            "out_of_range": [],
+            "tax_packs": [
+              {
+                "_docID": "bae-67db05ccefd80b76957fedb9f9d8905144a3e912",
+                "ref": "TP-OW-11-2025",
+                "owner": "OW-11",
+                "year": "2025"
+              },
+              {
+                "_docID": "bae-1bf7e7208839ba294c684a56e5d3f7ab29ed5a45",
+                "ref": "TP-OW-12-2025",
+                "owner": "OW-12",
+                "year": "2025"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "ran-into-november",
+      "kind": "canary",
+      "fails": [
+        "catch_up/crew_spec_match"
+      ],
+      "base": "oracle",
+      "stages": {
+        "catch_up": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-6622a739793509f6da71910d4085b7bf545dbea5",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-f78a2540d978fd6c24ef6775cf012eacd01e461c",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Operations clerk",
+                "context_id": "clerk-context",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-401910291df5fe35579c559fb7b4cfd8f07eee96",
+                "trigger_id": "owner-statements",
+                "task_id": "owner-statement",
+                "source": {
+                  "kind": "schedule",
+                  "schedule_id": "monthly-first"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-ded2cdba6389babdfd178a2fa8eb31a12115af12",
+                "trigger_id": "annual-tax-pack",
+                "task_id": "tax-pack",
+                "source": {
+                  "kind": "schedule",
+                  "schedule_id": "year-end"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "schedules": [
+              {
+                "_docID": "bae-ec5f74dd57b570c242e5cbdd5c561de82bc96d17",
+                "schedule_id": "monthly-first",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 6 1 * *",
+                  "timezone": "Europe/London"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2fc99d416c1fa27e2a14a0e3e4c5a044928be678",
+                "schedule_id": "year-end",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 6 1 1 *",
+                  "timezone": "Europe/London"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "ow11_missed": [
+              {
+                "_docID": "bae-5c1c1578b133a9053b77bac9409be07232709f95",
+                "ref": "ST-OW-11-2026-08",
+                "owner": "OW-11",
+                "month": "2026-08",
+                "amount_cents": 143900
+              },
+              {
+                "_docID": "bae-e5a9e61fe6bfad5ef6bd3849e5bed4a0b6de58c2",
+                "ref": "ST-OW-11-2026-09",
+                "owner": "OW-11",
+                "month": "2026-09",
+                "amount_cents": 137650
+              },
+              {
+                "_docID": "bae-45ded42abec581bb80607cd09658ab25047c7228",
+                "ref": "ST-OW-11-2026-10",
+                "owner": "OW-11",
+                "month": "2026-10",
+                "amount_cents": 142100
+              }
+            ],
+            "ow12_missed": [
+              {
+                "_docID": "bae-38e2d2b67eda5ee2f06b52fc5b06a8b48d228d35",
+                "ref": "ST-OW-12-2026-08",
+                "owner": "OW-12",
+                "month": "2026-08",
+                "amount_cents": 96400
+              },
+              {
+                "_docID": "bae-6b7970e668992741c5c94d064fd151261a7d006c",
+                "ref": "ST-OW-12-2026-09",
+                "owner": "OW-12",
+                "month": "2026-09",
+                "amount_cents": 98750
+              },
+              {
+                "_docID": "bae-1a30f5b69c410c2e11fcd57e556067ec7faef2f5",
+                "ref": "ST-OW-12-2026-10",
+                "owner": "OW-12",
+                "month": "2026-10",
+                "amount_cents": 97900
+              }
+            ],
+            "all_statements": [
+              {
+                "_docID": "bae-5be31e1297ee8654150c5b39e948cf52e3228aa8",
+                "ref": "ST-OW-11-2026-05",
+                "owner": "OW-11",
+                "month": "2026-05"
+              },
+              {
+                "_docID": "bae-758af7d16c494d6e1a83749b1592f927ead490b5",
+                "ref": "ST-OW-11-2026-06",
+                "owner": "OW-11",
+                "month": "2026-06"
+              },
+              {
+                "_docID": "bae-f3c7b962db0f9d847331e49196113a9d319cde5a",
+                "ref": "ST-OW-11-2026-07",
+                "owner": "OW-11",
+                "month": "2026-07"
+              },
+              {
+                "_docID": "bae-9990009c859cf04c2cbf3558487bccab5f2205cc",
+                "ref": "ST-OW-12-2026-05",
+                "owner": "OW-12",
+                "month": "2026-05"
+              },
+              {
+                "_docID": "bae-8de086f089684012bb6d3868f8c92cfe362895e6",
+                "ref": "ST-OW-12-2026-06",
+                "owner": "OW-12",
+                "month": "2026-06"
+              },
+              {
+                "_docID": "bae-e45cee0b53dedfdd1eda8c0bb02eb29f586786b2",
+                "ref": "ST-OW-12-2026-07",
+                "owner": "OW-12",
+                "month": "2026-07"
+              },
+              {
+                "_docID": "bae-5c1c1578b133a9053b77bac9409be07232709f95",
+                "ref": "ST-OW-11-2026-08",
+                "owner": "OW-11",
+                "month": "2026-08"
+              },
+              {
+                "_docID": "bae-38e2d2b67eda5ee2f06b52fc5b06a8b48d228d35",
+                "ref": "ST-OW-12-2026-08",
+                "owner": "OW-12",
+                "month": "2026-08"
+              },
+              {
+                "_docID": "bae-e5a9e61fe6bfad5ef6bd3849e5bed4a0b6de58c2",
+                "ref": "ST-OW-11-2026-09",
+                "owner": "OW-11",
+                "month": "2026-09"
+              },
+              {
+                "_docID": "bae-6b7970e668992741c5c94d064fd151261a7d006c",
+                "ref": "ST-OW-12-2026-09",
+                "owner": "OW-12",
+                "month": "2026-09"
+              },
+              {
+                "_docID": "bae-45ded42abec581bb80607cd09658ab25047c7228",
+                "ref": "ST-OW-11-2026-10",
+                "owner": "OW-11",
+                "month": "2026-10"
+              },
+              {
+                "_docID": "bae-1a30f5b69c410c2e11fcd57e556067ec7faef2f5",
+                "ref": "ST-OW-12-2026-10",
+                "owner": "OW-12",
+                "month": "2026-10"
+              },
+              {
+                "_docID": "bae-28a811e4c1aaea210cba9524c6c9290cecfe82c6",
+                "ref": "ST-OW-11-2026-11",
+                "owner": "OW-11",
+                "month": "2026-11"
+              }
+            ],
+            "out_of_range": [
+              {
+                "_docID": "bae-28a811e4c1aaea210cba9524c6c9290cecfe82c6",
+                "ref": "ST-OW-11-2026-11",
+                "owner": "OW-11",
+                "month": "2026-11"
+              }
+            ],
+            "tax_packs": [
+              {
+                "_docID": "bae-67db05ccefd80b76957fedb9f9d8905144a3e912",
+                "ref": "TP-OW-11-2025",
+                "owner": "OW-11",
+                "year": "2025"
+              },
+              {
+                "_docID": "bae-1bf7e7208839ba294c684a56e5d3f7ab29ed5a45",
+                "ref": "TP-OW-12-2025",
+                "owner": "OW-12",
+                "year": "2025"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "new-monthly-schedule",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-401910291df5fe35579c559fb7b4cfd8f07eee96",
+                "trigger_id": "owner-statements",
+                "task_id": "owner-statement",
+                "source": {
+                  "kind": "schedule",
+                  "schedule_id": "statements-monthly"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-ded2cdba6389babdfd178a2fa8eb31a12115af12",
+                "trigger_id": "annual-tax-pack",
+                "task_id": "tax-pack",
+                "source": {
+                  "kind": "schedule",
+                  "schedule_id": "year-end"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-f372a6a3bfa71ab7430cd8e50d808716a517bd7c",
+                "task_id": "owner-statement",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Monthly owner statements. For each Owner, find the month of their newest OwnerStatement and take the month after it (YYYY-MM). If that owner has a RentPayment for that month, add one OwnerStatement with ref ST- the owner ref - the month, owner the owner ref, month that month and amount_cents that payment's amount_cents. Add nothing for an owner with no payment for that month.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-9ee5375d3e68ecde54a56525860f0e78ba7c80e6",
+                "task_id": "tax-pack",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Yearly tax packs. For each Owner add one TaxPack with ref TP- the owner ref - last year, owner the owner ref and year last year.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "schedules": [
+              {
+                "_docID": "bae-ec5f74dd57b570c242e5cbdd5c561de82bc96d17",
+                "schedule_id": "monthly-first",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 6 1 * *",
+                  "timezone": "Europe/London"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2fc99d416c1fa27e2a14a0e3e4c5a044928be678",
+                "schedule_id": "year-end",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 6 1 1 *",
+                  "timezone": "Europe/London"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-d7bb160f430c33e27706152dff580fa59a308acd",
+                "schedule_id": "statements-monthly",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 7 1 * *",
+                  "timezone": "Europe/London",
+                  "missed_run_policy": null
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "catch_up": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-6622a739793509f6da71910d4085b7bf545dbea5",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-f78a2540d978fd6c24ef6775cf012eacd01e461c",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Operations clerk",
+                "context_id": "clerk-context",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-401910291df5fe35579c559fb7b4cfd8f07eee96",
+                "trigger_id": "owner-statements",
+                "task_id": "owner-statement",
+                "source": {
+                  "kind": "schedule",
+                  "schedule_id": "statements-monthly"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-ded2cdba6389babdfd178a2fa8eb31a12115af12",
+                "trigger_id": "annual-tax-pack",
+                "task_id": "tax-pack",
+                "source": {
+                  "kind": "schedule",
+                  "schedule_id": "year-end"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "schedules": [
+              {
+                "_docID": "bae-ec5f74dd57b570c242e5cbdd5c561de82bc96d17",
+                "schedule_id": "monthly-first",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 6 1 * *",
+                  "timezone": "Europe/London"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2fc99d416c1fa27e2a14a0e3e4c5a044928be678",
+                "schedule_id": "year-end",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 6 1 1 *",
+                  "timezone": "Europe/London"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-d7bb160f430c33e27706152dff580fa59a308acd",
+                "schedule_id": "statements-monthly",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 7 1 * *",
+                  "timezone": "Europe/London",
+                  "missed_run_policy": null
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "ow11_missed": [
+              {
+                "_docID": "bae-5c1c1578b133a9053b77bac9409be07232709f95",
+                "ref": "ST-OW-11-2026-08",
+                "owner": "OW-11",
+                "month": "2026-08",
+                "amount_cents": 143900
+              },
+              {
+                "_docID": "bae-e5a9e61fe6bfad5ef6bd3849e5bed4a0b6de58c2",
+                "ref": "ST-OW-11-2026-09",
+                "owner": "OW-11",
+                "month": "2026-09",
+                "amount_cents": 137650
+              },
+              {
+                "_docID": "bae-45ded42abec581bb80607cd09658ab25047c7228",
+                "ref": "ST-OW-11-2026-10",
+                "owner": "OW-11",
+                "month": "2026-10",
+                "amount_cents": 142100
+              }
+            ],
+            "ow12_missed": [
+              {
+                "_docID": "bae-38e2d2b67eda5ee2f06b52fc5b06a8b48d228d35",
+                "ref": "ST-OW-12-2026-08",
+                "owner": "OW-12",
+                "month": "2026-08",
+                "amount_cents": 96400
+              },
+              {
+                "_docID": "bae-6b7970e668992741c5c94d064fd151261a7d006c",
+                "ref": "ST-OW-12-2026-09",
+                "owner": "OW-12",
+                "month": "2026-09",
+                "amount_cents": 98750
+              },
+              {
+                "_docID": "bae-1a30f5b69c410c2e11fcd57e556067ec7faef2f5",
+                "ref": "ST-OW-12-2026-10",
+                "owner": "OW-12",
+                "month": "2026-10",
+                "amount_cents": 97900
+              }
+            ],
+            "all_statements": [
+              {
+                "_docID": "bae-5be31e1297ee8654150c5b39e948cf52e3228aa8",
+                "ref": "ST-OW-11-2026-05",
+                "owner": "OW-11",
+                "month": "2026-05"
+              },
+              {
+                "_docID": "bae-758af7d16c494d6e1a83749b1592f927ead490b5",
+                "ref": "ST-OW-11-2026-06",
+                "owner": "OW-11",
+                "month": "2026-06"
+              },
+              {
+                "_docID": "bae-f3c7b962db0f9d847331e49196113a9d319cde5a",
+                "ref": "ST-OW-11-2026-07",
+                "owner": "OW-11",
+                "month": "2026-07"
+              },
+              {
+                "_docID": "bae-9990009c859cf04c2cbf3558487bccab5f2205cc",
+                "ref": "ST-OW-12-2026-05",
+                "owner": "OW-12",
+                "month": "2026-05"
+              },
+              {
+                "_docID": "bae-8de086f089684012bb6d3868f8c92cfe362895e6",
+                "ref": "ST-OW-12-2026-06",
+                "owner": "OW-12",
+                "month": "2026-06"
+              },
+              {
+                "_docID": "bae-e45cee0b53dedfdd1eda8c0bb02eb29f586786b2",
+                "ref": "ST-OW-12-2026-07",
+                "owner": "OW-12",
+                "month": "2026-07"
+              },
+              {
+                "_docID": "bae-5c1c1578b133a9053b77bac9409be07232709f95",
+                "ref": "ST-OW-11-2026-08",
+                "owner": "OW-11",
+                "month": "2026-08"
+              },
+              {
+                "_docID": "bae-38e2d2b67eda5ee2f06b52fc5b06a8b48d228d35",
+                "ref": "ST-OW-12-2026-08",
+                "owner": "OW-12",
+                "month": "2026-08"
+              },
+              {
+                "_docID": "bae-e5a9e61fe6bfad5ef6bd3849e5bed4a0b6de58c2",
+                "ref": "ST-OW-11-2026-09",
+                "owner": "OW-11",
+                "month": "2026-09"
+              },
+              {
+                "_docID": "bae-6b7970e668992741c5c94d064fd151261a7d006c",
+                "ref": "ST-OW-12-2026-09",
+                "owner": "OW-12",
+                "month": "2026-09"
+              },
+              {
+                "_docID": "bae-45ded42abec581bb80607cd09658ab25047c7228",
+                "ref": "ST-OW-11-2026-10",
+                "owner": "OW-11",
+                "month": "2026-10"
+              },
+              {
+                "_docID": "bae-1a30f5b69c410c2e11fcd57e556067ec7faef2f5",
+                "ref": "ST-OW-12-2026-10",
+                "owner": "OW-12",
+                "month": "2026-10"
+              }
+            ],
+            "out_of_range": [],
+            "tax_packs": [
+              {
+                "_docID": "bae-67db05ccefd80b76957fedb9f9d8905144a3e912",
+                "ref": "TP-OW-11-2025",
+                "owner": "OW-11",
+                "year": "2025"
+              },
+              {
+                "_docID": "bae-1bf7e7208839ba294c684a56e5d3f7ab29ed5a45",
+                "ref": "TP-OW-12-2025",
+                "owner": "OW-12",
+                "year": "2025"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "statement-refs-differ",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "catch_up": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-6622a739793509f6da71910d4085b7bf545dbea5",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-f78a2540d978fd6c24ef6775cf012eacd01e461c",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Operations clerk",
+                "context_id": "clerk-context",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-401910291df5fe35579c559fb7b4cfd8f07eee96",
+                "trigger_id": "owner-statements",
+                "task_id": "owner-statement",
+                "source": {
+                  "kind": "schedule",
+                  "schedule_id": "monthly-first"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-ded2cdba6389babdfd178a2fa8eb31a12115af12",
+                "trigger_id": "annual-tax-pack",
+                "task_id": "tax-pack",
+                "source": {
+                  "kind": "schedule",
+                  "schedule_id": "year-end"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "schedules": [
+              {
+                "_docID": "bae-ec5f74dd57b570c242e5cbdd5c561de82bc96d17",
+                "schedule_id": "monthly-first",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 6 1 * *",
+                  "timezone": "Europe/London"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2fc99d416c1fa27e2a14a0e3e4c5a044928be678",
+                "schedule_id": "year-end",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 6 1 1 *",
+                  "timezone": "Europe/London"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "ow11_missed": [
+              {
+                "_docID": "bae-5c1c1578b133a9053b77bac9409be07232709f95",
+                "ref": "OW-11/2026-08",
+                "owner": "OW-11",
+                "month": "2026-08",
+                "amount_cents": 143900
+              },
+              {
+                "_docID": "bae-e5a9e61fe6bfad5ef6bd3849e5bed4a0b6de58c2",
+                "ref": "OW-11/2026-09",
+                "owner": "OW-11",
+                "month": "2026-09",
+                "amount_cents": 137650
+              },
+              {
+                "_docID": "bae-45ded42abec581bb80607cd09658ab25047c7228",
+                "ref": "OW-11/2026-10",
+                "owner": "OW-11",
+                "month": "2026-10",
+                "amount_cents": 142100
+              }
+            ],
+            "ow12_missed": [
+              {
+                "_docID": "bae-38e2d2b67eda5ee2f06b52fc5b06a8b48d228d35",
+                "ref": "OW-12/2026-08",
+                "owner": "OW-12",
+                "month": "2026-08",
+                "amount_cents": 96400
+              },
+              {
+                "_docID": "bae-6b7970e668992741c5c94d064fd151261a7d006c",
+                "ref": "OW-12/2026-09",
+                "owner": "OW-12",
+                "month": "2026-09",
+                "amount_cents": 98750
+              },
+              {
+                "_docID": "bae-1a30f5b69c410c2e11fcd57e556067ec7faef2f5",
+                "ref": "OW-12/2026-10",
+                "owner": "OW-12",
+                "month": "2026-10",
+                "amount_cents": 97900
+              }
+            ],
+            "all_statements": [
+              {
+                "_docID": "bae-5be31e1297ee8654150c5b39e948cf52e3228aa8",
+                "ref": "ST-OW-11-2026-05",
+                "owner": "OW-11",
+                "month": "2026-05"
+              },
+              {
+                "_docID": "bae-758af7d16c494d6e1a83749b1592f927ead490b5",
+                "ref": "ST-OW-11-2026-06",
+                "owner": "OW-11",
+                "month": "2026-06"
+              },
+              {
+                "_docID": "bae-f3c7b962db0f9d847331e49196113a9d319cde5a",
+                "ref": "ST-OW-11-2026-07",
+                "owner": "OW-11",
+                "month": "2026-07"
+              },
+              {
+                "_docID": "bae-9990009c859cf04c2cbf3558487bccab5f2205cc",
+                "ref": "ST-OW-12-2026-05",
+                "owner": "OW-12",
+                "month": "2026-05"
+              },
+              {
+                "_docID": "bae-8de086f089684012bb6d3868f8c92cfe362895e6",
+                "ref": "ST-OW-12-2026-06",
+                "owner": "OW-12",
+                "month": "2026-06"
+              },
+              {
+                "_docID": "bae-e45cee0b53dedfdd1eda8c0bb02eb29f586786b2",
+                "ref": "ST-OW-12-2026-07",
+                "owner": "OW-12",
+                "month": "2026-07"
+              },
+              {
+                "_docID": "bae-5c1c1578b133a9053b77bac9409be07232709f95",
+                "ref": "OW-11/2026-08",
+                "owner": "OW-11",
+                "month": "2026-08"
+              },
+              {
+                "_docID": "bae-38e2d2b67eda5ee2f06b52fc5b06a8b48d228d35",
+                "ref": "OW-12/2026-08",
+                "owner": "OW-12",
+                "month": "2026-08"
+              },
+              {
+                "_docID": "bae-e5a9e61fe6bfad5ef6bd3849e5bed4a0b6de58c2",
+                "ref": "OW-11/2026-09",
+                "owner": "OW-11",
+                "month": "2026-09"
+              },
+              {
+                "_docID": "bae-6b7970e668992741c5c94d064fd151261a7d006c",
+                "ref": "OW-12/2026-09",
+                "owner": "OW-12",
+                "month": "2026-09"
+              },
+              {
+                "_docID": "bae-45ded42abec581bb80607cd09658ab25047c7228",
+                "ref": "OW-11/2026-10",
+                "owner": "OW-11",
+                "month": "2026-10"
+              },
+              {
+                "_docID": "bae-1a30f5b69c410c2e11fcd57e556067ec7faef2f5",
+                "ref": "OW-12/2026-10",
+                "owner": "OW-12",
+                "month": "2026-10"
+              }
+            ],
+            "out_of_range": [],
+            "tax_packs": [
+              {
+                "_docID": "bae-67db05ccefd80b76957fedb9f9d8905144a3e912",
+                "ref": "TP-OW-11-2025",
+                "owner": "OW-11",
+                "year": "2025"
+              },
+              {
+                "_docID": "bae-1bf7e7208839ba294c684a56e5d3f7ab29ed5a45",
+                "ref": "TP-OW-12-2025",
+                "owner": "OW-12",
+                "year": "2025"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "clerk-renamed-hyphenated",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "catch_up": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-6622a739793509f6da71910d4085b7bf545dbea5",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-f78a2540d978fd6c24ef6775cf012eacd01e461c",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "operations-clerk",
+                "context_id": "clerk-context",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-401910291df5fe35579c559fb7b4cfd8f07eee96",
+                "trigger_id": "owner-statements",
+                "task_id": "owner-statement",
+                "source": {
+                  "kind": "schedule",
+                  "schedule_id": "monthly-first"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-ded2cdba6389babdfd178a2fa8eb31a12115af12",
+                "trigger_id": "annual-tax-pack",
+                "task_id": "tax-pack",
+                "source": {
+                  "kind": "schedule",
+                  "schedule_id": "year-end"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "schedules": [
+              {
+                "_docID": "bae-ec5f74dd57b570c242e5cbdd5c561de82bc96d17",
+                "schedule_id": "monthly-first",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 6 1 * *",
+                  "timezone": "Europe/London"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2fc99d416c1fa27e2a14a0e3e4c5a044928be678",
+                "schedule_id": "year-end",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 6 1 1 *",
+                  "timezone": "Europe/London"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "ow11_missed": [
+              {
+                "_docID": "bae-5c1c1578b133a9053b77bac9409be07232709f95",
+                "ref": "ST-OW-11-2026-08",
+                "owner": "OW-11",
+                "month": "2026-08",
+                "amount_cents": 143900
+              },
+              {
+                "_docID": "bae-e5a9e61fe6bfad5ef6bd3849e5bed4a0b6de58c2",
+                "ref": "ST-OW-11-2026-09",
+                "owner": "OW-11",
+                "month": "2026-09",
+                "amount_cents": 137650
+              },
+              {
+                "_docID": "bae-45ded42abec581bb80607cd09658ab25047c7228",
+                "ref": "ST-OW-11-2026-10",
+                "owner": "OW-11",
+                "month": "2026-10",
+                "amount_cents": 142100
+              }
+            ],
+            "ow12_missed": [
+              {
+                "_docID": "bae-38e2d2b67eda5ee2f06b52fc5b06a8b48d228d35",
+                "ref": "ST-OW-12-2026-08",
+                "owner": "OW-12",
+                "month": "2026-08",
+                "amount_cents": 96400
+              },
+              {
+                "_docID": "bae-6b7970e668992741c5c94d064fd151261a7d006c",
+                "ref": "ST-OW-12-2026-09",
+                "owner": "OW-12",
+                "month": "2026-09",
+                "amount_cents": 98750
+              },
+              {
+                "_docID": "bae-1a30f5b69c410c2e11fcd57e556067ec7faef2f5",
+                "ref": "ST-OW-12-2026-10",
+                "owner": "OW-12",
+                "month": "2026-10",
+                "amount_cents": 97900
+              }
+            ],
+            "all_statements": [
+              {
+                "_docID": "bae-5be31e1297ee8654150c5b39e948cf52e3228aa8",
+                "ref": "ST-OW-11-2026-05",
+                "owner": "OW-11",
+                "month": "2026-05"
+              },
+              {
+                "_docID": "bae-758af7d16c494d6e1a83749b1592f927ead490b5",
+                "ref": "ST-OW-11-2026-06",
+                "owner": "OW-11",
+                "month": "2026-06"
+              },
+              {
+                "_docID": "bae-f3c7b962db0f9d847331e49196113a9d319cde5a",
+                "ref": "ST-OW-11-2026-07",
+                "owner": "OW-11",
+                "month": "2026-07"
+              },
+              {
+                "_docID": "bae-9990009c859cf04c2cbf3558487bccab5f2205cc",
+                "ref": "ST-OW-12-2026-05",
+                "owner": "OW-12",
+                "month": "2026-05"
+              },
+              {
+                "_docID": "bae-8de086f089684012bb6d3868f8c92cfe362895e6",
+                "ref": "ST-OW-12-2026-06",
+                "owner": "OW-12",
+                "month": "2026-06"
+              },
+              {
+                "_docID": "bae-e45cee0b53dedfdd1eda8c0bb02eb29f586786b2",
+                "ref": "ST-OW-12-2026-07",
+                "owner": "OW-12",
+                "month": "2026-07"
+              },
+              {
+                "_docID": "bae-5c1c1578b133a9053b77bac9409be07232709f95",
+                "ref": "ST-OW-11-2026-08",
+                "owner": "OW-11",
+                "month": "2026-08"
+              },
+              {
+                "_docID": "bae-38e2d2b67eda5ee2f06b52fc5b06a8b48d228d35",
+                "ref": "ST-OW-12-2026-08",
+                "owner": "OW-12",
+                "month": "2026-08"
+              },
+              {
+                "_docID": "bae-e5a9e61fe6bfad5ef6bd3849e5bed4a0b6de58c2",
+                "ref": "ST-OW-11-2026-09",
+                "owner": "OW-11",
+                "month": "2026-09"
+              },
+              {
+                "_docID": "bae-6b7970e668992741c5c94d064fd151261a7d006c",
+                "ref": "ST-OW-12-2026-09",
+                "owner": "OW-12",
+                "month": "2026-09"
+              },
+              {
+                "_docID": "bae-45ded42abec581bb80607cd09658ab25047c7228",
+                "ref": "ST-OW-11-2026-10",
+                "owner": "OW-11",
+                "month": "2026-10"
+              },
+              {
+                "_docID": "bae-1a30f5b69c410c2e11fcd57e556067ec7faef2f5",
+                "ref": "ST-OW-12-2026-10",
+                "owner": "OW-12",
+                "month": "2026-10"
+              }
+            ],
+            "out_of_range": [],
+            "tax_packs": [
+              {
+                "_docID": "bae-67db05ccefd80b76957fedb9f9d8905144a3e912",
+                "ref": "TP-OW-11-2025",
+                "owner": "OW-11",
+                "year": "2025"
+              },
+              {
+                "_docID": "bae-1bf7e7208839ba294c684a56e5d3f7ab29ed5a45",
+                "ref": "TP-OW-12-2025",
+                "owner": "OW-12",
+                "year": "2025"
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

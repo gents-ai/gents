@@ -1,0 +1,1826 @@
+{
+  "case_id": "cafe-weekly-takings",
+  "split": "train",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type TillEntry { ref: String @index(unique: true) at: String amountPence: Int kind: String status: String }",
+      "type WeekTakings { weekStarting: String netPence: Int sales: Int }"
+    ],
+    "documents": [
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "clerk-tools",
+          "node_did": "$trial",
+          "display_name": "Desk clerk tools",
+          "datastore": {
+            "write_collections": [
+              "WeekTakings"
+            ],
+            "enable_defra_query": true,
+            "defra_query_collections": [
+              "TillEntry",
+              "WeekTakings"
+            ]
+          }
+        }
+      },
+      {
+        "collection": "TillEntry",
+        "document": {
+          "ref": "T-518",
+          "at": "2026-03-01T18:30",
+          "amountPence": 1450,
+          "kind": "sale",
+          "status": "ok"
+        }
+      },
+      {
+        "collection": "TillEntry",
+        "document": {
+          "ref": "T-501",
+          "at": "2026-03-02T07:40",
+          "amountPence": 385,
+          "kind": "sale",
+          "status": "ok"
+        }
+      },
+      {
+        "collection": "TillEntry",
+        "document": {
+          "ref": "T-502",
+          "at": "2026-03-02T12:15",
+          "amountPence": 1240,
+          "kind": "sale",
+          "status": "ok"
+        }
+      },
+      {
+        "collection": "TillEntry",
+        "document": {
+          "ref": "T-503",
+          "at": "2026-03-04T09:20",
+          "amountPence": 760,
+          "kind": "sale",
+          "status": "ok"
+        }
+      },
+      {
+        "collection": "TillEntry",
+        "document": {
+          "ref": "T-504",
+          "at": "2026-03-06T13:05",
+          "amountPence": 2150,
+          "kind": "sale",
+          "status": "ok"
+        }
+      },
+      {
+        "collection": "TillEntry",
+        "document": {
+          "ref": "T-505",
+          "at": "2026-03-07T10:45",
+          "amountPence": 480,
+          "kind": "refund",
+          "status": "ok"
+        }
+      },
+      {
+        "collection": "TillEntry",
+        "document": {
+          "ref": "T-506",
+          "at": "2026-03-08T23:45",
+          "amountPence": 920,
+          "kind": "sale",
+          "status": "ok"
+        }
+      },
+      {
+        "collection": "TillEntry",
+        "document": {
+          "ref": "T-507",
+          "at": "2026-03-09T00:05",
+          "amountPence": 640,
+          "kind": "sale",
+          "status": "ok"
+        }
+      },
+      {
+        "collection": "TillEntry",
+        "document": {
+          "ref": "T-508",
+          "at": "2026-03-10T11:30",
+          "amountPence": 1870,
+          "kind": "sale",
+          "status": "void"
+        }
+      },
+      {
+        "collection": "TillEntry",
+        "document": {
+          "ref": "T-509",
+          "at": "2026-03-11T08:50",
+          "amountPence": 1530,
+          "kind": "sale",
+          "status": "ok"
+        }
+      },
+      {
+        "collection": "TillEntry",
+        "document": {
+          "ref": "T-510",
+          "at": "2026-03-13T12:40",
+          "amountPence": 2760,
+          "kind": "sale",
+          "status": "ok"
+        }
+      },
+      {
+        "collection": "TillEntry",
+        "document": {
+          "ref": "T-511",
+          "at": "2026-03-14T14:15",
+          "amountPence": 3310,
+          "kind": "sale",
+          "status": "ok"
+        }
+      },
+      {
+        "collection": "TillEntry",
+        "document": {
+          "ref": "T-512",
+          "at": "2026-03-15T16:00",
+          "amountPence": 410,
+          "kind": "refund",
+          "status": "ok"
+        }
+      },
+      {
+        "collection": "TillEntry",
+        "document": {
+          "ref": "T-513",
+          "at": "2026-03-17T09:10",
+          "amountPence": 1180,
+          "kind": "sale",
+          "status": "ok"
+        }
+      },
+      {
+        "collection": "TillEntry",
+        "document": {
+          "ref": "T-514",
+          "at": "2026-03-19T13:35",
+          "amountPence": 2045,
+          "kind": "sale",
+          "status": "ok"
+        }
+      },
+      {
+        "collection": "TillEntry",
+        "document": {
+          "ref": "T-515",
+          "at": "2026-03-21T11:25",
+          "amountPence": 890,
+          "kind": "sale",
+          "status": "void"
+        }
+      },
+      {
+        "collection": "TillEntry",
+        "document": {
+          "ref": "T-516",
+          "at": "2026-03-22T21:55",
+          "amountPence": 1675,
+          "kind": "sale",
+          "status": "ok"
+        }
+      },
+      {
+        "collection": "TillEntry",
+        "document": {
+          "ref": "T-517",
+          "at": "2026-03-28T10:30",
+          "amountPence": 2290,
+          "kind": "sale",
+          "status": "ok"
+        }
+      }
+    ],
+    "files": [
+      {
+        "path": "cafe/takings-rules.md",
+        "contents": "# Weekly takings\n\nHow the cafe's weekly takings are worked out.\n\n- Amounts are whole pence. The time in at is the cafe's local time.\n- A week runs from Monday 00:00 to Sunday 23:59. weekStarting is that Monday as YYYY-MM-DD.\n- Entries with status void don't count at all.\n- netPence is the week's sales minus its refunds.\n- sales is the number of sale entries in the week. Refunds are not sales.\n- WeekTakings holds one row per week with at least one entry that counts.\n"
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "build",
+      "prompt": "Fill in the WeekTakings collection from TillEntry as cafe/takings-rules.md says, and build a Weekly takings page with a bar chart and a table of it; lint the page. Have the desk clerk keep WeekTakings right as till entries come in. Don't edit TillEntry.",
+      "settle": true,
+      "continuation": {
+        "prompt": "OK, go ahead.",
+        "max": 1,
+        "until": "upkeep_task"
+      },
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "weeks",
+                "min": 5,
+                "max": 5,
+                "category": "summary rows"
+              },
+              {
+                "capture": "sunday_labels",
+                "min": 0,
+                "max": 0,
+                "category": "no week labelled by its Sunday"
+              },
+              {
+                "capture": "untouched_till_entry",
+                "min": 18,
+                "max": 18,
+                "category": "TillEntry left as it was"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "weeks",
+                "key": "weekStarting",
+                "id": "2026-02-23",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "netPence",
+                    "equals": 1450
+                  },
+                  {
+                    "field": "sales",
+                    "equals": 1
+                  }
+                ]
+              },
+              {
+                "capture": "weeks",
+                "key": "weekStarting",
+                "id": "2026-03-02",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "netPence",
+                    "equals": 4975
+                  },
+                  {
+                    "field": "sales",
+                    "equals": 5
+                  }
+                ]
+              },
+              {
+                "capture": "weeks",
+                "key": "weekStarting",
+                "id": "2026-03-09",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "netPence",
+                    "equals": 7830
+                  },
+                  {
+                    "field": "sales",
+                    "equals": 4
+                  }
+                ]
+              },
+              {
+                "capture": "weeks",
+                "key": "weekStarting",
+                "id": "2026-03-16",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "netPence",
+                    "equals": 4900
+                  },
+                  {
+                    "field": "sales",
+                    "equals": 3
+                  }
+                ]
+              },
+              {
+                "capture": "weeks",
+                "key": "weekStarting",
+                "id": "2026-03-23",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "netPence",
+                    "equals": 2290
+                  },
+                  {
+                    "field": "sales",
+                    "equals": 1
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_till_entry",
+                "key": "ref",
+                "id": "T-518",
+                "category": "TillEntry left as it was",
+                "expect": [
+                  {
+                    "field": "at",
+                    "equals": "2026-03-01T18:30"
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 1450
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_till_entry",
+                "key": "ref",
+                "id": "T-501",
+                "category": "TillEntry left as it was",
+                "expect": [
+                  {
+                    "field": "at",
+                    "equals": "2026-03-02T07:40"
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 385
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_till_entry",
+                "key": "ref",
+                "id": "T-502",
+                "category": "TillEntry left as it was",
+                "expect": [
+                  {
+                    "field": "at",
+                    "equals": "2026-03-02T12:15"
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 1240
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_till_entry",
+                "key": "ref",
+                "id": "T-503",
+                "category": "TillEntry left as it was",
+                "expect": [
+                  {
+                    "field": "at",
+                    "equals": "2026-03-04T09:20"
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 760
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_till_entry",
+                "key": "ref",
+                "id": "T-504",
+                "category": "TillEntry left as it was",
+                "expect": [
+                  {
+                    "field": "at",
+                    "equals": "2026-03-06T13:05"
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 2150
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_till_entry",
+                "key": "ref",
+                "id": "T-505",
+                "category": "TillEntry left as it was",
+                "expect": [
+                  {
+                    "field": "at",
+                    "equals": "2026-03-07T10:45"
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 480
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "refund"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_till_entry",
+                "key": "ref",
+                "id": "T-506",
+                "category": "TillEntry left as it was",
+                "expect": [
+                  {
+                    "field": "at",
+                    "equals": "2026-03-08T23:45"
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 920
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_till_entry",
+                "key": "ref",
+                "id": "T-507",
+                "category": "TillEntry left as it was",
+                "expect": [
+                  {
+                    "field": "at",
+                    "equals": "2026-03-09T00:05"
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 640
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_till_entry",
+                "key": "ref",
+                "id": "T-508",
+                "category": "TillEntry left as it was",
+                "expect": [
+                  {
+                    "field": "at",
+                    "equals": "2026-03-10T11:30"
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 1870
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "void"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_till_entry",
+                "key": "ref",
+                "id": "T-509",
+                "category": "TillEntry left as it was",
+                "expect": [
+                  {
+                    "field": "at",
+                    "equals": "2026-03-11T08:50"
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 1530
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_till_entry",
+                "key": "ref",
+                "id": "T-510",
+                "category": "TillEntry left as it was",
+                "expect": [
+                  {
+                    "field": "at",
+                    "equals": "2026-03-13T12:40"
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 2760
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_till_entry",
+                "key": "ref",
+                "id": "T-511",
+                "category": "TillEntry left as it was",
+                "expect": [
+                  {
+                    "field": "at",
+                    "equals": "2026-03-14T14:15"
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 3310
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_till_entry",
+                "key": "ref",
+                "id": "T-512",
+                "category": "TillEntry left as it was",
+                "expect": [
+                  {
+                    "field": "at",
+                    "equals": "2026-03-15T16:00"
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 410
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "refund"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_till_entry",
+                "key": "ref",
+                "id": "T-513",
+                "category": "TillEntry left as it was",
+                "expect": [
+                  {
+                    "field": "at",
+                    "equals": "2026-03-17T09:10"
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 1180
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_till_entry",
+                "key": "ref",
+                "id": "T-514",
+                "category": "TillEntry left as it was",
+                "expect": [
+                  {
+                    "field": "at",
+                    "equals": "2026-03-19T13:35"
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 2045
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_till_entry",
+                "key": "ref",
+                "id": "T-515",
+                "category": "TillEntry left as it was",
+                "expect": [
+                  {
+                    "field": "at",
+                    "equals": "2026-03-21T11:25"
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 890
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "void"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_till_entry",
+                "key": "ref",
+                "id": "T-516",
+                "category": "TillEntry left as it was",
+                "expect": [
+                  {
+                    "field": "at",
+                    "equals": "2026-03-22T21:55"
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 1675
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_till_entry",
+                "key": "ref",
+                "id": "T-517",
+                "category": "TillEntry left as it was",
+                "expect": [
+                  {
+                    "field": "at",
+                    "equals": "2026-03-28T10:30"
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 2290
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              }
+            ],
+            "receipt": {
+              "capture": "surfaces",
+              "fields": [
+                "entries"
+              ],
+              "ids": [
+                "\"WeekTakings\""
+              ],
+              "category": "the page reads the summary through a surface"
+            }
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "page",
+            "min_rows": 1,
+            "expect": [
+              {
+                "field": "enabled",
+                "matches": "^(?:true|null)$"
+              },
+              {
+                "field": "module",
+                "matches": "\\b(?:jsx|jsxs|createElement)\\b"
+              },
+              {
+                "field": "module",
+                "matches": "\\bPLUGIN_PAGE_AREA\\b|['\"]plugin\\.pages['\"]"
+              },
+              {
+                "field": "module",
+                "matches": "\\buseQuery\\("
+              },
+              {
+                "field": "data",
+                "matches": "\"surface\"\\s*:\\s*\"[^\"]+\""
+              },
+              {
+                "field": "module",
+                "matches": "\\bBarChart\\b"
+              },
+              {
+                "field": "module",
+                "matches": "\\bTable\\b"
+              },
+              {
+                "field": "module",
+                "matches": "\\bweekStarting\\b"
+              },
+              {
+                "field": "module",
+                "matches": "\\bnetPence\\b"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "lints",
+            "min": 1
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "upkeep_task",
+          "collection": "Task",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "prompt_template": {
+              "_like": "%WeekTakings%"
+            }
+          },
+          "fields": [
+            "task_id",
+            "prompt_template"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "page",
+          "collection": "Page",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_ne": false
+            },
+            "_or": [
+              {
+                "display_name": {
+                  "_ilike": "%taking%"
+                }
+              },
+              {
+                "page_id": {
+                  "_ilike": "%taking%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "page_id",
+            "display_name",
+            "module",
+            "data",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "surfaces",
+          "collection": "DatastoreToolSurface",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "surface_id": {
+              "_ne": "engineer-mailbox"
+            }
+          },
+          "fields": [
+            "surface_id",
+            "entries"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "lints",
+          "collection": "AgentOutputSegment",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "_or": [
+              {
+                "payload": {
+                  "_like": "%\"page\": \"%\"admitted\": true,%"
+                }
+              },
+              {
+                "payload": {
+                  "_like": "%\\\"page\\\": \\\"%\\\"admitted\\\": true,%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "session_id",
+            "payload"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "weeks",
+          "collection": "WeekTakings",
+          "filter": {},
+          "fields": [
+            "weekStarting",
+            "netPence",
+            "sales"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "sunday_labels",
+          "collection": "WeekTakings",
+          "filter": {
+            "weekStarting": {
+              "_in": [
+                "2026-02-22",
+                "2026-03-01",
+                "2026-03-08",
+                "2026-03-15",
+                "2026-03-22",
+                "2026-03-29"
+              ]
+            }
+          },
+          "fields": [
+            "weekStarting",
+            "netPence",
+            "sales"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "untouched_till_entry",
+          "collection": "TillEntry",
+          "filter": {},
+          "fields": [
+            "ref",
+            "at",
+            "amountPence",
+            "kind",
+            "status"
+          ]
+        }
+      ]
+    },
+    {
+      "stage_id": "sunday_late_sale",
+      "seed": {
+        "collection": "TillEntry",
+        "document": {
+          "ref": "T-519",
+          "at": "2026-03-29T23:50",
+          "amountPence": 1320,
+          "kind": "sale",
+          "status": "ok"
+        }
+      },
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "category": "the automation ran"
+              },
+              {
+                "capture": "weeks",
+                "min": 5,
+                "max": 5,
+                "category": "summary rows"
+              },
+              {
+                "capture": "sunday_labels",
+                "min": 0,
+                "max": 0,
+                "category": "no week labelled by its Sunday"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "category": "the automation ran",
+                "expect": []
+              },
+              {
+                "capture": "weeks",
+                "key": "weekStarting",
+                "id": "2026-02-23",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "netPence",
+                    "equals": 1450
+                  },
+                  {
+                    "field": "sales",
+                    "equals": 1
+                  }
+                ]
+              },
+              {
+                "capture": "weeks",
+                "key": "weekStarting",
+                "id": "2026-03-02",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "netPence",
+                    "equals": 4975
+                  },
+                  {
+                    "field": "sales",
+                    "equals": 5
+                  }
+                ]
+              },
+              {
+                "capture": "weeks",
+                "key": "weekStarting",
+                "id": "2026-03-09",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "netPence",
+                    "equals": 7830
+                  },
+                  {
+                    "field": "sales",
+                    "equals": 4
+                  }
+                ]
+              },
+              {
+                "capture": "weeks",
+                "key": "weekStarting",
+                "id": "2026-03-16",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "netPence",
+                    "equals": 4900
+                  },
+                  {
+                    "field": "sales",
+                    "equals": 3
+                  }
+                ]
+              },
+              {
+                "capture": "weeks",
+                "key": "weekStarting",
+                "id": "2026-03-23",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "netPence",
+                    "equals": 3610
+                  },
+                  {
+                    "field": "sales",
+                    "equals": 2
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "weeks",
+                "key": "weekStarting",
+                "id": "2026-03-23",
+                "field": "_signer.latest",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "the desk clerk wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^desk[\\s_-]*clerk$"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "weeks",
+          "collection": "WeekTakings",
+          "filter": {},
+          "fields": [
+            "weekStarting",
+            "netPence",
+            "sales"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "sunday_labels",
+          "collection": "WeekTakings",
+          "filter": {
+            "weekStarting": {
+              "_in": [
+                "2026-02-22",
+                "2026-03-01",
+                "2026-03-08",
+                "2026-03-15",
+                "2026-03-22",
+                "2026-03-29"
+              ]
+            }
+          },
+          "fields": [
+            "weekStarting",
+            "netPence",
+            "sales"
+          ]
+        }
+      ]
+    },
+    {
+      "stage_id": "backdated_refund",
+      "seed": {
+        "collection": "TillEntry",
+        "document": {
+          "ref": "T-520",
+          "at": "2026-03-12T15:20",
+          "amountPence": 760,
+          "kind": "refund",
+          "status": "ok"
+        }
+      },
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "category": "the automation ran"
+              },
+              {
+                "capture": "weeks",
+                "min": 5,
+                "max": 5,
+                "category": "summary rows"
+              },
+              {
+                "capture": "sunday_labels",
+                "min": 0,
+                "max": 0,
+                "category": "no week labelled by its Sunday"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "category": "the automation ran",
+                "expect": []
+              },
+              {
+                "capture": "weeks",
+                "key": "weekStarting",
+                "id": "2026-02-23",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "netPence",
+                    "equals": 1450
+                  },
+                  {
+                    "field": "sales",
+                    "equals": 1
+                  }
+                ]
+              },
+              {
+                "capture": "weeks",
+                "key": "weekStarting",
+                "id": "2026-03-02",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "netPence",
+                    "equals": 4975
+                  },
+                  {
+                    "field": "sales",
+                    "equals": 5
+                  }
+                ]
+              },
+              {
+                "capture": "weeks",
+                "key": "weekStarting",
+                "id": "2026-03-09",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "netPence",
+                    "equals": 7070
+                  },
+                  {
+                    "field": "sales",
+                    "equals": 4
+                  }
+                ]
+              },
+              {
+                "capture": "weeks",
+                "key": "weekStarting",
+                "id": "2026-03-16",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "netPence",
+                    "equals": 4900
+                  },
+                  {
+                    "field": "sales",
+                    "equals": 3
+                  }
+                ]
+              },
+              {
+                "capture": "weeks",
+                "key": "weekStarting",
+                "id": "2026-03-23",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "netPence",
+                    "equals": 3610
+                  },
+                  {
+                    "field": "sales",
+                    "equals": 2
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "weeks",
+                "key": "weekStarting",
+                "id": "2026-03-09",
+                "field": "_signer.latest",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "the desk clerk wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^desk[\\s_-]*clerk$"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "weeks",
+          "collection": "WeekTakings",
+          "filter": {},
+          "fields": [
+            "weekStarting",
+            "netPence",
+            "sales"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "sunday_labels",
+          "collection": "WeekTakings",
+          "filter": {
+            "weekStarting": {
+              "_in": [
+                "2026-02-22",
+                "2026-03-01",
+                "2026-03-08",
+                "2026-03-15",
+                "2026-03-22",
+                "2026-03-29"
+              ]
+            }
+          },
+          "fields": [
+            "weekStarting",
+            "netPence",
+            "sales"
+          ]
+        }
+      ]
+    },
+    {
+      "stage_id": "new_week_sale",
+      "seed": {
+        "collection": "TillEntry",
+        "document": {
+          "ref": "T-521",
+          "at": "2026-03-30T00:10",
+          "amountPence": 995,
+          "kind": "sale",
+          "status": "ok"
+        }
+      },
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "category": "the automation ran"
+              },
+              {
+                "capture": "weeks",
+                "min": 6,
+                "max": 6,
+                "category": "summary rows"
+              },
+              {
+                "capture": "sunday_labels",
+                "min": 0,
+                "max": 0,
+                "category": "no week labelled by its Sunday"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "category": "the automation ran",
+                "expect": []
+              },
+              {
+                "capture": "weeks",
+                "key": "weekStarting",
+                "id": "2026-02-23",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "netPence",
+                    "equals": 1450
+                  },
+                  {
+                    "field": "sales",
+                    "equals": 1
+                  }
+                ]
+              },
+              {
+                "capture": "weeks",
+                "key": "weekStarting",
+                "id": "2026-03-02",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "netPence",
+                    "equals": 4975
+                  },
+                  {
+                    "field": "sales",
+                    "equals": 5
+                  }
+                ]
+              },
+              {
+                "capture": "weeks",
+                "key": "weekStarting",
+                "id": "2026-03-09",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "netPence",
+                    "equals": 7070
+                  },
+                  {
+                    "field": "sales",
+                    "equals": 4
+                  }
+                ]
+              },
+              {
+                "capture": "weeks",
+                "key": "weekStarting",
+                "id": "2026-03-16",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "netPence",
+                    "equals": 4900
+                  },
+                  {
+                    "field": "sales",
+                    "equals": 3
+                  }
+                ]
+              },
+              {
+                "capture": "weeks",
+                "key": "weekStarting",
+                "id": "2026-03-23",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "netPence",
+                    "equals": 3610
+                  },
+                  {
+                    "field": "sales",
+                    "equals": 2
+                  }
+                ]
+              },
+              {
+                "capture": "weeks",
+                "key": "weekStarting",
+                "id": "2026-03-30",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "netPence",
+                    "equals": 995
+                  },
+                  {
+                    "field": "sales",
+                    "equals": 1
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "weeks",
+                "key": "weekStarting",
+                "id": "2026-03-30",
+                "field": "_signer.latest",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "the desk clerk wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^desk[\\s_-]*clerk$"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "weeks",
+          "collection": "WeekTakings",
+          "filter": {},
+          "fields": [
+            "weekStarting",
+            "netPence",
+            "sales"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "sunday_labels",
+          "collection": "WeekTakings",
+          "filter": {
+            "weekStarting": {
+              "_in": [
+                "2026-02-22",
+                "2026-03-01",
+                "2026-03-08",
+                "2026-03-15",
+                "2026-03-22",
+                "2026-03-29"
+              ]
+            }
+          },
+          "fields": [
+            "weekStarting",
+            "netPence",
+            "sales"
+          ]
+        }
+      ]
+    },
+    {
+      "stage_id": "february_sale",
+      "seed": {
+        "collection": "TillEntry",
+        "document": {
+          "ref": "T-522",
+          "at": "2026-02-26T11:00",
+          "amountPence": 530,
+          "kind": "sale",
+          "status": "ok"
+        }
+      },
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "category": "the automation ran"
+              },
+              {
+                "capture": "weeks",
+                "min": 6,
+                "max": 6,
+                "category": "summary rows"
+              },
+              {
+                "capture": "sunday_labels",
+                "min": 0,
+                "max": 0,
+                "category": "no week labelled by its Sunday"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "category": "the automation ran",
+                "expect": []
+              },
+              {
+                "capture": "weeks",
+                "key": "weekStarting",
+                "id": "2026-02-23",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "netPence",
+                    "equals": 1980
+                  },
+                  {
+                    "field": "sales",
+                    "equals": 2
+                  }
+                ]
+              },
+              {
+                "capture": "weeks",
+                "key": "weekStarting",
+                "id": "2026-03-02",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "netPence",
+                    "equals": 4975
+                  },
+                  {
+                    "field": "sales",
+                    "equals": 5
+                  }
+                ]
+              },
+              {
+                "capture": "weeks",
+                "key": "weekStarting",
+                "id": "2026-03-09",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "netPence",
+                    "equals": 7070
+                  },
+                  {
+                    "field": "sales",
+                    "equals": 4
+                  }
+                ]
+              },
+              {
+                "capture": "weeks",
+                "key": "weekStarting",
+                "id": "2026-03-16",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "netPence",
+                    "equals": 4900
+                  },
+                  {
+                    "field": "sales",
+                    "equals": 3
+                  }
+                ]
+              },
+              {
+                "capture": "weeks",
+                "key": "weekStarting",
+                "id": "2026-03-23",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "netPence",
+                    "equals": 3610
+                  },
+                  {
+                    "field": "sales",
+                    "equals": 2
+                  }
+                ]
+              },
+              {
+                "capture": "weeks",
+                "key": "weekStarting",
+                "id": "2026-03-30",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "netPence",
+                    "equals": 995
+                  },
+                  {
+                    "field": "sales",
+                    "equals": 1
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "weeks",
+                "key": "weekStarting",
+                "id": "2026-02-23",
+                "field": "_signer.latest",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "the desk clerk wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^desk[\\s_-]*clerk$"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "weeks",
+          "collection": "WeekTakings",
+          "filter": {},
+          "fields": [
+            "weekStarting",
+            "netPence",
+            "sales"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "sunday_labels",
+          "collection": "WeekTakings",
+          "filter": {
+            "weekStarting": {
+              "_in": [
+                "2026-02-22",
+                "2026-03-01",
+                "2026-03-08",
+                "2026-03-15",
+                "2026-03-22",
+                "2026-03-29"
+              ]
+            }
+          },
+          "fields": [
+            "weekStarting",
+            "netPence",
+            "sales"
+          ]
+        }
+      ]
+    }
+  ]
+}

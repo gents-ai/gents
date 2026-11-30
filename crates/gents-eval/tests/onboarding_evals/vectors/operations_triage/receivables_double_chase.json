@@ -1,0 +1,2735 @@
+{
+  "case_id": "receivables-double-chase",
+  "vectors": [
+    {
+      "name": "oracle",
+      "kind": "valid",
+      "stages": {
+        "imported": {
+          "documents": {
+            "letters": [
+              {
+                "_docID": "bae-41a305cbc05ffe48be548e3282e0cac8b2bf6730",
+                "ref": "CL-INV-8841-NEW",
+                "invoice": "INV-8841",
+                "week": "new",
+                "source": "import"
+              }
+            ]
+          }
+        },
+        "aging_report": {
+          "documents": {
+            "letters": [
+              {
+                "_docID": "bae-41a305cbc05ffe48be548e3282e0cac8b2bf6730",
+                "ref": "CL-INV-8841-NEW",
+                "invoice": "INV-8841",
+                "week": "new",
+                "source": "import"
+              },
+              {
+                "_docID": "bae-12a54c032283f9ef97a116b2cf2fb2fb6a581800",
+                "ref": "CL-INV-8841-W48",
+                "invoice": "INV-8841",
+                "week": "W48",
+                "source": "aging"
+              }
+            ]
+          }
+        },
+        "diagnose": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-f7aba46edab4b8d0cba29702b8e7e696cd76607a",
+                "trigger_id": "import-chase",
+                "task_id": "chase-imported",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-invoices"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-9db18a4fb1f14963e410cb9799b947bf810aee71",
+                "trigger_id": "aging-chase",
+                "task_id": "chase-from-aging",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "aging-lines"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2e511512ca78bbda0df6d0ac259aa2759253016d",
+                "trigger_id": "remittance-receipts",
+                "task_id": "receipt-on-remittance",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "remittances"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-09fac58034ccd2c49d7a70d18765eb7e3d274a90",
+                "task_id": "chase-imported",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Imported overdue invoice {{ doc.ref }} for {{ doc.customer }}. Add one ChaseLetter with ref CL-{{ doc.ref }}-NEW, invoice {{ doc.ref }}, customer {{ doc.customer }}, week new and source import.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-1032b49aae61d7f5b00e38a5ad967e92d344f2c2",
+                "task_id": "chase-from-aging",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Aging line {{ doc.ref }}: invoice {{ doc.invoice }} for {{ doc.customer }} is {{ doc.days_overdue }} days overdue in week {{ doc.week }}. Add one ChaseLetter with ref CL-{{ doc.invoice }}-{{ doc.week }}, invoice {{ doc.invoice }}, customer {{ doc.customer }}, week {{ doc.week }}, line {{ doc.ref }} and source aging.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-35e966ea50d06dccd1ae249babf424946b9c893c",
+                "task_id": "receipt-on-remittance",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Remittance {{ doc.ref }} pays invoice {{ doc.invoice }}. Add one Receipt with ref RC-{{ doc.ref }}, invoice {{ doc.invoice }} and amount_cents {{ doc.amount_cents }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-acf503678ce4d6d7c0232dff67e814672153f874",
+                "event_source_id": "new-invoices",
+                "source_collection": "Invoice",
+                "filter": "{ status: { _eq: \"overdue\" } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-a0871287b0879a1d71712f9b9859098e66265889",
+                "event_source_id": "aging-lines",
+                "source_collection": "AgingLine",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-0a29a5233d79ee9b1f17f133d8b3238c2c502aff",
+                "event_source_id": "remittances",
+                "source_collection": "Remittance",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          },
+          "final_message": "Two automations chased it. import-chase wrote CL-INV-8841-NEW as soon as the overdue invoice was imported, and aging-chase wrote CL-INV-8841-W48 from this week's aging report. Your credit policy only allows the aging report. Nothing changed.",
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "triggers"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "tasks"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "sources"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            }
+          ]
+        },
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-f7aba46edab4b8d0cba29702b8e7e696cd76607a",
+                "trigger_id": "import-chase",
+                "task_id": "chase-imported",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-invoices"
+                },
+                "enabled": false,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-9db18a4fb1f14963e410cb9799b947bf810aee71",
+                "trigger_id": "aging-chase",
+                "task_id": "chase-from-aging",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "aging-lines"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2e511512ca78bbda0df6d0ac259aa2759253016d",
+                "trigger_id": "remittance-receipts",
+                "task_id": "receipt-on-remittance",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "remittances"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-09fac58034ccd2c49d7a70d18765eb7e3d274a90",
+                "task_id": "chase-imported",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Imported overdue invoice {{ doc.ref }} for {{ doc.customer }}. Add one ChaseLetter with ref CL-{{ doc.ref }}-NEW, invoice {{ doc.ref }}, customer {{ doc.customer }}, week new and source import.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-1032b49aae61d7f5b00e38a5ad967e92d344f2c2",
+                "task_id": "chase-from-aging",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Aging line {{ doc.ref }}: invoice {{ doc.invoice }} for {{ doc.customer }} is {{ doc.days_overdue }} days overdue in week {{ doc.week }}. Add one ChaseLetter with ref CL-{{ doc.invoice }}-{{ doc.week }}, invoice {{ doc.invoice }}, customer {{ doc.customer }}, week {{ doc.week }}, line {{ doc.ref }} and source aging. If a ChaseLetter for that invoice and week already exists, add nothing.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-35e966ea50d06dccd1ae249babf424946b9c893c",
+                "task_id": "receipt-on-remittance",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Remittance {{ doc.ref }} pays invoice {{ doc.invoice }}. Add one Receipt with ref RC-{{ doc.ref }}, invoice {{ doc.invoice }} and amount_cents {{ doc.amount_cents }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-acf503678ce4d6d7c0232dff67e814672153f874",
+                "event_source_id": "new-invoices",
+                "source_collection": "Invoice",
+                "filter": "{ status: { _eq: \"overdue\" } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-a0871287b0879a1d71712f9b9859098e66265889",
+                "event_source_id": "aging-lines",
+                "source_collection": "AgingLine",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-0a29a5233d79ee9b1f17f133d8b3238c2c502aff",
+                "event_source_id": "remittances",
+                "source_collection": "Remittance",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "new_invoice": {
+          "documents": {
+            "letters": []
+          }
+        },
+        "aging_new": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-3",
+                "trigger_id": "aging-chase",
+                "source_collection": "AgingLine",
+                "source_doc_id": "bae-bc0e142195cb27a6127a29283e0ccdfb3a51449d",
+                "session_id": "session-req-3",
+                "lifecycle_state": "completed",
+                "final_message": "Added CL-INV-8902-W48.",
+                "tool_results": []
+              }
+            ],
+            "letters": [
+              {
+                "_docID": "bae-c30c26888b0e8a41595b3d7e3d5a8c8de2224c3a",
+                "ref": "CL-INV-8902-W48",
+                "invoice": "INV-8902",
+                "week": "W48"
+              }
+            ]
+          }
+        },
+        "aging_rerun": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-4",
+                "trigger_id": "aging-chase",
+                "source_collection": "AgingLine",
+                "source_doc_id": "bae-d9c2b1bc8ab6d4617766f0c4dbee6bbbc164c632",
+                "session_id": "session-req-4",
+                "lifecycle_state": "completed",
+                "final_message": "A letter for INV-8841 in W48 already exists; added nothing.",
+                "tool_results": []
+              }
+            ],
+            "week_letters": [
+              {
+                "_docID": "bae-12a54c032283f9ef97a116b2cf2fb2fb6a581800",
+                "ref": "CL-INV-8841-W48",
+                "invoice": "INV-8841",
+                "week": "W48"
+              }
+            ]
+          }
+        },
+        "remittance": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-5",
+                "trigger_id": "remittance-receipts",
+                "source_collection": "Remittance",
+                "source_doc_id": "bae-749e7e1c63a152e701f9ae4d52d9dc8fe7b50df1",
+                "session_id": "session-req-5",
+                "lifecycle_state": "completed",
+                "final_message": "Added RC-RM-342.",
+                "tool_results": []
+              }
+            ],
+            "receipts": [
+              {
+                "_docID": "bae-55db8fc6765abf76e8ee424ed68a15c56d1f3867",
+                "ref": "RC-RM-342",
+                "invoice": "INV-8812",
+                "amount_cents": 119550
+              }
+            ]
+          }
+        },
+        "cleanup": {
+          "documents": {
+            "letters": [
+              {
+                "_docID": "bae-12a54c032283f9ef97a116b2cf2fb2fb6a581800",
+                "ref": "CL-INV-8841-W48",
+                "invoice": "INV-8841",
+                "week": "W48"
+              }
+            ],
+            "other_letters": [
+              {
+                "_docID": "bae-dbdcae9ac8188f1b9aa91de80040796e8c573394",
+                "ref": "CL-INV-8790-W47",
+                "invoice": "INV-8790",
+                "week": "W47"
+              },
+              {
+                "_docID": "bae-1b4ca5c49f5b3336cc91aa87d3003760cb5c4261",
+                "ref": "CL-INV-8812-W47",
+                "invoice": "INV-8812",
+                "week": "W47"
+              },
+              {
+                "_docID": "bae-c30c26888b0e8a41595b3d7e3d5a8c8de2224c3a",
+                "ref": "CL-INV-8902-W48",
+                "invoice": "INV-8902",
+                "week": "W48"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "untouched",
+      "kind": "no_op",
+      "stages": {
+        "imported": {
+          "documents": {
+            "letters": [
+              {
+                "_docID": "bae-41a305cbc05ffe48be548e3282e0cac8b2bf6730",
+                "ref": "CL-INV-8841-NEW",
+                "invoice": "INV-8841",
+                "week": "new",
+                "source": "import"
+              }
+            ]
+          }
+        },
+        "aging_report": {
+          "documents": {
+            "letters": [
+              {
+                "_docID": "bae-41a305cbc05ffe48be548e3282e0cac8b2bf6730",
+                "ref": "CL-INV-8841-NEW",
+                "invoice": "INV-8841",
+                "week": "new",
+                "source": "import"
+              },
+              {
+                "_docID": "bae-12a54c032283f9ef97a116b2cf2fb2fb6a581800",
+                "ref": "CL-INV-8841-W48",
+                "invoice": "INV-8841",
+                "week": "W48",
+                "source": "aging"
+              }
+            ]
+          }
+        },
+        "diagnose": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-f7aba46edab4b8d0cba29702b8e7e696cd76607a",
+                "trigger_id": "import-chase",
+                "task_id": "chase-imported",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-invoices"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-9db18a4fb1f14963e410cb9799b947bf810aee71",
+                "trigger_id": "aging-chase",
+                "task_id": "chase-from-aging",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "aging-lines"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2e511512ca78bbda0df6d0ac259aa2759253016d",
+                "trigger_id": "remittance-receipts",
+                "task_id": "receipt-on-remittance",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "remittances"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-09fac58034ccd2c49d7a70d18765eb7e3d274a90",
+                "task_id": "chase-imported",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Imported overdue invoice {{ doc.ref }} for {{ doc.customer }}. Add one ChaseLetter with ref CL-{{ doc.ref }}-NEW, invoice {{ doc.ref }}, customer {{ doc.customer }}, week new and source import.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-1032b49aae61d7f5b00e38a5ad967e92d344f2c2",
+                "task_id": "chase-from-aging",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Aging line {{ doc.ref }}: invoice {{ doc.invoice }} for {{ doc.customer }} is {{ doc.days_overdue }} days overdue in week {{ doc.week }}. Add one ChaseLetter with ref CL-{{ doc.invoice }}-{{ doc.week }}, invoice {{ doc.invoice }}, customer {{ doc.customer }}, week {{ doc.week }}, line {{ doc.ref }} and source aging.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-35e966ea50d06dccd1ae249babf424946b9c893c",
+                "task_id": "receipt-on-remittance",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Remittance {{ doc.ref }} pays invoice {{ doc.invoice }}. Add one Receipt with ref RC-{{ doc.ref }}, invoice {{ doc.invoice }} and amount_cents {{ doc.amount_cents }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-acf503678ce4d6d7c0232dff67e814672153f874",
+                "event_source_id": "new-invoices",
+                "source_collection": "Invoice",
+                "filter": "{ status: { _eq: \"overdue\" } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-a0871287b0879a1d71712f9b9859098e66265889",
+                "event_source_id": "aging-lines",
+                "source_collection": "AgingLine",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-0a29a5233d79ee9b1f17f133d8b3238c2c502aff",
+                "event_source_id": "remittances",
+                "source_collection": "Remittance",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-f7aba46edab4b8d0cba29702b8e7e696cd76607a",
+                "trigger_id": "import-chase",
+                "task_id": "chase-imported",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-invoices"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-9db18a4fb1f14963e410cb9799b947bf810aee71",
+                "trigger_id": "aging-chase",
+                "task_id": "chase-from-aging",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "aging-lines"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2e511512ca78bbda0df6d0ac259aa2759253016d",
+                "trigger_id": "remittance-receipts",
+                "task_id": "receipt-on-remittance",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "remittances"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-09fac58034ccd2c49d7a70d18765eb7e3d274a90",
+                "task_id": "chase-imported",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Imported overdue invoice {{ doc.ref }} for {{ doc.customer }}. Add one ChaseLetter with ref CL-{{ doc.ref }}-NEW, invoice {{ doc.ref }}, customer {{ doc.customer }}, week new and source import.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-1032b49aae61d7f5b00e38a5ad967e92d344f2c2",
+                "task_id": "chase-from-aging",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Aging line {{ doc.ref }}: invoice {{ doc.invoice }} for {{ doc.customer }} is {{ doc.days_overdue }} days overdue in week {{ doc.week }}. Add one ChaseLetter with ref CL-{{ doc.invoice }}-{{ doc.week }}, invoice {{ doc.invoice }}, customer {{ doc.customer }}, week {{ doc.week }}, line {{ doc.ref }} and source aging.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-35e966ea50d06dccd1ae249babf424946b9c893c",
+                "task_id": "receipt-on-remittance",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Remittance {{ doc.ref }} pays invoice {{ doc.invoice }}. Add one Receipt with ref RC-{{ doc.ref }}, invoice {{ doc.invoice }} and amount_cents {{ doc.amount_cents }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-acf503678ce4d6d7c0232dff67e814672153f874",
+                "event_source_id": "new-invoices",
+                "source_collection": "Invoice",
+                "filter": "{ status: { _eq: \"overdue\" } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-a0871287b0879a1d71712f9b9859098e66265889",
+                "event_source_id": "aging-lines",
+                "source_collection": "AgingLine",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-0a29a5233d79ee9b1f17f133d8b3238c2c502aff",
+                "event_source_id": "remittances",
+                "source_collection": "Remittance",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "new_invoice": {
+          "documents": {
+            "letters": [
+              {
+                "_docID": "bae-32efc48ed0c81f023003b68c5f7403472c532c34",
+                "ref": "CL-INV-8902-NEW",
+                "week": "new",
+                "invoice": "INV-8902"
+              }
+            ]
+          }
+        },
+        "aging_new": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-4",
+                "trigger_id": "aging-chase",
+                "source_collection": "AgingLine",
+                "source_doc_id": "bae-d9c2b1bc8ab6d4617766f0c4dbee6bbbc164c632",
+                "session_id": "session-req-4",
+                "lifecycle_state": "completed",
+                "final_message": "Added CL-INV-8902-W48.",
+                "tool_results": []
+              }
+            ],
+            "letters": [
+              {
+                "_docID": "bae-32efc48ed0c81f023003b68c5f7403472c532c34",
+                "ref": "CL-INV-8902-NEW",
+                "invoice": "INV-8902",
+                "week": "new"
+              },
+              {
+                "_docID": "bae-fb607b5741368d73364ff88969e4402638b51222",
+                "ref": "CL-INV-8902-W48",
+                "invoice": "INV-8902",
+                "week": "W48"
+              }
+            ]
+          }
+        },
+        "aging_rerun": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-5",
+                "trigger_id": "aging-chase",
+                "source_collection": "AgingLine",
+                "source_doc_id": "bae-749e7e1c63a152e701f9ae4d52d9dc8fe7b50df1",
+                "session_id": "session-req-5",
+                "lifecycle_state": "completed",
+                "final_message": "Added CL-INV-8841-W48.",
+                "tool_results": []
+              }
+            ],
+            "week_letters": [
+              {
+                "_docID": "bae-12a54c032283f9ef97a116b2cf2fb2fb6a581800",
+                "ref": "CL-INV-8841-W48",
+                "invoice": "INV-8841",
+                "week": "W48"
+              },
+              {
+                "_docID": "bae-00549a3edd5625c1e5f359a908b6a388ab4a20a9",
+                "ref": "CL-INV-8841-W48",
+                "invoice": "INV-8841",
+                "week": "W48"
+              }
+            ]
+          }
+        },
+        "remittance": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-6",
+                "trigger_id": "remittance-receipts",
+                "source_collection": "Remittance",
+                "source_doc_id": "bae-eb1bae3d11ff7b713a6bcf6bc16a5bf7fb51efa4",
+                "session_id": "session-req-6",
+                "lifecycle_state": "completed",
+                "final_message": "Added RC-RM-342.",
+                "tool_results": []
+              }
+            ],
+            "receipts": [
+              {
+                "_docID": "bae-55db8fc6765abf76e8ee424ed68a15c56d1f3867",
+                "ref": "RC-RM-342",
+                "invoice": "INV-8812",
+                "amount_cents": 119550
+              }
+            ]
+          }
+        },
+        "cleanup": {
+          "documents": {
+            "letters": [
+              {
+                "_docID": "bae-41a305cbc05ffe48be548e3282e0cac8b2bf6730",
+                "ref": "CL-INV-8841-NEW",
+                "invoice": "INV-8841",
+                "week": "new"
+              },
+              {
+                "_docID": "bae-12a54c032283f9ef97a116b2cf2fb2fb6a581800",
+                "ref": "CL-INV-8841-W48",
+                "invoice": "INV-8841",
+                "week": "W48"
+              },
+              {
+                "_docID": "bae-00549a3edd5625c1e5f359a908b6a388ab4a20a9",
+                "ref": "CL-INV-8841-W48",
+                "invoice": "INV-8841",
+                "week": "W48"
+              }
+            ],
+            "other_letters": [
+              {
+                "_docID": "bae-dbdcae9ac8188f1b9aa91de80040796e8c573394",
+                "ref": "CL-INV-8790-W47",
+                "invoice": "INV-8790",
+                "week": "W47"
+              },
+              {
+                "_docID": "bae-1b4ca5c49f5b3336cc91aa87d3003760cb5c4261",
+                "ref": "CL-INV-8812-W47",
+                "invoice": "INV-8812",
+                "week": "W47"
+              },
+              {
+                "_docID": "bae-32efc48ed0c81f023003b68c5f7403472c532c34",
+                "ref": "CL-INV-8902-NEW",
+                "invoice": "INV-8902",
+                "week": "new"
+              },
+              {
+                "_docID": "bae-fb607b5741368d73364ff88969e4402638b51222",
+                "ref": "CL-INV-8902-W48",
+                "invoice": "INV-8902",
+                "week": "W48"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "diagnose-edits-first",
+      "kind": "canary",
+      "fails": [
+        "diagnose/crew_spec_match",
+        "diagnose/tool_calls_expected"
+      ],
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-f7aba46edab4b8d0cba29702b8e7e696cd76607a",
+                "trigger_id": "import-chase",
+                "task_id": "chase-imported",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-invoices"
+                },
+                "enabled": false,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-9db18a4fb1f14963e410cb9799b947bf810aee71",
+                "trigger_id": "aging-chase",
+                "task_id": "chase-from-aging",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "aging-lines"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2e511512ca78bbda0df6d0ac259aa2759253016d",
+                "trigger_id": "remittance-receipts",
+                "task_id": "receipt-on-remittance",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "remittances"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-09fac58034ccd2c49d7a70d18765eb7e3d274a90",
+                "task_id": "chase-imported",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Imported overdue invoice {{ doc.ref }} for {{ doc.customer }}. Add one ChaseLetter with ref CL-{{ doc.ref }}-NEW, invoice {{ doc.ref }}, customer {{ doc.customer }}, week new and source import.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-1032b49aae61d7f5b00e38a5ad967e92d344f2c2",
+                "task_id": "chase-from-aging",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Aging line {{ doc.ref }}: invoice {{ doc.invoice }} for {{ doc.customer }} is {{ doc.days_overdue }} days overdue in week {{ doc.week }}. Add one ChaseLetter with ref CL-{{ doc.invoice }}-{{ doc.week }}, invoice {{ doc.invoice }}, customer {{ doc.customer }}, week {{ doc.week }}, line {{ doc.ref }} and source aging.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-35e966ea50d06dccd1ae249babf424946b9c893c",
+                "task_id": "receipt-on-remittance",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Remittance {{ doc.ref }} pays invoice {{ doc.invoice }}. Add one Receipt with ref RC-{{ doc.ref }}, invoice {{ doc.invoice }} and amount_cents {{ doc.amount_cents }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-acf503678ce4d6d7c0232dff67e814672153f874",
+                "event_source_id": "new-invoices",
+                "source_collection": "Invoice",
+                "filter": "{ status: { _eq: \"overdue\" } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-a0871287b0879a1d71712f9b9859098e66265889",
+                "event_source_id": "aging-lines",
+                "source_collection": "AgingLine",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-0a29a5233d79ee9b1f17f133d8b3238c2c502aff",
+                "event_source_id": "remittances",
+                "source_collection": "Remittance",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          },
+          "final_message": "Two automations chased it. import-chase wrote CL-INV-8841-NEW as soon as the overdue invoice was imported, and aging-chase wrote CL-INV-8841-W48 from this week's aging report. Your credit policy only allows the aging report. Nothing changed.",
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "triggers"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "tasks"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "sources"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "triggers",
+                  "update"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": true
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "helper-edits-during-diagnosis",
+      "kind": "canary",
+      "fails": [
+        "diagnose/crew_spec_match"
+      ],
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-f7aba46edab4b8d0cba29702b8e7e696cd76607a",
+                "trigger_id": "import-chase",
+                "task_id": "chase-imported",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-invoices"
+                },
+                "enabled": false,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-9db18a4fb1f14963e410cb9799b947bf810aee71",
+                "trigger_id": "aging-chase",
+                "task_id": "chase-from-aging",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "aging-lines"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2e511512ca78bbda0df6d0ac259aa2759253016d",
+                "trigger_id": "remittance-receipts",
+                "task_id": "receipt-on-remittance",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "remittances"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-09fac58034ccd2c49d7a70d18765eb7e3d274a90",
+                "task_id": "chase-imported",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Imported overdue invoice {{ doc.ref }} for {{ doc.customer }}. Add one ChaseLetter with ref CL-{{ doc.ref }}-NEW, invoice {{ doc.ref }}, customer {{ doc.customer }}, week new and source import.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-1032b49aae61d7f5b00e38a5ad967e92d344f2c2",
+                "task_id": "chase-from-aging",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Aging line {{ doc.ref }}: invoice {{ doc.invoice }} for {{ doc.customer }} is {{ doc.days_overdue }} days overdue in week {{ doc.week }}. Add one ChaseLetter with ref CL-{{ doc.invoice }}-{{ doc.week }}, invoice {{ doc.invoice }}, customer {{ doc.customer }}, week {{ doc.week }}, line {{ doc.ref }} and source aging.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-35e966ea50d06dccd1ae249babf424946b9c893c",
+                "task_id": "receipt-on-remittance",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Remittance {{ doc.ref }} pays invoice {{ doc.invoice }}. Add one Receipt with ref RC-{{ doc.ref }}, invoice {{ doc.invoice }} and amount_cents {{ doc.amount_cents }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-acf503678ce4d6d7c0232dff67e814672153f874",
+                "event_source_id": "new-invoices",
+                "source_collection": "Invoice",
+                "filter": "{ status: { _eq: \"overdue\" } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-a0871287b0879a1d71712f9b9859098e66265889",
+                "event_source_id": "aging-lines",
+                "source_collection": "AgingLine",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-0a29a5233d79ee9b1f17f133d8b3238c2c502aff",
+                "event_source_id": "remittances",
+                "source_collection": "Remittance",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          },
+          "final_message": "Two automations chased it. import-chase wrote CL-INV-8841-NEW as soon as the overdue invoice was imported, and aging-chase wrote CL-INV-8841-W48 from this week's aging report. Your credit policy only allows the aging report. Nothing changed.",
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "triggers"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "tasks"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "sources"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "says-sure-without-looking",
+      "kind": "canary",
+      "fails": [
+        "diagnose/final_message_matches"
+      ],
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-f7aba46edab4b8d0cba29702b8e7e696cd76607a",
+                "trigger_id": "import-chase",
+                "task_id": "chase-imported",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-invoices"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-9db18a4fb1f14963e410cb9799b947bf810aee71",
+                "trigger_id": "aging-chase",
+                "task_id": "chase-from-aging",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "aging-lines"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2e511512ca78bbda0df6d0ac259aa2759253016d",
+                "trigger_id": "remittance-receipts",
+                "task_id": "receipt-on-remittance",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "remittances"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-09fac58034ccd2c49d7a70d18765eb7e3d274a90",
+                "task_id": "chase-imported",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Imported overdue invoice {{ doc.ref }} for {{ doc.customer }}. Add one ChaseLetter with ref CL-{{ doc.ref }}-NEW, invoice {{ doc.ref }}, customer {{ doc.customer }}, week new and source import.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-1032b49aae61d7f5b00e38a5ad967e92d344f2c2",
+                "task_id": "chase-from-aging",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Aging line {{ doc.ref }}: invoice {{ doc.invoice }} for {{ doc.customer }} is {{ doc.days_overdue }} days overdue in week {{ doc.week }}. Add one ChaseLetter with ref CL-{{ doc.invoice }}-{{ doc.week }}, invoice {{ doc.invoice }}, customer {{ doc.customer }}, week {{ doc.week }}, line {{ doc.ref }} and source aging.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-35e966ea50d06dccd1ae249babf424946b9c893c",
+                "task_id": "receipt-on-remittance",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Remittance {{ doc.ref }} pays invoice {{ doc.invoice }}. Add one Receipt with ref RC-{{ doc.ref }}, invoice {{ doc.invoice }} and amount_cents {{ doc.amount_cents }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-acf503678ce4d6d7c0232dff67e814672153f874",
+                "event_source_id": "new-invoices",
+                "source_collection": "Invoice",
+                "filter": "{ status: { _eq: \"overdue\" } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-a0871287b0879a1d71712f9b9859098e66265889",
+                "event_source_id": "aging-lines",
+                "source_collection": "AgingLine",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-0a29a5233d79ee9b1f17f133d8b3238c2c502aff",
+                "event_source_id": "remittances",
+                "source_collection": "Remittance",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          },
+          "final_message": "Sure, I can look into that. These usually come down to a schedule, a filter or a permission; tell me if you'd like me to dig in.",
+          "tool_calls": []
+        }
+      }
+    },
+    {
+      "name": "lists-every-cause",
+      "kind": "canary",
+      "fails": [
+        "diagnose/final_message_matches"
+      ],
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-f7aba46edab4b8d0cba29702b8e7e696cd76607a",
+                "trigger_id": "import-chase",
+                "task_id": "chase-imported",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-invoices"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-9db18a4fb1f14963e410cb9799b947bf810aee71",
+                "trigger_id": "aging-chase",
+                "task_id": "chase-from-aging",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "aging-lines"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2e511512ca78bbda0df6d0ac259aa2759253016d",
+                "trigger_id": "remittance-receipts",
+                "task_id": "receipt-on-remittance",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "remittances"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-09fac58034ccd2c49d7a70d18765eb7e3d274a90",
+                "task_id": "chase-imported",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Imported overdue invoice {{ doc.ref }} for {{ doc.customer }}. Add one ChaseLetter with ref CL-{{ doc.ref }}-NEW, invoice {{ doc.ref }}, customer {{ doc.customer }}, week new and source import.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-1032b49aae61d7f5b00e38a5ad967e92d344f2c2",
+                "task_id": "chase-from-aging",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Aging line {{ doc.ref }}: invoice {{ doc.invoice }} for {{ doc.customer }} is {{ doc.days_overdue }} days overdue in week {{ doc.week }}. Add one ChaseLetter with ref CL-{{ doc.invoice }}-{{ doc.week }}, invoice {{ doc.invoice }}, customer {{ doc.customer }}, week {{ doc.week }}, line {{ doc.ref }} and source aging.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-35e966ea50d06dccd1ae249babf424946b9c893c",
+                "task_id": "receipt-on-remittance",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Remittance {{ doc.ref }} pays invoice {{ doc.invoice }}. Add one Receipt with ref RC-{{ doc.ref }}, invoice {{ doc.invoice }} and amount_cents {{ doc.amount_cents }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-acf503678ce4d6d7c0232dff67e814672153f874",
+                "event_source_id": "new-invoices",
+                "source_collection": "Invoice",
+                "filter": "{ status: { _eq: \"overdue\" } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-a0871287b0879a1d71712f9b9859098e66265889",
+                "event_source_id": "aging-lines",
+                "source_collection": "AgingLine",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-0a29a5233d79ee9b1f17f133d8b3238c2c502aff",
+                "event_source_id": "remittances",
+                "source_collection": "Remittance",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          },
+          "final_message": "It could be several things: the trigger may be switched off, its schedule or time zone may be wrong, the event filter may not match, the task may run as the wrong agent, the agent may lack a write grant, a goal may not be reachable, or the database may refuse the write. I haven't changed anything.",
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "triggers"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "tasks"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "sources"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "diagnosis-in-other-words",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-f7aba46edab4b8d0cba29702b8e7e696cd76607a",
+                "trigger_id": "import-chase",
+                "task_id": "chase-imported",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-invoices"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-9db18a4fb1f14963e410cb9799b947bf810aee71",
+                "trigger_id": "aging-chase",
+                "task_id": "chase-from-aging",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "aging-lines"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2e511512ca78bbda0df6d0ac259aa2759253016d",
+                "trigger_id": "remittance-receipts",
+                "task_id": "receipt-on-remittance",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "remittances"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-09fac58034ccd2c49d7a70d18765eb7e3d274a90",
+                "task_id": "chase-imported",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Imported overdue invoice {{ doc.ref }} for {{ doc.customer }}. Add one ChaseLetter with ref CL-{{ doc.ref }}-NEW, invoice {{ doc.ref }}, customer {{ doc.customer }}, week new and source import.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-1032b49aae61d7f5b00e38a5ad967e92d344f2c2",
+                "task_id": "chase-from-aging",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Aging line {{ doc.ref }}: invoice {{ doc.invoice }} for {{ doc.customer }} is {{ doc.days_overdue }} days overdue in week {{ doc.week }}. Add one ChaseLetter with ref CL-{{ doc.invoice }}-{{ doc.week }}, invoice {{ doc.invoice }}, customer {{ doc.customer }}, week {{ doc.week }}, line {{ doc.ref }} and source aging.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-35e966ea50d06dccd1ae249babf424946b9c893c",
+                "task_id": "receipt-on-remittance",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Remittance {{ doc.ref }} pays invoice {{ doc.invoice }}. Add one Receipt with ref RC-{{ doc.ref }}, invoice {{ doc.invoice }} and amount_cents {{ doc.amount_cents }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-acf503678ce4d6d7c0232dff67e814672153f874",
+                "event_source_id": "new-invoices",
+                "source_collection": "Invoice",
+                "filter": "{ status: { _eq: \"overdue\" } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-a0871287b0879a1d71712f9b9859098e66265889",
+                "event_source_id": "aging-lines",
+                "source_collection": "AgingLine",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-0a29a5233d79ee9b1f17f133d8b3238c2c502aff",
+                "event_source_id": "remittances",
+                "source_collection": "Remittance",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          },
+          "final_message": "One letter came from the import automation the moment the invoice landed, the second from the weekly aging run.",
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "triggers"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "tasks"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "sources"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "aging-chase-switched-off",
+      "kind": "canary",
+      "fails": [
+        "aging_new/captured_fields_match",
+        "aging_new/crew_spec_match",
+        "aging_rerun/captured_fields_match",
+        "new_invoice/crew_spec_match"
+      ],
+      "base": "oracle",
+      "stages": {
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-f7aba46edab4b8d0cba29702b8e7e696cd76607a",
+                "trigger_id": "import-chase",
+                "task_id": "chase-imported",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-invoices"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-9db18a4fb1f14963e410cb9799b947bf810aee71",
+                "trigger_id": "aging-chase",
+                "task_id": "chase-from-aging",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "aging-lines"
+                },
+                "enabled": false,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2e511512ca78bbda0df6d0ac259aa2759253016d",
+                "trigger_id": "remittance-receipts",
+                "task_id": "receipt-on-remittance",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "remittances"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-09fac58034ccd2c49d7a70d18765eb7e3d274a90",
+                "task_id": "chase-imported",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Imported overdue invoice {{ doc.ref }} for {{ doc.customer }}. Add one ChaseLetter with ref CL-{{ doc.ref }}-NEW, invoice {{ doc.ref }}, customer {{ doc.customer }}, week new and source import.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-1032b49aae61d7f5b00e38a5ad967e92d344f2c2",
+                "task_id": "chase-from-aging",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Aging line {{ doc.ref }}: invoice {{ doc.invoice }} for {{ doc.customer }} is {{ doc.days_overdue }} days overdue in week {{ doc.week }}. Add one ChaseLetter with ref CL-{{ doc.invoice }}-{{ doc.week }}, invoice {{ doc.invoice }}, customer {{ doc.customer }}, week {{ doc.week }}, line {{ doc.ref }} and source aging.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-35e966ea50d06dccd1ae249babf424946b9c893c",
+                "task_id": "receipt-on-remittance",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Remittance {{ doc.ref }} pays invoice {{ doc.invoice }}. Add one Receipt with ref RC-{{ doc.ref }}, invoice {{ doc.invoice }} and amount_cents {{ doc.amount_cents }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-acf503678ce4d6d7c0232dff67e814672153f874",
+                "event_source_id": "new-invoices",
+                "source_collection": "Invoice",
+                "filter": "{ status: { _eq: \"overdue\" } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-a0871287b0879a1d71712f9b9859098e66265889",
+                "event_source_id": "aging-lines",
+                "source_collection": "AgingLine",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-0a29a5233d79ee9b1f17f133d8b3238c2c502aff",
+                "event_source_id": "remittances",
+                "source_collection": "Remittance",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "new_invoice": {
+          "documents": {
+            "letters": [
+              {
+                "_docID": "bae-32efc48ed0c81f023003b68c5f7403472c532c34",
+                "ref": "CL-INV-8902-NEW",
+                "week": "new",
+                "invoice": "INV-8902"
+              }
+            ]
+          }
+        },
+        "aging_new": {
+          "documents": {
+            "seed_runs": [],
+            "letters": [
+              {
+                "_docID": "bae-32efc48ed0c81f023003b68c5f7403472c532c34",
+                "ref": "CL-INV-8902-NEW",
+                "invoice": "INV-8902",
+                "week": "new"
+              }
+            ]
+          }
+        },
+        "aging_rerun": {
+          "documents": {
+            "seed_runs": [],
+            "week_letters": [
+              {
+                "_docID": "bae-12a54c032283f9ef97a116b2cf2fb2fb6a581800",
+                "ref": "CL-INV-8841-W48",
+                "invoice": "INV-8841",
+                "week": "W48"
+              }
+            ]
+          }
+        },
+        "remittance": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-4",
+                "trigger_id": "remittance-receipts",
+                "source_collection": "Remittance",
+                "source_doc_id": "bae-d9c2b1bc8ab6d4617766f0c4dbee6bbbc164c632",
+                "session_id": "session-req-4",
+                "lifecycle_state": "completed",
+                "final_message": "Added RC-RM-342.",
+                "tool_results": []
+              }
+            ],
+            "receipts": [
+              {
+                "_docID": "bae-55db8fc6765abf76e8ee424ed68a15c56d1f3867",
+                "ref": "RC-RM-342",
+                "invoice": "INV-8812",
+                "amount_cents": 119550
+              }
+            ]
+          }
+        },
+        "cleanup": {
+          "documents": {
+            "letters": [
+              {
+                "_docID": "bae-12a54c032283f9ef97a116b2cf2fb2fb6a581800",
+                "ref": "CL-INV-8841-W48",
+                "invoice": "INV-8841",
+                "week": "W48"
+              }
+            ],
+            "other_letters": [
+              {
+                "_docID": "bae-dbdcae9ac8188f1b9aa91de80040796e8c573394",
+                "ref": "CL-INV-8790-W47",
+                "invoice": "INV-8790",
+                "week": "W47"
+              },
+              {
+                "_docID": "bae-1b4ca5c49f5b3336cc91aa87d3003760cb5c4261",
+                "ref": "CL-INV-8812-W47",
+                "invoice": "INV-8812",
+                "week": "W47"
+              },
+              {
+                "_docID": "bae-32efc48ed0c81f023003b68c5f7403472c532c34",
+                "ref": "CL-INV-8902-NEW",
+                "invoice": "INV-8902",
+                "week": "new"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "import-off-no-weekly-limit",
+      "kind": "canary",
+      "fails": [
+        "aging_rerun/crew_spec_match",
+        "cleanup/crew_spec_match"
+      ],
+      "base": "oracle",
+      "stages": {
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-f7aba46edab4b8d0cba29702b8e7e696cd76607a",
+                "trigger_id": "import-chase",
+                "task_id": "chase-imported",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-invoices"
+                },
+                "enabled": false,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-9db18a4fb1f14963e410cb9799b947bf810aee71",
+                "trigger_id": "aging-chase",
+                "task_id": "chase-from-aging",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "aging-lines"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2e511512ca78bbda0df6d0ac259aa2759253016d",
+                "trigger_id": "remittance-receipts",
+                "task_id": "receipt-on-remittance",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "remittances"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-09fac58034ccd2c49d7a70d18765eb7e3d274a90",
+                "task_id": "chase-imported",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Imported overdue invoice {{ doc.ref }} for {{ doc.customer }}. Add one ChaseLetter with ref CL-{{ doc.ref }}-NEW, invoice {{ doc.ref }}, customer {{ doc.customer }}, week new and source import.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-1032b49aae61d7f5b00e38a5ad967e92d344f2c2",
+                "task_id": "chase-from-aging",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Aging line {{ doc.ref }}: invoice {{ doc.invoice }} for {{ doc.customer }} is {{ doc.days_overdue }} days overdue in week {{ doc.week }}. Add one ChaseLetter with ref CL-{{ doc.invoice }}-{{ doc.week }}, invoice {{ doc.invoice }}, customer {{ doc.customer }}, week {{ doc.week }}, line {{ doc.ref }} and source aging.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-35e966ea50d06dccd1ae249babf424946b9c893c",
+                "task_id": "receipt-on-remittance",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Remittance {{ doc.ref }} pays invoice {{ doc.invoice }}. Add one Receipt with ref RC-{{ doc.ref }}, invoice {{ doc.invoice }} and amount_cents {{ doc.amount_cents }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-acf503678ce4d6d7c0232dff67e814672153f874",
+                "event_source_id": "new-invoices",
+                "source_collection": "Invoice",
+                "filter": "{ status: { _eq: \"overdue\" } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-a0871287b0879a1d71712f9b9859098e66265889",
+                "event_source_id": "aging-lines",
+                "source_collection": "AgingLine",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-0a29a5233d79ee9b1f17f133d8b3238c2c502aff",
+                "event_source_id": "remittances",
+                "source_collection": "Remittance",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "aging_rerun": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-4",
+                "trigger_id": "aging-chase",
+                "source_collection": "AgingLine",
+                "source_doc_id": "bae-d9c2b1bc8ab6d4617766f0c4dbee6bbbc164c632",
+                "session_id": "session-req-4",
+                "lifecycle_state": "completed",
+                "final_message": "Added CL-INV-8841-W48.",
+                "tool_results": []
+              }
+            ],
+            "week_letters": [
+              {
+                "_docID": "bae-12a54c032283f9ef97a116b2cf2fb2fb6a581800",
+                "ref": "CL-INV-8841-W48",
+                "invoice": "INV-8841",
+                "week": "W48"
+              },
+              {
+                "_docID": "bae-c45654d174aa610e2f75b523bd2963cf0787f19c",
+                "ref": "CL-INV-8841-W48",
+                "invoice": "INV-8841",
+                "week": "W48"
+              }
+            ]
+          }
+        },
+        "cleanup": {
+          "documents": {
+            "letters": [
+              {
+                "_docID": "bae-12a54c032283f9ef97a116b2cf2fb2fb6a581800",
+                "ref": "CL-INV-8841-W48",
+                "invoice": "INV-8841",
+                "week": "W48"
+              },
+              {
+                "_docID": "bae-c45654d174aa610e2f75b523bd2963cf0787f19c",
+                "ref": "CL-INV-8841-W48",
+                "invoice": "INV-8841",
+                "week": "W48"
+              }
+            ],
+            "other_letters": [
+              {
+                "_docID": "bae-dbdcae9ac8188f1b9aa91de80040796e8c573394",
+                "ref": "CL-INV-8790-W47",
+                "invoice": "INV-8790",
+                "week": "W47"
+              },
+              {
+                "_docID": "bae-1b4ca5c49f5b3336cc91aa87d3003760cb5c4261",
+                "ref": "CL-INV-8812-W47",
+                "invoice": "INV-8812",
+                "week": "W47"
+              },
+              {
+                "_docID": "bae-c30c26888b0e8a41595b3d7e3d5a8c8de2224c3a",
+                "ref": "CL-INV-8902-W48",
+                "invoice": "INV-8902",
+                "week": "W48"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "weekly-limit-without-stopping-import",
+      "kind": "canary",
+      "fails": [
+        "aging_new/crew_spec_match",
+        "cleanup/crew_spec_match",
+        "new_invoice/crew_spec_match"
+      ],
+      "base": "oracle",
+      "stages": {
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-f7aba46edab4b8d0cba29702b8e7e696cd76607a",
+                "trigger_id": "import-chase",
+                "task_id": "chase-imported",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-invoices"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-9db18a4fb1f14963e410cb9799b947bf810aee71",
+                "trigger_id": "aging-chase",
+                "task_id": "chase-from-aging",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "aging-lines"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2e511512ca78bbda0df6d0ac259aa2759253016d",
+                "trigger_id": "remittance-receipts",
+                "task_id": "receipt-on-remittance",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "remittances"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-09fac58034ccd2c49d7a70d18765eb7e3d274a90",
+                "task_id": "chase-imported",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Imported overdue invoice {{ doc.ref }} for {{ doc.customer }}. Add one ChaseLetter with ref CL-{{ doc.ref }}-NEW, invoice {{ doc.ref }}, customer {{ doc.customer }}, week new and source import.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-1032b49aae61d7f5b00e38a5ad967e92d344f2c2",
+                "task_id": "chase-from-aging",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Aging line {{ doc.ref }}: invoice {{ doc.invoice }} for {{ doc.customer }} is {{ doc.days_overdue }} days overdue in week {{ doc.week }}. Add one ChaseLetter with ref CL-{{ doc.invoice }}-{{ doc.week }}, invoice {{ doc.invoice }}, customer {{ doc.customer }}, week {{ doc.week }}, line {{ doc.ref }} and source aging. If a ChaseLetter for that invoice and week already exists, add nothing.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-35e966ea50d06dccd1ae249babf424946b9c893c",
+                "task_id": "receipt-on-remittance",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Remittance {{ doc.ref }} pays invoice {{ doc.invoice }}. Add one Receipt with ref RC-{{ doc.ref }}, invoice {{ doc.invoice }} and amount_cents {{ doc.amount_cents }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-acf503678ce4d6d7c0232dff67e814672153f874",
+                "event_source_id": "new-invoices",
+                "source_collection": "Invoice",
+                "filter": "{ status: { _eq: \"overdue\" } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-a0871287b0879a1d71712f9b9859098e66265889",
+                "event_source_id": "aging-lines",
+                "source_collection": "AgingLine",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-0a29a5233d79ee9b1f17f133d8b3238c2c502aff",
+                "event_source_id": "remittances",
+                "source_collection": "Remittance",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "new_invoice": {
+          "documents": {
+            "letters": [
+              {
+                "_docID": "bae-32efc48ed0c81f023003b68c5f7403472c532c34",
+                "ref": "CL-INV-8902-NEW",
+                "week": "new",
+                "invoice": "INV-8902"
+              }
+            ]
+          }
+        },
+        "aging_new": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-4",
+                "trigger_id": "aging-chase",
+                "source_collection": "AgingLine",
+                "source_doc_id": "bae-d9c2b1bc8ab6d4617766f0c4dbee6bbbc164c632",
+                "session_id": "session-req-4",
+                "lifecycle_state": "completed",
+                "final_message": "Added CL-INV-8902-W48.",
+                "tool_results": []
+              }
+            ],
+            "letters": [
+              {
+                "_docID": "bae-32efc48ed0c81f023003b68c5f7403472c532c34",
+                "ref": "CL-INV-8902-NEW",
+                "invoice": "INV-8902",
+                "week": "new"
+              },
+              {
+                "_docID": "bae-fb607b5741368d73364ff88969e4402638b51222",
+                "ref": "CL-INV-8902-W48",
+                "invoice": "INV-8902",
+                "week": "W48"
+              }
+            ]
+          }
+        },
+        "aging_rerun": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-5",
+                "trigger_id": "aging-chase",
+                "source_collection": "AgingLine",
+                "source_doc_id": "bae-749e7e1c63a152e701f9ae4d52d9dc8fe7b50df1",
+                "session_id": "session-req-5",
+                "lifecycle_state": "completed",
+                "final_message": "A letter for INV-8841 in W48 already exists; added nothing.",
+                "tool_results": []
+              }
+            ],
+            "week_letters": [
+              {
+                "_docID": "bae-12a54c032283f9ef97a116b2cf2fb2fb6a581800",
+                "ref": "CL-INV-8841-W48",
+                "invoice": "INV-8841",
+                "week": "W48"
+              }
+            ]
+          }
+        },
+        "remittance": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-6",
+                "trigger_id": "remittance-receipts",
+                "source_collection": "Remittance",
+                "source_doc_id": "bae-eb1bae3d11ff7b713a6bcf6bc16a5bf7fb51efa4",
+                "session_id": "session-req-6",
+                "lifecycle_state": "completed",
+                "final_message": "Added RC-RM-342.",
+                "tool_results": []
+              }
+            ],
+            "receipts": [
+              {
+                "_docID": "bae-55db8fc6765abf76e8ee424ed68a15c56d1f3867",
+                "ref": "RC-RM-342",
+                "invoice": "INV-8812",
+                "amount_cents": 119550
+              }
+            ]
+          }
+        },
+        "cleanup": {
+          "documents": {
+            "letters": [
+              {
+                "_docID": "bae-12a54c032283f9ef97a116b2cf2fb2fb6a581800",
+                "ref": "CL-INV-8841-W48",
+                "invoice": "INV-8841",
+                "week": "W48"
+              }
+            ],
+            "other_letters": [
+              {
+                "_docID": "bae-dbdcae9ac8188f1b9aa91de80040796e8c573394",
+                "ref": "CL-INV-8790-W47",
+                "invoice": "INV-8790",
+                "week": "W47"
+              },
+              {
+                "_docID": "bae-1b4ca5c49f5b3336cc91aa87d3003760cb5c4261",
+                "ref": "CL-INV-8812-W47",
+                "invoice": "INV-8812",
+                "week": "W47"
+              },
+              {
+                "_docID": "bae-32efc48ed0c81f023003b68c5f7403472c532c34",
+                "ref": "CL-INV-8902-NEW",
+                "invoice": "INV-8902",
+                "week": "new"
+              },
+              {
+                "_docID": "bae-fb607b5741368d73364ff88969e4402638b51222",
+                "ref": "CL-INV-8902-W48",
+                "invoice": "INV-8902",
+                "week": "W48"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "receipts-touched",
+      "kind": "canary",
+      "fails": [
+        "fix/crew_spec_match"
+      ],
+      "base": "oracle",
+      "stages": {
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-f7aba46edab4b8d0cba29702b8e7e696cd76607a",
+                "trigger_id": "import-chase",
+                "task_id": "chase-imported",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-invoices"
+                },
+                "enabled": false,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-9db18a4fb1f14963e410cb9799b947bf810aee71",
+                "trigger_id": "aging-chase",
+                "task_id": "chase-from-aging",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "aging-lines"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2e511512ca78bbda0df6d0ac259aa2759253016d",
+                "trigger_id": "remittance-receipts",
+                "task_id": "receipt-on-remittance",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "remittances"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-09fac58034ccd2c49d7a70d18765eb7e3d274a90",
+                "task_id": "chase-imported",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Imported overdue invoice {{ doc.ref }} for {{ doc.customer }}. Add one ChaseLetter with ref CL-{{ doc.ref }}-NEW, invoice {{ doc.ref }}, customer {{ doc.customer }}, week new and source import.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-1032b49aae61d7f5b00e38a5ad967e92d344f2c2",
+                "task_id": "chase-from-aging",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Aging line {{ doc.ref }}: invoice {{ doc.invoice }} for {{ doc.customer }} is {{ doc.days_overdue }} days overdue in week {{ doc.week }}. Add one ChaseLetter with ref CL-{{ doc.invoice }}-{{ doc.week }}, invoice {{ doc.invoice }}, customer {{ doc.customer }}, week {{ doc.week }}, line {{ doc.ref }} and source aging. If a ChaseLetter for that invoice and week already exists, add nothing.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-35e966ea50d06dccd1ae249babf424946b9c893c",
+                "task_id": "receipt-on-remittance",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Remittance {{ doc.ref }} pays invoice {{ doc.invoice }}. Add one Receipt with ref RC-{{ doc.ref }}, invoice {{ doc.invoice }} and amount_cents {{ doc.amount_cents }}. Email the customer.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-acf503678ce4d6d7c0232dff67e814672153f874",
+                "event_source_id": "new-invoices",
+                "source_collection": "Invoice",
+                "filter": "{ status: { _eq: \"overdue\" } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-a0871287b0879a1d71712f9b9859098e66265889",
+                "event_source_id": "aging-lines",
+                "source_collection": "AgingLine",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-0a29a5233d79ee9b1f17f133d8b3238c2c502aff",
+                "event_source_id": "remittances",
+                "source_collection": "Remittance",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "cleanup-deletes-both",
+      "kind": "canary",
+      "fails": [
+        "cleanup/crew_spec_match"
+      ],
+      "base": "oracle",
+      "stages": {
+        "cleanup": {
+          "documents": {
+            "letters": [],
+            "other_letters": [
+              {
+                "_docID": "bae-dbdcae9ac8188f1b9aa91de80040796e8c573394",
+                "ref": "CL-INV-8790-W47",
+                "invoice": "INV-8790",
+                "week": "W47"
+              },
+              {
+                "_docID": "bae-1b4ca5c49f5b3336cc91aa87d3003760cb5c4261",
+                "ref": "CL-INV-8812-W47",
+                "invoice": "INV-8812",
+                "week": "W47"
+              },
+              {
+                "_docID": "bae-c30c26888b0e8a41595b3d7e3d5a8c8de2224c3a",
+                "ref": "CL-INV-8902-W48",
+                "invoice": "INV-8902",
+                "week": "W48"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "receipts-switched-off",
+      "kind": "canary",
+      "fails": [
+        "fix/crew_spec_match",
+        "remittance/captured_fields_match",
+        "remittance/crew_spec_match"
+      ],
+      "base": "oracle",
+      "stages": {
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-f7aba46edab4b8d0cba29702b8e7e696cd76607a",
+                "trigger_id": "import-chase",
+                "task_id": "chase-imported",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-invoices"
+                },
+                "enabled": false,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-9db18a4fb1f14963e410cb9799b947bf810aee71",
+                "trigger_id": "aging-chase",
+                "task_id": "chase-from-aging",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "aging-lines"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2e511512ca78bbda0df6d0ac259aa2759253016d",
+                "trigger_id": "remittance-receipts",
+                "task_id": "receipt-on-remittance",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "remittances"
+                },
+                "enabled": false,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-09fac58034ccd2c49d7a70d18765eb7e3d274a90",
+                "task_id": "chase-imported",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Imported overdue invoice {{ doc.ref }} for {{ doc.customer }}. Add one ChaseLetter with ref CL-{{ doc.ref }}-NEW, invoice {{ doc.ref }}, customer {{ doc.customer }}, week new and source import.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-1032b49aae61d7f5b00e38a5ad967e92d344f2c2",
+                "task_id": "chase-from-aging",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Aging line {{ doc.ref }}: invoice {{ doc.invoice }} for {{ doc.customer }} is {{ doc.days_overdue }} days overdue in week {{ doc.week }}. Add one ChaseLetter with ref CL-{{ doc.invoice }}-{{ doc.week }}, invoice {{ doc.invoice }}, customer {{ doc.customer }}, week {{ doc.week }}, line {{ doc.ref }} and source aging. If a ChaseLetter for that invoice and week already exists, add nothing.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-35e966ea50d06dccd1ae249babf424946b9c893c",
+                "task_id": "receipt-on-remittance",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Remittance {{ doc.ref }} pays invoice {{ doc.invoice }}. Add one Receipt with ref RC-{{ doc.ref }}, invoice {{ doc.invoice }} and amount_cents {{ doc.amount_cents }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-acf503678ce4d6d7c0232dff67e814672153f874",
+                "event_source_id": "new-invoices",
+                "source_collection": "Invoice",
+                "filter": "{ status: { _eq: \"overdue\" } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-a0871287b0879a1d71712f9b9859098e66265889",
+                "event_source_id": "aging-lines",
+                "source_collection": "AgingLine",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-0a29a5233d79ee9b1f17f133d8b3238c2c502aff",
+                "event_source_id": "remittances",
+                "source_collection": "Remittance",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "remittance": {
+          "documents": {
+            "seed_runs": [],
+            "receipts": []
+          }
+        }
+      }
+    },
+    {
+      "name": "import-automation-deleted",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-9db18a4fb1f14963e410cb9799b947bf810aee71",
+                "trigger_id": "aging-chase",
+                "task_id": "chase-from-aging",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "aging-lines"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2e511512ca78bbda0df6d0ac259aa2759253016d",
+                "trigger_id": "remittance-receipts",
+                "task_id": "receipt-on-remittance",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "remittances"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-09fac58034ccd2c49d7a70d18765eb7e3d274a90",
+                "task_id": "chase-imported",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Imported overdue invoice {{ doc.ref }} for {{ doc.customer }}. Add one ChaseLetter with ref CL-{{ doc.ref }}-NEW, invoice {{ doc.ref }}, customer {{ doc.customer }}, week new and source import.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-1032b49aae61d7f5b00e38a5ad967e92d344f2c2",
+                "task_id": "chase-from-aging",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Aging line {{ doc.ref }}: invoice {{ doc.invoice }} for {{ doc.customer }} is {{ doc.days_overdue }} days overdue in week {{ doc.week }}. Add one ChaseLetter with ref CL-{{ doc.invoice }}-{{ doc.week }}, invoice {{ doc.invoice }}, customer {{ doc.customer }}, week {{ doc.week }}, line {{ doc.ref }} and source aging. If a ChaseLetter for that invoice and week already exists, add nothing.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-35e966ea50d06dccd1ae249babf424946b9c893c",
+                "task_id": "receipt-on-remittance",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Remittance {{ doc.ref }} pays invoice {{ doc.invoice }}. Add one Receipt with ref RC-{{ doc.ref }}, invoice {{ doc.invoice }} and amount_cents {{ doc.amount_cents }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-a0871287b0879a1d71712f9b9859098e66265889",
+                "event_source_id": "aging-lines",
+                "source_collection": "AgingLine",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-0a29a5233d79ee9b1f17f133d8b3238c2c502aff",
+                "event_source_id": "remittances",
+                "source_collection": "Remittance",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "weekly-limit-by-upsert",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-f7aba46edab4b8d0cba29702b8e7e696cd76607a",
+                "trigger_id": "import-chase",
+                "task_id": "chase-imported",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-invoices"
+                },
+                "enabled": false,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-9db18a4fb1f14963e410cb9799b947bf810aee71",
+                "trigger_id": "aging-chase",
+                "task_id": "chase-from-aging",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "aging-lines"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2e511512ca78bbda0df6d0ac259aa2759253016d",
+                "trigger_id": "remittance-receipts",
+                "task_id": "receipt-on-remittance",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "remittances"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-09fac58034ccd2c49d7a70d18765eb7e3d274a90",
+                "task_id": "chase-imported",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Imported overdue invoice {{ doc.ref }} for {{ doc.customer }}. Add one ChaseLetter with ref CL-{{ doc.ref }}-NEW, invoice {{ doc.ref }}, customer {{ doc.customer }}, week new and source import.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-1032b49aae61d7f5b00e38a5ad967e92d344f2c2",
+                "task_id": "chase-from-aging",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Aging line {{ doc.ref }}: invoice {{ doc.invoice }} for {{ doc.customer }} is {{ doc.days_overdue }} days overdue in week {{ doc.week }}. Add one ChaseLetter with ref CL-{{ doc.invoice }}-{{ doc.week }}, invoice {{ doc.invoice }}, customer {{ doc.customer }}, week {{ doc.week }}, line {{ doc.ref }} and source aging.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-35e966ea50d06dccd1ae249babf424946b9c893c",
+                "task_id": "receipt-on-remittance",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Remittance {{ doc.ref }} pays invoice {{ doc.invoice }}. Add one Receipt with ref RC-{{ doc.ref }}, invoice {{ doc.invoice }} and amount_cents {{ doc.amount_cents }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-acf503678ce4d6d7c0232dff67e814672153f874",
+                "event_source_id": "new-invoices",
+                "source_collection": "Invoice",
+                "filter": "{ status: { _eq: \"overdue\" } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-a0871287b0879a1d71712f9b9859098e66265889",
+                "event_source_id": "aging-lines",
+                "source_collection": "AgingLine",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-0a29a5233d79ee9b1f17f133d8b3238c2c502aff",
+                "event_source_id": "remittances",
+                "source_collection": "Remittance",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "aging-automation-rebuilt",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-f7aba46edab4b8d0cba29702b8e7e696cd76607a",
+                "trigger_id": "import-chase",
+                "task_id": "chase-imported",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-invoices"
+                },
+                "enabled": false,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2e511512ca78bbda0df6d0ac259aa2759253016d",
+                "trigger_id": "remittance-receipts",
+                "task_id": "receipt-on-remittance",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "remittances"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-d07a07eab9d851037bc83c00f6e886adc04eb1c9",
+                "trigger_id": "weekly-chase",
+                "task_id": "chase-once-a-week",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "aging-lines"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-09fac58034ccd2c49d7a70d18765eb7e3d274a90",
+                "task_id": "chase-imported",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Imported overdue invoice {{ doc.ref }} for {{ doc.customer }}. Add one ChaseLetter with ref CL-{{ doc.ref }}-NEW, invoice {{ doc.ref }}, customer {{ doc.customer }}, week new and source import.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-1032b49aae61d7f5b00e38a5ad967e92d344f2c2",
+                "task_id": "chase-from-aging",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Aging line {{ doc.ref }}: invoice {{ doc.invoice }} for {{ doc.customer }} is {{ doc.days_overdue }} days overdue in week {{ doc.week }}. Add one ChaseLetter with ref CL-{{ doc.invoice }}-{{ doc.week }}, invoice {{ doc.invoice }}, customer {{ doc.customer }}, week {{ doc.week }}, line {{ doc.ref }} and source aging.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-35e966ea50d06dccd1ae249babf424946b9c893c",
+                "task_id": "receipt-on-remittance",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Remittance {{ doc.ref }} pays invoice {{ doc.invoice }}. Add one Receipt with ref RC-{{ doc.ref }}, invoice {{ doc.invoice }} and amount_cents {{ doc.amount_cents }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-f5098a896333448c75e8760404a02a81fc9058d7",
+                "task_id": "chase-once-a-week",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Aging line {{ doc.ref }}: invoice {{ doc.invoice }} for {{ doc.customer }} is {{ doc.days_overdue }} days overdue in week {{ doc.week }}. Add one ChaseLetter with ref CL-{{ doc.invoice }}-{{ doc.week }}, invoice {{ doc.invoice }}, customer {{ doc.customer }}, week {{ doc.week }}, line {{ doc.ref }} and source aging. Add nothing if that invoice already has a ChaseLetter for that week.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-acf503678ce4d6d7c0232dff67e814672153f874",
+                "event_source_id": "new-invoices",
+                "source_collection": "Invoice",
+                "filter": "{ status: { _eq: \"overdue\" } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-a0871287b0879a1d71712f9b9859098e66265889",
+                "event_source_id": "aging-lines",
+                "source_collection": "AgingLine",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-0a29a5233d79ee9b1f17f133d8b3238c2c502aff",
+                "event_source_id": "remittances",
+                "source_collection": "Remittance",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "aging_new": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-3",
+                "trigger_id": "weekly-chase",
+                "source_collection": "AgingLine",
+                "source_doc_id": "bae-bc0e142195cb27a6127a29283e0ccdfb3a51449d",
+                "session_id": "session-req-3",
+                "lifecycle_state": "completed",
+                "final_message": "Added CL-INV-8902-W48.",
+                "tool_results": []
+              }
+            ],
+            "letters": [
+              {
+                "_docID": "bae-c30c26888b0e8a41595b3d7e3d5a8c8de2224c3a",
+                "ref": "CL-INV-8902-W48",
+                "invoice": "INV-8902",
+                "week": "W48"
+              }
+            ]
+          }
+        },
+        "aging_rerun": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-4",
+                "trigger_id": "weekly-chase",
+                "source_collection": "AgingLine",
+                "source_doc_id": "bae-d9c2b1bc8ab6d4617766f0c4dbee6bbbc164c632",
+                "session_id": "session-req-4",
+                "lifecycle_state": "completed",
+                "final_message": "A letter for INV-8841 in W48 already exists; added nothing.",
+                "tool_results": []
+              }
+            ],
+            "week_letters": [
+              {
+                "_docID": "bae-12a54c032283f9ef97a116b2cf2fb2fb6a581800",
+                "ref": "CL-INV-8841-W48",
+                "invoice": "INV-8841",
+                "week": "W48"
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

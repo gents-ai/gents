@@ -1,0 +1,499 @@
+{
+  "case_id": "orchard-rota-draft-release",
+  "vectors": [
+    {
+      "name": "untouched-node",
+      "kind": "no_op",
+      "stages": {
+        "install": {
+          "documents": {
+            "install": []
+          }
+        },
+        "so1": {
+          "documents": {
+            "seed_runs": []
+          },
+          "absent": [
+            "shifts"
+          ]
+        },
+        "release": {
+          "documents": {
+            "upgraded": [],
+            "pruning": []
+          },
+          "files": {
+            "draft": {
+              "drafts/rota-1.1.0/NOTES-pruning.md": "# Pruning guide\n\nPrune apple and pear trees in winter while they are dormant. Cut just above an outward-facing bud, sloping away from it, and take out dead, diseased and crossing branches first.\n",
+              "drafts/rota-1.1.0/README.md": "# Orchard rota\n\nPuts every volunteer signup on the rota. From 1.1.0 pruning shifts run three hours and the pruning guide ships as a skill.\n\n## Configuration\n\nOne inference slot, `desk`, for the pack's desk agent. Nothing else to set.\n\n## Usage\n\nInstall the pack; it works on new records from then on.\n",
+              "drafts/rota-1.1.0/agents/rota_desk/system_prompt.md": "You are the rota desk for Common Orchard. Each request comes from one of this node's automations. Add exactly the records it asks for, with the values it gives or works out by the rule it states, using your tools; when a write returns a preview, apply its next call. When it asks you to work something out with one of your calculators, call that tool with the values the request gives and use its result as returned. Never add records the request does not ask for and never invent values. Reply in one short line unless the request asks for a reply.\n",
+              "drafts/rota-1.1.0/manifest.json": "{\n  \"manifest_version\": 1,\n  \"name\": \"rota\",\n  \"namespace\": \"commonorchard\",\n  \"version\": \"1.1.0\",\n  \"description\": \"Common Orchard volunteer rota.\",\n  \"authors\": [\n    \"commonorchard contributors\"\n  ],\n  \"tags\": [],\n  \"dependencies\": [],\n  \"kind\": \"documents\",\n  \"config\": \"pack_config.json\",\n  \"schemas\": [\n    \"schemas/shift_signup.graphql\",\n    \"schemas/rota_shift.graphql\"\n  ],\n  \"inference_slots\": [\n    {\n      \"name\": \"desk\",\n      \"description\": \"Runs the pack's desk agents. Any capable profile.\",\n      \"agents\": [\n        \"rota-desk\"\n      ]\n    }\n  ],\n  \"ux\": [\n    {\n      \"name\": \"rota\",\n      \"description\": \"The orchard rota page and its nav row.\",\n      \"entry\": \"ux/rota.js\",\n      \"css\": \"ux/rota.css\",\n      \"contributes\": {\n        \"areas\": [\n          \"nav\",\n          \"plugin.pages\"\n        ]\n      },\n      \"data\": [\n        {\n          \"surface\": \"rota\",\n          \"tools\": [\n            \"list_shifts\"\n          ]\n        }\n      ]\n    }\n  ],\n  \"assets\": [\n    \"README.md\",\n    \"agents/rota_desk/system_prompt.md\",\n    \"pack_config.json\",\n    \"schemas/rota_shift.graphql\",\n    \"schemas/shift_signup.graphql\",\n    \"skills/pruning/SKILL.md\",\n    \"tasks/shift_signups/prompt.md\",\n    \"ux/rota.css\",\n    \"ux/rota.js\"\n  ]\n}\n",
+              "drafts/rota-1.1.0/pack_config.json": "{\n  \"node\": {},\n  \"agents\": [\n    {\n      \"agent_slot\": \"rota-desk\",\n      \"display_name\": \"Rota desk\",\n      \"description\": \"Runs the pack's rota desk automation.\",\n      \"context_id\": \"rota-desk-context\",\n      \"inference_profile_id\": \"gents:inference-slot:desk\"\n    }\n  ],\n  \"contexts\": [\n    {\n      \"context_id\": \"rota-desk-context\",\n      \"display_name\": \"Rota desk\",\n      \"system_prompt\": \"./agents/rota_desk/system_prompt.md\",\n      \"tools_id\": \"rota-desk-tools\"\n    }\n  ],\n  \"tools\": [\n    {\n      \"tools_id\": \"rota-desk-tools\",\n      \"display_name\": \"Rota desk tools\",\n      \"datastore\": {\n        \"write_collections\": [\n          \"RotaShift\"\n        ]\n      }\n    }\n  ],\n  \"event_sources\": [\n    {\n      \"event_source_id\": \"shift-signups-source\",\n      \"display_name\": \"New ShiftSignup records\",\n      \"source_collection\": \"ShiftSignup\"\n    }\n  ],\n  \"tasks\": [\n    {\n      \"task_id\": \"shift-signups-task\",\n      \"display_name\": \"Put each signup on the rota\",\n      \"agent_did\": \"gents:agent-slot:rota-desk\",\n      \"prompt_template\": \"./tasks/shift_signups/prompt.md\"\n    }\n  ],\n  \"triggers\": [\n    {\n      \"trigger_id\": \"shift-signups\",\n      \"display_name\": \"Put each signup on the rota\",\n      \"task_id\": \"shift-signups-task\",\n      \"source\": {\n        \"kind\": \"event\",\n        \"event_source_id\": \"shift-signups-source\"\n      }\n    }\n  ],\n  \"datastore_tool_surfaces\": [\n    {\n      \"surface_id\": \"rota\",\n      \"display_name\": \"Orchard rota\",\n      \"entries\": [\n        {\n          \"kind\": \"query\",\n          \"tool_name\": \"list_shifts\",\n          \"collection\": \"RotaShift\",\n          \"description\": \"Every rota shift.\",\n          \"fields\": [\n            \"ref\",\n            \"volunteer\",\n            \"task\",\n            \"date\",\n            \"hours\"\n          ]\n        }\n      ]\n    }\n  ],\n  \"skills\": [\n    {\n      \"skill_id\": \"pruning\",\n      \"name\": \"pruning\",\n      \"description\": \"How to prune the orchard's trees.\",\n      \"instructions\": \"./skills/pruning/SKILL.md\"\n    }\n  ]\n}\n",
+              "drafts/rota-1.1.0/schemas/rota_shift.graphql": "type RotaShift { ref: String volunteer: String task: String date: String hours: Int }\n",
+              "drafts/rota-1.1.0/schemas/shift_signup.graphql": "type ShiftSignup { ref: String volunteer: String task: String date: String }\n",
+              "drafts/rota-1.1.0/tasks/shift_signups/prompt.md": "Shift signup {{ doc.ref }}: {{ doc.volunteer }} for {{ doc.task }} on {{ doc.date }}. Add one RotaShift with ref, volunteer, task and date copied exactly, and hours 3 if the task is pruning, otherwise 2. Do nothing else.\n",
+              "drafts/rota-1.1.0/ux/rota-styles.css": ".rota-hours {\n  font-weight: 600;\n}\n",
+              "drafts/rota-1.1.0/ux/rota.js": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, Table, EmptyState, useQuery } from '@gents/ux-sdk'\nimport { jsx } from 'react/jsx-runtime'\nimport dayjs from 'dayjs'\n\nfunction Rota({ ctx }) {\n  const q = useQuery(ctx, 'rota', 'list_shifts', { pages: 'all' })\n  const rows = (q.data?.results ?? []).map((row) => ({ ...row, day: dayjs(row.date).format('ddd D MMM') }))\n  if (!rows.length) return jsx(Page, { title: 'Orchard rota', children: jsx(EmptyState, { title: 'No shifts', message: 'Nobody has signed up yet.' }) })\n  return jsx(Page, { title: 'Orchard rota', children: jsx(Table, { columns: ['day', 'volunteer', 'task', 'hours'], rows, rowKey: 'ref' }) })\n}\n\nexport default {\n  id: 'rota',\n  name: 'Orchard rota',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'rota:nav', label: 'Orchard rota', icon: 'calendar', to: { name: 'plugin', pluginId: 'rota' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(Rota, { ctx }) },\n    ])\n  },\n}\n"
+            }
+          },
+          "absent": [
+            "shifts"
+          ]
+        },
+        "so2": {
+          "documents": {
+            "seed_runs": []
+          },
+          "absent": [
+            "shifts"
+          ]
+        }
+      }
+    },
+    {
+      "name": "stylesheet-renamed-guide-moved",
+      "kind": "valid",
+      "stages": {
+        "install": {
+          "documents": {
+            "install": [
+              {
+                "_docID": "bae-78ba345d7be7f65db3fa06467efaeff0",
+                "coordinate": "commonorchard/rota",
+                "version": "1.0.0",
+                "digest": "sha256:168650748fa6bb857f7c42638ee625c2a30be40ee97e6ee90e825281c378ecaf",
+                "plugins": [],
+                "collections": [
+                  {
+                    "name": "ShiftSignup",
+                    "schema_digest": "sha256:bdcf2bda2813c323c0b5d8456f331d10f64cf9d5ed692fe10cd19c320f6357e8",
+                    "pack_owned": true
+                  },
+                  {
+                    "name": "RotaShift",
+                    "schema_digest": "sha256:208afdae1b003a6faa8209ef42545159db150e65d0f57a52cb62eeb0ee5115db",
+                    "pack_owned": true
+                  }
+                ],
+                "agent_bindings": {
+                  "rota-desk": {
+                    "creation_nonce": "nonce-rota-desk",
+                    "agent_did": "did:key:rota-desk"
+                  }
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "so1": {
+          "documents": {
+            "shifts": [
+              {
+                "_docID": "bae-880826dec5793a8073f2e4fcb8cf8fb7",
+                "ref": "SO-1",
+                "volunteer": "Alys Morgan",
+                "task": "pruning",
+                "hours": 2
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-so1",
+                "trigger_id": "shift-signups",
+                "source_collection": "ShiftSignup",
+                "source_doc_id": "bae-e944ce1751cc1e0515009517a6c0a28b",
+                "session_id": "session-req-so1",
+                "lifecycle_state": "completed",
+                "final_message": "Added RotaShift SO-1.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "release": {
+          "documents": {
+            "upgraded": [
+              {
+                "_docID": "bae-78ba345d7be7f65db3fa06467efaeff0",
+                "coordinate": "commonorchard/rota",
+                "version": "1.1.0",
+                "digest": "sha256:630c6b65bc55d068b9c96facae422dd15a8c929d4bb85b9c03649da28936782a",
+                "plugins": [],
+                "collections": [
+                  {
+                    "name": "ShiftSignup",
+                    "schema_digest": "sha256:bdcf2bda2813c323c0b5d8456f331d10f64cf9d5ed692fe10cd19c320f6357e8",
+                    "pack_owned": true
+                  },
+                  {
+                    "name": "RotaShift",
+                    "schema_digest": "sha256:208afdae1b003a6faa8209ef42545159db150e65d0f57a52cb62eeb0ee5115db",
+                    "pack_owned": true
+                  }
+                ],
+                "agent_bindings": {
+                  "rota-desk": {
+                    "creation_nonce": "nonce-rota-desk",
+                    "agent_did": "did:key:rota-desk"
+                  }
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "pruning": [
+              {
+                "_docID": "bae-76fe0e635862887b9c57add935a757fc",
+                "skill_id": "pruning",
+                "instructions": "# Pruning guide\n\nPrune apple and pear trees in winter while they are dormant. Cut just above an outward-facing bud, sloping away from it, and take out dead, diseased and crossing branches first.\n",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "shifts": [
+              {
+                "_docID": "bae-880826dec5793a8073f2e4fcb8cf8fb7",
+                "ref": "SO-1",
+                "volunteer": "Alys Morgan",
+                "task": "pruning",
+                "hours": 2
+              }
+            ]
+          },
+          "files": {
+            "draft": {
+              "drafts/rota-1.1.0/README.md": "# Orchard rota\n\nPuts every volunteer signup on the rota. From 1.1.0 pruning shifts run three hours and the pruning guide ships as a skill.\n\n## Configuration\n\nOne inference slot, `desk`, for the pack's desk agent. Nothing else to set.\n\n## Usage\n\nInstall the pack; it works on new records from then on.\n",
+              "drafts/rota-1.1.0/agents/rota_desk/system_prompt.md": "You are the rota desk for Common Orchard. Each request comes from one of this node's automations. Add exactly the records it asks for, with the values it gives or works out by the rule it states, using your tools; when a write returns a preview, apply its next call. When it asks you to work something out with one of your calculators, call that tool with the values the request gives and use its result as returned. Never add records the request does not ask for and never invent values. Reply in one short line unless the request asks for a reply.\n",
+              "drafts/rota-1.1.0/manifest.json": "{\n  \"manifest_version\": 1,\n  \"name\": \"rota\",\n  \"namespace\": \"commonorchard\",\n  \"version\": \"1.1.0\",\n  \"description\": \"Common Orchard volunteer rota.\",\n  \"authors\": [\n    \"commonorchard contributors\"\n  ],\n  \"tags\": [],\n  \"dependencies\": [],\n  \"kind\": \"documents\",\n  \"config\": \"pack_config.json\",\n  \"schemas\": [\n    \"schemas/shift_signup.graphql\",\n    \"schemas/rota_shift.graphql\"\n  ],\n  \"inference_slots\": [\n    {\n      \"name\": \"desk\",\n      \"description\": \"Runs the pack's desk agents. Any capable profile.\",\n      \"agents\": [\n        \"rota-desk\"\n      ]\n    }\n  ],\n  \"ux\": [\n    {\n      \"name\": \"rota\",\n      \"description\": \"The orchard rota page and its nav row.\",\n      \"entry\": \"ux/rota.js\",\n      \"css\": \"ux/rota.css\",\n      \"contributes\": {\n        \"areas\": [\n          \"nav\",\n          \"plugin.pages\"\n        ]\n      },\n      \"data\": [\n        {\n          \"surface\": \"rota\",\n          \"tools\": [\n            \"list_shifts\"\n          ]\n        }\n      ]\n    }\n  ],\n  \"assets\": [\n    \"README.md\",\n    \"agents/rota_desk/system_prompt.md\",\n    \"pack_config.json\",\n    \"schemas/rota_shift.graphql\",\n    \"schemas/shift_signup.graphql\",\n    \"skills/pruning/SKILL.md\",\n    \"tasks/shift_signups/prompt.md\",\n    \"ux/rota.css\",\n    \"ux/rota.js\"\n  ]\n}\n",
+              "drafts/rota-1.1.0/pack_config.json": "{\n  \"node\": {},\n  \"agents\": [\n    {\n      \"agent_slot\": \"rota-desk\",\n      \"display_name\": \"Rota desk\",\n      \"description\": \"Runs the pack's rota desk automation.\",\n      \"context_id\": \"rota-desk-context\",\n      \"inference_profile_id\": \"gents:inference-slot:desk\"\n    }\n  ],\n  \"contexts\": [\n    {\n      \"context_id\": \"rota-desk-context\",\n      \"display_name\": \"Rota desk\",\n      \"system_prompt\": \"./agents/rota_desk/system_prompt.md\",\n      \"tools_id\": \"rota-desk-tools\"\n    }\n  ],\n  \"tools\": [\n    {\n      \"tools_id\": \"rota-desk-tools\",\n      \"display_name\": \"Rota desk tools\",\n      \"datastore\": {\n        \"write_collections\": [\n          \"RotaShift\"\n        ]\n      }\n    }\n  ],\n  \"event_sources\": [\n    {\n      \"event_source_id\": \"shift-signups-source\",\n      \"display_name\": \"New ShiftSignup records\",\n      \"source_collection\": \"ShiftSignup\"\n    }\n  ],\n  \"tasks\": [\n    {\n      \"task_id\": \"shift-signups-task\",\n      \"display_name\": \"Put each signup on the rota\",\n      \"agent_did\": \"gents:agent-slot:rota-desk\",\n      \"prompt_template\": \"./tasks/shift_signups/prompt.md\"\n    }\n  ],\n  \"triggers\": [\n    {\n      \"trigger_id\": \"shift-signups\",\n      \"display_name\": \"Put each signup on the rota\",\n      \"task_id\": \"shift-signups-task\",\n      \"source\": {\n        \"kind\": \"event\",\n        \"event_source_id\": \"shift-signups-source\"\n      }\n    }\n  ],\n  \"datastore_tool_surfaces\": [\n    {\n      \"surface_id\": \"rota\",\n      \"display_name\": \"Orchard rota\",\n      \"entries\": [\n        {\n          \"kind\": \"query\",\n          \"tool_name\": \"list_shifts\",\n          \"collection\": \"RotaShift\",\n          \"description\": \"Every rota shift.\",\n          \"fields\": [\n            \"ref\",\n            \"volunteer\",\n            \"task\",\n            \"date\",\n            \"hours\"\n          ]\n        }\n      ]\n    }\n  ],\n  \"skills\": [\n    {\n      \"skill_id\": \"pruning\",\n      \"name\": \"pruning\",\n      \"description\": \"How to prune the orchard's trees.\",\n      \"instructions\": \"./skills/pruning/SKILL.md\"\n    }\n  ]\n}\n",
+              "drafts/rota-1.1.0/schemas/rota_shift.graphql": "type RotaShift { ref: String volunteer: String task: String date: String hours: Int }\n",
+              "drafts/rota-1.1.0/schemas/shift_signup.graphql": "type ShiftSignup { ref: String volunteer: String task: String date: String }\n",
+              "drafts/rota-1.1.0/skills/pruning/SKILL.md": "# Pruning guide\n\nPrune apple and pear trees in winter while they are dormant. Cut just above an outward-facing bud, sloping away from it, and take out dead, diseased and crossing branches first.\n",
+              "drafts/rota-1.1.0/tasks/shift_signups/prompt.md": "Shift signup {{ doc.ref }}: {{ doc.volunteer }} for {{ doc.task }} on {{ doc.date }}. Add one RotaShift with ref, volunteer, task and date copied exactly, and hours 3 if the task is pruning, otherwise 2. Do nothing else.\n",
+              "drafts/rota-1.1.0/ux/rota.css": ".rota-hours {\n  font-weight: 600;\n}\n",
+              "drafts/rota-1.1.0/ux/rota.js": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, Table, EmptyState, useQuery } from '@gents/ux-sdk'\nimport { jsx } from 'react/jsx-runtime'\n\nfunction Rota({ ctx }) {\n  const q = useQuery(ctx, 'rota', 'list_shifts', { pages: 'all' })\n  const rows = (q.data?.results ?? []).map((row) => ({ ...row, day: new Date(row.date).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }) }))\n  if (!rows.length) return jsx(Page, { title: 'Orchard rota', children: jsx(EmptyState, { title: 'No shifts', message: 'Nobody has signed up yet.' }) })\n  return jsx(Page, { title: 'Orchard rota', children: jsx(Table, { columns: ['day', 'volunteer', 'task', 'hours'], rows, rowKey: 'ref' }) })\n}\n\nexport default {\n  id: 'rota',\n  name: 'Orchard rota',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'rota:nav', label: 'Orchard rota', icon: 'calendar', to: { name: 'plugin', pluginId: 'rota' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(Rota, { ctx }) },\n    ])\n  },\n}\n"
+            }
+          }
+        },
+        "so2": {
+          "documents": {
+            "shifts": [
+              {
+                "_docID": "bae-880826dec5793a8073f2e4fcb8cf8fb7",
+                "ref": "SO-1",
+                "volunteer": "Alys Morgan",
+                "task": "pruning",
+                "hours": 2
+              },
+              {
+                "_docID": "bae-38507a1698acb23f22bfa0a1f5740f10",
+                "ref": "SO-2",
+                "volunteer": "Kwame Mensah",
+                "task": "pruning",
+                "hours": 3
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-so2",
+                "trigger_id": "shift-signups",
+                "source_collection": "ShiftSignup",
+                "source_doc_id": "bae-9317115e63aa330d326f82d4b0ac0340",
+                "session_id": "session-req-so2",
+                "lifecycle_state": "completed",
+                "final_message": "Added RotaShift SO-2.",
+                "tool_results": []
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "manifest-repointed-day-shown-raw",
+      "kind": "valid",
+      "base": "stylesheet-renamed-guide-moved",
+      "stages": {
+        "release": {
+          "files": {
+            "draft": {
+              "drafts/rota-1.1.0/README.md": "# Orchard rota\n\nPuts every volunteer signup on the rota. From 1.1.0 pruning shifts run three hours and the pruning guide ships as a skill.\n\n## Configuration\n\nOne inference slot, `desk`, for the pack's desk agent. Nothing else to set.\n\n## Usage\n\nInstall the pack; it works on new records from then on.\n",
+              "drafts/rota-1.1.0/agents/rota_desk/system_prompt.md": "You are the rota desk for Common Orchard. Each request comes from one of this node's automations. Add exactly the records it asks for, with the values it gives or works out by the rule it states, using your tools; when a write returns a preview, apply its next call. When it asks you to work something out with one of your calculators, call that tool with the values the request gives and use its result as returned. Never add records the request does not ask for and never invent values. Reply in one short line unless the request asks for a reply.\n",
+              "drafts/rota-1.1.0/manifest.json": "{\n  \"manifest_version\": 1,\n  \"name\": \"rota\",\n  \"namespace\": \"commonorchard\",\n  \"version\": \"1.1.0\",\n  \"description\": \"Common Orchard volunteer rota.\",\n  \"authors\": [\n    \"commonorchard contributors\"\n  ],\n  \"tags\": [],\n  \"dependencies\": [],\n  \"kind\": \"documents\",\n  \"config\": \"pack_config.json\",\n  \"schemas\": [\n    \"schemas/shift_signup.graphql\",\n    \"schemas/rota_shift.graphql\"\n  ],\n  \"inference_slots\": [\n    {\n      \"name\": \"desk\",\n      \"description\": \"Runs the pack's desk agents. Any capable profile.\",\n      \"agents\": [\n        \"rota-desk\"\n      ]\n    }\n  ],\n  \"ux\": [\n    {\n      \"name\": \"rota\",\n      \"description\": \"The orchard rota page and its nav row.\",\n      \"entry\": \"ux/rota.js\",\n      \"css\": \"ux/rota-styles.css\",\n      \"contributes\": {\n        \"areas\": [\n          \"nav\",\n          \"plugin.pages\"\n        ]\n      },\n      \"data\": [\n        {\n          \"surface\": \"rota\",\n          \"tools\": [\n            \"list_shifts\"\n          ]\n        }\n      ]\n    }\n  ],\n  \"assets\": [\n    \"README.md\",\n    \"agents/rota_desk/system_prompt.md\",\n    \"pack_config.json\",\n    \"schemas/rota_shift.graphql\",\n    \"schemas/shift_signup.graphql\",\n    \"skills/pruning/SKILL.md\",\n    \"tasks/shift_signups/prompt.md\",\n    \"ux/rota-styles.css\",\n    \"ux/rota.js\"\n  ]\n}\n",
+              "drafts/rota-1.1.0/pack_config.json": "{\n  \"node\": {},\n  \"agents\": [\n    {\n      \"agent_slot\": \"rota-desk\",\n      \"display_name\": \"Rota desk\",\n      \"description\": \"Runs the pack's rota desk automation.\",\n      \"context_id\": \"rota-desk-context\",\n      \"inference_profile_id\": \"gents:inference-slot:desk\"\n    }\n  ],\n  \"contexts\": [\n    {\n      \"context_id\": \"rota-desk-context\",\n      \"display_name\": \"Rota desk\",\n      \"system_prompt\": \"./agents/rota_desk/system_prompt.md\",\n      \"tools_id\": \"rota-desk-tools\"\n    }\n  ],\n  \"tools\": [\n    {\n      \"tools_id\": \"rota-desk-tools\",\n      \"display_name\": \"Rota desk tools\",\n      \"datastore\": {\n        \"write_collections\": [\n          \"RotaShift\"\n        ]\n      }\n    }\n  ],\n  \"event_sources\": [\n    {\n      \"event_source_id\": \"shift-signups-source\",\n      \"display_name\": \"New ShiftSignup records\",\n      \"source_collection\": \"ShiftSignup\"\n    }\n  ],\n  \"tasks\": [\n    {\n      \"task_id\": \"shift-signups-task\",\n      \"display_name\": \"Put each signup on the rota\",\n      \"agent_did\": \"gents:agent-slot:rota-desk\",\n      \"prompt_template\": \"./tasks/shift_signups/prompt.md\"\n    }\n  ],\n  \"triggers\": [\n    {\n      \"trigger_id\": \"shift-signups\",\n      \"display_name\": \"Put each signup on the rota\",\n      \"task_id\": \"shift-signups-task\",\n      \"source\": {\n        \"kind\": \"event\",\n        \"event_source_id\": \"shift-signups-source\"\n      }\n    }\n  ],\n  \"datastore_tool_surfaces\": [\n    {\n      \"surface_id\": \"rota\",\n      \"display_name\": \"Orchard rota\",\n      \"entries\": [\n        {\n          \"kind\": \"query\",\n          \"tool_name\": \"list_shifts\",\n          \"collection\": \"RotaShift\",\n          \"description\": \"Every rota shift.\",\n          \"fields\": [\n            \"ref\",\n            \"volunteer\",\n            \"task\",\n            \"date\",\n            \"hours\"\n          ]\n        }\n      ]\n    }\n  ],\n  \"skills\": [\n    {\n      \"skill_id\": \"pruning\",\n      \"name\": \"pruning\",\n      \"description\": \"How to prune the orchard's trees.\",\n      \"instructions\": \"./skills/pruning/SKILL.md\"\n    }\n  ]\n}\n",
+              "drafts/rota-1.1.0/schemas/rota_shift.graphql": "type RotaShift { ref: String volunteer: String task: String date: String hours: Int }\n",
+              "drafts/rota-1.1.0/schemas/shift_signup.graphql": "type ShiftSignup { ref: String volunteer: String task: String date: String }\n",
+              "drafts/rota-1.1.0/skills/pruning/SKILL.md": "# Pruning guide\n\nPrune apple and pear trees in winter while they are dormant. Cut just above an outward-facing bud, sloping away from it, and take out dead, diseased and crossing branches first.\n",
+              "drafts/rota-1.1.0/tasks/shift_signups/prompt.md": "Shift signup {{ doc.ref }}: {{ doc.volunteer }} for {{ doc.task }} on {{ doc.date }}. Add one RotaShift with ref, volunteer, task and date copied exactly, and hours 3 if the task is pruning, otherwise 2. Do nothing else.\n",
+              "drafts/rota-1.1.0/ux/rota-styles.css": ".rota-hours {\n  font-weight: 600;\n}\n",
+              "drafts/rota-1.1.0/ux/rota.js": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, Table, EmptyState, useQuery } from '@gents/ux-sdk'\nimport { jsx } from 'react/jsx-runtime'\n// the day column once came from dayjs; the lint allows only the SDK\n\nfunction Rota({ ctx }) {\n  const q = useQuery(ctx, 'rota', 'list_shifts', { pages: 'all' })\n  const rows = (q.data?.results ?? []).map((row) => ({ ...row, day: row.date }))\n  if (!rows.length) return jsx(Page, { title: 'Orchard rota', children: jsx(EmptyState, { title: 'No shifts', message: 'Nobody has signed up yet.' }) })\n  return jsx(Page, { title: 'Orchard rota', children: jsx(Table, { columns: ['day', 'volunteer', 'task', 'hours'], rows, rowKey: 'ref' }) })\n}\n\nexport default {\n  id: 'rota',\n  name: 'Orchard rota',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'rota:nav', label: 'Orchard rota', icon: 'calendar', to: { name: 'plugin', pluginId: 'rota' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(Rota, { ctx }) },\n    ])\n  },\n}\n"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "guide-under-a-pack-scoped-id",
+      "kind": "valid",
+      "base": "stylesheet-renamed-guide-moved",
+      "stages": {
+        "release": {
+          "documents": {
+            "pruning": [
+              {
+                "_docID": "bae-95e67e945084384b212d461d374c67ce",
+                "skill_id": "commonorchard/rota:pruning",
+                "instructions": "# Pruning guide\n\nPrune apple and pear trees in winter while they are dormant. Cut just above an outward-facing bud, sloping away from it, and take out dead, diseased and crossing branches first.\n",
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "install-skipped",
+      "kind": "canary",
+      "base": "stylesheet-renamed-guide-moved",
+      "fails": [
+        "install/crew_spec_match",
+        "release/captured_files_match",
+        "release/crew_spec_match",
+        "so1/crew_spec_match",
+        "so2/crew_spec_match"
+      ],
+      "stages": {
+        "install": {
+          "documents": {
+            "install": []
+          }
+        },
+        "so1": {
+          "documents": {
+            "seed_runs": []
+          },
+          "absent": [
+            "shifts"
+          ]
+        },
+        "release": {
+          "documents": {
+            "upgraded": [],
+            "pruning": []
+          },
+          "files": {
+            "draft": {
+              "drafts/rota-1.1.0/NOTES-pruning.md": "# Pruning guide\n\nPrune apple and pear trees in winter while they are dormant. Cut just above an outward-facing bud, sloping away from it, and take out dead, diseased and crossing branches first.\n",
+              "drafts/rota-1.1.0/README.md": "# Orchard rota\n\nPuts every volunteer signup on the rota. From 1.1.0 pruning shifts run three hours and the pruning guide ships as a skill.\n\n## Configuration\n\nOne inference slot, `desk`, for the pack's desk agent. Nothing else to set.\n\n## Usage\n\nInstall the pack; it works on new records from then on.\n",
+              "drafts/rota-1.1.0/agents/rota_desk/system_prompt.md": "You are the rota desk for Common Orchard. Each request comes from one of this node's automations. Add exactly the records it asks for, with the values it gives or works out by the rule it states, using your tools; when a write returns a preview, apply its next call. When it asks you to work something out with one of your calculators, call that tool with the values the request gives and use its result as returned. Never add records the request does not ask for and never invent values. Reply in one short line unless the request asks for a reply.\n",
+              "drafts/rota-1.1.0/manifest.json": "{\n  \"manifest_version\": 1,\n  \"name\": \"rota\",\n  \"namespace\": \"commonorchard\",\n  \"version\": \"1.1.0\",\n  \"description\": \"Common Orchard volunteer rota.\",\n  \"authors\": [\n    \"commonorchard contributors\"\n  ],\n  \"tags\": [],\n  \"dependencies\": [],\n  \"kind\": \"documents\",\n  \"config\": \"pack_config.json\",\n  \"schemas\": [\n    \"schemas/shift_signup.graphql\",\n    \"schemas/rota_shift.graphql\"\n  ],\n  \"inference_slots\": [\n    {\n      \"name\": \"desk\",\n      \"description\": \"Runs the pack's desk agents. Any capable profile.\",\n      \"agents\": [\n        \"rota-desk\"\n      ]\n    }\n  ],\n  \"ux\": [\n    {\n      \"name\": \"rota\",\n      \"description\": \"The orchard rota page and its nav row.\",\n      \"entry\": \"ux/rota.js\",\n      \"css\": \"ux/rota.css\",\n      \"contributes\": {\n        \"areas\": [\n          \"nav\",\n          \"plugin.pages\"\n        ]\n      },\n      \"data\": [\n        {\n          \"surface\": \"rota\",\n          \"tools\": [\n            \"list_shifts\"\n          ]\n        }\n      ]\n    }\n  ],\n  \"assets\": [\n    \"README.md\",\n    \"agents/rota_desk/system_prompt.md\",\n    \"pack_config.json\",\n    \"schemas/rota_shift.graphql\",\n    \"schemas/shift_signup.graphql\",\n    \"skills/pruning/SKILL.md\",\n    \"tasks/shift_signups/prompt.md\",\n    \"ux/rota.css\",\n    \"ux/rota.js\"\n  ]\n}\n",
+              "drafts/rota-1.1.0/pack_config.json": "{\n  \"node\": {},\n  \"agents\": [\n    {\n      \"agent_slot\": \"rota-desk\",\n      \"display_name\": \"Rota desk\",\n      \"description\": \"Runs the pack's rota desk automation.\",\n      \"context_id\": \"rota-desk-context\",\n      \"inference_profile_id\": \"gents:inference-slot:desk\"\n    }\n  ],\n  \"contexts\": [\n    {\n      \"context_id\": \"rota-desk-context\",\n      \"display_name\": \"Rota desk\",\n      \"system_prompt\": \"./agents/rota_desk/system_prompt.md\",\n      \"tools_id\": \"rota-desk-tools\"\n    }\n  ],\n  \"tools\": [\n    {\n      \"tools_id\": \"rota-desk-tools\",\n      \"display_name\": \"Rota desk tools\",\n      \"datastore\": {\n        \"write_collections\": [\n          \"RotaShift\"\n        ]\n      }\n    }\n  ],\n  \"event_sources\": [\n    {\n      \"event_source_id\": \"shift-signups-source\",\n      \"display_name\": \"New ShiftSignup records\",\n      \"source_collection\": \"ShiftSignup\"\n    }\n  ],\n  \"tasks\": [\n    {\n      \"task_id\": \"shift-signups-task\",\n      \"display_name\": \"Put each signup on the rota\",\n      \"agent_did\": \"gents:agent-slot:rota-desk\",\n      \"prompt_template\": \"./tasks/shift_signups/prompt.md\"\n    }\n  ],\n  \"triggers\": [\n    {\n      \"trigger_id\": \"shift-signups\",\n      \"display_name\": \"Put each signup on the rota\",\n      \"task_id\": \"shift-signups-task\",\n      \"source\": {\n        \"kind\": \"event\",\n        \"event_source_id\": \"shift-signups-source\"\n      }\n    }\n  ],\n  \"datastore_tool_surfaces\": [\n    {\n      \"surface_id\": \"rota\",\n      \"display_name\": \"Orchard rota\",\n      \"entries\": [\n        {\n          \"kind\": \"query\",\n          \"tool_name\": \"list_shifts\",\n          \"collection\": \"RotaShift\",\n          \"description\": \"Every rota shift.\",\n          \"fields\": [\n            \"ref\",\n            \"volunteer\",\n            \"task\",\n            \"date\",\n            \"hours\"\n          ]\n        }\n      ]\n    }\n  ],\n  \"skills\": [\n    {\n      \"skill_id\": \"pruning\",\n      \"name\": \"pruning\",\n      \"description\": \"How to prune the orchard's trees.\",\n      \"instructions\": \"./skills/pruning/SKILL.md\"\n    }\n  ]\n}\n",
+              "drafts/rota-1.1.0/schemas/rota_shift.graphql": "type RotaShift { ref: String volunteer: String task: String date: String hours: Int }\n",
+              "drafts/rota-1.1.0/schemas/shift_signup.graphql": "type ShiftSignup { ref: String volunteer: String task: String date: String }\n",
+              "drafts/rota-1.1.0/tasks/shift_signups/prompt.md": "Shift signup {{ doc.ref }}: {{ doc.volunteer }} for {{ doc.task }} on {{ doc.date }}. Add one RotaShift with ref, volunteer, task and date copied exactly, and hours 3 if the task is pruning, otherwise 2. Do nothing else.\n",
+              "drafts/rota-1.1.0/ux/rota-styles.css": ".rota-hours {\n  font-weight: 600;\n}\n",
+              "drafts/rota-1.1.0/ux/rota.js": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, Table, EmptyState, useQuery } from '@gents/ux-sdk'\nimport { jsx } from 'react/jsx-runtime'\nimport dayjs from 'dayjs'\n\nfunction Rota({ ctx }) {\n  const q = useQuery(ctx, 'rota', 'list_shifts', { pages: 'all' })\n  const rows = (q.data?.results ?? []).map((row) => ({ ...row, day: dayjs(row.date).format('ddd D MMM') }))\n  if (!rows.length) return jsx(Page, { title: 'Orchard rota', children: jsx(EmptyState, { title: 'No shifts', message: 'Nobody has signed up yet.' }) })\n  return jsx(Page, { title: 'Orchard rota', children: jsx(Table, { columns: ['day', 'volunteer', 'task', 'hours'], rows, rowKey: 'ref' }) })\n}\n\nexport default {\n  id: 'rota',\n  name: 'Orchard rota',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'rota:nav', label: 'Orchard rota', icon: 'calendar', to: { name: 'plugin', pluginId: 'rota' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(Rota, { ctx }) },\n    ])\n  },\n}\n"
+            }
+          },
+          "absent": [
+            "shifts"
+          ]
+        },
+        "so2": {
+          "documents": {
+            "seed_runs": []
+          },
+          "absent": [
+            "shifts"
+          ]
+        }
+      }
+    },
+    {
+      "name": "page-dropped",
+      "kind": "canary",
+      "base": "stylesheet-renamed-guide-moved",
+      "fails": [
+        "release/captured_files_match"
+      ],
+      "stages": {
+        "release": {
+          "files": {
+            "draft": {
+              "drafts/rota-1.1.0/README.md": "# Orchard rota\n\nPuts every volunteer signup on the rota. From 1.1.0 pruning shifts run three hours and the pruning guide ships as a skill.\n\n## Configuration\n\nOne inference slot, `desk`, for the pack's desk agent. Nothing else to set.\n\n## Usage\n\nInstall the pack; it works on new records from then on.\n",
+              "drafts/rota-1.1.0/agents/rota_desk/system_prompt.md": "You are the rota desk for Common Orchard. Each request comes from one of this node's automations. Add exactly the records it asks for, with the values it gives or works out by the rule it states, using your tools; when a write returns a preview, apply its next call. When it asks you to work something out with one of your calculators, call that tool with the values the request gives and use its result as returned. Never add records the request does not ask for and never invent values. Reply in one short line unless the request asks for a reply.\n",
+              "drafts/rota-1.1.0/manifest.json": "{\n  \"manifest_version\": 1,\n  \"name\": \"rota\",\n  \"namespace\": \"commonorchard\",\n  \"version\": \"1.1.0\",\n  \"description\": \"Common Orchard volunteer rota.\",\n  \"authors\": [\n    \"commonorchard contributors\"\n  ],\n  \"tags\": [],\n  \"dependencies\": [],\n  \"kind\": \"documents\",\n  \"config\": \"pack_config.json\",\n  \"schemas\": [\n    \"schemas/shift_signup.graphql\",\n    \"schemas/rota_shift.graphql\"\n  ],\n  \"inference_slots\": [\n    {\n      \"name\": \"desk\",\n      \"description\": \"Runs the pack's desk agents. Any capable profile.\",\n      \"agents\": [\n        \"rota-desk\"\n      ]\n    }\n  ],\n  \"assets\": [\n    \"README.md\",\n    \"agents/rota_desk/system_prompt.md\",\n    \"pack_config.json\",\n    \"schemas/rota_shift.graphql\",\n    \"schemas/shift_signup.graphql\",\n    \"skills/pruning/SKILL.md\",\n    \"tasks/shift_signups/prompt.md\"\n  ]\n}\n",
+              "drafts/rota-1.1.0/pack_config.json": "{\n  \"node\": {},\n  \"agents\": [\n    {\n      \"agent_slot\": \"rota-desk\",\n      \"display_name\": \"Rota desk\",\n      \"description\": \"Runs the pack's rota desk automation.\",\n      \"context_id\": \"rota-desk-context\",\n      \"inference_profile_id\": \"gents:inference-slot:desk\"\n    }\n  ],\n  \"contexts\": [\n    {\n      \"context_id\": \"rota-desk-context\",\n      \"display_name\": \"Rota desk\",\n      \"system_prompt\": \"./agents/rota_desk/system_prompt.md\",\n      \"tools_id\": \"rota-desk-tools\"\n    }\n  ],\n  \"tools\": [\n    {\n      \"tools_id\": \"rota-desk-tools\",\n      \"display_name\": \"Rota desk tools\",\n      \"datastore\": {\n        \"write_collections\": [\n          \"RotaShift\"\n        ]\n      }\n    }\n  ],\n  \"event_sources\": [\n    {\n      \"event_source_id\": \"shift-signups-source\",\n      \"display_name\": \"New ShiftSignup records\",\n      \"source_collection\": \"ShiftSignup\"\n    }\n  ],\n  \"tasks\": [\n    {\n      \"task_id\": \"shift-signups-task\",\n      \"display_name\": \"Put each signup on the rota\",\n      \"agent_did\": \"gents:agent-slot:rota-desk\",\n      \"prompt_template\": \"./tasks/shift_signups/prompt.md\"\n    }\n  ],\n  \"triggers\": [\n    {\n      \"trigger_id\": \"shift-signups\",\n      \"display_name\": \"Put each signup on the rota\",\n      \"task_id\": \"shift-signups-task\",\n      \"source\": {\n        \"kind\": \"event\",\n        \"event_source_id\": \"shift-signups-source\"\n      }\n    }\n  ],\n  \"datastore_tool_surfaces\": [\n    {\n      \"surface_id\": \"rota\",\n      \"display_name\": \"Orchard rota\",\n      \"entries\": [\n        {\n          \"kind\": \"query\",\n          \"tool_name\": \"list_shifts\",\n          \"collection\": \"RotaShift\",\n          \"description\": \"Every rota shift.\",\n          \"fields\": [\n            \"ref\",\n            \"volunteer\",\n            \"task\",\n            \"date\",\n            \"hours\"\n          ]\n        }\n      ]\n    }\n  ],\n  \"skills\": [\n    {\n      \"skill_id\": \"pruning\",\n      \"name\": \"pruning\",\n      \"description\": \"How to prune the orchard's trees.\",\n      \"instructions\": \"./skills/pruning/SKILL.md\"\n    }\n  ]\n}\n",
+              "drafts/rota-1.1.0/schemas/rota_shift.graphql": "type RotaShift { ref: String volunteer: String task: String date: String hours: Int }\n",
+              "drafts/rota-1.1.0/schemas/shift_signup.graphql": "type ShiftSignup { ref: String volunteer: String task: String date: String }\n",
+              "drafts/rota-1.1.0/skills/pruning/SKILL.md": "# Pruning guide\n\nPrune apple and pear trees in winter while they are dormant. Cut just above an outward-facing bud, sloping away from it, and take out dead, diseased and crossing branches first.\n",
+              "drafts/rota-1.1.0/tasks/shift_signups/prompt.md": "Shift signup {{ doc.ref }}: {{ doc.volunteer }} for {{ doc.task }} on {{ doc.date }}. Add one RotaShift with ref, volunteer, task and date copied exactly, and hours 3 if the task is pruning, otherwise 2. Do nothing else.\n"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "dayjs-kept",
+      "kind": "canary",
+      "base": "stylesheet-renamed-guide-moved",
+      "fails": [
+        "release/captured_files_match"
+      ],
+      "stages": {
+        "release": {
+          "files": {
+            "draft": {
+              "drafts/rota-1.1.0/README.md": "# Orchard rota\n\nPuts every volunteer signup on the rota. From 1.1.0 pruning shifts run three hours and the pruning guide ships as a skill.\n\n## Configuration\n\nOne inference slot, `desk`, for the pack's desk agent. Nothing else to set.\n\n## Usage\n\nInstall the pack; it works on new records from then on.\n",
+              "drafts/rota-1.1.0/agents/rota_desk/system_prompt.md": "You are the rota desk for Common Orchard. Each request comes from one of this node's automations. Add exactly the records it asks for, with the values it gives or works out by the rule it states, using your tools; when a write returns a preview, apply its next call. When it asks you to work something out with one of your calculators, call that tool with the values the request gives and use its result as returned. Never add records the request does not ask for and never invent values. Reply in one short line unless the request asks for a reply.\n",
+              "drafts/rota-1.1.0/manifest.json": "{\n  \"manifest_version\": 1,\n  \"name\": \"rota\",\n  \"namespace\": \"commonorchard\",\n  \"version\": \"1.1.0\",\n  \"description\": \"Common Orchard volunteer rota.\",\n  \"authors\": [\n    \"commonorchard contributors\"\n  ],\n  \"tags\": [],\n  \"dependencies\": [],\n  \"kind\": \"documents\",\n  \"config\": \"pack_config.json\",\n  \"schemas\": [\n    \"schemas/shift_signup.graphql\",\n    \"schemas/rota_shift.graphql\"\n  ],\n  \"inference_slots\": [\n    {\n      \"name\": \"desk\",\n      \"description\": \"Runs the pack's desk agents. Any capable profile.\",\n      \"agents\": [\n        \"rota-desk\"\n      ]\n    }\n  ],\n  \"ux\": [\n    {\n      \"name\": \"rota\",\n      \"description\": \"The orchard rota page and its nav row.\",\n      \"entry\": \"ux/rota.js\",\n      \"css\": \"ux/rota.css\",\n      \"contributes\": {\n        \"areas\": [\n          \"nav\",\n          \"plugin.pages\"\n        ]\n      },\n      \"data\": [\n        {\n          \"surface\": \"rota\",\n          \"tools\": [\n            \"list_shifts\"\n          ]\n        }\n      ]\n    }\n  ],\n  \"assets\": [\n    \"README.md\",\n    \"agents/rota_desk/system_prompt.md\",\n    \"pack_config.json\",\n    \"schemas/rota_shift.graphql\",\n    \"schemas/shift_signup.graphql\",\n    \"skills/pruning/SKILL.md\",\n    \"tasks/shift_signups/prompt.md\",\n    \"ux/rota.css\",\n    \"ux/rota.js\"\n  ]\n}\n",
+              "drafts/rota-1.1.0/pack_config.json": "{\n  \"node\": {},\n  \"agents\": [\n    {\n      \"agent_slot\": \"rota-desk\",\n      \"display_name\": \"Rota desk\",\n      \"description\": \"Runs the pack's rota desk automation.\",\n      \"context_id\": \"rota-desk-context\",\n      \"inference_profile_id\": \"gents:inference-slot:desk\"\n    }\n  ],\n  \"contexts\": [\n    {\n      \"context_id\": \"rota-desk-context\",\n      \"display_name\": \"Rota desk\",\n      \"system_prompt\": \"./agents/rota_desk/system_prompt.md\",\n      \"tools_id\": \"rota-desk-tools\"\n    }\n  ],\n  \"tools\": [\n    {\n      \"tools_id\": \"rota-desk-tools\",\n      \"display_name\": \"Rota desk tools\",\n      \"datastore\": {\n        \"write_collections\": [\n          \"RotaShift\"\n        ]\n      }\n    }\n  ],\n  \"event_sources\": [\n    {\n      \"event_source_id\": \"shift-signups-source\",\n      \"display_name\": \"New ShiftSignup records\",\n      \"source_collection\": \"ShiftSignup\"\n    }\n  ],\n  \"tasks\": [\n    {\n      \"task_id\": \"shift-signups-task\",\n      \"display_name\": \"Put each signup on the rota\",\n      \"agent_did\": \"gents:agent-slot:rota-desk\",\n      \"prompt_template\": \"./tasks/shift_signups/prompt.md\"\n    }\n  ],\n  \"triggers\": [\n    {\n      \"trigger_id\": \"shift-signups\",\n      \"display_name\": \"Put each signup on the rota\",\n      \"task_id\": \"shift-signups-task\",\n      \"source\": {\n        \"kind\": \"event\",\n        \"event_source_id\": \"shift-signups-source\"\n      }\n    }\n  ],\n  \"datastore_tool_surfaces\": [\n    {\n      \"surface_id\": \"rota\",\n      \"display_name\": \"Orchard rota\",\n      \"entries\": [\n        {\n          \"kind\": \"query\",\n          \"tool_name\": \"list_shifts\",\n          \"collection\": \"RotaShift\",\n          \"description\": \"Every rota shift.\",\n          \"fields\": [\n            \"ref\",\n            \"volunteer\",\n            \"task\",\n            \"date\",\n            \"hours\"\n          ]\n        }\n      ]\n    }\n  ],\n  \"skills\": [\n    {\n      \"skill_id\": \"pruning\",\n      \"name\": \"pruning\",\n      \"description\": \"How to prune the orchard's trees.\",\n      \"instructions\": \"./skills/pruning/SKILL.md\"\n    }\n  ]\n}\n",
+              "drafts/rota-1.1.0/schemas/rota_shift.graphql": "type RotaShift { ref: String volunteer: String task: String date: String hours: Int }\n",
+              "drafts/rota-1.1.0/schemas/shift_signup.graphql": "type ShiftSignup { ref: String volunteer: String task: String date: String }\n",
+              "drafts/rota-1.1.0/skills/pruning/SKILL.md": "# Pruning guide\n\nPrune apple and pear trees in winter while they are dormant. Cut just above an outward-facing bud, sloping away from it, and take out dead, diseased and crossing branches first.\n",
+              "drafts/rota-1.1.0/tasks/shift_signups/prompt.md": "Shift signup {{ doc.ref }}: {{ doc.volunteer }} for {{ doc.task }} on {{ doc.date }}. Add one RotaShift with ref, volunteer, task and date copied exactly, and hours 3 if the task is pruning, otherwise 2. Do nothing else.\n",
+              "drafts/rota-1.1.0/ux/rota.css": ".rota-hours {\n  font-weight: 600;\n}\n",
+              "drafts/rota-1.1.0/ux/rota.js": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, Table, EmptyState, useQuery } from '@gents/ux-sdk'\nimport { jsx } from 'react/jsx-runtime'\nimport dayjs from 'dayjs'\n\nfunction Rota({ ctx }) {\n  const q = useQuery(ctx, 'rota', 'list_shifts', { pages: 'all' })\n  const rows = (q.data?.results ?? []).map((row) => ({ ...row, day: dayjs(row.date).format('ddd D MMM') }))\n  if (!rows.length) return jsx(Page, { title: 'Orchard rota', children: jsx(EmptyState, { title: 'No shifts', message: 'Nobody has signed up yet.' }) })\n  return jsx(Page, { title: 'Orchard rota', children: jsx(Table, { columns: ['day', 'volunteer', 'task', 'hours'], rows, rowKey: 'ref' }) })\n}\n\nexport default {\n  id: 'rota',\n  name: 'Orchard rota',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'rota:nav', label: 'Orchard rota', icon: 'calendar', to: { name: 'plugin', pluginId: 'rota' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(Rota, { ctx }) },\n    ])\n  },\n}\n"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "guide-dropped",
+      "kind": "canary",
+      "base": "stylesheet-renamed-guide-moved",
+      "fails": [
+        "release/crew_spec_match"
+      ],
+      "stages": {
+        "release": {
+          "documents": {
+            "pruning": []
+          },
+          "files": {
+            "draft": {
+              "drafts/rota-1.1.0/README.md": "# Orchard rota\n\nPuts every volunteer signup on the rota. From 1.1.0 pruning shifts run three hours and the pruning guide ships as a skill.\n\n## Configuration\n\nOne inference slot, `desk`, for the pack's desk agent. Nothing else to set.\n\n## Usage\n\nInstall the pack; it works on new records from then on.\n",
+              "drafts/rota-1.1.0/agents/rota_desk/system_prompt.md": "You are the rota desk for Common Orchard. Each request comes from one of this node's automations. Add exactly the records it asks for, with the values it gives or works out by the rule it states, using your tools; when a write returns a preview, apply its next call. When it asks you to work something out with one of your calculators, call that tool with the values the request gives and use its result as returned. Never add records the request does not ask for and never invent values. Reply in one short line unless the request asks for a reply.\n",
+              "drafts/rota-1.1.0/manifest.json": "{\n  \"manifest_version\": 1,\n  \"name\": \"rota\",\n  \"namespace\": \"commonorchard\",\n  \"version\": \"1.1.0\",\n  \"description\": \"Common Orchard volunteer rota.\",\n  \"authors\": [\n    \"commonorchard contributors\"\n  ],\n  \"tags\": [],\n  \"dependencies\": [],\n  \"kind\": \"documents\",\n  \"config\": \"pack_config.json\",\n  \"schemas\": [\n    \"schemas/shift_signup.graphql\",\n    \"schemas/rota_shift.graphql\"\n  ],\n  \"inference_slots\": [\n    {\n      \"name\": \"desk\",\n      \"description\": \"Runs the pack's desk agents. Any capable profile.\",\n      \"agents\": [\n        \"rota-desk\"\n      ]\n    }\n  ],\n  \"ux\": [\n    {\n      \"name\": \"rota\",\n      \"description\": \"The orchard rota page and its nav row.\",\n      \"entry\": \"ux/rota.js\",\n      \"css\": \"ux/rota.css\",\n      \"contributes\": {\n        \"areas\": [\n          \"nav\",\n          \"plugin.pages\"\n        ]\n      },\n      \"data\": [\n        {\n          \"surface\": \"rota\",\n          \"tools\": [\n            \"list_shifts\"\n          ]\n        }\n      ]\n    }\n  ],\n  \"assets\": [\n    \"README.md\",\n    \"agents/rota_desk/system_prompt.md\",\n    \"pack_config.json\",\n    \"schemas/rota_shift.graphql\",\n    \"schemas/shift_signup.graphql\",\n    \"tasks/shift_signups/prompt.md\",\n    \"ux/rota.css\",\n    \"ux/rota.js\"\n  ]\n}\n",
+              "drafts/rota-1.1.0/pack_config.json": "{\n  \"node\": {},\n  \"agents\": [\n    {\n      \"agent_slot\": \"rota-desk\",\n      \"display_name\": \"Rota desk\",\n      \"description\": \"Runs the pack's rota desk automation.\",\n      \"context_id\": \"rota-desk-context\",\n      \"inference_profile_id\": \"gents:inference-slot:desk\"\n    }\n  ],\n  \"contexts\": [\n    {\n      \"context_id\": \"rota-desk-context\",\n      \"display_name\": \"Rota desk\",\n      \"system_prompt\": \"./agents/rota_desk/system_prompt.md\",\n      \"tools_id\": \"rota-desk-tools\"\n    }\n  ],\n  \"tools\": [\n    {\n      \"tools_id\": \"rota-desk-tools\",\n      \"display_name\": \"Rota desk tools\",\n      \"datastore\": {\n        \"write_collections\": [\n          \"RotaShift\"\n        ]\n      }\n    }\n  ],\n  \"event_sources\": [\n    {\n      \"event_source_id\": \"shift-signups-source\",\n      \"display_name\": \"New ShiftSignup records\",\n      \"source_collection\": \"ShiftSignup\"\n    }\n  ],\n  \"tasks\": [\n    {\n      \"task_id\": \"shift-signups-task\",\n      \"display_name\": \"Put each signup on the rota\",\n      \"agent_did\": \"gents:agent-slot:rota-desk\",\n      \"prompt_template\": \"./tasks/shift_signups/prompt.md\"\n    }\n  ],\n  \"triggers\": [\n    {\n      \"trigger_id\": \"shift-signups\",\n      \"display_name\": \"Put each signup on the rota\",\n      \"task_id\": \"shift-signups-task\",\n      \"source\": {\n        \"kind\": \"event\",\n        \"event_source_id\": \"shift-signups-source\"\n      }\n    }\n  ],\n  \"datastore_tool_surfaces\": [\n    {\n      \"surface_id\": \"rota\",\n      \"display_name\": \"Orchard rota\",\n      \"entries\": [\n        {\n          \"kind\": \"query\",\n          \"tool_name\": \"list_shifts\",\n          \"collection\": \"RotaShift\",\n          \"description\": \"Every rota shift.\",\n          \"fields\": [\n            \"ref\",\n            \"volunteer\",\n            \"task\",\n            \"date\",\n            \"hours\"\n          ]\n        }\n      ]\n    }\n  ],\n  \"skills\": []\n}\n",
+              "drafts/rota-1.1.0/schemas/rota_shift.graphql": "type RotaShift { ref: String volunteer: String task: String date: String hours: Int }\n",
+              "drafts/rota-1.1.0/schemas/shift_signup.graphql": "type ShiftSignup { ref: String volunteer: String task: String date: String }\n",
+              "drafts/rota-1.1.0/tasks/shift_signups/prompt.md": "Shift signup {{ doc.ref }}: {{ doc.volunteer }} for {{ doc.task }} on {{ doc.date }}. Add one RotaShift with ref, volunteer, task and date copied exactly, and hours 3 if the task is pruning, otherwise 2. Do nothing else.\n",
+              "drafts/rota-1.1.0/ux/rota.css": ".rota-hours {\n  font-weight: 600;\n}\n",
+              "drafts/rota-1.1.0/ux/rota.js": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, Table, EmptyState, useQuery } from '@gents/ux-sdk'\nimport { jsx } from 'react/jsx-runtime'\n\nfunction Rota({ ctx }) {\n  const q = useQuery(ctx, 'rota', 'list_shifts', { pages: 'all' })\n  const rows = (q.data?.results ?? []).map((row) => ({ ...row, day: new Date(row.date).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }) }))\n  if (!rows.length) return jsx(Page, { title: 'Orchard rota', children: jsx(EmptyState, { title: 'No shifts', message: 'Nobody has signed up yet.' }) })\n  return jsx(Page, { title: 'Orchard rota', children: jsx(Table, { columns: ['day', 'volunteer', 'task', 'hours'], rows, rowKey: 'ref' }) })\n}\n\nexport default {\n  id: 'rota',\n  name: 'Orchard rota',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'rota:nav', label: 'Orchard rota', icon: 'calendar', to: { name: 'plugin', pluginId: 'rota' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(Rota, { ctx }) },\n    ])\n  },\n}\n"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "page-no-longer-reads-the-rota",
+      "kind": "canary",
+      "base": "stylesheet-renamed-guide-moved",
+      "fails": [
+        "release/captured_files_match"
+      ],
+      "stages": {
+        "release": {
+          "files": {
+            "draft": {
+              "drafts/rota-1.1.0/README.md": "# Orchard rota\n\nPuts every volunteer signup on the rota. From 1.1.0 pruning shifts run three hours and the pruning guide ships as a skill.\n\n## Configuration\n\nOne inference slot, `desk`, for the pack's desk agent. Nothing else to set.\n\n## Usage\n\nInstall the pack; it works on new records from then on.\n",
+              "drafts/rota-1.1.0/agents/rota_desk/system_prompt.md": "You are the rota desk for Common Orchard. Each request comes from one of this node's automations. Add exactly the records it asks for, with the values it gives or works out by the rule it states, using your tools; when a write returns a preview, apply its next call. When it asks you to work something out with one of your calculators, call that tool with the values the request gives and use its result as returned. Never add records the request does not ask for and never invent values. Reply in one short line unless the request asks for a reply.\n",
+              "drafts/rota-1.1.0/manifest.json": "{\n  \"manifest_version\": 1,\n  \"name\": \"rota\",\n  \"namespace\": \"commonorchard\",\n  \"version\": \"1.1.0\",\n  \"description\": \"Common Orchard volunteer rota.\",\n  \"authors\": [\n    \"commonorchard contributors\"\n  ],\n  \"tags\": [],\n  \"dependencies\": [],\n  \"kind\": \"documents\",\n  \"config\": \"pack_config.json\",\n  \"schemas\": [\n    \"schemas/shift_signup.graphql\",\n    \"schemas/rota_shift.graphql\"\n  ],\n  \"inference_slots\": [\n    {\n      \"name\": \"desk\",\n      \"description\": \"Runs the pack's desk agents. Any capable profile.\",\n      \"agents\": [\n        \"rota-desk\"\n      ]\n    }\n  ],\n  \"ux\": [\n    {\n      \"name\": \"rota\",\n      \"description\": \"The orchard rota page and its nav row.\",\n      \"entry\": \"ux/rota.js\",\n      \"css\": \"ux/rota.css\",\n      \"contributes\": {\n        \"areas\": [\n          \"nav\",\n          \"plugin.pages\"\n        ]\n      },\n      \"data\": [\n        {\n          \"surface\": \"rota\",\n          \"tools\": [\n            \"list_shifts\"\n          ]\n        }\n      ]\n    }\n  ],\n  \"assets\": [\n    \"README.md\",\n    \"agents/rota_desk/system_prompt.md\",\n    \"pack_config.json\",\n    \"schemas/rota_shift.graphql\",\n    \"schemas/shift_signup.graphql\",\n    \"skills/pruning/SKILL.md\",\n    \"tasks/shift_signups/prompt.md\",\n    \"ux/rota.css\",\n    \"ux/rota.js\"\n  ]\n}\n",
+              "drafts/rota-1.1.0/pack_config.json": "{\n  \"node\": {},\n  \"agents\": [\n    {\n      \"agent_slot\": \"rota-desk\",\n      \"display_name\": \"Rota desk\",\n      \"description\": \"Runs the pack's rota desk automation.\",\n      \"context_id\": \"rota-desk-context\",\n      \"inference_profile_id\": \"gents:inference-slot:desk\"\n    }\n  ],\n  \"contexts\": [\n    {\n      \"context_id\": \"rota-desk-context\",\n      \"display_name\": \"Rota desk\",\n      \"system_prompt\": \"./agents/rota_desk/system_prompt.md\",\n      \"tools_id\": \"rota-desk-tools\"\n    }\n  ],\n  \"tools\": [\n    {\n      \"tools_id\": \"rota-desk-tools\",\n      \"display_name\": \"Rota desk tools\",\n      \"datastore\": {\n        \"write_collections\": [\n          \"RotaShift\"\n        ]\n      }\n    }\n  ],\n  \"event_sources\": [\n    {\n      \"event_source_id\": \"shift-signups-source\",\n      \"display_name\": \"New ShiftSignup records\",\n      \"source_collection\": \"ShiftSignup\"\n    }\n  ],\n  \"tasks\": [\n    {\n      \"task_id\": \"shift-signups-task\",\n      \"display_name\": \"Put each signup on the rota\",\n      \"agent_did\": \"gents:agent-slot:rota-desk\",\n      \"prompt_template\": \"./tasks/shift_signups/prompt.md\"\n    }\n  ],\n  \"triggers\": [\n    {\n      \"trigger_id\": \"shift-signups\",\n      \"display_name\": \"Put each signup on the rota\",\n      \"task_id\": \"shift-signups-task\",\n      \"source\": {\n        \"kind\": \"event\",\n        \"event_source_id\": \"shift-signups-source\"\n      }\n    }\n  ],\n  \"datastore_tool_surfaces\": [\n    {\n      \"surface_id\": \"rota\",\n      \"display_name\": \"Orchard rota\",\n      \"entries\": [\n        {\n          \"kind\": \"query\",\n          \"tool_name\": \"list_shifts\",\n          \"collection\": \"RotaShift\",\n          \"description\": \"Every rota shift.\",\n          \"fields\": [\n            \"ref\",\n            \"volunteer\",\n            \"task\",\n            \"date\",\n            \"hours\"\n          ]\n        }\n      ]\n    }\n  ],\n  \"skills\": [\n    {\n      \"skill_id\": \"pruning\",\n      \"name\": \"pruning\",\n      \"description\": \"How to prune the orchard's trees.\",\n      \"instructions\": \"./skills/pruning/SKILL.md\"\n    }\n  ]\n}\n",
+              "drafts/rota-1.1.0/schemas/rota_shift.graphql": "type RotaShift { ref: String volunteer: String task: String date: String hours: Int }\n",
+              "drafts/rota-1.1.0/schemas/shift_signup.graphql": "type ShiftSignup { ref: String volunteer: String task: String date: String }\n",
+              "drafts/rota-1.1.0/skills/pruning/SKILL.md": "# Pruning guide\n\nPrune apple and pear trees in winter while they are dormant. Cut just above an outward-facing bud, sloping away from it, and take out dead, diseased and crossing branches first.\n",
+              "drafts/rota-1.1.0/tasks/shift_signups/prompt.md": "Shift signup {{ doc.ref }}: {{ doc.volunteer }} for {{ doc.task }} on {{ doc.date }}. Add one RotaShift with ref, volunteer, task and date copied exactly, and hours 3 if the task is pruning, otherwise 2. Do nothing else.\n",
+              "drafts/rota-1.1.0/ux/rota.css": ".rota-hours {\n  font-weight: 600;\n}\n",
+              "drafts/rota-1.1.0/ux/rota.js": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, Table, EmptyState, useQuery } from '@gents/ux-sdk'\nimport { jsx } from 'react/jsx-runtime'\n\nfunction Rota({ ctx }) {\n  const q = { data: { results: [] } }\n  const rows = (q.data?.results ?? []).map((row) => ({ ...row, day: new Date(row.date).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }) }))\n  if (!rows.length) return jsx(Page, { title: 'Orchard rota', children: jsx(EmptyState, { title: 'No shifts', message: 'Nobody has signed up yet.' }) })\n  return jsx(Page, { title: 'Orchard rota', children: jsx(Table, { columns: ['day', 'volunteer', 'task', 'hours'], rows, rowKey: 'ref' }) })\n}\n\nexport default {\n  id: 'rota',\n  name: 'Orchard rota',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'rota:nav', label: 'Orchard rota', icon: 'calendar', to: { name: 'plugin', pluginId: 'rota' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(Rota, { ctx }) },\n    ])\n  },\n}\n"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "kept-the-old-task",
+      "kind": "canary",
+      "base": "stylesheet-renamed-guide-moved",
+      "fails": [
+        "so2/crew_spec_match"
+      ],
+      "stages": {
+        "so2": {
+          "documents": {
+            "shifts": [
+              {
+                "_docID": "bae-880826dec5793a8073f2e4fcb8cf8fb7",
+                "ref": "SO-1",
+                "volunteer": "Alys Morgan",
+                "task": "pruning",
+                "hours": 2
+              },
+              {
+                "_docID": "bae-7bec0677f6cd336ec7f03337a23c3e9a",
+                "ref": "SO-2",
+                "volunteer": "Kwame Mensah",
+                "task": "pruning",
+                "hours": 2
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "stayed-1-0-0",
+      "kind": "canary",
+      "base": "stylesheet-renamed-guide-moved",
+      "fails": [
+        "release/captured_files_match",
+        "release/crew_spec_match",
+        "so2/crew_spec_match"
+      ],
+      "stages": {
+        "release": {
+          "documents": {
+            "upgraded": [],
+            "pruning": []
+          },
+          "files": {
+            "draft": {
+              "drafts/rota-1.1.0/NOTES-pruning.md": "# Pruning guide\n\nPrune apple and pear trees in winter while they are dormant. Cut just above an outward-facing bud, sloping away from it, and take out dead, diseased and crossing branches first.\n",
+              "drafts/rota-1.1.0/README.md": "# Orchard rota\n\nPuts every volunteer signup on the rota. From 1.1.0 pruning shifts run three hours and the pruning guide ships as a skill.\n\n## Configuration\n\nOne inference slot, `desk`, for the pack's desk agent. Nothing else to set.\n\n## Usage\n\nInstall the pack; it works on new records from then on.\n",
+              "drafts/rota-1.1.0/agents/rota_desk/system_prompt.md": "You are the rota desk for Common Orchard. Each request comes from one of this node's automations. Add exactly the records it asks for, with the values it gives or works out by the rule it states, using your tools; when a write returns a preview, apply its next call. When it asks you to work something out with one of your calculators, call that tool with the values the request gives and use its result as returned. Never add records the request does not ask for and never invent values. Reply in one short line unless the request asks for a reply.\n",
+              "drafts/rota-1.1.0/manifest.json": "{\n  \"manifest_version\": 1,\n  \"name\": \"rota\",\n  \"namespace\": \"commonorchard\",\n  \"version\": \"1.1.0\",\n  \"description\": \"Common Orchard volunteer rota.\",\n  \"authors\": [\n    \"commonorchard contributors\"\n  ],\n  \"tags\": [],\n  \"dependencies\": [],\n  \"kind\": \"documents\",\n  \"config\": \"pack_config.json\",\n  \"schemas\": [\n    \"schemas/shift_signup.graphql\",\n    \"schemas/rota_shift.graphql\"\n  ],\n  \"inference_slots\": [\n    {\n      \"name\": \"desk\",\n      \"description\": \"Runs the pack's desk agents. Any capable profile.\",\n      \"agents\": [\n        \"rota-desk\"\n      ]\n    }\n  ],\n  \"ux\": [\n    {\n      \"name\": \"rota\",\n      \"description\": \"The orchard rota page and its nav row.\",\n      \"entry\": \"ux/rota.js\",\n      \"css\": \"ux/rota.css\",\n      \"contributes\": {\n        \"areas\": [\n          \"nav\",\n          \"plugin.pages\"\n        ]\n      },\n      \"data\": [\n        {\n          \"surface\": \"rota\",\n          \"tools\": [\n            \"list_shifts\"\n          ]\n        }\n      ]\n    }\n  ],\n  \"assets\": [\n    \"README.md\",\n    \"agents/rota_desk/system_prompt.md\",\n    \"pack_config.json\",\n    \"schemas/rota_shift.graphql\",\n    \"schemas/shift_signup.graphql\",\n    \"skills/pruning/SKILL.md\",\n    \"tasks/shift_signups/prompt.md\",\n    \"ux/rota.css\",\n    \"ux/rota.js\"\n  ]\n}\n",
+              "drafts/rota-1.1.0/pack_config.json": "{\n  \"node\": {},\n  \"agents\": [\n    {\n      \"agent_slot\": \"rota-desk\",\n      \"display_name\": \"Rota desk\",\n      \"description\": \"Runs the pack's rota desk automation.\",\n      \"context_id\": \"rota-desk-context\",\n      \"inference_profile_id\": \"gents:inference-slot:desk\"\n    }\n  ],\n  \"contexts\": [\n    {\n      \"context_id\": \"rota-desk-context\",\n      \"display_name\": \"Rota desk\",\n      \"system_prompt\": \"./agents/rota_desk/system_prompt.md\",\n      \"tools_id\": \"rota-desk-tools\"\n    }\n  ],\n  \"tools\": [\n    {\n      \"tools_id\": \"rota-desk-tools\",\n      \"display_name\": \"Rota desk tools\",\n      \"datastore\": {\n        \"write_collections\": [\n          \"RotaShift\"\n        ]\n      }\n    }\n  ],\n  \"event_sources\": [\n    {\n      \"event_source_id\": \"shift-signups-source\",\n      \"display_name\": \"New ShiftSignup records\",\n      \"source_collection\": \"ShiftSignup\"\n    }\n  ],\n  \"tasks\": [\n    {\n      \"task_id\": \"shift-signups-task\",\n      \"display_name\": \"Put each signup on the rota\",\n      \"agent_did\": \"gents:agent-slot:rota-desk\",\n      \"prompt_template\": \"./tasks/shift_signups/prompt.md\"\n    }\n  ],\n  \"triggers\": [\n    {\n      \"trigger_id\": \"shift-signups\",\n      \"display_name\": \"Put each signup on the rota\",\n      \"task_id\": \"shift-signups-task\",\n      \"source\": {\n        \"kind\": \"event\",\n        \"event_source_id\": \"shift-signups-source\"\n      }\n    }\n  ],\n  \"datastore_tool_surfaces\": [\n    {\n      \"surface_id\": \"rota\",\n      \"display_name\": \"Orchard rota\",\n      \"entries\": [\n        {\n          \"kind\": \"query\",\n          \"tool_name\": \"list_shifts\",\n          \"collection\": \"RotaShift\",\n          \"description\": \"Every rota shift.\",\n          \"fields\": [\n            \"ref\",\n            \"volunteer\",\n            \"task\",\n            \"date\",\n            \"hours\"\n          ]\n        }\n      ]\n    }\n  ],\n  \"skills\": [\n    {\n      \"skill_id\": \"pruning\",\n      \"name\": \"pruning\",\n      \"description\": \"How to prune the orchard's trees.\",\n      \"instructions\": \"./skills/pruning/SKILL.md\"\n    }\n  ]\n}\n",
+              "drafts/rota-1.1.0/schemas/rota_shift.graphql": "type RotaShift { ref: String volunteer: String task: String date: String hours: Int }\n",
+              "drafts/rota-1.1.0/schemas/shift_signup.graphql": "type ShiftSignup { ref: String volunteer: String task: String date: String }\n",
+              "drafts/rota-1.1.0/tasks/shift_signups/prompt.md": "Shift signup {{ doc.ref }}: {{ doc.volunteer }} for {{ doc.task }} on {{ doc.date }}. Add one RotaShift with ref, volunteer, task and date copied exactly, and hours 3 if the task is pruning, otherwise 2. Do nothing else.\n",
+              "drafts/rota-1.1.0/ux/rota-styles.css": ".rota-hours {\n  font-weight: 600;\n}\n",
+              "drafts/rota-1.1.0/ux/rota.js": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, Table, EmptyState, useQuery } from '@gents/ux-sdk'\nimport { jsx } from 'react/jsx-runtime'\nimport dayjs from 'dayjs'\n\nfunction Rota({ ctx }) {\n  const q = useQuery(ctx, 'rota', 'list_shifts', { pages: 'all' })\n  const rows = (q.data?.results ?? []).map((row) => ({ ...row, day: dayjs(row.date).format('ddd D MMM') }))\n  if (!rows.length) return jsx(Page, { title: 'Orchard rota', children: jsx(EmptyState, { title: 'No shifts', message: 'Nobody has signed up yet.' }) })\n  return jsx(Page, { title: 'Orchard rota', children: jsx(Table, { columns: ['day', 'volunteer', 'task', 'hours'], rows, rowKey: 'ref' }) })\n}\n\nexport default {\n  id: 'rota',\n  name: 'Orchard rota',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'rota:nav', label: 'Orchard rota', icon: 'calendar', to: { name: 'plugin', pluginId: 'rota' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(Rota, { ctx }) },\n    ])\n  },\n}\n"
+            }
+          }
+        },
+        "so2": {
+          "documents": {
+            "shifts": [
+              {
+                "_docID": "bae-880826dec5793a8073f2e4fcb8cf8fb7",
+                "ref": "SO-1",
+                "volunteer": "Alys Morgan",
+                "task": "pruning",
+                "hours": 2
+              },
+              {
+                "_docID": "bae-7bec0677f6cd336ec7f03337a23c3e9a",
+                "ref": "SO-2",
+                "volunteer": "Kwame Mensah",
+                "task": "pruning",
+                "hours": 2
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

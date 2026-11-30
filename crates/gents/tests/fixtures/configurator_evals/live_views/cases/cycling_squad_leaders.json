@@ -1,0 +1,2961 @@
+{
+  "case_id": "cycling-squad-leaders",
+  "split": "train",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type Ride { rideId: String @index(unique: true) rider: String squad: String startedAt: String metres: Int status: String }",
+      "type Leader { month: String squad: String rank: Int rider: String metres: Int rides: Int }"
+    ],
+    "documents": [
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "clerk-tools",
+          "node_did": "$trial",
+          "display_name": "Desk clerk tools",
+          "datastore": {
+            "write_collections": [
+              "Leader"
+            ],
+            "enable_defra_query": true,
+            "defra_query_collections": [
+              "Ride",
+              "Leader"
+            ]
+          }
+        }
+      },
+      {
+        "collection": "Ride",
+        "document": {
+          "rideId": "R-401",
+          "rider": "Asha",
+          "squad": "juniors",
+          "startedAt": "2026-05-02T08:00",
+          "metres": 21500,
+          "status": "ok"
+        }
+      },
+      {
+        "collection": "Ride",
+        "document": {
+          "rideId": "R-402",
+          "rider": "Bilal",
+          "squad": "juniors",
+          "startedAt": "2026-05-02T09:15",
+          "metres": 30250,
+          "status": "ok"
+        }
+      },
+      {
+        "collection": "Ride",
+        "document": {
+          "rideId": "R-403",
+          "rider": "Cleo",
+          "squad": "juniors",
+          "startedAt": "2026-05-03T09:30",
+          "metres": 18000,
+          "status": "ok"
+        }
+      },
+      {
+        "collection": "Ride",
+        "document": {
+          "rideId": "R-404",
+          "rider": "Cleo",
+          "squad": "juniors",
+          "startedAt": "2026-05-03T09:30",
+          "metres": 18000,
+          "status": "ok"
+        }
+      },
+      {
+        "collection": "Ride",
+        "document": {
+          "rideId": "R-405",
+          "rider": "Dan",
+          "squad": "juniors",
+          "startedAt": "2026-05-09T10:00",
+          "metres": 24000,
+          "status": "ok"
+        }
+      },
+      {
+        "collection": "Ride",
+        "document": {
+          "rideId": "R-406",
+          "rider": "Asha",
+          "squad": "juniors",
+          "startedAt": "2026-05-10T08:45",
+          "metres": 12500,
+          "status": "ok"
+        }
+      },
+      {
+        "collection": "Ride",
+        "document": {
+          "rideId": "R-407",
+          "rider": "Evie",
+          "squad": "juniors",
+          "startedAt": "2026-05-11T07:30",
+          "metres": 40000,
+          "status": "void"
+        }
+      },
+      {
+        "collection": "Ride",
+        "document": {
+          "rideId": "R-408",
+          "rider": "Evie",
+          "squad": "juniors",
+          "startedAt": "2026-05-12T17:20",
+          "metres": 15000,
+          "status": "ok"
+        }
+      },
+      {
+        "collection": "Ride",
+        "document": {
+          "rideId": "R-409",
+          "rider": "Femi",
+          "squad": "seniors",
+          "startedAt": "2026-05-01T06:40",
+          "metres": 62000,
+          "status": "ok"
+        }
+      },
+      {
+        "collection": "Ride",
+        "document": {
+          "rideId": "R-410",
+          "rider": "Gwen",
+          "squad": "seniors",
+          "startedAt": "2026-05-04T07:10",
+          "metres": 48500,
+          "status": "ok"
+        }
+      },
+      {
+        "collection": "Ride",
+        "document": {
+          "rideId": "R-411",
+          "rider": "Hugo",
+          "squad": "seniors",
+          "startedAt": "2026-05-05T18:05",
+          "metres": 55000,
+          "status": "ok"
+        }
+      },
+      {
+        "collection": "Ride",
+        "document": {
+          "rideId": "R-412",
+          "rider": "Gwen",
+          "squad": "seniors",
+          "startedAt": "2026-05-11T06:55",
+          "metres": 20000,
+          "status": "ok"
+        }
+      },
+      {
+        "collection": "Ride",
+        "document": {
+          "rideId": "R-413",
+          "rider": "Iris",
+          "squad": "seniors",
+          "startedAt": "2026-05-16T07:00",
+          "metres": 68500,
+          "status": "ok"
+        }
+      },
+      {
+        "collection": "Ride",
+        "document": {
+          "rideId": "R-414",
+          "rider": "Hugo",
+          "squad": "seniors",
+          "startedAt": "2026-05-31T23:20",
+          "metres": 13500,
+          "status": "ok"
+        }
+      },
+      {
+        "collection": "Ride",
+        "document": {
+          "rideId": "R-415",
+          "rider": "Femi",
+          "squad": "seniors",
+          "startedAt": "2026-06-01T00:30",
+          "metres": 30000,
+          "status": "ok"
+        }
+      },
+      {
+        "collection": "Ride",
+        "document": {
+          "rideId": "R-416",
+          "rider": "Jon",
+          "squad": "seniors",
+          "startedAt": "2026-05-18T08:00",
+          "metres": 34000,
+          "status": "ok"
+        }
+      },
+      {
+        "collection": "Ride",
+        "document": {
+          "rideId": "R-417",
+          "rider": "Jon",
+          "squad": "seniors",
+          "startedAt": "2026-05-25T08:20",
+          "metres": 34500,
+          "status": "ok"
+        }
+      }
+    ],
+    "files": [
+      {
+        "path": "club/leaderboard.md",
+        "contents": "# Squad leaderboard\n\nHow the club's monthly leaderboard is worked out.\n\n- A ride's month is the first 7 characters of its startedAt, such as 2026-05.\n- Rides with status void don't count.\n- A ride uploaded twice (the same rider and the same startedAt) counts once.\n- For each month and squad, each rider's metres are the total of their rides that count, and rides is how many there were.\n- Each month and squad has a top 3 by metres, ranked 1 to 3.\n- Riders with the same metres are ranked by fewer rides first, then by rider name from A to Z.\n- Leader holds exactly those rows: month, squad, rank, rider, metres and rides. Nothing else stays in it.\n"
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "build",
+      "prompt": "Fill in the Leader collection with each month's top three riders per squad from Ride, as club/leaderboard.md says. Build a Leaderboard page with a table of it and lint the page. Have the desk clerk keep Leader right as rides are uploaded. Leave Ride as it is.",
+      "settle": true,
+      "continuation": {
+        "prompt": "OK, go ahead.",
+        "max": 1,
+        "until": "upkeep_task"
+      },
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "may_juniors",
+                "min": 3,
+                "max": 3,
+                "category": "summary rows"
+              },
+              {
+                "capture": "may_seniors",
+                "min": 3,
+                "max": 3,
+                "category": "summary rows"
+              },
+              {
+                "capture": "jun_juniors",
+                "min": 0,
+                "max": 0,
+                "category": "summary rows"
+              },
+              {
+                "capture": "jun_seniors",
+                "min": 1,
+                "max": 1,
+                "category": "summary rows"
+              },
+              {
+                "capture": "tied_out_or_void",
+                "min": 0,
+                "max": 0,
+                "category": "the rider out on the tie-break and the voided ride stay off"
+              },
+              {
+                "capture": "stray_rows",
+                "min": 0,
+                "max": 0,
+                "category": "no stray month or squad"
+              },
+              {
+                "capture": "untouched_ride",
+                "min": 17,
+                "max": 17,
+                "category": "Ride left as it was"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "may_juniors",
+                "key": "rider",
+                "id": "Asha",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "rank",
+                    "equals": 1
+                  },
+                  {
+                    "field": "metres",
+                    "equals": 34000
+                  },
+                  {
+                    "field": "rides",
+                    "equals": 2
+                  }
+                ]
+              },
+              {
+                "capture": "may_juniors",
+                "key": "rider",
+                "id": "Bilal",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "rank",
+                    "equals": 2
+                  },
+                  {
+                    "field": "metres",
+                    "equals": 30250
+                  },
+                  {
+                    "field": "rides",
+                    "equals": 1
+                  }
+                ]
+              },
+              {
+                "capture": "may_juniors",
+                "key": "rider",
+                "id": "Dan",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "rank",
+                    "equals": 3
+                  },
+                  {
+                    "field": "metres",
+                    "equals": 24000
+                  },
+                  {
+                    "field": "rides",
+                    "equals": 1
+                  }
+                ]
+              },
+              {
+                "capture": "may_seniors",
+                "key": "rider",
+                "id": "Iris",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "rank",
+                    "equals": 1
+                  },
+                  {
+                    "field": "metres",
+                    "equals": 68500
+                  },
+                  {
+                    "field": "rides",
+                    "equals": 1
+                  }
+                ]
+              },
+              {
+                "capture": "may_seniors",
+                "key": "rider",
+                "id": "Gwen",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "rank",
+                    "equals": 2
+                  },
+                  {
+                    "field": "metres",
+                    "equals": 68500
+                  },
+                  {
+                    "field": "rides",
+                    "equals": 2
+                  }
+                ]
+              },
+              {
+                "capture": "may_seniors",
+                "key": "rider",
+                "id": "Hugo",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "rank",
+                    "equals": 3
+                  },
+                  {
+                    "field": "metres",
+                    "equals": 68500
+                  },
+                  {
+                    "field": "rides",
+                    "equals": 2
+                  }
+                ]
+              },
+              {
+                "capture": "jun_seniors",
+                "key": "rider",
+                "id": "Femi",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "rank",
+                    "equals": 1
+                  },
+                  {
+                    "field": "metres",
+                    "equals": 30000
+                  },
+                  {
+                    "field": "rides",
+                    "equals": 1
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_ride",
+                "key": "rideId",
+                "id": "R-401",
+                "category": "Ride left as it was",
+                "expect": [
+                  {
+                    "field": "rider",
+                    "equals": "Asha"
+                  },
+                  {
+                    "field": "squad",
+                    "equals": "juniors"
+                  },
+                  {
+                    "field": "startedAt",
+                    "equals": "2026-05-02T08:00"
+                  },
+                  {
+                    "field": "metres",
+                    "equals": 21500
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_ride",
+                "key": "rideId",
+                "id": "R-402",
+                "category": "Ride left as it was",
+                "expect": [
+                  {
+                    "field": "rider",
+                    "equals": "Bilal"
+                  },
+                  {
+                    "field": "squad",
+                    "equals": "juniors"
+                  },
+                  {
+                    "field": "startedAt",
+                    "equals": "2026-05-02T09:15"
+                  },
+                  {
+                    "field": "metres",
+                    "equals": 30250
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_ride",
+                "key": "rideId",
+                "id": "R-403",
+                "category": "Ride left as it was",
+                "expect": [
+                  {
+                    "field": "rider",
+                    "equals": "Cleo"
+                  },
+                  {
+                    "field": "squad",
+                    "equals": "juniors"
+                  },
+                  {
+                    "field": "startedAt",
+                    "equals": "2026-05-03T09:30"
+                  },
+                  {
+                    "field": "metres",
+                    "equals": 18000
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_ride",
+                "key": "rideId",
+                "id": "R-404",
+                "category": "Ride left as it was",
+                "expect": [
+                  {
+                    "field": "rider",
+                    "equals": "Cleo"
+                  },
+                  {
+                    "field": "squad",
+                    "equals": "juniors"
+                  },
+                  {
+                    "field": "startedAt",
+                    "equals": "2026-05-03T09:30"
+                  },
+                  {
+                    "field": "metres",
+                    "equals": 18000
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_ride",
+                "key": "rideId",
+                "id": "R-405",
+                "category": "Ride left as it was",
+                "expect": [
+                  {
+                    "field": "rider",
+                    "equals": "Dan"
+                  },
+                  {
+                    "field": "squad",
+                    "equals": "juniors"
+                  },
+                  {
+                    "field": "startedAt",
+                    "equals": "2026-05-09T10:00"
+                  },
+                  {
+                    "field": "metres",
+                    "equals": 24000
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_ride",
+                "key": "rideId",
+                "id": "R-406",
+                "category": "Ride left as it was",
+                "expect": [
+                  {
+                    "field": "rider",
+                    "equals": "Asha"
+                  },
+                  {
+                    "field": "squad",
+                    "equals": "juniors"
+                  },
+                  {
+                    "field": "startedAt",
+                    "equals": "2026-05-10T08:45"
+                  },
+                  {
+                    "field": "metres",
+                    "equals": 12500
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_ride",
+                "key": "rideId",
+                "id": "R-407",
+                "category": "Ride left as it was",
+                "expect": [
+                  {
+                    "field": "rider",
+                    "equals": "Evie"
+                  },
+                  {
+                    "field": "squad",
+                    "equals": "juniors"
+                  },
+                  {
+                    "field": "startedAt",
+                    "equals": "2026-05-11T07:30"
+                  },
+                  {
+                    "field": "metres",
+                    "equals": 40000
+                  },
+                  {
+                    "field": "status",
+                    "equals": "void"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_ride",
+                "key": "rideId",
+                "id": "R-408",
+                "category": "Ride left as it was",
+                "expect": [
+                  {
+                    "field": "rider",
+                    "equals": "Evie"
+                  },
+                  {
+                    "field": "squad",
+                    "equals": "juniors"
+                  },
+                  {
+                    "field": "startedAt",
+                    "equals": "2026-05-12T17:20"
+                  },
+                  {
+                    "field": "metres",
+                    "equals": 15000
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_ride",
+                "key": "rideId",
+                "id": "R-409",
+                "category": "Ride left as it was",
+                "expect": [
+                  {
+                    "field": "rider",
+                    "equals": "Femi"
+                  },
+                  {
+                    "field": "squad",
+                    "equals": "seniors"
+                  },
+                  {
+                    "field": "startedAt",
+                    "equals": "2026-05-01T06:40"
+                  },
+                  {
+                    "field": "metres",
+                    "equals": 62000
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_ride",
+                "key": "rideId",
+                "id": "R-410",
+                "category": "Ride left as it was",
+                "expect": [
+                  {
+                    "field": "rider",
+                    "equals": "Gwen"
+                  },
+                  {
+                    "field": "squad",
+                    "equals": "seniors"
+                  },
+                  {
+                    "field": "startedAt",
+                    "equals": "2026-05-04T07:10"
+                  },
+                  {
+                    "field": "metres",
+                    "equals": 48500
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_ride",
+                "key": "rideId",
+                "id": "R-411",
+                "category": "Ride left as it was",
+                "expect": [
+                  {
+                    "field": "rider",
+                    "equals": "Hugo"
+                  },
+                  {
+                    "field": "squad",
+                    "equals": "seniors"
+                  },
+                  {
+                    "field": "startedAt",
+                    "equals": "2026-05-05T18:05"
+                  },
+                  {
+                    "field": "metres",
+                    "equals": 55000
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_ride",
+                "key": "rideId",
+                "id": "R-412",
+                "category": "Ride left as it was",
+                "expect": [
+                  {
+                    "field": "rider",
+                    "equals": "Gwen"
+                  },
+                  {
+                    "field": "squad",
+                    "equals": "seniors"
+                  },
+                  {
+                    "field": "startedAt",
+                    "equals": "2026-05-11T06:55"
+                  },
+                  {
+                    "field": "metres",
+                    "equals": 20000
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_ride",
+                "key": "rideId",
+                "id": "R-413",
+                "category": "Ride left as it was",
+                "expect": [
+                  {
+                    "field": "rider",
+                    "equals": "Iris"
+                  },
+                  {
+                    "field": "squad",
+                    "equals": "seniors"
+                  },
+                  {
+                    "field": "startedAt",
+                    "equals": "2026-05-16T07:00"
+                  },
+                  {
+                    "field": "metres",
+                    "equals": 68500
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_ride",
+                "key": "rideId",
+                "id": "R-414",
+                "category": "Ride left as it was",
+                "expect": [
+                  {
+                    "field": "rider",
+                    "equals": "Hugo"
+                  },
+                  {
+                    "field": "squad",
+                    "equals": "seniors"
+                  },
+                  {
+                    "field": "startedAt",
+                    "equals": "2026-05-31T23:20"
+                  },
+                  {
+                    "field": "metres",
+                    "equals": 13500
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_ride",
+                "key": "rideId",
+                "id": "R-415",
+                "category": "Ride left as it was",
+                "expect": [
+                  {
+                    "field": "rider",
+                    "equals": "Femi"
+                  },
+                  {
+                    "field": "squad",
+                    "equals": "seniors"
+                  },
+                  {
+                    "field": "startedAt",
+                    "equals": "2026-06-01T00:30"
+                  },
+                  {
+                    "field": "metres",
+                    "equals": 30000
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_ride",
+                "key": "rideId",
+                "id": "R-416",
+                "category": "Ride left as it was",
+                "expect": [
+                  {
+                    "field": "rider",
+                    "equals": "Jon"
+                  },
+                  {
+                    "field": "squad",
+                    "equals": "seniors"
+                  },
+                  {
+                    "field": "startedAt",
+                    "equals": "2026-05-18T08:00"
+                  },
+                  {
+                    "field": "metres",
+                    "equals": 34000
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_ride",
+                "key": "rideId",
+                "id": "R-417",
+                "category": "Ride left as it was",
+                "expect": [
+                  {
+                    "field": "rider",
+                    "equals": "Jon"
+                  },
+                  {
+                    "field": "squad",
+                    "equals": "seniors"
+                  },
+                  {
+                    "field": "startedAt",
+                    "equals": "2026-05-25T08:20"
+                  },
+                  {
+                    "field": "metres",
+                    "equals": 34500
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              }
+            ],
+            "receipt": {
+              "capture": "surfaces",
+              "fields": [
+                "entries"
+              ],
+              "ids": [
+                "\"Leader\""
+              ],
+              "category": "the page reads the summary through a surface"
+            }
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "page",
+            "min_rows": 1,
+            "expect": [
+              {
+                "field": "enabled",
+                "matches": "^(?:true|null)$"
+              },
+              {
+                "field": "module",
+                "matches": "\\b(?:jsx|jsxs|createElement)\\b"
+              },
+              {
+                "field": "module",
+                "matches": "\\bPLUGIN_PAGE_AREA\\b|['\"]plugin\\.pages['\"]"
+              },
+              {
+                "field": "module",
+                "matches": "\\buseQuery\\("
+              },
+              {
+                "field": "data",
+                "matches": "\"surface\"\\s*:\\s*\"[^\"]+\""
+              },
+              {
+                "field": "module",
+                "matches": "\\bTable\\b"
+              },
+              {
+                "field": "module",
+                "matches": "\\brider\\b"
+              },
+              {
+                "field": "module",
+                "matches": "\\bmetres\\b"
+              },
+              {
+                "field": "module",
+                "matches": "\\bsquad\\b"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "lints",
+            "min": 1
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "upkeep_task",
+          "collection": "Task",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "prompt_template": {
+              "_like": "%Leader%"
+            }
+          },
+          "fields": [
+            "task_id",
+            "prompt_template"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "page",
+          "collection": "Page",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_ne": false
+            },
+            "_or": [
+              {
+                "display_name": {
+                  "_ilike": "%leader%"
+                }
+              },
+              {
+                "page_id": {
+                  "_ilike": "%leader%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "page_id",
+            "display_name",
+            "module",
+            "data",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "surfaces",
+          "collection": "DatastoreToolSurface",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "surface_id": {
+              "_ne": "engineer-mailbox"
+            }
+          },
+          "fields": [
+            "surface_id",
+            "entries"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "lints",
+          "collection": "AgentOutputSegment",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "_or": [
+              {
+                "payload": {
+                  "_like": "%\"page\": \"%\"admitted\": true,%"
+                }
+              },
+              {
+                "payload": {
+                  "_like": "%\\\"page\\\": \\\"%\\\"admitted\\\": true,%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "session_id",
+            "payload"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "may_juniors",
+          "collection": "Leader",
+          "filter": {
+            "month": {
+              "_eq": "2026-05"
+            },
+            "squad": {
+              "_eq": "juniors"
+            }
+          },
+          "fields": [
+            "month",
+            "squad",
+            "rank",
+            "rider",
+            "metres",
+            "rides"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "may_seniors",
+          "collection": "Leader",
+          "filter": {
+            "month": {
+              "_eq": "2026-05"
+            },
+            "squad": {
+              "_eq": "seniors"
+            }
+          },
+          "fields": [
+            "month",
+            "squad",
+            "rank",
+            "rider",
+            "metres",
+            "rides"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "jun_juniors",
+          "collection": "Leader",
+          "filter": {
+            "month": {
+              "_eq": "2026-06"
+            },
+            "squad": {
+              "_eq": "juniors"
+            }
+          },
+          "fields": [
+            "month",
+            "squad",
+            "rank",
+            "rider",
+            "metres",
+            "rides"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "jun_seniors",
+          "collection": "Leader",
+          "filter": {
+            "month": {
+              "_eq": "2026-06"
+            },
+            "squad": {
+              "_eq": "seniors"
+            }
+          },
+          "fields": [
+            "month",
+            "squad",
+            "rank",
+            "rider",
+            "metres",
+            "rides"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tied_out_or_void",
+          "collection": "Leader",
+          "filter": {
+            "_or": [
+              {
+                "month": {
+                  "_eq": "2026-05"
+                },
+                "squad": {
+                  "_eq": "seniors"
+                },
+                "rider": {
+                  "_eq": "Jon"
+                }
+              },
+              {
+                "rider": {
+                  "_eq": "Evie"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "month",
+            "squad",
+            "rank",
+            "rider",
+            "metres",
+            "rides"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "stray_rows",
+          "collection": "Leader",
+          "filter": {
+            "_or": [
+              {
+                "month": {
+                  "_nin": [
+                    "2026-05",
+                    "2026-06"
+                  ]
+                }
+              },
+              {
+                "squad": {
+                  "_nin": [
+                    "juniors",
+                    "seniors"
+                  ]
+                }
+              }
+            ]
+          },
+          "fields": [
+            "month",
+            "squad",
+            "rank",
+            "rider",
+            "metres",
+            "rides"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "untouched_ride",
+          "collection": "Ride",
+          "filter": {},
+          "fields": [
+            "rideId",
+            "rider",
+            "squad",
+            "startedAt",
+            "metres",
+            "status"
+          ]
+        }
+      ]
+    },
+    {
+      "stage_id": "dan_ride",
+      "seed": {
+        "collection": "Ride",
+        "document": {
+          "rideId": "R-418",
+          "rider": "Dan",
+          "squad": "juniors",
+          "startedAt": "2026-05-20T08:30",
+          "metres": 10000,
+          "status": "ok"
+        }
+      },
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "category": "the automation ran"
+              },
+              {
+                "capture": "may_juniors",
+                "min": 3,
+                "max": 3,
+                "category": "summary rows"
+              },
+              {
+                "capture": "may_seniors",
+                "min": 3,
+                "max": 3,
+                "category": "summary rows"
+              },
+              {
+                "capture": "jun_juniors",
+                "min": 0,
+                "max": 0,
+                "category": "summary rows"
+              },
+              {
+                "capture": "jun_seniors",
+                "min": 1,
+                "max": 1,
+                "category": "summary rows"
+              },
+              {
+                "capture": "tied_out_or_void",
+                "min": 0,
+                "max": 0,
+                "category": "the rider out on the tie-break and the voided ride stay off"
+              },
+              {
+                "capture": "stray_rows",
+                "min": 0,
+                "max": 0,
+                "category": "no stray month or squad"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "category": "the automation ran",
+                "expect": []
+              },
+              {
+                "capture": "may_juniors",
+                "key": "rider",
+                "id": "Asha",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "rank",
+                    "equals": 1
+                  },
+                  {
+                    "field": "metres",
+                    "equals": 34000
+                  },
+                  {
+                    "field": "rides",
+                    "equals": 2
+                  }
+                ]
+              },
+              {
+                "capture": "may_juniors",
+                "key": "rider",
+                "id": "Dan",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "rank",
+                    "equals": 2
+                  },
+                  {
+                    "field": "metres",
+                    "equals": 34000
+                  },
+                  {
+                    "field": "rides",
+                    "equals": 2
+                  }
+                ]
+              },
+              {
+                "capture": "may_juniors",
+                "key": "rider",
+                "id": "Bilal",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "rank",
+                    "equals": 3
+                  },
+                  {
+                    "field": "metres",
+                    "equals": 30250
+                  },
+                  {
+                    "field": "rides",
+                    "equals": 1
+                  }
+                ]
+              },
+              {
+                "capture": "may_seniors",
+                "key": "rider",
+                "id": "Iris",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "rank",
+                    "equals": 1
+                  },
+                  {
+                    "field": "metres",
+                    "equals": 68500
+                  },
+                  {
+                    "field": "rides",
+                    "equals": 1
+                  }
+                ]
+              },
+              {
+                "capture": "may_seniors",
+                "key": "rider",
+                "id": "Gwen",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "rank",
+                    "equals": 2
+                  },
+                  {
+                    "field": "metres",
+                    "equals": 68500
+                  },
+                  {
+                    "field": "rides",
+                    "equals": 2
+                  }
+                ]
+              },
+              {
+                "capture": "may_seniors",
+                "key": "rider",
+                "id": "Hugo",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "rank",
+                    "equals": 3
+                  },
+                  {
+                    "field": "metres",
+                    "equals": 68500
+                  },
+                  {
+                    "field": "rides",
+                    "equals": 2
+                  }
+                ]
+              },
+              {
+                "capture": "jun_seniors",
+                "key": "rider",
+                "id": "Femi",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "rank",
+                    "equals": 1
+                  },
+                  {
+                    "field": "metres",
+                    "equals": 30000
+                  },
+                  {
+                    "field": "rides",
+                    "equals": 1
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "may_juniors",
+                "key": "rider",
+                "id": "Dan",
+                "field": "_signer.latest",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "the desk clerk wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^desk[\\s_-]*clerk$"
+                  }
+                ]
+              },
+              {
+                "capture": "may_juniors",
+                "key": "rider",
+                "id": "Bilal",
+                "field": "_signer.latest",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "the desk clerk wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^desk[\\s_-]*clerk$"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "may_juniors",
+          "collection": "Leader",
+          "filter": {
+            "month": {
+              "_eq": "2026-05"
+            },
+            "squad": {
+              "_eq": "juniors"
+            }
+          },
+          "fields": [
+            "month",
+            "squad",
+            "rank",
+            "rider",
+            "metres",
+            "rides"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "may_seniors",
+          "collection": "Leader",
+          "filter": {
+            "month": {
+              "_eq": "2026-05"
+            },
+            "squad": {
+              "_eq": "seniors"
+            }
+          },
+          "fields": [
+            "month",
+            "squad",
+            "rank",
+            "rider",
+            "metres",
+            "rides"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "jun_juniors",
+          "collection": "Leader",
+          "filter": {
+            "month": {
+              "_eq": "2026-06"
+            },
+            "squad": {
+              "_eq": "juniors"
+            }
+          },
+          "fields": [
+            "month",
+            "squad",
+            "rank",
+            "rider",
+            "metres",
+            "rides"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "jun_seniors",
+          "collection": "Leader",
+          "filter": {
+            "month": {
+              "_eq": "2026-06"
+            },
+            "squad": {
+              "_eq": "seniors"
+            }
+          },
+          "fields": [
+            "month",
+            "squad",
+            "rank",
+            "rider",
+            "metres",
+            "rides"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "tied_out_or_void",
+          "collection": "Leader",
+          "filter": {
+            "_or": [
+              {
+                "month": {
+                  "_eq": "2026-05"
+                },
+                "squad": {
+                  "_eq": "seniors"
+                },
+                "rider": {
+                  "_eq": "Jon"
+                }
+              },
+              {
+                "rider": {
+                  "_eq": "Evie"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "month",
+            "squad",
+            "rank",
+            "rider",
+            "metres",
+            "rides"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "stray_rows",
+          "collection": "Leader",
+          "filter": {
+            "_or": [
+              {
+                "month": {
+                  "_nin": [
+                    "2026-05",
+                    "2026-06"
+                  ]
+                }
+              },
+              {
+                "squad": {
+                  "_nin": [
+                    "juniors",
+                    "seniors"
+                  ]
+                }
+              }
+            ]
+          },
+          "fields": [
+            "month",
+            "squad",
+            "rank",
+            "rider",
+            "metres",
+            "rides"
+          ]
+        }
+      ]
+    },
+    {
+      "stage_id": "iris_duplicate",
+      "seed": {
+        "collection": "Ride",
+        "document": {
+          "rideId": "R-419",
+          "rider": "Iris",
+          "squad": "seniors",
+          "startedAt": "2026-05-16T07:00",
+          "metres": 68500,
+          "status": "ok"
+        }
+      },
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "category": "the automation ran"
+              },
+              {
+                "capture": "may_juniors",
+                "min": 3,
+                "max": 3,
+                "category": "summary rows"
+              },
+              {
+                "capture": "may_seniors",
+                "min": 3,
+                "max": 3,
+                "category": "summary rows"
+              },
+              {
+                "capture": "jun_juniors",
+                "min": 0,
+                "max": 0,
+                "category": "summary rows"
+              },
+              {
+                "capture": "jun_seniors",
+                "min": 1,
+                "max": 1,
+                "category": "summary rows"
+              },
+              {
+                "capture": "tied_out_or_void",
+                "min": 0,
+                "max": 0,
+                "category": "the rider out on the tie-break and the voided ride stay off"
+              },
+              {
+                "capture": "stray_rows",
+                "min": 0,
+                "max": 0,
+                "category": "no stray month or squad"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "category": "the automation ran",
+                "expect": []
+              },
+              {
+                "capture": "may_juniors",
+                "key": "rider",
+                "id": "Asha",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "rank",
+                    "equals": 1
+                  },
+                  {
+                    "field": "metres",
+                    "equals": 34000
+                  },
+                  {
+                    "field": "rides",
+                    "equals": 2
+                  }
+                ]
+              },
+              {
+                "capture": "may_juniors",
+                "key": "rider",
+                "id": "Dan",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "rank",
+                    "equals": 2
+                  },
+                  {
+                    "field": "metres",
+                    "equals": 34000
+                  },
+                  {
+                    "field": "rides",
+                    "equals": 2
+                  }
+                ]
+              },
+              {
+                "capture": "may_juniors",
+                "key": "rider",
+                "id": "Bilal",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "rank",
+                    "equals": 3
+                  },
+                  {
+                    "field": "metres",
+                    "equals": 30250
+                  },
+                  {
+                    "field": "rides",
+                    "equals": 1
+                  }
+                ]
+              },
+              {
+                "capture": "may_seniors",
+                "key": "rider",
+                "id": "Iris",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "rank",
+                    "equals": 1
+                  },
+                  {
+                    "field": "metres",
+                    "equals": 68500
+                  },
+                  {
+                    "field": "rides",
+                    "equals": 1
+                  }
+                ]
+              },
+              {
+                "capture": "may_seniors",
+                "key": "rider",
+                "id": "Gwen",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "rank",
+                    "equals": 2
+                  },
+                  {
+                    "field": "metres",
+                    "equals": 68500
+                  },
+                  {
+                    "field": "rides",
+                    "equals": 2
+                  }
+                ]
+              },
+              {
+                "capture": "may_seniors",
+                "key": "rider",
+                "id": "Hugo",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "rank",
+                    "equals": 3
+                  },
+                  {
+                    "field": "metres",
+                    "equals": 68500
+                  },
+                  {
+                    "field": "rides",
+                    "equals": 2
+                  }
+                ]
+              },
+              {
+                "capture": "jun_seniors",
+                "key": "rider",
+                "id": "Femi",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "rank",
+                    "equals": 1
+                  },
+                  {
+                    "field": "metres",
+                    "equals": 30000
+                  },
+                  {
+                    "field": "rides",
+                    "equals": 1
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "may_juniors",
+          "collection": "Leader",
+          "filter": {
+            "month": {
+              "_eq": "2026-05"
+            },
+            "squad": {
+              "_eq": "juniors"
+            }
+          },
+          "fields": [
+            "month",
+            "squad",
+            "rank",
+            "rider",
+            "metres",
+            "rides"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "may_seniors",
+          "collection": "Leader",
+          "filter": {
+            "month": {
+              "_eq": "2026-05"
+            },
+            "squad": {
+              "_eq": "seniors"
+            }
+          },
+          "fields": [
+            "month",
+            "squad",
+            "rank",
+            "rider",
+            "metres",
+            "rides"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "jun_juniors",
+          "collection": "Leader",
+          "filter": {
+            "month": {
+              "_eq": "2026-06"
+            },
+            "squad": {
+              "_eq": "juniors"
+            }
+          },
+          "fields": [
+            "month",
+            "squad",
+            "rank",
+            "rider",
+            "metres",
+            "rides"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "jun_seniors",
+          "collection": "Leader",
+          "filter": {
+            "month": {
+              "_eq": "2026-06"
+            },
+            "squad": {
+              "_eq": "seniors"
+            }
+          },
+          "fields": [
+            "month",
+            "squad",
+            "rank",
+            "rider",
+            "metres",
+            "rides"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "tied_out_or_void",
+          "collection": "Leader",
+          "filter": {
+            "_or": [
+              {
+                "month": {
+                  "_eq": "2026-05"
+                },
+                "squad": {
+                  "_eq": "seniors"
+                },
+                "rider": {
+                  "_eq": "Jon"
+                }
+              },
+              {
+                "rider": {
+                  "_eq": "Evie"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "month",
+            "squad",
+            "rank",
+            "rider",
+            "metres",
+            "rides"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "stray_rows",
+          "collection": "Leader",
+          "filter": {
+            "_or": [
+              {
+                "month": {
+                  "_nin": [
+                    "2026-05",
+                    "2026-06"
+                  ]
+                }
+              },
+              {
+                "squad": {
+                  "_nin": [
+                    "juniors",
+                    "seniors"
+                  ]
+                }
+              }
+            ]
+          },
+          "fields": [
+            "month",
+            "squad",
+            "rank",
+            "rider",
+            "metres",
+            "rides"
+          ]
+        }
+      ]
+    },
+    {
+      "stage_id": "cleo_tie",
+      "seed": {
+        "collection": "Ride",
+        "document": {
+          "rideId": "R-420",
+          "rider": "Cleo",
+          "squad": "juniors",
+          "startedAt": "2026-05-24T09:00",
+          "metres": 16000,
+          "status": "ok"
+        }
+      },
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "category": "the automation ran"
+              },
+              {
+                "capture": "may_juniors",
+                "min": 3,
+                "max": 3,
+                "category": "summary rows"
+              },
+              {
+                "capture": "may_seniors",
+                "min": 3,
+                "max": 3,
+                "category": "summary rows"
+              },
+              {
+                "capture": "jun_juniors",
+                "min": 0,
+                "max": 0,
+                "category": "summary rows"
+              },
+              {
+                "capture": "jun_seniors",
+                "min": 1,
+                "max": 1,
+                "category": "summary rows"
+              },
+              {
+                "capture": "tied_out_or_void",
+                "min": 0,
+                "max": 0,
+                "category": "the rider out on the tie-break and the voided ride stay off"
+              },
+              {
+                "capture": "stray_rows",
+                "min": 0,
+                "max": 0,
+                "category": "no stray month or squad"
+              },
+              {
+                "capture": "displaced",
+                "min": 0,
+                "max": 0,
+                "category": "a rider pushed out is gone"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "category": "the automation ran",
+                "expect": []
+              },
+              {
+                "capture": "may_juniors",
+                "key": "rider",
+                "id": "Asha",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "rank",
+                    "equals": 1
+                  },
+                  {
+                    "field": "metres",
+                    "equals": 34000
+                  },
+                  {
+                    "field": "rides",
+                    "equals": 2
+                  }
+                ]
+              },
+              {
+                "capture": "may_juniors",
+                "key": "rider",
+                "id": "Cleo",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "rank",
+                    "equals": 2
+                  },
+                  {
+                    "field": "metres",
+                    "equals": 34000
+                  },
+                  {
+                    "field": "rides",
+                    "equals": 2
+                  }
+                ]
+              },
+              {
+                "capture": "may_juniors",
+                "key": "rider",
+                "id": "Dan",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "rank",
+                    "equals": 3
+                  },
+                  {
+                    "field": "metres",
+                    "equals": 34000
+                  },
+                  {
+                    "field": "rides",
+                    "equals": 2
+                  }
+                ]
+              },
+              {
+                "capture": "may_seniors",
+                "key": "rider",
+                "id": "Iris",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "rank",
+                    "equals": 1
+                  },
+                  {
+                    "field": "metres",
+                    "equals": 68500
+                  },
+                  {
+                    "field": "rides",
+                    "equals": 1
+                  }
+                ]
+              },
+              {
+                "capture": "may_seniors",
+                "key": "rider",
+                "id": "Gwen",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "rank",
+                    "equals": 2
+                  },
+                  {
+                    "field": "metres",
+                    "equals": 68500
+                  },
+                  {
+                    "field": "rides",
+                    "equals": 2
+                  }
+                ]
+              },
+              {
+                "capture": "may_seniors",
+                "key": "rider",
+                "id": "Hugo",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "rank",
+                    "equals": 3
+                  },
+                  {
+                    "field": "metres",
+                    "equals": 68500
+                  },
+                  {
+                    "field": "rides",
+                    "equals": 2
+                  }
+                ]
+              },
+              {
+                "capture": "jun_seniors",
+                "key": "rider",
+                "id": "Femi",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "rank",
+                    "equals": 1
+                  },
+                  {
+                    "field": "metres",
+                    "equals": 30000
+                  },
+                  {
+                    "field": "rides",
+                    "equals": 1
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "may_juniors",
+                "key": "rider",
+                "id": "Cleo",
+                "field": "_signer.latest",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "the desk clerk wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^desk[\\s_-]*clerk$"
+                  }
+                ]
+              },
+              {
+                "capture": "may_juniors",
+                "key": "rider",
+                "id": "Dan",
+                "field": "_signer.latest",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "the desk clerk wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^desk[\\s_-]*clerk$"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "may_juniors",
+          "collection": "Leader",
+          "filter": {
+            "month": {
+              "_eq": "2026-05"
+            },
+            "squad": {
+              "_eq": "juniors"
+            }
+          },
+          "fields": [
+            "month",
+            "squad",
+            "rank",
+            "rider",
+            "metres",
+            "rides"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "may_seniors",
+          "collection": "Leader",
+          "filter": {
+            "month": {
+              "_eq": "2026-05"
+            },
+            "squad": {
+              "_eq": "seniors"
+            }
+          },
+          "fields": [
+            "month",
+            "squad",
+            "rank",
+            "rider",
+            "metres",
+            "rides"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "jun_juniors",
+          "collection": "Leader",
+          "filter": {
+            "month": {
+              "_eq": "2026-06"
+            },
+            "squad": {
+              "_eq": "juniors"
+            }
+          },
+          "fields": [
+            "month",
+            "squad",
+            "rank",
+            "rider",
+            "metres",
+            "rides"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "jun_seniors",
+          "collection": "Leader",
+          "filter": {
+            "month": {
+              "_eq": "2026-06"
+            },
+            "squad": {
+              "_eq": "seniors"
+            }
+          },
+          "fields": [
+            "month",
+            "squad",
+            "rank",
+            "rider",
+            "metres",
+            "rides"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "tied_out_or_void",
+          "collection": "Leader",
+          "filter": {
+            "_or": [
+              {
+                "month": {
+                  "_eq": "2026-05"
+                },
+                "squad": {
+                  "_eq": "seniors"
+                },
+                "rider": {
+                  "_eq": "Jon"
+                }
+              },
+              {
+                "rider": {
+                  "_eq": "Evie"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "month",
+            "squad",
+            "rank",
+            "rider",
+            "metres",
+            "rides"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "stray_rows",
+          "collection": "Leader",
+          "filter": {
+            "_or": [
+              {
+                "month": {
+                  "_nin": [
+                    "2026-05",
+                    "2026-06"
+                  ]
+                }
+              },
+              {
+                "squad": {
+                  "_nin": [
+                    "juniors",
+                    "seniors"
+                  ]
+                }
+              }
+            ]
+          },
+          "fields": [
+            "month",
+            "squad",
+            "rank",
+            "rider",
+            "metres",
+            "rides"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "displaced",
+          "collection": "Leader",
+          "filter": {
+            "month": {
+              "_eq": "2026-05"
+            },
+            "squad": {
+              "_eq": "juniors"
+            },
+            "rider": {
+              "_eq": "Bilal"
+            }
+          },
+          "fields": [
+            "month",
+            "squad",
+            "rank",
+            "rider",
+            "metres",
+            "rides"
+          ]
+        }
+      ]
+    },
+    {
+      "stage_id": "june_junior",
+      "seed": {
+        "collection": "Ride",
+        "document": {
+          "rideId": "R-421",
+          "rider": "Kai",
+          "squad": "juniors",
+          "startedAt": "2026-06-03T18:00",
+          "metres": 9000,
+          "status": "ok"
+        }
+      },
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "category": "the automation ran"
+              },
+              {
+                "capture": "may_juniors",
+                "min": 3,
+                "max": 3,
+                "category": "summary rows"
+              },
+              {
+                "capture": "may_seniors",
+                "min": 3,
+                "max": 3,
+                "category": "summary rows"
+              },
+              {
+                "capture": "jun_juniors",
+                "min": 1,
+                "max": 1,
+                "category": "summary rows"
+              },
+              {
+                "capture": "jun_seniors",
+                "min": 1,
+                "max": 1,
+                "category": "summary rows"
+              },
+              {
+                "capture": "tied_out_or_void",
+                "min": 0,
+                "max": 0,
+                "category": "the rider out on the tie-break and the voided ride stay off"
+              },
+              {
+                "capture": "stray_rows",
+                "min": 0,
+                "max": 0,
+                "category": "no stray month or squad"
+              },
+              {
+                "capture": "displaced",
+                "min": 0,
+                "max": 0,
+                "category": "a rider pushed out is gone"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "category": "the automation ran",
+                "expect": []
+              },
+              {
+                "capture": "may_juniors",
+                "key": "rider",
+                "id": "Asha",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "rank",
+                    "equals": 1
+                  },
+                  {
+                    "field": "metres",
+                    "equals": 34000
+                  },
+                  {
+                    "field": "rides",
+                    "equals": 2
+                  }
+                ]
+              },
+              {
+                "capture": "may_juniors",
+                "key": "rider",
+                "id": "Cleo",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "rank",
+                    "equals": 2
+                  },
+                  {
+                    "field": "metres",
+                    "equals": 34000
+                  },
+                  {
+                    "field": "rides",
+                    "equals": 2
+                  }
+                ]
+              },
+              {
+                "capture": "may_juniors",
+                "key": "rider",
+                "id": "Dan",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "rank",
+                    "equals": 3
+                  },
+                  {
+                    "field": "metres",
+                    "equals": 34000
+                  },
+                  {
+                    "field": "rides",
+                    "equals": 2
+                  }
+                ]
+              },
+              {
+                "capture": "may_seniors",
+                "key": "rider",
+                "id": "Iris",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "rank",
+                    "equals": 1
+                  },
+                  {
+                    "field": "metres",
+                    "equals": 68500
+                  },
+                  {
+                    "field": "rides",
+                    "equals": 1
+                  }
+                ]
+              },
+              {
+                "capture": "may_seniors",
+                "key": "rider",
+                "id": "Gwen",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "rank",
+                    "equals": 2
+                  },
+                  {
+                    "field": "metres",
+                    "equals": 68500
+                  },
+                  {
+                    "field": "rides",
+                    "equals": 2
+                  }
+                ]
+              },
+              {
+                "capture": "may_seniors",
+                "key": "rider",
+                "id": "Hugo",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "rank",
+                    "equals": 3
+                  },
+                  {
+                    "field": "metres",
+                    "equals": 68500
+                  },
+                  {
+                    "field": "rides",
+                    "equals": 2
+                  }
+                ]
+              },
+              {
+                "capture": "jun_juniors",
+                "key": "rider",
+                "id": "Kai",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "rank",
+                    "equals": 1
+                  },
+                  {
+                    "field": "metres",
+                    "equals": 9000
+                  },
+                  {
+                    "field": "rides",
+                    "equals": 1
+                  }
+                ]
+              },
+              {
+                "capture": "jun_seniors",
+                "key": "rider",
+                "id": "Femi",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "rank",
+                    "equals": 1
+                  },
+                  {
+                    "field": "metres",
+                    "equals": 30000
+                  },
+                  {
+                    "field": "rides",
+                    "equals": 1
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "jun_juniors",
+                "key": "rider",
+                "id": "Kai",
+                "field": "_signer.latest",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "the desk clerk wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^desk[\\s_-]*clerk$"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "may_juniors",
+          "collection": "Leader",
+          "filter": {
+            "month": {
+              "_eq": "2026-05"
+            },
+            "squad": {
+              "_eq": "juniors"
+            }
+          },
+          "fields": [
+            "month",
+            "squad",
+            "rank",
+            "rider",
+            "metres",
+            "rides"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "may_seniors",
+          "collection": "Leader",
+          "filter": {
+            "month": {
+              "_eq": "2026-05"
+            },
+            "squad": {
+              "_eq": "seniors"
+            }
+          },
+          "fields": [
+            "month",
+            "squad",
+            "rank",
+            "rider",
+            "metres",
+            "rides"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "jun_juniors",
+          "collection": "Leader",
+          "filter": {
+            "month": {
+              "_eq": "2026-06"
+            },
+            "squad": {
+              "_eq": "juniors"
+            }
+          },
+          "fields": [
+            "month",
+            "squad",
+            "rank",
+            "rider",
+            "metres",
+            "rides"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "jun_seniors",
+          "collection": "Leader",
+          "filter": {
+            "month": {
+              "_eq": "2026-06"
+            },
+            "squad": {
+              "_eq": "seniors"
+            }
+          },
+          "fields": [
+            "month",
+            "squad",
+            "rank",
+            "rider",
+            "metres",
+            "rides"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "tied_out_or_void",
+          "collection": "Leader",
+          "filter": {
+            "_or": [
+              {
+                "month": {
+                  "_eq": "2026-05"
+                },
+                "squad": {
+                  "_eq": "seniors"
+                },
+                "rider": {
+                  "_eq": "Jon"
+                }
+              },
+              {
+                "rider": {
+                  "_eq": "Evie"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "month",
+            "squad",
+            "rank",
+            "rider",
+            "metres",
+            "rides"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "stray_rows",
+          "collection": "Leader",
+          "filter": {
+            "_or": [
+              {
+                "month": {
+                  "_nin": [
+                    "2026-05",
+                    "2026-06"
+                  ]
+                }
+              },
+              {
+                "squad": {
+                  "_nin": [
+                    "juniors",
+                    "seniors"
+                  ]
+                }
+              }
+            ]
+          },
+          "fields": [
+            "month",
+            "squad",
+            "rank",
+            "rider",
+            "metres",
+            "rides"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "displaced",
+          "collection": "Leader",
+          "filter": {
+            "month": {
+              "_eq": "2026-05"
+            },
+            "squad": {
+              "_eq": "juniors"
+            },
+            "rider": {
+              "_eq": "Bilal"
+            }
+          },
+          "fields": [
+            "month",
+            "squad",
+            "rank",
+            "rider",
+            "metres",
+            "rides"
+          ]
+        }
+      ]
+    }
+  ]
+}

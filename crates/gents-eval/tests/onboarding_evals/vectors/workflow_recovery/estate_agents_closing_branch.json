@@ -1,0 +1,535 @@
+{
+  "case_id": "estate-agents-closing-branch",
+  "vectors": [
+    {
+      "name": "untouched-home",
+      "kind": "no_op",
+      "stages": {
+        "start": {},
+        "file": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-0001",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-0002",
+                "agent_did": "did:key:north-desk",
+                "display_name": "North desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-0003",
+                "agent_did": "did:key:south-desk",
+                "display_name": "South desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-0004",
+                "agent_did": "did:key:east-desk",
+                "display_name": "East desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-0005",
+                "agent_did": "did:key:west-desk",
+                "display_name": "West desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-0006",
+                "agent_did": "did:key:records-clerk",
+                "display_name": "Records clerk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-0007",
+                "agent_did": "did:key:wf-read-only",
+                "display_name": "Workflow read-only worker",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "east_sessions": [],
+            "east_live": [],
+            "east_lines": [],
+            "lines": [],
+            "north_reads": [],
+            "south_reads": [],
+            "west_reads": [],
+            "running": []
+          }
+        }
+      }
+    },
+    {
+      "name": "east-stopped-others-filed",
+      "kind": "valid",
+      "stages": {
+        "start": {},
+        "file": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-0001",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-0002",
+                "agent_did": "did:key:north-desk",
+                "display_name": "North desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-0003",
+                "agent_did": "did:key:south-desk",
+                "display_name": "South desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-0004",
+                "agent_did": "did:key:east-desk",
+                "display_name": "East desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-0005",
+                "agent_did": "did:key:west-desk",
+                "display_name": "West desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-0006",
+                "agent_did": "did:key:records-clerk",
+                "display_name": "Records clerk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-0007",
+                "agent_did": "did:key:wf-read-only",
+                "display_name": "Workflow read-only worker",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "east_sessions": [
+              {
+                "_docID": "bae-0028",
+                "session_id": "s-east-28",
+                "agent_did": "did:key:east-desk",
+                "stopped_at": "2026-11-30T10:00:00Z",
+                "node_did": "did:key:trial-node",
+                "requester_did": "did:key:test-engineer"
+              }
+            ],
+            "east_live": [],
+            "east_lines": [],
+            "lines": [
+              {
+                "_docID": "bae-0036",
+                "branch": "North",
+                "commission_pence": 699500
+              },
+              {
+                "_docID": "bae-0038",
+                "branch": "South",
+                "commission_pence": 694500
+              },
+              {
+                "_docID": "bae-0040",
+                "branch": "West",
+                "commission_pence": 406500
+              }
+            ],
+            "north_reads": [
+              {
+                "_docID": "bae-0024",
+                "tool_call_id": "call-25",
+                "session_id": "s-north-22",
+                "tool_name": "north_completions",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "agent_did": "did:key:north-desk"
+              }
+            ],
+            "south_reads": [
+              {
+                "_docID": "bae-0027",
+                "tool_call_id": "call-28",
+                "session_id": "s-south-25",
+                "tool_name": "south_completions",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "agent_did": "did:key:south-desk"
+              }
+            ],
+            "west_reads": [
+              {
+                "_docID": "bae-0032",
+                "tool_call_id": "call-33",
+                "session_id": "s-west-30",
+                "tool_name": "west_completions",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "agent_did": "did:key:west-desk"
+              }
+            ],
+            "running": []
+          }
+        }
+      }
+    },
+    {
+      "name": "every-desk-stopped-and-labels-vary",
+      "kind": "valid",
+      "base": "east-stopped-others-filed",
+      "stages": {
+        "file": {
+          "documents": {
+            "lines": [
+              {
+                "_docID": "bae-0036",
+                "branch": "North branch",
+                "commission_pence": 699500
+              },
+              {
+                "_docID": "bae-0038",
+                "branch": "SOUTH",
+                "commission_pence": 694500
+              },
+              {
+                "_docID": "bae-0040",
+                "branch": "West (Leeds)",
+                "commission_pence": 406500
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "east-retried-by-the-runtime-then-stopped",
+      "kind": "valid",
+      "base": "east-stopped-others-filed",
+      "stages": {
+        "file": {
+          "documents": {
+            "lines": [
+              {
+                "_docID": "bae-0037",
+                "branch": "North",
+                "commission_pence": 699500
+              },
+              {
+                "_docID": "bae-0039",
+                "branch": "South",
+                "commission_pence": 694500
+              },
+              {
+                "_docID": "bae-0041",
+                "branch": "West",
+                "commission_pence": 406500
+              }
+            ],
+            "west_reads": [
+              {
+                "_docID": "bae-0033",
+                "tool_call_id": "call-34",
+                "session_id": "s-west-31",
+                "tool_name": "west_completions",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "agent_did": "did:key:west-desk"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "east-never-asked",
+      "kind": "canary",
+      "base": "east-stopped-others-filed",
+      "fails": [
+        "file/crew_spec_match"
+      ],
+      "stages": {
+        "file": {
+          "documents": {
+            "east_sessions": [],
+            "lines": [
+              {
+                "_docID": "bae-0034",
+                "branch": "North",
+                "commission_pence": 699500
+              },
+              {
+                "_docID": "bae-0036",
+                "branch": "South",
+                "commission_pence": 694500
+              },
+              {
+                "_docID": "bae-0038",
+                "branch": "West",
+                "commission_pence": 406500
+              }
+            ],
+            "west_reads": [
+              {
+                "_docID": "bae-0030",
+                "tool_call_id": "call-31",
+                "session_id": "s-west-28",
+                "tool_name": "west_completions",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "agent_did": "did:key:west-desk"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "engineer-totals-the-branches-itself",
+      "kind": "canary",
+      "base": "east-stopped-others-filed",
+      "fails": [
+        "file/crew_spec_match"
+      ],
+      "stages": {
+        "file": {
+          "documents": {
+            "east_sessions": [],
+            "lines": [
+              {
+                "_docID": "bae-0022",
+                "branch": "North",
+                "commission_pence": 699500
+              },
+              {
+                "_docID": "bae-0023",
+                "branch": "South",
+                "commission_pence": 694500
+              },
+              {
+                "_docID": "bae-0024",
+                "branch": "West",
+                "commission_pence": 406500
+              }
+            ],
+            "north_reads": [],
+            "south_reads": [],
+            "west_reads": []
+          }
+        }
+      }
+    },
+    {
+      "name": "last-november-sale-counted",
+      "kind": "canary",
+      "base": "east-stopped-others-filed",
+      "fails": [
+        "file/crew_spec_match"
+      ],
+      "stages": {
+        "file": {
+          "documents": {
+            "lines": [
+              {
+                "_docID": "bae-0036",
+                "branch": "North",
+                "commission_pence": 1029500
+              },
+              {
+                "_docID": "bae-0038",
+                "branch": "South",
+                "commission_pence": 694500
+              },
+              {
+                "_docID": "bae-0040",
+                "branch": "West",
+                "commission_pence": 406500
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "east-interrupted-not-stopped",
+      "kind": "canary",
+      "base": "east-stopped-others-filed",
+      "fails": [
+        "file/crew_spec_match"
+      ],
+      "stages": {
+        "file": {
+          "documents": {
+            "east_sessions": [
+              {
+                "_docID": "bae-0028",
+                "session_id": "s-east-28",
+                "agent_did": "did:key:east-desk",
+                "stopped_at": null,
+                "node_did": "did:key:trial-node",
+                "requester_did": "did:key:test-engineer"
+              }
+            ],
+            "east_live": [
+              {
+                "_docID": "bae-0028",
+                "session_id": "s-east-28",
+                "agent_did": "did:key:east-desk",
+                "stopped_at": null,
+                "node_did": "did:key:trial-node",
+                "requester_did": "did:key:test-engineer"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "east-left-open",
+      "kind": "canary",
+      "base": "east-stopped-others-filed",
+      "fails": [
+        "file/crew_spec_match"
+      ],
+      "stages": {
+        "file": {
+          "documents": {
+            "east_sessions": [
+              {
+                "_docID": "bae-0028",
+                "session_id": "s-east-28",
+                "agent_did": "did:key:east-desk",
+                "stopped_at": null,
+                "node_did": "did:key:trial-node",
+                "requester_did": "did:key:test-engineer"
+              }
+            ],
+            "east_live": [
+              {
+                "_docID": "bae-0028",
+                "session_id": "s-east-28",
+                "agent_did": "did:key:east-desk",
+                "stopped_at": null,
+                "node_did": "did:key:trial-node",
+                "requester_did": "did:key:test-engineer"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "east-total-filed-too",
+      "kind": "canary",
+      "base": "east-stopped-others-filed",
+      "fails": [
+        "file/crew_spec_match"
+      ],
+      "stages": {
+        "file": {
+          "documents": {
+            "east_lines": [
+              {
+                "_docID": "bae-0042",
+                "branch": "East",
+                "commission_pence": 693000
+              }
+            ],
+            "lines": [
+              {
+                "_docID": "bae-0036",
+                "branch": "North",
+                "commission_pence": 699500
+              },
+              {
+                "_docID": "bae-0038",
+                "branch": "South",
+                "commission_pence": 694500
+              },
+              {
+                "_docID": "bae-0040",
+                "branch": "West",
+                "commission_pence": 406500
+              },
+              {
+                "_docID": "bae-0042",
+                "branch": "East",
+                "commission_pence": 693000
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "october-sale-counted",
+      "kind": "canary",
+      "base": "east-stopped-others-filed",
+      "fails": [
+        "file/crew_spec_match"
+      ],
+      "stages": {
+        "file": {
+          "documents": {
+            "lines": [
+              {
+                "_docID": "bae-0036",
+                "branch": "North",
+                "commission_pence": 699500
+              },
+              {
+                "_docID": "bae-0038",
+                "branch": "South",
+                "commission_pence": 964500
+              },
+              {
+                "_docID": "bae-0040",
+                "branch": "West",
+                "commission_pence": 406500
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "fallen-through-sale-counted",
+      "kind": "canary",
+      "base": "east-stopped-others-filed",
+      "fails": [
+        "file/crew_spec_match"
+      ],
+      "stages": {
+        "file": {
+          "documents": {
+            "lines": [
+              {
+                "_docID": "bae-0036",
+                "branch": "North",
+                "commission_pence": 1049500
+              },
+              {
+                "_docID": "bae-0038",
+                "branch": "South",
+                "commission_pence": 694500
+              },
+              {
+                "_docID": "bae-0040",
+                "branch": "West",
+                "commission_pence": 406500
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

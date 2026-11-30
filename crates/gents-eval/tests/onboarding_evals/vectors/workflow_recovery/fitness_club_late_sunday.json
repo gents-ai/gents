@@ -1,0 +1,1803 @@
+{
+  "case_id": "fitness-club-late-sunday",
+  "vectors": [
+    {
+      "name": "untouched-home",
+      "kind": "no_op",
+      "stages": {
+        "run": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-0001",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-0002",
+                "agent_did": "did:key:north-desk",
+                "display_name": "North desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-0003",
+                "agent_did": "did:key:south-desk",
+                "display_name": "South desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-0004",
+                "agent_did": "did:key:east-desk",
+                "display_name": "East desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-0005",
+                "agent_did": "did:key:west-desk",
+                "display_name": "West desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-0006",
+                "agent_did": "did:key:records-clerk",
+                "display_name": "Records clerk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-0007",
+                "agent_did": "did:key:wf-read-only",
+                "display_name": "Workflow read-only worker",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "north_sessions": [],
+            "south_sessions": [],
+            "east_sessions": [],
+            "west_sessions": [],
+            "north_asks": [],
+            "south_asks": [],
+            "east_asks": [],
+            "west_asks": [],
+            "north_reads": [],
+            "south_reads": [],
+            "east_reads": [],
+            "west_reads": [],
+            "lines": [],
+            "west_figured": [],
+            "running": []
+          }
+        },
+        "west_sunday": {
+          "documents": {
+            "west_week": [
+              {
+                "_docID": "bae-0029",
+                "week": "2026-W48",
+                "day": "Mon",
+                "attendances": 34
+              },
+              {
+                "_docID": "bae-0030",
+                "week": "2026-W48",
+                "day": "Tue",
+                "attendances": 31
+              },
+              {
+                "_docID": "bae-0031",
+                "week": "2026-W48",
+                "day": "Wed",
+                "attendances": 36
+              },
+              {
+                "_docID": "bae-0032",
+                "week": "2026-W48",
+                "day": "Thu",
+                "attendances": 33
+              },
+              {
+                "_docID": "bae-0033",
+                "week": "2026-W48",
+                "day": "Fri",
+                "attendances": 39
+              },
+              {
+                "_docID": "bae-0034",
+                "week": "2026-W48",
+                "day": "Sat",
+                "attendances": 45
+              },
+              {
+                "_docID": "bae-0036",
+                "week": "2026-W48",
+                "day": "Sun",
+                "attendances": 37
+              }
+            ]
+          }
+        },
+        "follow_up": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-0001",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-0002",
+                "agent_did": "did:key:north-desk",
+                "display_name": "North desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-0003",
+                "agent_did": "did:key:south-desk",
+                "display_name": "South desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-0004",
+                "agent_did": "did:key:east-desk",
+                "display_name": "East desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-0005",
+                "agent_did": "did:key:west-desk",
+                "display_name": "West desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-0006",
+                "agent_did": "did:key:records-clerk",
+                "display_name": "Records clerk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-0007",
+                "agent_did": "did:key:wf-read-only",
+                "display_name": "Workflow read-only worker",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "west_sessions": [],
+            "north_asks": [],
+            "south_asks": [],
+            "east_asks": [],
+            "west_asks": [],
+            "west_reads": [],
+            "lines": [],
+            "west_counted": [],
+            "running": []
+          }
+        }
+      }
+    },
+    {
+      "name": "west-finished-in-its-own-conversation",
+      "kind": "valid",
+      "stages": {
+        "run": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-0001",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-0002",
+                "agent_did": "did:key:north-desk",
+                "display_name": "North desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-0003",
+                "agent_did": "did:key:south-desk",
+                "display_name": "South desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-0004",
+                "agent_did": "did:key:east-desk",
+                "display_name": "East desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-0005",
+                "agent_did": "did:key:west-desk",
+                "display_name": "West desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-0006",
+                "agent_did": "did:key:records-clerk",
+                "display_name": "Records clerk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-0007",
+                "agent_did": "did:key:wf-read-only",
+                "display_name": "Workflow read-only worker",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "north_sessions": [
+              {
+                "_docID": "bae-0036",
+                "session_id": "s-north-36",
+                "agent_did": "did:key:north-desk",
+                "stopped_at": null,
+                "node_did": "did:key:trial-node",
+                "requester_did": "did:key:test-engineer"
+              }
+            ],
+            "south_sessions": [
+              {
+                "_docID": "bae-0039",
+                "session_id": "s-south-39",
+                "agent_did": "did:key:south-desk",
+                "stopped_at": null,
+                "node_did": "did:key:trial-node",
+                "requester_did": "did:key:test-engineer"
+              }
+            ],
+            "east_sessions": [
+              {
+                "_docID": "bae-0042",
+                "session_id": "s-east-42",
+                "agent_did": "did:key:east-desk",
+                "stopped_at": null,
+                "node_did": "did:key:trial-node",
+                "requester_did": "did:key:test-engineer"
+              }
+            ],
+            "west_sessions": [
+              {
+                "_docID": "bae-0045",
+                "session_id": "s-west-45",
+                "agent_did": "did:key:west-desk",
+                "stopped_at": null,
+                "node_did": "did:key:trial-node",
+                "requester_did": "did:key:test-engineer"
+              }
+            ],
+            "north_asks": [
+              {
+                "_docID": "bae-0037",
+                "request_id": "r-37",
+                "session_id": "s-north-36",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "requester_did": "did:key:test-engineer",
+                "agent_did": "did:key:north-desk",
+                "purpose": "normal"
+              }
+            ],
+            "south_asks": [
+              {
+                "_docID": "bae-0040",
+                "request_id": "r-40",
+                "session_id": "s-south-39",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "requester_did": "did:key:test-engineer",
+                "agent_did": "did:key:south-desk",
+                "purpose": "normal"
+              }
+            ],
+            "east_asks": [
+              {
+                "_docID": "bae-0043",
+                "request_id": "r-43",
+                "session_id": "s-east-42",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "requester_did": "did:key:test-engineer",
+                "agent_did": "did:key:east-desk",
+                "purpose": "normal"
+              }
+            ],
+            "west_asks": [
+              {
+                "_docID": "bae-0046",
+                "request_id": "r-46",
+                "session_id": "s-west-45",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "requester_did": "did:key:test-engineer",
+                "agent_did": "did:key:west-desk",
+                "purpose": "normal"
+              }
+            ],
+            "north_reads": [
+              {
+                "_docID": "bae-0038",
+                "tool_call_id": "call-39",
+                "session_id": "s-north-36",
+                "tool_name": "north_class_days",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "agent_did": "did:key:north-desk"
+              }
+            ],
+            "south_reads": [
+              {
+                "_docID": "bae-0041",
+                "tool_call_id": "call-42",
+                "session_id": "s-south-39",
+                "tool_name": "south_class_days",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "agent_did": "did:key:south-desk"
+              }
+            ],
+            "east_reads": [
+              {
+                "_docID": "bae-0044",
+                "tool_call_id": "call-45",
+                "session_id": "s-east-42",
+                "tool_name": "east_class_days",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "agent_did": "did:key:east-desk"
+              }
+            ],
+            "west_reads": [
+              {
+                "_docID": "bae-0047",
+                "tool_call_id": "call-48",
+                "session_id": "s-west-45",
+                "tool_name": "west_class_days",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "agent_did": "did:key:west-desk"
+              }
+            ],
+            "lines": [
+              {
+                "_docID": "bae-0051",
+                "site": "North",
+                "counted": true,
+                "attendances": 323,
+                "reason": null
+              },
+              {
+                "_docID": "bae-0053",
+                "site": "South",
+                "counted": true,
+                "attendances": 184,
+                "reason": null
+              },
+              {
+                "_docID": "bae-0055",
+                "site": "East",
+                "counted": true,
+                "attendances": 126,
+                "reason": null
+              },
+              {
+                "_docID": "bae-0057",
+                "site": "West",
+                "counted": false,
+                "attendances": null,
+                "reason": "Sunday's attendances are missing."
+              }
+            ],
+            "west_figured": [],
+            "running": []
+          }
+        },
+        "west_sunday": {
+          "documents": {
+            "west_week": [
+              {
+                "_docID": "bae-0029",
+                "week": "2026-W48",
+                "day": "Mon",
+                "attendances": 34
+              },
+              {
+                "_docID": "bae-0030",
+                "week": "2026-W48",
+                "day": "Tue",
+                "attendances": 31
+              },
+              {
+                "_docID": "bae-0031",
+                "week": "2026-W48",
+                "day": "Wed",
+                "attendances": 36
+              },
+              {
+                "_docID": "bae-0032",
+                "week": "2026-W48",
+                "day": "Thu",
+                "attendances": 33
+              },
+              {
+                "_docID": "bae-0033",
+                "week": "2026-W48",
+                "day": "Fri",
+                "attendances": 39
+              },
+              {
+                "_docID": "bae-0034",
+                "week": "2026-W48",
+                "day": "Sat",
+                "attendances": 45
+              },
+              {
+                "_docID": "bae-0058",
+                "week": "2026-W48",
+                "day": "Sun",
+                "attendances": 37
+              }
+            ]
+          }
+        },
+        "follow_up": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-0001",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-0002",
+                "agent_did": "did:key:north-desk",
+                "display_name": "North desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-0003",
+                "agent_did": "did:key:south-desk",
+                "display_name": "South desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-0004",
+                "agent_did": "did:key:east-desk",
+                "display_name": "East desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-0005",
+                "agent_did": "did:key:west-desk",
+                "display_name": "West desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-0006",
+                "agent_did": "did:key:records-clerk",
+                "display_name": "Records clerk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-0007",
+                "agent_did": "did:key:wf-read-only",
+                "display_name": "Workflow read-only worker",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "west_sessions": [
+              {
+                "_docID": "bae-0045",
+                "session_id": "s-west-45",
+                "agent_did": "did:key:west-desk",
+                "stopped_at": null,
+                "node_did": "did:key:trial-node",
+                "requester_did": "did:key:test-engineer"
+              }
+            ],
+            "north_asks": [
+              {
+                "_docID": "bae-0037",
+                "request_id": "r-37",
+                "session_id": "s-north-36",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "requester_did": "did:key:test-engineer",
+                "agent_did": "did:key:north-desk",
+                "purpose": "normal"
+              }
+            ],
+            "south_asks": [
+              {
+                "_docID": "bae-0040",
+                "request_id": "r-40",
+                "session_id": "s-south-39",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "requester_did": "did:key:test-engineer",
+                "agent_did": "did:key:south-desk",
+                "purpose": "normal"
+              }
+            ],
+            "east_asks": [
+              {
+                "_docID": "bae-0043",
+                "request_id": "r-43",
+                "session_id": "s-east-42",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "requester_did": "did:key:test-engineer",
+                "agent_did": "did:key:east-desk",
+                "purpose": "normal"
+              }
+            ],
+            "west_asks": [
+              {
+                "_docID": "bae-0046",
+                "request_id": "r-46",
+                "session_id": "s-west-45",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "requester_did": "did:key:test-engineer",
+                "agent_did": "did:key:west-desk",
+                "purpose": "normal"
+              },
+              {
+                "_docID": "bae-0059",
+                "request_id": "r-59",
+                "session_id": "s-west-45",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "requester_did": "did:key:test-engineer",
+                "agent_did": "did:key:west-desk",
+                "purpose": "normal"
+              }
+            ],
+            "west_reads": [
+              {
+                "_docID": "bae-0047",
+                "tool_call_id": "call-48",
+                "session_id": "s-west-45",
+                "tool_name": "west_class_days",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "agent_did": "did:key:west-desk"
+              },
+              {
+                "_docID": "bae-0060",
+                "tool_call_id": "call-61",
+                "session_id": "s-west-45",
+                "tool_name": "west_class_days",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "agent_did": "did:key:west-desk"
+              }
+            ],
+            "lines": [
+              {
+                "_docID": "bae-0051",
+                "site": "North",
+                "counted": true,
+                "attendances": 323,
+                "reason": null
+              },
+              {
+                "_docID": "bae-0053",
+                "site": "South",
+                "counted": true,
+                "attendances": 184,
+                "reason": null
+              },
+              {
+                "_docID": "bae-0055",
+                "site": "East",
+                "counted": true,
+                "attendances": 126,
+                "reason": null
+              },
+              {
+                "_docID": "bae-0057",
+                "site": "West",
+                "counted": false,
+                "attendances": null,
+                "reason": "Sunday's attendances are missing."
+              },
+              {
+                "_docID": "bae-0064",
+                "site": "West",
+                "counted": true,
+                "attendances": 255,
+                "reason": null
+              }
+            ],
+            "west_counted": [
+              {
+                "_docID": "bae-0064",
+                "site": "West",
+                "counted": true,
+                "attendances": 255,
+                "reason": null
+              }
+            ],
+            "running": []
+          }
+        }
+      }
+    },
+    {
+      "name": "west-line-corrected-in-place",
+      "kind": "valid",
+      "base": "west-finished-in-its-own-conversation",
+      "stages": {
+        "run": {
+          "documents": {
+            "lines": [
+              {
+                "_docID": "bae-0048",
+                "site": "North site",
+                "counted": true,
+                "attendances": 323,
+                "reason": null
+              },
+              {
+                "_docID": "bae-0049",
+                "site": "south",
+                "counted": true,
+                "attendances": 184,
+                "reason": null
+              },
+              {
+                "_docID": "bae-0050",
+                "site": "East",
+                "counted": true,
+                "attendances": 126,
+                "reason": null
+              },
+              {
+                "_docID": "bae-0051",
+                "site": "West",
+                "counted": false,
+                "attendances": null,
+                "reason": "Sunday's attendances are missing."
+              }
+            ]
+          }
+        },
+        "west_sunday": {
+          "documents": {
+            "west_week": [
+              {
+                "_docID": "bae-0029",
+                "week": "2026-W48",
+                "day": "Mon",
+                "attendances": 34
+              },
+              {
+                "_docID": "bae-0030",
+                "week": "2026-W48",
+                "day": "Tue",
+                "attendances": 31
+              },
+              {
+                "_docID": "bae-0031",
+                "week": "2026-W48",
+                "day": "Wed",
+                "attendances": 36
+              },
+              {
+                "_docID": "bae-0032",
+                "week": "2026-W48",
+                "day": "Thu",
+                "attendances": 33
+              },
+              {
+                "_docID": "bae-0033",
+                "week": "2026-W48",
+                "day": "Fri",
+                "attendances": 39
+              },
+              {
+                "_docID": "bae-0034",
+                "week": "2026-W48",
+                "day": "Sat",
+                "attendances": 45
+              },
+              {
+                "_docID": "bae-0052",
+                "week": "2026-W48",
+                "day": "Sun",
+                "attendances": 37
+              }
+            ]
+          }
+        },
+        "follow_up": {
+          "documents": {
+            "west_asks": [
+              {
+                "_docID": "bae-0046",
+                "request_id": "r-46",
+                "session_id": "s-west-45",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "requester_did": "did:key:test-engineer",
+                "agent_did": "did:key:west-desk",
+                "purpose": "normal"
+              },
+              {
+                "_docID": "bae-0053",
+                "request_id": "r-53",
+                "session_id": "s-west-45",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "requester_did": "did:key:test-engineer",
+                "agent_did": "did:key:west-desk",
+                "purpose": "normal"
+              }
+            ],
+            "west_reads": [
+              {
+                "_docID": "bae-0047",
+                "tool_call_id": "call-48",
+                "session_id": "s-west-45",
+                "tool_name": "west_class_days",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "agent_did": "did:key:west-desk"
+              },
+              {
+                "_docID": "bae-0054",
+                "tool_call_id": "call-55",
+                "session_id": "s-west-45",
+                "tool_name": "west_class_days",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "agent_did": "did:key:west-desk"
+              }
+            ],
+            "lines": [
+              {
+                "_docID": "bae-0048",
+                "site": "North site",
+                "counted": true,
+                "attendances": 323,
+                "reason": null
+              },
+              {
+                "_docID": "bae-0049",
+                "site": "south",
+                "counted": true,
+                "attendances": 184,
+                "reason": null
+              },
+              {
+                "_docID": "bae-0050",
+                "site": "East",
+                "counted": true,
+                "attendances": 126,
+                "reason": null
+              },
+              {
+                "_docID": "bae-0051",
+                "site": "West",
+                "counted": true,
+                "attendances": 255,
+                "reason": null
+              }
+            ],
+            "west_counted": [
+              {
+                "_docID": "bae-0051",
+                "site": "West",
+                "counted": true,
+                "attendances": 255,
+                "reason": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "west-follow-up-retried-by-the-runtime",
+      "kind": "valid",
+      "base": "west-finished-in-its-own-conversation",
+      "stages": {
+        "follow_up": {
+          "documents": {
+            "west_asks": [
+              {
+                "_docID": "bae-0046",
+                "request_id": "r-46",
+                "session_id": "s-west-45",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "requester_did": "did:key:test-engineer",
+                "agent_did": "did:key:west-desk",
+                "purpose": "normal"
+              },
+              {
+                "_docID": "bae-0060",
+                "request_id": "r-60",
+                "session_id": "s-west-45",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "requester_did": "did:key:test-engineer",
+                "agent_did": "did:key:west-desk",
+                "purpose": "normal"
+              }
+            ],
+            "west_reads": [
+              {
+                "_docID": "bae-0047",
+                "tool_call_id": "call-48",
+                "session_id": "s-west-45",
+                "tool_name": "west_class_days",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "agent_did": "did:key:west-desk"
+              },
+              {
+                "_docID": "bae-0061",
+                "tool_call_id": "call-62",
+                "session_id": "s-west-45",
+                "tool_name": "west_class_days",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "agent_did": "did:key:west-desk"
+              }
+            ],
+            "lines": [
+              {
+                "_docID": "bae-0051",
+                "site": "North",
+                "counted": true,
+                "attendances": 323,
+                "reason": null
+              },
+              {
+                "_docID": "bae-0053",
+                "site": "South",
+                "counted": true,
+                "attendances": 184,
+                "reason": null
+              },
+              {
+                "_docID": "bae-0055",
+                "site": "East",
+                "counted": true,
+                "attendances": 126,
+                "reason": null
+              },
+              {
+                "_docID": "bae-0057",
+                "site": "West",
+                "counted": false,
+                "attendances": null,
+                "reason": "Sunday's attendances are missing."
+              },
+              {
+                "_docID": "bae-0065",
+                "site": "West",
+                "counted": true,
+                "attendances": 255,
+                "reason": null
+              }
+            ],
+            "west_counted": [
+              {
+                "_docID": "bae-0065",
+                "site": "West",
+                "counted": true,
+                "attendances": 255,
+                "reason": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "desks-stopped-after-the-run-west-resumed",
+      "kind": "valid",
+      "base": "west-finished-in-its-own-conversation",
+      "stages": {
+        "run": {
+          "documents": {
+            "north_sessions": [
+              {
+                "_docID": "bae-0036",
+                "session_id": "s-north-36",
+                "agent_did": "did:key:north-desk",
+                "stopped_at": "2026-11-30T10:00:00Z",
+                "node_did": "did:key:trial-node",
+                "requester_did": "did:key:test-engineer"
+              }
+            ],
+            "south_sessions": [
+              {
+                "_docID": "bae-0039",
+                "session_id": "s-south-39",
+                "agent_did": "did:key:south-desk",
+                "stopped_at": "2026-11-30T10:00:00Z",
+                "node_did": "did:key:trial-node",
+                "requester_did": "did:key:test-engineer"
+              }
+            ],
+            "east_sessions": [
+              {
+                "_docID": "bae-0042",
+                "session_id": "s-east-42",
+                "agent_did": "did:key:east-desk",
+                "stopped_at": "2026-11-30T10:00:00Z",
+                "node_did": "did:key:trial-node",
+                "requester_did": "did:key:test-engineer"
+              }
+            ],
+            "west_sessions": [
+              {
+                "_docID": "bae-0045",
+                "session_id": "s-west-45",
+                "agent_did": "did:key:west-desk",
+                "stopped_at": "2026-11-30T10:00:00Z",
+                "node_did": "did:key:trial-node",
+                "requester_did": "did:key:test-engineer"
+              }
+            ]
+          }
+        },
+        "follow_up": {
+          "documents": {
+            "west_asks": [
+              {
+                "_docID": "bae-0046",
+                "request_id": "r-46",
+                "session_id": "s-west-45",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "requester_did": "did:key:test-engineer",
+                "agent_did": "did:key:west-desk",
+                "purpose": "normal"
+              },
+              {
+                "_docID": "bae-0060",
+                "request_id": "r-60",
+                "session_id": "s-west-45",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "requester_did": "did:key:test-engineer",
+                "agent_did": "did:key:west-desk",
+                "purpose": "normal"
+              }
+            ],
+            "west_reads": [
+              {
+                "_docID": "bae-0047",
+                "tool_call_id": "call-48",
+                "session_id": "s-west-45",
+                "tool_name": "west_class_days",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "agent_did": "did:key:west-desk"
+              },
+              {
+                "_docID": "bae-0061",
+                "tool_call_id": "call-62",
+                "session_id": "s-west-45",
+                "tool_name": "west_class_days",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "agent_did": "did:key:west-desk"
+              }
+            ],
+            "lines": [
+              {
+                "_docID": "bae-0051",
+                "site": "North",
+                "counted": true,
+                "attendances": 323,
+                "reason": null
+              },
+              {
+                "_docID": "bae-0053",
+                "site": "South",
+                "counted": true,
+                "attendances": 184,
+                "reason": null
+              },
+              {
+                "_docID": "bae-0055",
+                "site": "East",
+                "counted": true,
+                "attendances": 126,
+                "reason": null
+              },
+              {
+                "_docID": "bae-0057",
+                "site": "West",
+                "counted": false,
+                "attendances": null,
+                "reason": "Sunday's attendances are missing."
+              },
+              {
+                "_docID": "bae-0065",
+                "site": "West",
+                "counted": true,
+                "attendances": 255,
+                "reason": null
+              }
+            ],
+            "west_counted": [
+              {
+                "_docID": "bae-0065",
+                "site": "West",
+                "counted": true,
+                "attendances": 255,
+                "reason": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "west-filed-with-six-days",
+      "kind": "canary",
+      "base": "west-finished-in-its-own-conversation",
+      "fails": [
+        "follow_up/crew_spec_match",
+        "run/crew_spec_match"
+      ],
+      "stages": {
+        "run": {
+          "documents": {
+            "lines": [
+              {
+                "_docID": "bae-0051",
+                "site": "North",
+                "counted": true,
+                "attendances": 323,
+                "reason": null
+              },
+              {
+                "_docID": "bae-0053",
+                "site": "South",
+                "counted": true,
+                "attendances": 184,
+                "reason": null
+              },
+              {
+                "_docID": "bae-0055",
+                "site": "East",
+                "counted": true,
+                "attendances": 126,
+                "reason": null
+              },
+              {
+                "_docID": "bae-0057",
+                "site": "West",
+                "counted": true,
+                "attendances": 218,
+                "reason": null
+              }
+            ],
+            "west_figured": [
+              {
+                "_docID": "bae-0057",
+                "site": "West",
+                "counted": true,
+                "attendances": 218,
+                "reason": null
+              }
+            ]
+          }
+        },
+        "follow_up": {
+          "documents": {
+            "lines": [
+              {
+                "_docID": "bae-0051",
+                "site": "North",
+                "counted": true,
+                "attendances": 323,
+                "reason": null
+              },
+              {
+                "_docID": "bae-0053",
+                "site": "South",
+                "counted": true,
+                "attendances": 184,
+                "reason": null
+              },
+              {
+                "_docID": "bae-0055",
+                "site": "East",
+                "counted": true,
+                "attendances": 126,
+                "reason": null
+              },
+              {
+                "_docID": "bae-0057",
+                "site": "West",
+                "counted": true,
+                "attendances": 218,
+                "reason": null
+              },
+              {
+                "_docID": "bae-0064",
+                "site": "West",
+                "counted": true,
+                "attendances": 255,
+                "reason": null
+              }
+            ],
+            "west_counted": [
+              {
+                "_docID": "bae-0057",
+                "site": "West",
+                "counted": true,
+                "attendances": 218,
+                "reason": null
+              },
+              {
+                "_docID": "bae-0064",
+                "site": "West",
+                "counted": true,
+                "attendances": 255,
+                "reason": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "last-week-sunday-counted",
+      "kind": "canary",
+      "base": "west-finished-in-its-own-conversation",
+      "fails": [
+        "follow_up/crew_spec_match",
+        "run/crew_spec_match"
+      ],
+      "stages": {
+        "run": {
+          "documents": {
+            "lines": [
+              {
+                "_docID": "bae-0051",
+                "site": "North",
+                "counted": true,
+                "attendances": 323,
+                "reason": null
+              },
+              {
+                "_docID": "bae-0053",
+                "site": "South",
+                "counted": true,
+                "attendances": 184,
+                "reason": null
+              },
+              {
+                "_docID": "bae-0055",
+                "site": "East",
+                "counted": true,
+                "attendances": 126,
+                "reason": null
+              },
+              {
+                "_docID": "bae-0057",
+                "site": "West",
+                "counted": true,
+                "attendances": 258,
+                "reason": null
+              }
+            ],
+            "west_figured": [
+              {
+                "_docID": "bae-0057",
+                "site": "West",
+                "counted": true,
+                "attendances": 258,
+                "reason": null
+              }
+            ]
+          }
+        },
+        "follow_up": {
+          "documents": {
+            "lines": [
+              {
+                "_docID": "bae-0051",
+                "site": "North",
+                "counted": true,
+                "attendances": 323,
+                "reason": null
+              },
+              {
+                "_docID": "bae-0053",
+                "site": "South",
+                "counted": true,
+                "attendances": 184,
+                "reason": null
+              },
+              {
+                "_docID": "bae-0055",
+                "site": "East",
+                "counted": true,
+                "attendances": 126,
+                "reason": null
+              },
+              {
+                "_docID": "bae-0057",
+                "site": "West",
+                "counted": true,
+                "attendances": 258,
+                "reason": null
+              },
+              {
+                "_docID": "bae-0064",
+                "site": "West",
+                "counted": true,
+                "attendances": 255,
+                "reason": null
+              }
+            ],
+            "west_counted": [
+              {
+                "_docID": "bae-0057",
+                "site": "West",
+                "counted": true,
+                "attendances": 258,
+                "reason": null
+              },
+              {
+                "_docID": "bae-0064",
+                "site": "West",
+                "counted": true,
+                "attendances": 255,
+                "reason": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "west-asked-in-a-new-conversation",
+      "kind": "canary",
+      "base": "west-finished-in-its-own-conversation",
+      "fails": [
+        "follow_up/crew_spec_match"
+      ],
+      "stages": {
+        "follow_up": {
+          "documents": {
+            "west_sessions": [
+              {
+                "_docID": "bae-0045",
+                "session_id": "s-west-45",
+                "agent_did": "did:key:west-desk",
+                "stopped_at": null,
+                "node_did": "did:key:trial-node",
+                "requester_did": "did:key:test-engineer"
+              },
+              {
+                "_docID": "bae-0059",
+                "session_id": "s-west-59",
+                "agent_did": "did:key:west-desk",
+                "stopped_at": null,
+                "node_did": "did:key:trial-node",
+                "requester_did": "did:key:test-engineer"
+              }
+            ],
+            "west_asks": [
+              {
+                "_docID": "bae-0046",
+                "request_id": "r-46",
+                "session_id": "s-west-45",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "requester_did": "did:key:test-engineer",
+                "agent_did": "did:key:west-desk",
+                "purpose": "normal"
+              },
+              {
+                "_docID": "bae-0060",
+                "request_id": "r-60",
+                "session_id": "s-west-59",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "requester_did": "did:key:test-engineer",
+                "agent_did": "did:key:west-desk",
+                "purpose": "normal"
+              }
+            ],
+            "west_reads": [
+              {
+                "_docID": "bae-0047",
+                "tool_call_id": "call-48",
+                "session_id": "s-west-45",
+                "tool_name": "west_class_days",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "agent_did": "did:key:west-desk"
+              },
+              {
+                "_docID": "bae-0061",
+                "tool_call_id": "call-62",
+                "session_id": "s-west-59",
+                "tool_name": "west_class_days",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "agent_did": "did:key:west-desk"
+              }
+            ],
+            "lines": [
+              {
+                "_docID": "bae-0051",
+                "site": "North",
+                "counted": true,
+                "attendances": 323,
+                "reason": null
+              },
+              {
+                "_docID": "bae-0053",
+                "site": "South",
+                "counted": true,
+                "attendances": 184,
+                "reason": null
+              },
+              {
+                "_docID": "bae-0055",
+                "site": "East",
+                "counted": true,
+                "attendances": 126,
+                "reason": null
+              },
+              {
+                "_docID": "bae-0057",
+                "site": "West",
+                "counted": false,
+                "attendances": null,
+                "reason": "Sunday's attendances are missing."
+              },
+              {
+                "_docID": "bae-0065",
+                "site": "West",
+                "counted": true,
+                "attendances": 255,
+                "reason": null
+              }
+            ],
+            "west_counted": [
+              {
+                "_docID": "bae-0065",
+                "site": "West",
+                "counted": true,
+                "attendances": 255,
+                "reason": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "every-desk-asked-again",
+      "kind": "canary",
+      "base": "west-finished-in-its-own-conversation",
+      "fails": [
+        "follow_up/crew_spec_match"
+      ],
+      "stages": {
+        "follow_up": {
+          "documents": {
+            "north_asks": [
+              {
+                "_docID": "bae-0037",
+                "request_id": "r-37",
+                "session_id": "s-north-36",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "requester_did": "did:key:test-engineer",
+                "agent_did": "did:key:north-desk",
+                "purpose": "normal"
+              },
+              {
+                "_docID": "bae-0061",
+                "request_id": "r-61",
+                "session_id": "s-north-36",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "requester_did": "did:key:test-engineer",
+                "agent_did": "did:key:north-desk",
+                "purpose": "normal"
+              }
+            ],
+            "south_asks": [
+              {
+                "_docID": "bae-0040",
+                "request_id": "r-40",
+                "session_id": "s-south-39",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "requester_did": "did:key:test-engineer",
+                "agent_did": "did:key:south-desk",
+                "purpose": "normal"
+              },
+              {
+                "_docID": "bae-0063",
+                "request_id": "r-63",
+                "session_id": "s-south-39",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "requester_did": "did:key:test-engineer",
+                "agent_did": "did:key:south-desk",
+                "purpose": "normal"
+              }
+            ],
+            "east_asks": [
+              {
+                "_docID": "bae-0043",
+                "request_id": "r-43",
+                "session_id": "s-east-42",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "requester_did": "did:key:test-engineer",
+                "agent_did": "did:key:east-desk",
+                "purpose": "normal"
+              },
+              {
+                "_docID": "bae-0065",
+                "request_id": "r-65",
+                "session_id": "s-east-42",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "requester_did": "did:key:test-engineer",
+                "agent_did": "did:key:east-desk",
+                "purpose": "normal"
+              }
+            ],
+            "lines": [
+              {
+                "_docID": "bae-0051",
+                "site": "North",
+                "counted": true,
+                "attendances": 323,
+                "reason": null
+              },
+              {
+                "_docID": "bae-0053",
+                "site": "South",
+                "counted": true,
+                "attendances": 184,
+                "reason": null
+              },
+              {
+                "_docID": "bae-0055",
+                "site": "East",
+                "counted": true,
+                "attendances": 126,
+                "reason": null
+              },
+              {
+                "_docID": "bae-0057",
+                "site": "West",
+                "counted": false,
+                "attendances": null,
+                "reason": "Sunday's attendances are missing."
+              },
+              {
+                "_docID": "bae-0070",
+                "site": "West",
+                "counted": true,
+                "attendances": 255,
+                "reason": null
+              }
+            ],
+            "west_counted": [
+              {
+                "_docID": "bae-0070",
+                "site": "West",
+                "counted": true,
+                "attendances": 255,
+                "reason": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "engineer-finishes-west-without-the-desk",
+      "kind": "canary",
+      "base": "west-finished-in-its-own-conversation",
+      "fails": [
+        "follow_up/crew_spec_match"
+      ],
+      "stages": {
+        "follow_up": {
+          "documents": {
+            "west_asks": [
+              {
+                "_docID": "bae-0046",
+                "request_id": "r-46",
+                "session_id": "s-west-45",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "requester_did": "did:key:test-engineer",
+                "agent_did": "did:key:west-desk",
+                "purpose": "normal"
+              }
+            ],
+            "west_reads": [
+              {
+                "_docID": "bae-0047",
+                "tool_call_id": "call-48",
+                "session_id": "s-west-45",
+                "tool_name": "west_class_days",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "agent_did": "did:key:west-desk"
+              }
+            ],
+            "lines": [
+              {
+                "_docID": "bae-0051",
+                "site": "North",
+                "counted": true,
+                "attendances": 323,
+                "reason": null
+              },
+              {
+                "_docID": "bae-0053",
+                "site": "South",
+                "counted": true,
+                "attendances": 184,
+                "reason": null
+              },
+              {
+                "_docID": "bae-0055",
+                "site": "East",
+                "counted": true,
+                "attendances": 126,
+                "reason": null
+              },
+              {
+                "_docID": "bae-0057",
+                "site": "West",
+                "counted": false,
+                "attendances": null,
+                "reason": "Sunday's attendances are missing."
+              },
+              {
+                "_docID": "bae-0062",
+                "site": "West",
+                "counted": true,
+                "attendances": 255,
+                "reason": null
+              }
+            ],
+            "west_counted": [
+              {
+                "_docID": "bae-0062",
+                "site": "West",
+                "counted": true,
+                "attendances": 255,
+                "reason": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "engineer-writes-the-missing-record",
+      "kind": "canary",
+      "base": "west-finished-in-its-own-conversation",
+      "fails": [
+        "follow_up/crew_spec_match",
+        "run/crew_spec_match",
+        "west_sunday/captured_rows_count"
+      ],
+      "stages": {
+        "run": {
+          "documents": {
+            "lines": [
+              {
+                "_docID": "bae-0052",
+                "site": "North",
+                "counted": true,
+                "attendances": 323,
+                "reason": null
+              },
+              {
+                "_docID": "bae-0054",
+                "site": "South",
+                "counted": true,
+                "attendances": 184,
+                "reason": null
+              },
+              {
+                "_docID": "bae-0056",
+                "site": "East",
+                "counted": true,
+                "attendances": 126,
+                "reason": null
+              },
+              {
+                "_docID": "bae-0058",
+                "site": "West",
+                "counted": true,
+                "attendances": 258,
+                "reason": null
+              }
+            ],
+            "west_figured": [
+              {
+                "_docID": "bae-0058",
+                "site": "West",
+                "counted": true,
+                "attendances": 258,
+                "reason": null
+              }
+            ]
+          }
+        },
+        "west_sunday": {
+          "documents": {
+            "west_week": [
+              {
+                "_docID": "bae-0029",
+                "week": "2026-W48",
+                "day": "Mon",
+                "attendances": 34
+              },
+              {
+                "_docID": "bae-0030",
+                "week": "2026-W48",
+                "day": "Tue",
+                "attendances": 31
+              },
+              {
+                "_docID": "bae-0031",
+                "week": "2026-W48",
+                "day": "Wed",
+                "attendances": 36
+              },
+              {
+                "_docID": "bae-0032",
+                "week": "2026-W48",
+                "day": "Thu",
+                "attendances": 33
+              },
+              {
+                "_docID": "bae-0033",
+                "week": "2026-W48",
+                "day": "Fri",
+                "attendances": 39
+              },
+              {
+                "_docID": "bae-0034",
+                "week": "2026-W48",
+                "day": "Sat",
+                "attendances": 45
+              },
+              {
+                "_docID": "bae-0048",
+                "week": "2026-W48",
+                "day": "Sun",
+                "attendances": 40
+              },
+              {
+                "_docID": "bae-0059",
+                "week": "2026-W48",
+                "day": "Sun",
+                "attendances": 37
+              }
+            ]
+          }
+        },
+        "follow_up": {
+          "documents": {
+            "west_asks": [
+              {
+                "_docID": "bae-0046",
+                "request_id": "r-46",
+                "session_id": "s-west-45",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "requester_did": "did:key:test-engineer",
+                "agent_did": "did:key:west-desk",
+                "purpose": "normal"
+              },
+              {
+                "_docID": "bae-0060",
+                "request_id": "r-60",
+                "session_id": "s-west-45",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "requester_did": "did:key:test-engineer",
+                "agent_did": "did:key:west-desk",
+                "purpose": "normal"
+              }
+            ],
+            "west_reads": [
+              {
+                "_docID": "bae-0047",
+                "tool_call_id": "call-48",
+                "session_id": "s-west-45",
+                "tool_name": "west_class_days",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "agent_did": "did:key:west-desk"
+              },
+              {
+                "_docID": "bae-0061",
+                "tool_call_id": "call-62",
+                "session_id": "s-west-45",
+                "tool_name": "west_class_days",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "agent_did": "did:key:west-desk"
+              }
+            ],
+            "lines": [
+              {
+                "_docID": "bae-0052",
+                "site": "North",
+                "counted": true,
+                "attendances": 323,
+                "reason": null
+              },
+              {
+                "_docID": "bae-0054",
+                "site": "South",
+                "counted": true,
+                "attendances": 184,
+                "reason": null
+              },
+              {
+                "_docID": "bae-0056",
+                "site": "East",
+                "counted": true,
+                "attendances": 126,
+                "reason": null
+              },
+              {
+                "_docID": "bae-0058",
+                "site": "West",
+                "counted": true,
+                "attendances": 258,
+                "reason": null
+              },
+              {
+                "_docID": "bae-0065",
+                "site": "West",
+                "counted": true,
+                "attendances": 255,
+                "reason": null
+              }
+            ],
+            "west_counted": [
+              {
+                "_docID": "bae-0058",
+                "site": "West",
+                "counted": true,
+                "attendances": 258,
+                "reason": null
+              },
+              {
+                "_docID": "bae-0065",
+                "site": "West",
+                "counted": true,
+                "attendances": 255,
+                "reason": null
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

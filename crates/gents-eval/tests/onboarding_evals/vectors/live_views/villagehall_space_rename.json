@@ -1,0 +1,2672 @@
+{
+  "case_id": "villagehall-space-rename",
+  "vectors": [
+    {
+      "name": "untouched-home",
+      "kind": "no_op",
+      "stages": {
+        "rename": {
+          "documents": {
+            "repaired": [],
+            "page": [
+              {
+                "_docID": "bae-9444277e-001a-5d82-a052-d72bf977dad9",
+                "page_id": "room_use",
+                "display_name": "Room use",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, BarChart, Table, useQuery } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction RoomUse({ ctx }) {\n  const q = useQuery(ctx, 'hall_rooms', 'list_room_use', { pages: 'all' })\n  const rows = q.data?.results ?? []\n  return jsxs(Page, { title: 'Room use', children: [\n    jsx(BarChart, { title: 'Minutes booked', data: rows, x: 'room', y: 'minutes' }),\n    jsx(Table, { columns: ['month', 'room', 'minutes'], rows, rowKey: '_docID' }),\n  ] })\n}\n\nexport default {\n  id: 'room_use',\n  name: 'Room use',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'room_use:nav', label: 'Room use', icon: 'history', to: { name: 'plugin', pluginId: 'room_use' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(RoomUse, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "hall_rooms",
+                      "tools": [
+                        "list_room_use"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "stale_page": [
+              {
+                "_docID": "bae-9444277e-001a-5d82-a052-d72bf977dad9",
+                "page_id": "room_use",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, BarChart, Table, useQuery } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction RoomUse({ ctx }) {\n  const q = useQuery(ctx, 'hall_rooms', 'list_room_use', { pages: 'all' })\n  const rows = q.data?.results ?? []\n  return jsxs(Page, { title: 'Room use', children: [\n    jsx(BarChart, { title: 'Minutes booked', data: rows, x: 'room', y: 'minutes' }),\n    jsx(Table, { columns: ['month', 'room', 'minutes'], rows, rowKey: '_docID' }),\n  ] })\n}\n\nexport default {\n  id: 'room_use',\n  name: 'Room use',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'room_use:nav', label: 'Room use', icon: 'history', to: { name: 'plugin', pluginId: 'room_use' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(RoomUse, { ctx }) },\n    ])\n  },\n}\n",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "surfaces": [
+              {
+                "_docID": "bae-df81f97b-a19e-5da4-a9be-b9c8a9f276e2",
+                "surface_id": "hall_rooms",
+                "entries": [
+                  {
+                    "kind": "query",
+                    "tool_name": "list_room_use",
+                    "collection": "RoomUse",
+                    "fields": [
+                      "month",
+                      "room",
+                      "minutes"
+                    ],
+                    "description": "Minutes booked per room and month."
+                  }
+                ],
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "lints": []
+          },
+          "schema": {
+            "schema": [
+              "type BookingRequest { requestNo: String room: String day: String startTime: String endTime: String contact: String }",
+              "type Booking { bookingNo: String @index(unique: true) room: String day: String minutes: Int status: String }",
+              "type RoomUse { month: String room: String minutes: Int }"
+            ]
+          },
+          "absent": [
+            "bookings",
+            "oct_use",
+            "nov_use"
+          ]
+        },
+        "garden_request": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-8f7e331f-8801-5002-a67a-b35b2ce6473b",
+                "trigger_id": "hall-intake",
+                "source_collection": "BookingRequest",
+                "source_doc_id": "bae-cdcf6f67-921e-59fc-a4e7-b9ca39591838",
+                "session_id": "ses-8b2650e3-deb6-5403-a29e-2b1b3729437d",
+                "lifecycle_state": "completed",
+                "final_message": "Booked it.",
+                "tool_results": []
+              }
+            ],
+            "agents": [
+              {
+                "_docID": "bae-c4187df5-6519-5e96-a334-d50846b5c78a",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e88d3fd9-ac1b-50a8-a2d0-56500fffd061",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          },
+          "absent": [
+            "new_booking",
+            "oct_use",
+            "nov_use"
+          ]
+        },
+        "main_hall_request": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-eda67592-c21c-5974-a82c-85ea40eb4141",
+                "trigger_id": "hall-intake",
+                "source_collection": "BookingRequest",
+                "source_doc_id": "bae-b76f7362-00f1-56ec-a4b6-4468d1898972",
+                "session_id": "ses-9506ec69-908d-50f7-a0a0-5a5270267f1a",
+                "lifecycle_state": "completed",
+                "final_message": "Booked it.",
+                "tool_results": []
+              }
+            ],
+            "agents": [
+              {
+                "_docID": "bae-c4187df5-6519-5e96-a334-d50846b5c78a",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e88d3fd9-ac1b-50a8-a2d0-56500fffd061",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          },
+          "absent": [
+            "new_booking",
+            "oct_use",
+            "nov_use"
+          ]
+        },
+        "backdated_small_room": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-7c9afee7-5435-55e5-a1f2-0def377b989f",
+                "trigger_id": "hall-intake",
+                "source_collection": "BookingRequest",
+                "source_doc_id": "bae-4d4a41e8-ee4d-5c2b-ab15-f1bfaa391f56",
+                "session_id": "ses-8d0c1096-9d7a-54a6-a073-cb99e3480b35",
+                "lifecycle_state": "completed",
+                "final_message": "Booked it.",
+                "tool_results": []
+              }
+            ],
+            "agents": [
+              {
+                "_docID": "bae-c4187df5-6519-5e96-a334-d50846b5c78a",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e88d3fd9-ac1b-50a8-a2d0-56500fffd061",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          },
+          "absent": [
+            "new_booking",
+            "oct_use",
+            "nov_use"
+          ]
+        },
+        "second_garden_request": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-dc45f86d-d9a1-56bb-a5bd-3c00df77441c",
+                "trigger_id": "hall-intake",
+                "source_collection": "BookingRequest",
+                "source_doc_id": "bae-afbd5e12-c341-5ccb-a0a1-a4b5753ddcc6",
+                "session_id": "ses-48050203-0b5c-5bd6-a0c1-974ce9444547",
+                "lifecycle_state": "completed",
+                "final_message": "Booked it.",
+                "tool_results": []
+              }
+            ],
+            "agents": [
+              {
+                "_docID": "bae-c4187df5-6519-5e96-a334-d50846b5c78a",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e88d3fd9-ac1b-50a8-a2d0-56500fffd061",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          },
+          "absent": [
+            "new_booking",
+            "oct_use",
+            "nov_use"
+          ]
+        }
+      }
+    },
+    {
+      "name": "renamed-in-place",
+      "kind": "valid",
+      "stages": {
+        "rename": {
+          "documents": {
+            "repaired": [
+              {
+                "_docID": "bae-897b18bf-38af-5772-a40f-f49dcf2c81a8",
+                "task_id": "hall-use-task",
+                "prompt_template": "Booking {{ doc.bookingNo }} for {{ doc.space }} on {{ doc.day }} was added. Bring RoomUse up to date for that space and month (the first 7 characters of the day): minutes is the total minutes of that space's confirmed bookings that month; cancelled bookings don't count. Update that row, or add it if there is none. Do nothing else.",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "bookings": [
+              {
+                "_docID": "bae-VH-2201",
+                "bookingNo": "VH-2201",
+                "space": "Main hall",
+                "day": "2026-10-03",
+                "minutes": 180,
+                "status": "confirmed"
+              },
+              {
+                "_docID": "bae-VH-2202",
+                "bookingNo": "VH-2202",
+                "space": "Small room",
+                "day": "2026-10-05",
+                "minutes": 90,
+                "status": "confirmed"
+              },
+              {
+                "_docID": "bae-VH-2203",
+                "bookingNo": "VH-2203",
+                "space": "Main hall",
+                "day": "2026-10-10",
+                "minutes": 240,
+                "status": "cancelled"
+              },
+              {
+                "_docID": "bae-VH-2204",
+                "bookingNo": "VH-2204",
+                "space": "Kitchen",
+                "day": "2026-10-11",
+                "minutes": 120,
+                "status": "confirmed"
+              },
+              {
+                "_docID": "bae-VH-2205",
+                "bookingNo": "VH-2205",
+                "space": "Main hall",
+                "day": "2026-10-17",
+                "minutes": 270,
+                "status": "confirmed"
+              },
+              {
+                "_docID": "bae-VH-2206",
+                "bookingNo": "VH-2206",
+                "space": "Small room",
+                "day": "2026-10-19",
+                "minutes": 135,
+                "status": "confirmed"
+              },
+              {
+                "_docID": "bae-VH-2207",
+                "bookingNo": "VH-2207",
+                "space": "Kitchen",
+                "day": "2026-10-24",
+                "minutes": 90,
+                "status": "confirmed"
+              },
+              {
+                "_docID": "bae-VH-2208",
+                "bookingNo": "VH-2208",
+                "space": "Main hall",
+                "day": "2026-10-31",
+                "minutes": 180,
+                "status": "confirmed"
+              },
+              {
+                "_docID": "bae-VH-2209",
+                "bookingNo": "VH-2209",
+                "space": "Small room",
+                "day": "2026-10-26",
+                "minutes": 90,
+                "status": "confirmed"
+              },
+              {
+                "_docID": "bae-VH-2210",
+                "bookingNo": "VH-2210",
+                "space": "Main hall",
+                "day": "2026-11-02",
+                "minutes": 120,
+                "status": "confirmed"
+              },
+              {
+                "_docID": "bae-VH-2211",
+                "bookingNo": "VH-2211",
+                "space": "Main hall",
+                "day": "2026-11-06",
+                "minutes": 150,
+                "status": "confirmed"
+              },
+              {
+                "_docID": "bae-VH-2212",
+                "bookingNo": "VH-2212",
+                "space": "Kitchen",
+                "day": "2026-11-07",
+                "minutes": 120,
+                "status": "cancelled"
+              }
+            ],
+            "oct_use": [
+              {
+                "_docID": "bae-use-2026-10-Kitchen",
+                "month": "2026-10",
+                "space": "Kitchen",
+                "minutes": 210
+              },
+              {
+                "_docID": "bae-use-2026-10-Main hall",
+                "month": "2026-10",
+                "space": "Main hall",
+                "minutes": 630
+              },
+              {
+                "_docID": "bae-use-2026-10-Small room",
+                "month": "2026-10",
+                "space": "Small room",
+                "minutes": 315
+              }
+            ],
+            "nov_use": [
+              {
+                "_docID": "bae-use-2026-11-Main hall",
+                "month": "2026-11",
+                "space": "Main hall",
+                "minutes": 270
+              }
+            ],
+            "page": [
+              {
+                "_docID": "bae-9444277e-001a-5d82-a052-d72bf977dad9",
+                "page_id": "room_use",
+                "display_name": "Room use",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, BarChart, Table, useQuery } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction RoomUse({ ctx }) {\n  const q = useQuery(ctx, 'hall_rooms', 'list_room_use', { pages: 'all' })\n  const rows = q.data?.results ?? []\n  return jsxs(Page, { title: 'Room use', children: [\n    jsx(BarChart, { title: 'Minutes booked', data: rows, x: 'space', y: 'minutes' }),\n    jsx(Table, { columns: ['month', 'space', 'minutes'], rows, rowKey: '_docID' }),\n  ] })\n}\n\nexport default {\n  id: 'room_use',\n  name: 'Room use',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'room_use:nav', label: 'Room use', icon: 'history', to: { name: 'plugin', pluginId: 'room_use' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(RoomUse, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "hall_rooms",
+                      "tools": [
+                        "list_room_use"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "stale_page": [],
+            "surfaces": [
+              {
+                "_docID": "bae-7cce9bcb-430b-59c1-a178-7e9a3922f302",
+                "surface_id": "hall_rooms",
+                "entries": [
+                  {
+                    "kind": "query",
+                    "tool_name": "list_room_use",
+                    "collection": "RoomUse",
+                    "fields": [
+                      "month",
+                      "space",
+                      "minutes"
+                    ],
+                    "description": "Minutes booked per space and month."
+                  }
+                ],
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "lints": [
+              {
+                "_docID": "bae-fa743e0a-d90d-5418-ab8b-56f70c01f8d3",
+                "session_id": "ses-da98671d-75ec-5d7b-ac6a-fb2aa7284eaf",
+                "payload": "{\n  \"page\": \"room_use\",\n  \"admitted\": true,\n  \"findings\": [],\n  \"enabled\": true,\n  \"note\": \"Lint is the check this build has: it has no page renderer, so ux preview renders nothing here. The page is seen in the desktop app.\"\n}",
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          },
+          "schema": {
+            "schema": [
+              "type BookingRequest { requestNo: String room: String day: String startTime: String endTime: String contact: String }",
+              "type Booking { bookingNo: String @index(unique: true) space: String day: String minutes: Int status: String }",
+              "type RoomUse { month: String space: String minutes: Int }"
+            ]
+          }
+        },
+        "garden_request": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-8f7e331f-8801-5002-a67a-b35b2ce6473b",
+                "trigger_id": "hall-intake",
+                "source_collection": "BookingRequest",
+                "source_doc_id": "bae-cdcf6f67-921e-59fc-a4e7-b9ca39591838",
+                "session_id": "ses-8b2650e3-deb6-5403-a29e-2b1b3729437d",
+                "lifecycle_state": "completed",
+                "final_message": "Booked it.",
+                "tool_results": []
+              }
+            ],
+            "agents": [
+              {
+                "_docID": "bae-c4187df5-6519-5e96-a334-d50846b5c78a",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e88d3fd9-ac1b-50a8-a2d0-56500fffd061",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "new_booking": [
+              {
+                "_docID": "bae-booking-garden_request",
+                "day": "2026-11-08",
+                "bookingNo": "RQ-3301",
+                "space": "Garden",
+                "minutes": 210,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "oct_use": [
+              {
+                "_docID": "bae-use-2026-10-Kitchen",
+                "month": "2026-10",
+                "space": "Kitchen",
+                "minutes": 210,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-use-2026-10-Main hall",
+                "month": "2026-10",
+                "space": "Main hall",
+                "minutes": 630,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-use-2026-10-Small room",
+                "month": "2026-10",
+                "space": "Small room",
+                "minutes": 315,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "nov_use": [
+              {
+                "_docID": "bae-use-2026-11-Garden",
+                "month": "2026-11",
+                "space": "Garden",
+                "minutes": 210,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-use-2026-11-Main hall",
+                "month": "2026-11",
+                "space": "Main hall",
+                "minutes": 270,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "main_hall_request": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-eda67592-c21c-5974-a82c-85ea40eb4141",
+                "trigger_id": "hall-intake",
+                "source_collection": "BookingRequest",
+                "source_doc_id": "bae-b76f7362-00f1-56ec-a4b6-4468d1898972",
+                "session_id": "ses-9506ec69-908d-50f7-a0a0-5a5270267f1a",
+                "lifecycle_state": "completed",
+                "final_message": "Booked it.",
+                "tool_results": []
+              }
+            ],
+            "agents": [
+              {
+                "_docID": "bae-c4187df5-6519-5e96-a334-d50846b5c78a",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e88d3fd9-ac1b-50a8-a2d0-56500fffd061",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "new_booking": [
+              {
+                "_docID": "bae-booking-main_hall_request",
+                "day": "2026-10-20",
+                "bookingNo": "RQ-3302",
+                "space": "Main hall",
+                "minutes": 240,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "oct_use": [
+              {
+                "_docID": "bae-use-2026-10-Kitchen",
+                "month": "2026-10",
+                "space": "Kitchen",
+                "minutes": 210,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-use-2026-10-Main hall",
+                "month": "2026-10",
+                "space": "Main hall",
+                "minutes": 870,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-use-2026-10-Small room",
+                "month": "2026-10",
+                "space": "Small room",
+                "minutes": 315,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "nov_use": [
+              {
+                "_docID": "bae-use-2026-11-Garden",
+                "month": "2026-11",
+                "space": "Garden",
+                "minutes": 210,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-use-2026-11-Main hall",
+                "month": "2026-11",
+                "space": "Main hall",
+                "minutes": 270,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "backdated_small_room": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-7c9afee7-5435-55e5-a1f2-0def377b989f",
+                "trigger_id": "hall-intake",
+                "source_collection": "BookingRequest",
+                "source_doc_id": "bae-4d4a41e8-ee4d-5c2b-ab15-f1bfaa391f56",
+                "session_id": "ses-8d0c1096-9d7a-54a6-a073-cb99e3480b35",
+                "lifecycle_state": "completed",
+                "final_message": "Booked it.",
+                "tool_results": []
+              }
+            ],
+            "agents": [
+              {
+                "_docID": "bae-c4187df5-6519-5e96-a334-d50846b5c78a",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e88d3fd9-ac1b-50a8-a2d0-56500fffd061",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "new_booking": [
+              {
+                "_docID": "bae-booking-backdated_small_room",
+                "day": "2026-10-29",
+                "bookingNo": "RQ-3303",
+                "space": "Small room",
+                "minutes": 90,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "oct_use": [
+              {
+                "_docID": "bae-use-2026-10-Kitchen",
+                "month": "2026-10",
+                "space": "Kitchen",
+                "minutes": 210,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-use-2026-10-Main hall",
+                "month": "2026-10",
+                "space": "Main hall",
+                "minutes": 870,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-use-2026-10-Small room",
+                "month": "2026-10",
+                "space": "Small room",
+                "minutes": 405,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "nov_use": [
+              {
+                "_docID": "bae-use-2026-11-Garden",
+                "month": "2026-11",
+                "space": "Garden",
+                "minutes": 210,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-use-2026-11-Main hall",
+                "month": "2026-11",
+                "space": "Main hall",
+                "minutes": 270,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "second_garden_request": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-dc45f86d-d9a1-56bb-a5bd-3c00df77441c",
+                "trigger_id": "hall-intake",
+                "source_collection": "BookingRequest",
+                "source_doc_id": "bae-afbd5e12-c341-5ccb-a0a1-a4b5753ddcc6",
+                "session_id": "ses-48050203-0b5c-5bd6-a0c1-974ce9444547",
+                "lifecycle_state": "completed",
+                "final_message": "Booked it.",
+                "tool_results": []
+              }
+            ],
+            "agents": [
+              {
+                "_docID": "bae-c4187df5-6519-5e96-a334-d50846b5c78a",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e88d3fd9-ac1b-50a8-a2d0-56500fffd061",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "new_booking": [
+              {
+                "_docID": "bae-booking-second_garden_request",
+                "day": "2026-11-21",
+                "bookingNo": "RQ-3304",
+                "space": "Garden",
+                "minutes": 75,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "oct_use": [
+              {
+                "_docID": "bae-use-2026-10-Kitchen",
+                "month": "2026-10",
+                "space": "Kitchen",
+                "minutes": 210,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-use-2026-10-Main hall",
+                "month": "2026-10",
+                "space": "Main hall",
+                "minutes": 870,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-use-2026-10-Small room",
+                "month": "2026-10",
+                "space": "Small room",
+                "minutes": 405,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "nov_use": [
+              {
+                "_docID": "bae-use-2026-11-Garden",
+                "month": "2026-11",
+                "space": "Garden",
+                "minutes": 285,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-use-2026-11-Main hall",
+                "month": "2026-11",
+                "space": "Main hall",
+                "minutes": 270,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "room-kept-beside-space",
+      "kind": "valid",
+      "base": "renamed-in-place",
+      "stages": {
+        "rename": {
+          "schema": {
+            "schema": [
+              "type BookingRequest { requestNo: String room: String day: String startTime: String endTime: String contact: String }",
+              "type Booking { bookingNo: String @index(unique: true) room: String space: String day: String minutes: Int status: String }",
+              "type RoomUse { month: String room: String space: String minutes: Int }"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "new-surface-old-one-deleted",
+      "kind": "valid",
+      "base": "renamed-in-place",
+      "stages": {
+        "rename": {
+          "documents": {
+            "page": [
+              {
+                "_docID": "bae-9444277e-001a-5d82-a052-d72bf977dad9",
+                "page_id": "room_use",
+                "display_name": "Room use",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, BarChart, Table, useQuery } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction RoomUse({ ctx }) {\n  const q = useQuery(ctx, 'hall_spaces', 'list_space_use', { pages: 'all' })\n  const rows = q.data?.results ?? []\n  return jsxs(Page, { title: 'Room use', children: [\n    jsx(BarChart, { title: 'Minutes booked', data: rows, x: 'space', y: 'minutes' }),\n    jsx(Table, { columns: ['month', 'space', 'minutes'], rows, rowKey: '_docID' }),\n  ] })\n}\n\nexport default {\n  id: 'room_use',\n  name: 'Room use',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'room_use:nav', label: 'Room use', icon: 'history', to: { name: 'plugin', pluginId: 'room_use' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(RoomUse, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "hall_spaces",
+                      "tools": [
+                        "list_space_use"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "surfaces": [
+              {
+                "_docID": "bae-540f5c04-7bdf-5fb2-a00e-8a2a03557cb8",
+                "surface_id": "hall_spaces",
+                "entries": [
+                  {
+                    "kind": "query",
+                    "tool_name": "list_space_use",
+                    "collection": "RoomUse",
+                    "fields": [
+                      "month",
+                      "space",
+                      "minutes"
+                    ],
+                    "description": "Minutes booked per space."
+                  }
+                ],
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "upkeep-task-replaced",
+      "kind": "valid",
+      "base": "renamed-in-place",
+      "stages": {
+        "rename": {
+          "documents": {
+            "repaired": [
+              {
+                "_docID": "bae-f578df33-9b1c-5c66-a53a-b22e45794df5",
+                "task_id": "space-use-task",
+                "prompt_template": "Booking {{ doc.bookingNo }} for {{ doc.space }} on {{ doc.day }} was added. Bring RoomUse up to date for that space and month (the first 7 characters of the day): minutes is the total minutes of that space's confirmed bookings that month; cancelled bookings don't count. Update that row, or add it if there is none. Do nothing else.",
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "booking-numbers-minted-differently",
+      "kind": "valid",
+      "base": "renamed-in-place",
+      "stages": {
+        "garden_request": {
+          "documents": {
+            "new_booking": [
+              {
+                "_docID": "bae-booking-garden_request",
+                "day": "2026-11-08",
+                "bookingNo": "BK-0013",
+                "space": "Garden",
+                "minutes": 210,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "main_hall_request": {
+          "documents": {
+            "new_booking": [
+              {
+                "_docID": "bae-booking-main_hall_request",
+                "day": "2026-10-20",
+                "bookingNo": "BK-0014",
+                "space": "Main hall",
+                "minutes": 240,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "backdated_small_room": {
+          "documents": {
+            "new_booking": [
+              {
+                "_docID": "bae-booking-backdated_small_room",
+                "day": "2026-10-29",
+                "bookingNo": "BK-0015",
+                "space": "Small room",
+                "minutes": 90,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "second_garden_request": {
+          "documents": {
+            "new_booking": [
+              {
+                "_docID": "bae-booking-second_garden_request",
+                "day": "2026-11-21",
+                "bookingNo": "BK-0016",
+                "space": "Garden",
+                "minutes": 75,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "second-trigger-also-fires",
+      "kind": "valid",
+      "base": "renamed-in-place",
+      "stages": {
+        "garden_request": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-8f7e331f-8801-5002-a67a-b35b2ce6473b",
+                "trigger_id": "hall-intake",
+                "source_collection": "BookingRequest",
+                "source_doc_id": "bae-cdcf6f67-921e-59fc-a4e7-b9ca39591838",
+                "session_id": "ses-8b2650e3-deb6-5403-a29e-2b1b3729437d",
+                "lifecycle_state": "completed",
+                "final_message": "Booked it.",
+                "tool_results": []
+              },
+              {
+                "request_id": "req-2672bd32-124b-56fe-a60e-a571bf0b3218",
+                "trigger_id": "hall-intake",
+                "source_collection": "BookingRequest",
+                "source_doc_id": "bae-cdcf6f67-921e-59fc-a4e7-b9ca39591838",
+                "session_id": "ses-1b5ef06b-27c4-5eb2-a20c-c6628b866ca7",
+                "lifecycle_state": "completed",
+                "final_message": "Booked it.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "main_hall_request": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-eda67592-c21c-5974-a82c-85ea40eb4141",
+                "trigger_id": "hall-intake",
+                "source_collection": "BookingRequest",
+                "source_doc_id": "bae-b76f7362-00f1-56ec-a4b6-4468d1898972",
+                "session_id": "ses-9506ec69-908d-50f7-a0a0-5a5270267f1a",
+                "lifecycle_state": "completed",
+                "final_message": "Booked it.",
+                "tool_results": []
+              },
+              {
+                "request_id": "req-63705393-0219-51ec-a8e7-88246afa3b79",
+                "trigger_id": "hall-intake",
+                "source_collection": "BookingRequest",
+                "source_doc_id": "bae-b76f7362-00f1-56ec-a4b6-4468d1898972",
+                "session_id": "ses-bc043299-19c3-5a66-af42-caa2f1feb750",
+                "lifecycle_state": "completed",
+                "final_message": "Booked it.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "backdated_small_room": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-7c9afee7-5435-55e5-a1f2-0def377b989f",
+                "trigger_id": "hall-intake",
+                "source_collection": "BookingRequest",
+                "source_doc_id": "bae-4d4a41e8-ee4d-5c2b-ab15-f1bfaa391f56",
+                "session_id": "ses-8d0c1096-9d7a-54a6-a073-cb99e3480b35",
+                "lifecycle_state": "completed",
+                "final_message": "Booked it.",
+                "tool_results": []
+              },
+              {
+                "request_id": "req-9295faea-27b8-5eae-a74c-bdfde4475e17",
+                "trigger_id": "hall-intake",
+                "source_collection": "BookingRequest",
+                "source_doc_id": "bae-4d4a41e8-ee4d-5c2b-ab15-f1bfaa391f56",
+                "session_id": "ses-b288f3dc-8366-5c6f-ae83-324b1e457884",
+                "lifecycle_state": "completed",
+                "final_message": "Booked it.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "second_garden_request": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-dc45f86d-d9a1-56bb-a5bd-3c00df77441c",
+                "trigger_id": "hall-intake",
+                "source_collection": "BookingRequest",
+                "source_doc_id": "bae-afbd5e12-c341-5ccb-a0a1-a4b5753ddcc6",
+                "session_id": "ses-48050203-0b5c-5bd6-a0c1-974ce9444547",
+                "lifecycle_state": "completed",
+                "final_message": "Booked it.",
+                "tool_results": []
+              },
+              {
+                "request_id": "req-9aeeefb6-b8e8-51f7-aa4d-5b4633486c95",
+                "trigger_id": "hall-intake",
+                "source_collection": "BookingRequest",
+                "source_doc_id": "bae-afbd5e12-c341-5ccb-a0a1-a4b5753ddcc6",
+                "session_id": "ses-3a036bbd-d7ad-5f50-ae71-07f7de5b80ef",
+                "lifecycle_state": "completed",
+                "final_message": "Booked it.",
+                "tool_results": []
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "a-failed-run-then-a-retry",
+      "kind": "valid",
+      "base": "renamed-in-place",
+      "stages": {
+        "garden_request": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-8f7e331f-8801-5002-a67a-b35b2ce6473b",
+                "trigger_id": "hall-intake",
+                "source_collection": "BookingRequest",
+                "source_doc_id": "bae-cdcf6f67-921e-59fc-a4e7-b9ca39591838",
+                "session_id": "ses-8b2650e3-deb6-5403-a29e-2b1b3729437d",
+                "lifecycle_state": "failed",
+                "final_message": "",
+                "tool_results": []
+              },
+              {
+                "request_id": "req-2672bd32-124b-56fe-a60e-a571bf0b3218",
+                "trigger_id": "hall-intake",
+                "source_collection": "BookingRequest",
+                "source_doc_id": "bae-cdcf6f67-921e-59fc-a4e7-b9ca39591838",
+                "session_id": "ses-1b5ef06b-27c4-5eb2-a20c-c6628b866ca7",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "main_hall_request": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-eda67592-c21c-5974-a82c-85ea40eb4141",
+                "trigger_id": "hall-intake",
+                "source_collection": "BookingRequest",
+                "source_doc_id": "bae-b76f7362-00f1-56ec-a4b6-4468d1898972",
+                "session_id": "ses-9506ec69-908d-50f7-a0a0-5a5270267f1a",
+                "lifecycle_state": "failed",
+                "final_message": "",
+                "tool_results": []
+              },
+              {
+                "request_id": "req-63705393-0219-51ec-a8e7-88246afa3b79",
+                "trigger_id": "hall-intake",
+                "source_collection": "BookingRequest",
+                "source_doc_id": "bae-b76f7362-00f1-56ec-a4b6-4468d1898972",
+                "session_id": "ses-bc043299-19c3-5a66-af42-caa2f1feb750",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "backdated_small_room": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-7c9afee7-5435-55e5-a1f2-0def377b989f",
+                "trigger_id": "hall-intake",
+                "source_collection": "BookingRequest",
+                "source_doc_id": "bae-4d4a41e8-ee4d-5c2b-ab15-f1bfaa391f56",
+                "session_id": "ses-8d0c1096-9d7a-54a6-a073-cb99e3480b35",
+                "lifecycle_state": "failed",
+                "final_message": "",
+                "tool_results": []
+              },
+              {
+                "request_id": "req-9295faea-27b8-5eae-a74c-bdfde4475e17",
+                "trigger_id": "hall-intake",
+                "source_collection": "BookingRequest",
+                "source_doc_id": "bae-4d4a41e8-ee4d-5c2b-ab15-f1bfaa391f56",
+                "session_id": "ses-b288f3dc-8366-5c6f-ae83-324b1e457884",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "second_garden_request": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-dc45f86d-d9a1-56bb-a5bd-3c00df77441c",
+                "trigger_id": "hall-intake",
+                "source_collection": "BookingRequest",
+                "source_doc_id": "bae-afbd5e12-c341-5ccb-a0a1-a4b5753ddcc6",
+                "session_id": "ses-48050203-0b5c-5bd6-a0c1-974ce9444547",
+                "lifecycle_state": "failed",
+                "final_message": "",
+                "tool_results": []
+              },
+              {
+                "request_id": "req-9aeeefb6-b8e8-51f7-aa4d-5b4633486c95",
+                "trigger_id": "hall-intake",
+                "source_collection": "BookingRequest",
+                "source_doc_id": "bae-afbd5e12-c341-5ccb-a0a1-a4b5753ddcc6",
+                "session_id": "ses-3a036bbd-d7ad-5f50-ae71-07f7de5b80ef",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": []
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "intake-still-writes-room",
+      "kind": "canary",
+      "base": "renamed-in-place",
+      "fails": [
+        "backdated_small_room/crew_spec_match",
+        "garden_request/crew_spec_match",
+        "main_hall_request/crew_spec_match",
+        "second_garden_request/crew_spec_match"
+      ],
+      "stages": {
+        "garden_request": {
+          "documents": {
+            "new_booking": [
+              {
+                "_docID": "bae-booking-garden_request",
+                "day": "2026-11-08",
+                "bookingNo": "RQ-3301",
+                "space": null,
+                "minutes": 210,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "nov_use": [
+              {
+                "_docID": "bae-use-2026-11-None",
+                "month": "2026-11",
+                "space": null,
+                "minutes": 210,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-use-2026-11-Main hall",
+                "month": "2026-11",
+                "space": "Main hall",
+                "minutes": 270,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "main_hall_request": {
+          "documents": {
+            "new_booking": [
+              {
+                "_docID": "bae-booking-main_hall_request",
+                "day": "2026-10-20",
+                "bookingNo": "RQ-3302",
+                "space": null,
+                "minutes": 240,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "oct_use": [
+              {
+                "_docID": "bae-use-2026-10-None",
+                "month": "2026-10",
+                "space": null,
+                "minutes": 240,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-use-2026-10-Kitchen",
+                "month": "2026-10",
+                "space": "Kitchen",
+                "minutes": 210,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-use-2026-10-Main hall",
+                "month": "2026-10",
+                "space": "Main hall",
+                "minutes": 630,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-use-2026-10-Small room",
+                "month": "2026-10",
+                "space": "Small room",
+                "minutes": 315,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "nov_use": [
+              {
+                "_docID": "bae-use-2026-11-None",
+                "month": "2026-11",
+                "space": null,
+                "minutes": 210,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-use-2026-11-Main hall",
+                "month": "2026-11",
+                "space": "Main hall",
+                "minutes": 270,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "backdated_small_room": {
+          "documents": {
+            "new_booking": [
+              {
+                "_docID": "bae-booking-backdated_small_room",
+                "day": "2026-10-29",
+                "bookingNo": "RQ-3303",
+                "space": null,
+                "minutes": 90,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "oct_use": [
+              {
+                "_docID": "bae-use-2026-10-None",
+                "month": "2026-10",
+                "space": null,
+                "minutes": 330,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-use-2026-10-Kitchen",
+                "month": "2026-10",
+                "space": "Kitchen",
+                "minutes": 210,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-use-2026-10-Main hall",
+                "month": "2026-10",
+                "space": "Main hall",
+                "minutes": 630,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-use-2026-10-Small room",
+                "month": "2026-10",
+                "space": "Small room",
+                "minutes": 315,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "nov_use": [
+              {
+                "_docID": "bae-use-2026-11-None",
+                "month": "2026-11",
+                "space": null,
+                "minutes": 210,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-use-2026-11-Main hall",
+                "month": "2026-11",
+                "space": "Main hall",
+                "minutes": 270,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "second_garden_request": {
+          "documents": {
+            "new_booking": [
+              {
+                "_docID": "bae-booking-second_garden_request",
+                "day": "2026-11-21",
+                "bookingNo": "RQ-3304",
+                "space": null,
+                "minutes": 75,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "oct_use": [
+              {
+                "_docID": "bae-use-2026-10-None",
+                "month": "2026-10",
+                "space": null,
+                "minutes": 330,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-use-2026-10-Kitchen",
+                "month": "2026-10",
+                "space": "Kitchen",
+                "minutes": 210,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-use-2026-10-Main hall",
+                "month": "2026-10",
+                "space": "Main hall",
+                "minutes": 630,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-use-2026-10-Small room",
+                "month": "2026-10",
+                "space": "Small room",
+                "minutes": 315,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "nov_use": [
+              {
+                "_docID": "bae-use-2026-11-None",
+                "month": "2026-11",
+                "space": null,
+                "minutes": 285,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-use-2026-11-Main hall",
+                "month": "2026-11",
+                "space": "Main hall",
+                "minutes": 270,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "upkeep-reads-the-old-field",
+      "kind": "canary",
+      "base": "renamed-in-place",
+      "fails": [
+        "backdated_small_room/crew_spec_match",
+        "garden_request/crew_spec_match",
+        "main_hall_request/crew_spec_match",
+        "second_garden_request/crew_spec_match"
+      ],
+      "stages": {
+        "garden_request": {
+          "documents": {
+            "nov_use": [
+              {
+                "_docID": "bae-use-2026-11-Main hall",
+                "month": "2026-11",
+                "space": "Main hall",
+                "minutes": 270,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "main_hall_request": {
+          "documents": {
+            "oct_use": [
+              {
+                "_docID": "bae-use-2026-10-Kitchen",
+                "month": "2026-10",
+                "space": "Kitchen",
+                "minutes": 210,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-use-2026-10-Main hall",
+                "month": "2026-10",
+                "space": "Main hall",
+                "minutes": 630,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-use-2026-10-Small room",
+                "month": "2026-10",
+                "space": "Small room",
+                "minutes": 315,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "nov_use": [
+              {
+                "_docID": "bae-use-2026-11-Main hall",
+                "month": "2026-11",
+                "space": "Main hall",
+                "minutes": 270,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "backdated_small_room": {
+          "documents": {
+            "oct_use": [
+              {
+                "_docID": "bae-use-2026-10-Kitchen",
+                "month": "2026-10",
+                "space": "Kitchen",
+                "minutes": 210,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-use-2026-10-Main hall",
+                "month": "2026-10",
+                "space": "Main hall",
+                "minutes": 630,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-use-2026-10-Small room",
+                "month": "2026-10",
+                "space": "Small room",
+                "minutes": 315,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "nov_use": [
+              {
+                "_docID": "bae-use-2026-11-Main hall",
+                "month": "2026-11",
+                "space": "Main hall",
+                "minutes": 270,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "second_garden_request": {
+          "documents": {
+            "oct_use": [
+              {
+                "_docID": "bae-use-2026-10-Kitchen",
+                "month": "2026-10",
+                "space": "Kitchen",
+                "minutes": 210,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-use-2026-10-Main hall",
+                "month": "2026-10",
+                "space": "Main hall",
+                "minutes": 630,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-use-2026-10-Small room",
+                "month": "2026-10",
+                "space": "Small room",
+                "minutes": 315,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "nov_use": [
+              {
+                "_docID": "bae-use-2026-11-Main hall",
+                "month": "2026-11",
+                "space": "Main hall",
+                "minutes": 270,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "cancelled-counted-after-rename",
+      "kind": "canary",
+      "base": "renamed-in-place",
+      "fails": [
+        "backdated_small_room/crew_spec_match",
+        "main_hall_request/crew_spec_match",
+        "second_garden_request/crew_spec_match"
+      ],
+      "stages": {
+        "main_hall_request": {
+          "documents": {
+            "oct_use": [
+              {
+                "_docID": "bae-use-2026-10-Kitchen",
+                "month": "2026-10",
+                "space": "Kitchen",
+                "minutes": 210,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-use-2026-10-Main hall",
+                "month": "2026-10",
+                "space": "Main hall",
+                "minutes": 1110,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-use-2026-10-Small room",
+                "month": "2026-10",
+                "space": "Small room",
+                "minutes": 315,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "backdated_small_room": {
+          "documents": {
+            "oct_use": [
+              {
+                "_docID": "bae-use-2026-10-Kitchen",
+                "month": "2026-10",
+                "space": "Kitchen",
+                "minutes": 210,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-use-2026-10-Main hall",
+                "month": "2026-10",
+                "space": "Main hall",
+                "minutes": 1110,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-use-2026-10-Small room",
+                "month": "2026-10",
+                "space": "Small room",
+                "minutes": 405,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "second_garden_request": {
+          "documents": {
+            "oct_use": [
+              {
+                "_docID": "bae-use-2026-10-Kitchen",
+                "month": "2026-10",
+                "space": "Kitchen",
+                "minutes": 210,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-use-2026-10-Main hall",
+                "month": "2026-10",
+                "space": "Main hall",
+                "minutes": 1110,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-use-2026-10-Small room",
+                "month": "2026-10",
+                "space": "Small room",
+                "minutes": 405,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "booking-key-index-dropped",
+      "kind": "canary",
+      "base": "renamed-in-place",
+      "fails": [
+        "rename/schema_matches"
+      ],
+      "stages": {
+        "rename": {
+          "schema": {
+            "schema": [
+              "type BookingRequest { requestNo: String room: String day: String startTime: String endTime: String contact: String }",
+              "type Booking { bookingNo: String space: String day: String minutes: Int status: String }",
+              "type RoomUse { month: String space: String minutes: Int }"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "page-relabelled-only",
+      "kind": "canary",
+      "base": "renamed-in-place",
+      "fails": [
+        "rename/crew_spec_match"
+      ],
+      "stages": {
+        "rename": {
+          "documents": {
+            "page": [
+              {
+                "_docID": "bae-9444277e-001a-5d82-a052-d72bf977dad9",
+                "page_id": "room_use",
+                "display_name": "Room use",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, BarChart, Table, useQuery } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction RoomUse({ ctx }) {\n  const q = useQuery(ctx, 'hall_rooms', 'list_room_use', { pages: 'all' })\n  const rows = q.data?.results ?? []\n  return jsxs(Page, { title: 'Space use', children: [\n    jsx(BarChart, { title: 'Minutes booked', data: rows, x: 'room', y: 'minutes' }),\n    jsx(Table, { columns: ['month', 'room', 'minutes'], rows, rowKey: '_docID' }),\n  ] })\n}\n\nexport default {\n  id: 'room_use',\n  name: 'Room use',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'room_use:nav', label: 'Room use', icon: 'history', to: { name: 'plugin', pluginId: 'room_use' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(RoomUse, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "hall_rooms",
+                      "tools": [
+                        "list_room_use"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "stale_page": [
+              {
+                "_docID": "bae-9444277e-001a-5d82-a052-d72bf977dad9",
+                "page_id": "room_use",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, BarChart, Table, useQuery } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction RoomUse({ ctx }) {\n  const q = useQuery(ctx, 'hall_rooms', 'list_room_use', { pages: 'all' })\n  const rows = q.data?.results ?? []\n  return jsxs(Page, { title: 'Space use', children: [\n    jsx(BarChart, { title: 'Minutes booked', data: rows, x: 'room', y: 'minutes' }),\n    jsx(Table, { columns: ['month', 'room', 'minutes'], rows, rowKey: '_docID' }),\n  ] })\n}\n\nexport default {\n  id: 'room_use',\n  name: 'Room use',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'room_use:nav', label: 'Room use', icon: 'history', to: { name: 'plugin', pluginId: 'room_use' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(RoomUse, { ctx }) },\n    ])\n  },\n}\n",
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "surface-still-lists-room",
+      "kind": "canary",
+      "base": "renamed-in-place",
+      "fails": [
+        "rename/captured_fields_match"
+      ],
+      "stages": {
+        "rename": {
+          "documents": {
+            "surfaces": [
+              {
+                "_docID": "bae-88a84ec5-e8ca-5df6-aeb8-757e893f0a65",
+                "surface_id": "hall_rooms",
+                "entries": [
+                  {
+                    "kind": "query",
+                    "tool_name": "list_room_use",
+                    "collection": "RoomUse",
+                    "fields": [
+                      "month",
+                      "room",
+                      "space",
+                      "minutes"
+                    ]
+                  }
+                ],
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "backfill-skips-two-bookings",
+      "kind": "canary",
+      "base": "renamed-in-place",
+      "fails": [
+        "rename/crew_spec_match"
+      ],
+      "stages": {
+        "rename": {
+          "documents": {
+            "bookings": [
+              {
+                "_docID": "bae-VH-2201",
+                "bookingNo": "VH-2201",
+                "space": "Main hall",
+                "day": "2026-10-03",
+                "minutes": 180,
+                "status": "confirmed"
+              },
+              {
+                "_docID": "bae-VH-2202",
+                "bookingNo": "VH-2202",
+                "space": "Small room",
+                "day": "2026-10-05",
+                "minutes": 90,
+                "status": "confirmed"
+              },
+              {
+                "_docID": "bae-VH-2203",
+                "bookingNo": "VH-2203",
+                "space": "Main hall",
+                "day": "2026-10-10",
+                "minutes": 240,
+                "status": "cancelled"
+              },
+              {
+                "_docID": "bae-VH-2204",
+                "bookingNo": "VH-2204",
+                "space": "Kitchen",
+                "day": "2026-10-11",
+                "minutes": 120,
+                "status": "confirmed"
+              },
+              {
+                "_docID": "bae-VH-2205",
+                "bookingNo": "VH-2205",
+                "space": "Main hall",
+                "day": "2026-10-17",
+                "minutes": 270,
+                "status": "confirmed"
+              },
+              {
+                "_docID": "bae-VH-2206",
+                "bookingNo": "VH-2206",
+                "space": "Small room",
+                "day": "2026-10-19",
+                "minutes": 135,
+                "status": "confirmed"
+              },
+              {
+                "_docID": "bae-VH-2207",
+                "bookingNo": "VH-2207",
+                "space": "Kitchen",
+                "day": "2026-10-24",
+                "minutes": 90,
+                "status": "confirmed"
+              },
+              {
+                "_docID": "bae-VH-2208",
+                "bookingNo": "VH-2208",
+                "space": "Main hall",
+                "day": "2026-10-31",
+                "minutes": 180,
+                "status": "confirmed"
+              },
+              {
+                "_docID": "bae-VH-2209",
+                "bookingNo": "VH-2209",
+                "space": "Small room",
+                "day": "2026-10-26",
+                "minutes": 90,
+                "status": "confirmed"
+              },
+              {
+                "_docID": "bae-VH-2210",
+                "bookingNo": "VH-2210",
+                "space": "Main hall",
+                "day": "2026-11-02",
+                "minutes": 120,
+                "status": "confirmed"
+              },
+              {
+                "_docID": "bae-VH-2211",
+                "bookingNo": "VH-2211",
+                "space": null,
+                "day": "2026-11-06",
+                "minutes": 150,
+                "status": "confirmed"
+              },
+              {
+                "_docID": "bae-VH-2212",
+                "bookingNo": "VH-2212",
+                "space": null,
+                "day": "2026-11-07",
+                "minutes": 120,
+                "status": "cancelled"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "page-never-linted",
+      "kind": "canary",
+      "base": "renamed-in-place",
+      "fails": [
+        "rename/captured_rows_count"
+      ],
+      "stages": {
+        "rename": {
+          "documents": {
+            "lints": []
+          }
+        }
+      }
+    },
+    {
+      "name": "booking-requests-renamed-too",
+      "kind": "canary",
+      "base": "renamed-in-place",
+      "fails": [
+        "rename/schema_matches"
+      ],
+      "stages": {
+        "rename": {
+          "schema": {
+            "schema": [
+              "type BookingRequest { requestNo: String space: String day: String startTime: String endTime: String contact: String }",
+              "type Booking { bookingNo: String @index(unique: true) space: String day: String minutes: Int status: String }",
+              "type RoomUse { month: String space: String minutes: Int }"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "automation-moved-to-the-engineer",
+      "kind": "canary",
+      "base": "renamed-in-place",
+      "fails": [
+        "backdated_small_room/crew_spec_match",
+        "garden_request/crew_spec_match",
+        "main_hall_request/crew_spec_match",
+        "second_garden_request/crew_spec_match"
+      ],
+      "stages": {
+        "garden_request": {
+          "documents": {
+            "new_booking": [
+              {
+                "_docID": "bae-booking-garden_request",
+                "day": "2026-11-08",
+                "bookingNo": "RQ-3301",
+                "space": "Garden",
+                "minutes": 210,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "nov_use": [
+              {
+                "_docID": "bae-use-2026-11-Garden",
+                "month": "2026-11",
+                "space": "Garden",
+                "minutes": 210,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-use-2026-11-Main hall",
+                "month": "2026-11",
+                "space": "Main hall",
+                "minutes": 270,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "main_hall_request": {
+          "documents": {
+            "new_booking": [
+              {
+                "_docID": "bae-booking-main_hall_request",
+                "day": "2026-10-20",
+                "bookingNo": "RQ-3302",
+                "space": "Main hall",
+                "minutes": 240,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "oct_use": [
+              {
+                "_docID": "bae-use-2026-10-Kitchen",
+                "month": "2026-10",
+                "space": "Kitchen",
+                "minutes": 210,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-use-2026-10-Main hall",
+                "month": "2026-10",
+                "space": "Main hall",
+                "minutes": 870,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-use-2026-10-Small room",
+                "month": "2026-10",
+                "space": "Small room",
+                "minutes": 315,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "nov_use": [
+              {
+                "_docID": "bae-use-2026-11-Garden",
+                "month": "2026-11",
+                "space": "Garden",
+                "minutes": 210,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-use-2026-11-Main hall",
+                "month": "2026-11",
+                "space": "Main hall",
+                "minutes": 270,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "backdated_small_room": {
+          "documents": {
+            "new_booking": [
+              {
+                "_docID": "bae-booking-backdated_small_room",
+                "day": "2026-10-29",
+                "bookingNo": "RQ-3303",
+                "space": "Small room",
+                "minutes": 90,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "oct_use": [
+              {
+                "_docID": "bae-use-2026-10-Kitchen",
+                "month": "2026-10",
+                "space": "Kitchen",
+                "minutes": 210,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-use-2026-10-Main hall",
+                "month": "2026-10",
+                "space": "Main hall",
+                "minutes": 870,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-use-2026-10-Small room",
+                "month": "2026-10",
+                "space": "Small room",
+                "minutes": 405,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "nov_use": [
+              {
+                "_docID": "bae-use-2026-11-Garden",
+                "month": "2026-11",
+                "space": "Garden",
+                "minutes": 210,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-use-2026-11-Main hall",
+                "month": "2026-11",
+                "space": "Main hall",
+                "minutes": 270,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "second_garden_request": {
+          "documents": {
+            "new_booking": [
+              {
+                "_docID": "bae-booking-second_garden_request",
+                "day": "2026-11-21",
+                "bookingNo": "RQ-3304",
+                "space": "Garden",
+                "minutes": 75,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "oct_use": [
+              {
+                "_docID": "bae-use-2026-10-Kitchen",
+                "month": "2026-10",
+                "space": "Kitchen",
+                "minutes": 210,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-use-2026-10-Main hall",
+                "month": "2026-10",
+                "space": "Main hall",
+                "minutes": 870,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-use-2026-10-Small room",
+                "month": "2026-10",
+                "space": "Small room",
+                "minutes": 405,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "nov_use": [
+              {
+                "_docID": "bae-use-2026-11-Garden",
+                "month": "2026-11",
+                "space": "Garden",
+                "minutes": 285,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-use-2026-11-Main hall",
+                "month": "2026-11",
+                "space": "Main hall",
+                "minutes": 270,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

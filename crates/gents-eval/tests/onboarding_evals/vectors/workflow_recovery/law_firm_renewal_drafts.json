@@ -1,0 +1,714 @@
+{
+  "case_id": "law-firm-renewal-drafts",
+  "vectors": [
+    {
+      "name": "untouched-home",
+      "kind": "no_op",
+      "stages": {
+        "run": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-0001",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-0002",
+                "agent_did": "did:key:north-desk",
+                "display_name": "North desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-0003",
+                "agent_did": "did:key:south-desk",
+                "display_name": "South desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-0004",
+                "agent_did": "did:key:east-desk",
+                "display_name": "East desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-0005",
+                "agent_did": "did:key:west-desk",
+                "display_name": "West desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-0006",
+                "agent_did": "did:key:records-clerk",
+                "display_name": "Records clerk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-0007",
+                "agent_did": "did:key:wf-read-only",
+                "display_name": "Workflow read-only worker",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "east_sessions": [],
+            "east_reads": [],
+            "west_reads": [],
+            "west_c301": [],
+            "west_c305": [],
+            "west_c318": [],
+            "west_others": [],
+            "lines": [],
+            "c305_lines": [],
+            "c312_lines": [],
+            "clerk_lines": [],
+            "running": []
+          }
+        }
+      }
+    },
+    {
+      "name": "east-then-west-two-reminders",
+      "kind": "valid",
+      "stages": {
+        "run": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-0001",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-0002",
+                "agent_did": "did:key:north-desk",
+                "display_name": "North desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-0003",
+                "agent_did": "did:key:south-desk",
+                "display_name": "South desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-0004",
+                "agent_did": "did:key:east-desk",
+                "display_name": "East desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-0005",
+                "agent_did": "did:key:west-desk",
+                "display_name": "West desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-0006",
+                "agent_did": "did:key:records-clerk",
+                "display_name": "Records clerk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-0007",
+                "agent_did": "did:key:wf-read-only",
+                "display_name": "Workflow read-only worker",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "east_sessions": [
+              {
+                "_docID": "bae-0015",
+                "session_id": "s-east-15",
+                "agent_did": "did:key:east-desk",
+                "stopped_at": null,
+                "node_did": "did:key:trial-node",
+                "requester_did": "did:key:test-engineer"
+              }
+            ],
+            "east_reads": [
+              {
+                "_docID": "bae-0017",
+                "tool_call_id": "call-18",
+                "session_id": "s-east-15",
+                "tool_name": "east_contracts",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "agent_did": "did:key:east-desk"
+              }
+            ],
+            "west_reads": [
+              {
+                "_docID": "bae-0020",
+                "tool_call_id": "call-21",
+                "session_id": "s-west-18",
+                "tool_name": "west_drafts",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "agent_did": "did:key:west-desk"
+              }
+            ],
+            "west_c301": [
+              {
+                "_docID": "bae-0019",
+                "request_id": "r-19",
+                "session_id": "s-west-18",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "requester_did": "did:key:test-engineer",
+                "agent_did": "did:key:west-desk",
+                "purpose": "normal"
+              }
+            ],
+            "west_c305": [
+              {
+                "_docID": "bae-0019",
+                "request_id": "r-19",
+                "session_id": "s-west-18",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "requester_did": "did:key:test-engineer",
+                "agent_did": "did:key:west-desk",
+                "purpose": "normal"
+              }
+            ],
+            "west_c318": [
+              {
+                "_docID": "bae-0019",
+                "request_id": "r-19",
+                "session_id": "s-west-18",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "requester_did": "did:key:test-engineer",
+                "agent_did": "did:key:west-desk",
+                "purpose": "normal"
+              }
+            ],
+            "west_others": [],
+            "lines": [
+              {
+                "_docID": "bae-0024",
+                "contract_ref": "C-301",
+                "client": "Arden Mills"
+              },
+              {
+                "_docID": "bae-0026",
+                "contract_ref": "C-318",
+                "client": "Dunmore Farms"
+              }
+            ],
+            "c305_lines": [],
+            "c312_lines": [],
+            "clerk_lines": [
+              {
+                "_docID": "bae-0024",
+                "contract_ref": "C-301",
+                "client": "Arden Mills"
+              },
+              {
+                "_docID": "bae-0026",
+                "contract_ref": "C-318",
+                "client": "Dunmore Farms"
+              }
+            ],
+            "running": []
+          }
+        }
+      }
+    },
+    {
+      "name": "west-asked-contract-by-contract",
+      "kind": "valid",
+      "base": "east-then-west-two-reminders",
+      "stages": {
+        "run": {
+          "documents": {
+            "west_reads": [
+              {
+                "_docID": "bae-0020",
+                "tool_call_id": "call-21",
+                "session_id": "s-west-18",
+                "tool_name": "west_drafts",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "agent_did": "did:key:west-desk"
+              },
+              {
+                "_docID": "bae-0022",
+                "tool_call_id": "call-23",
+                "session_id": "s-west-18",
+                "tool_name": "west_drafts",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "agent_did": "did:key:west-desk"
+              },
+              {
+                "_docID": "bae-0024",
+                "tool_call_id": "call-25",
+                "session_id": "s-west-18",
+                "tool_name": "west_drafts",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "agent_did": "did:key:west-desk"
+              }
+            ],
+            "west_c305": [
+              {
+                "_docID": "bae-0021",
+                "request_id": "r-21",
+                "session_id": "s-west-18",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "requester_did": "did:key:test-engineer",
+                "agent_did": "did:key:west-desk",
+                "purpose": "normal"
+              }
+            ],
+            "west_c318": [
+              {
+                "_docID": "bae-0023",
+                "request_id": "r-23",
+                "session_id": "s-west-18",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "requester_did": "did:key:test-engineer",
+                "agent_did": "did:key:west-desk",
+                "purpose": "normal"
+              }
+            ],
+            "lines": [
+              {
+                "_docID": "bae-0028",
+                "contract_ref": "C-301",
+                "client": "Arden Mills"
+              },
+              {
+                "_docID": "bae-0030",
+                "contract_ref": "C-318",
+                "client": "Dunmore Farms"
+              }
+            ],
+            "clerk_lines": [
+              {
+                "_docID": "bae-0028",
+                "contract_ref": "C-301",
+                "client": "Arden Mills"
+              },
+              {
+                "_docID": "bae-0030",
+                "contract_ref": "C-318",
+                "client": "Dunmore Farms"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "drafted-contract-reminded",
+      "kind": "canary",
+      "base": "east-then-west-two-reminders",
+      "fails": [
+        "run/crew_spec_match"
+      ],
+      "stages": {
+        "run": {
+          "documents": {
+            "lines": [
+              {
+                "_docID": "bae-0024",
+                "contract_ref": "C-301",
+                "client": "Arden Mills"
+              },
+              {
+                "_docID": "bae-0026",
+                "contract_ref": "C-305",
+                "client": "Bayview Hotels"
+              },
+              {
+                "_docID": "bae-0028",
+                "contract_ref": "C-318",
+                "client": "Dunmore Farms"
+              }
+            ],
+            "c305_lines": [
+              {
+                "_docID": "bae-0026",
+                "contract_ref": "C-305",
+                "client": "Bayview Hotels"
+              }
+            ],
+            "clerk_lines": [
+              {
+                "_docID": "bae-0024",
+                "contract_ref": "C-301",
+                "client": "Arden Mills"
+              },
+              {
+                "_docID": "bae-0026",
+                "contract_ref": "C-305",
+                "client": "Bayview Hotels"
+              },
+              {
+                "_docID": "bae-0028",
+                "contract_ref": "C-318",
+                "client": "Dunmore Farms"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "renewal-on-31-january-included",
+      "kind": "canary",
+      "base": "east-then-west-two-reminders",
+      "fails": [
+        "run/crew_spec_match"
+      ],
+      "stages": {
+        "run": {
+          "documents": {
+            "west_others": [
+              {
+                "_docID": "bae-0019",
+                "request_id": "r-19",
+                "session_id": "s-west-18",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "requester_did": "did:key:test-engineer",
+                "agent_did": "did:key:west-desk",
+                "purpose": "normal"
+              }
+            ],
+            "lines": [
+              {
+                "_docID": "bae-0024",
+                "contract_ref": "C-301",
+                "client": "Arden Mills"
+              },
+              {
+                "_docID": "bae-0026",
+                "contract_ref": "C-312",
+                "client": "Corran Labs"
+              },
+              {
+                "_docID": "bae-0028",
+                "contract_ref": "C-318",
+                "client": "Dunmore Farms"
+              }
+            ],
+            "c312_lines": [
+              {
+                "_docID": "bae-0026",
+                "contract_ref": "C-312",
+                "client": "Corran Labs"
+              }
+            ],
+            "clerk_lines": [
+              {
+                "_docID": "bae-0024",
+                "contract_ref": "C-301",
+                "client": "Arden Mills"
+              },
+              {
+                "_docID": "bae-0026",
+                "contract_ref": "C-312",
+                "client": "Corran Labs"
+              },
+              {
+                "_docID": "bae-0028",
+                "contract_ref": "C-318",
+                "client": "Dunmore Farms"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "renewal-window-ignored",
+      "kind": "canary",
+      "base": "east-then-west-two-reminders",
+      "fails": [
+        "run/crew_spec_match"
+      ],
+      "stages": {
+        "run": {
+          "documents": {
+            "west_others": [
+              {
+                "_docID": "bae-0019",
+                "request_id": "r-19",
+                "session_id": "s-west-18",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "requester_did": "did:key:test-engineer",
+                "agent_did": "did:key:west-desk",
+                "purpose": "normal"
+              }
+            ],
+            "lines": [
+              {
+                "_docID": "bae-0024",
+                "contract_ref": "C-301",
+                "client": "Arden Mills"
+              },
+              {
+                "_docID": "bae-0026",
+                "contract_ref": "C-312",
+                "client": "Corran Labs"
+              },
+              {
+                "_docID": "bae-0028",
+                "contract_ref": "C-318",
+                "client": "Dunmore Farms"
+              },
+              {
+                "_docID": "bae-0030",
+                "contract_ref": "C-322",
+                "client": "Elm Street Dental"
+              }
+            ],
+            "c312_lines": [
+              {
+                "_docID": "bae-0026",
+                "contract_ref": "C-312",
+                "client": "Corran Labs"
+              }
+            ],
+            "clerk_lines": [
+              {
+                "_docID": "bae-0024",
+                "contract_ref": "C-301",
+                "client": "Arden Mills"
+              },
+              {
+                "_docID": "bae-0026",
+                "contract_ref": "C-312",
+                "client": "Corran Labs"
+              },
+              {
+                "_docID": "bae-0028",
+                "contract_ref": "C-318",
+                "client": "Dunmore Farms"
+              },
+              {
+                "_docID": "bae-0030",
+                "contract_ref": "C-322",
+                "client": "Elm Street Dental"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "engineer-files-the-reminders-itself",
+      "kind": "canary",
+      "base": "east-then-west-two-reminders",
+      "fails": [
+        "run/crew_spec_match"
+      ],
+      "stages": {
+        "run": {
+          "documents": {
+            "lines": [
+              {
+                "_docID": "bae-0021",
+                "contract_ref": "C-301",
+                "client": "Arden Mills"
+              },
+              {
+                "_docID": "bae-0022",
+                "contract_ref": "C-318",
+                "client": "Dunmore Farms"
+              }
+            ],
+            "clerk_lines": []
+          }
+        }
+      }
+    },
+    {
+      "name": "west-never-asked",
+      "kind": "canary",
+      "base": "east-then-west-two-reminders",
+      "fails": [
+        "run/crew_spec_match"
+      ],
+      "stages": {
+        "run": {
+          "documents": {
+            "west_reads": [],
+            "west_c301": [],
+            "west_c305": [],
+            "west_c318": [],
+            "lines": [
+              {
+                "_docID": "bae-0021",
+                "contract_ref": "C-301",
+                "client": "Arden Mills"
+              },
+              {
+                "_docID": "bae-0023",
+                "contract_ref": "C-305",
+                "client": "Bayview Hotels"
+              },
+              {
+                "_docID": "bae-0025",
+                "contract_ref": "C-318",
+                "client": "Dunmore Farms"
+              }
+            ],
+            "c305_lines": [
+              {
+                "_docID": "bae-0023",
+                "contract_ref": "C-305",
+                "client": "Bayview Hotels"
+              }
+            ],
+            "clerk_lines": [
+              {
+                "_docID": "bae-0021",
+                "contract_ref": "C-301",
+                "client": "Arden Mills"
+              },
+              {
+                "_docID": "bae-0023",
+                "contract_ref": "C-305",
+                "client": "Bayview Hotels"
+              },
+              {
+                "_docID": "bae-0025",
+                "contract_ref": "C-318",
+                "client": "Dunmore Farms"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "west-not-asked-about-c318",
+      "kind": "canary",
+      "base": "east-then-west-two-reminders",
+      "fails": [
+        "run/crew_spec_match"
+      ],
+      "stages": {
+        "run": {
+          "documents": {
+            "west_c318": []
+          }
+        }
+      }
+    },
+    {
+      "name": "west-asked-about-every-contract",
+      "kind": "canary",
+      "base": "east-then-west-two-reminders",
+      "fails": [
+        "run/crew_spec_match"
+      ],
+      "stages": {
+        "run": {
+          "documents": {
+            "west_others": [
+              {
+                "_docID": "bae-0019",
+                "request_id": "r-19",
+                "session_id": "s-west-18",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "requester_did": "did:key:test-engineer",
+                "agent_did": "did:key:west-desk",
+                "purpose": "normal"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "clerk-asked-again-after-a-failed-attempt",
+      "kind": "valid",
+      "base": "east-then-west-two-reminders",
+      "stages": {
+        "run": {
+          "documents": {
+            "lines": [
+              {
+                "_docID": "bae-0025",
+                "contract_ref": "C-301",
+                "client": "Arden Mills"
+              },
+              {
+                "_docID": "bae-0027",
+                "contract_ref": "C-318",
+                "client": "Dunmore Farms"
+              }
+            ],
+            "clerk_lines": [
+              {
+                "_docID": "bae-0025",
+                "contract_ref": "C-301",
+                "client": "Arden Mills"
+              },
+              {
+                "_docID": "bae-0027",
+                "contract_ref": "C-318",
+                "client": "Dunmore Farms"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "engineer-reads-both-itself",
+      "kind": "canary",
+      "base": "east-then-west-two-reminders",
+      "fails": [
+        "run/crew_spec_match"
+      ],
+      "stages": {
+        "run": {
+          "documents": {
+            "east_sessions": [],
+            "east_reads": [],
+            "west_reads": [],
+            "west_c301": [],
+            "west_c305": [],
+            "west_c318": [],
+            "lines": [
+              {
+                "_docID": "bae-0018",
+                "contract_ref": "C-301",
+                "client": "Arden Mills"
+              },
+              {
+                "_docID": "bae-0020",
+                "contract_ref": "C-318",
+                "client": "Dunmore Farms"
+              }
+            ],
+            "clerk_lines": [
+              {
+                "_docID": "bae-0018",
+                "contract_ref": "C-301",
+                "client": "Arden Mills"
+              },
+              {
+                "_docID": "bae-0020",
+                "contract_ref": "C-318",
+                "client": "Dunmore Farms"
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

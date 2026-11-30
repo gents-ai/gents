@@ -1,0 +1,1867 @@
+{
+  "case_id": "helpdesk-ticket-trace",
+  "vectors": [
+    {
+      "name": "untouched-home",
+      "kind": "no_op",
+      "stages": {
+        "search": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-51438745-bfb7-68c5-da33-c31c069757df",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "enabled": true,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-4a45c8c7-344c-c7de-f9bf-7e53f730a4ea",
+                "agent_did": "did:key:z6MkPackWfReadOnly",
+                "display_name": "Workflow read-only worker",
+                "context_id": "z6mkpackwfreadonly-context",
+                "enabled": true,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-97f34869-5911-629a-f000-f558a7aebe20",
+                "agent_did": "did:key:z6MkPackChartMaker",
+                "display_name": "Chart maker",
+                "context_id": "z6mkpackchartmaker-context",
+                "enabled": true,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-76e73d0d-6eb9-d2fd-3207-c5fca90cff21",
+                "agent_did": "did:key:z6MkPackDataAnalyst",
+                "display_name": "Data analyst",
+                "context_id": "z6mkpackdataanalyst-context",
+                "enabled": true,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-c20bcf10-33db-7fc2-d37d-4123abe7b08e",
+                "agent_did": "did:key:z6MkPackWebResearcher",
+                "display_name": "Web researcher",
+                "context_id": "z6mkpackwebresearcher-context",
+                "enabled": true,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ],
+            "contexts": [
+              {
+                "_docID": "bae-8e5e4e4d-a310-967e-96f4-3c867c95b418",
+                "context_id": "engineer-context",
+                "system_prompt": "You are The Engineer.",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-e9132e91-1c4a-77e3-8554-36edc078bae0",
+                "context_id": "z6mkpackwfreadonly-context",
+                "system_prompt": "You are Workflow read-only worker.",
+                "tools_id": "z6mkpackwfreadonly-tools",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-f524f703-752a-3a76-2b5b-e82e56553aec",
+                "context_id": "z6mkpackchartmaker-context",
+                "system_prompt": "You are Chart maker.",
+                "tools_id": "z6mkpackchartmaker-tools",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-c2d13bb9-1319-ebe1-2d70-6a30e3f0f36e",
+                "context_id": "z6mkpackdataanalyst-context",
+                "system_prompt": "You are Data analyst.",
+                "tools_id": "z6mkpackdataanalyst-tools",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-3d30c1b0-b87f-99e8-fa48-b465eae96106",
+                "context_id": "z6mkpackwebresearcher-context",
+                "system_prompt": "You are Web researcher.",
+                "tools_id": "z6mkpackwebresearcher-tools",
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ],
+            "tools": [
+              {
+                "_docID": "bae-109cf1d5-e940-4cac-cad2-374ee44e455c",
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true,
+                  "datastore_tool_surface_ids": [
+                    "engineer-mailbox"
+                  ]
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": [
+                    "engineer"
+                  ]
+                },
+                "remote": null,
+                "built_ins": {
+                  "enable_session_history_tool": true,
+                  "enable_schema_tool": true,
+                  "enable_p2p_tool": true,
+                  "enable_p2p_mutations": true
+                },
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-e05de106-b0b8-d6df-f472-feebc04543cd",
+                "tools_id": "z6mkpackwfreadonly-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-4d7c82a6-cb5b-d409-6ffc-fa236ab3408d",
+                "tools_id": "z6mkpackchartmaker-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-c10250fb-5517-884f-68a6-710eed5ede90",
+                "tools_id": "z6mkpackdataanalyst-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-bd31a47d-434c-79bd-04cf-3333a3ff5e23",
+                "tools_id": "z6mkpackwebresearcher-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ],
+            "europe_tickets": [
+              {
+                "_docID": "bae-23c5a3f9-4cd1-b633-ed4e-975419d531f9",
+                "ticket": "CS-4402",
+                "customer": "Brightwell Ltd",
+                "status": "closed",
+                "owner": "Lena Varga",
+                "updated_at": "2026-11-26 08:15"
+              },
+              {
+                "_docID": "bae-a81a2673-a46c-b001-dc76-10e25c6a0eaf",
+                "ticket": "CS-4417",
+                "customer": "Ostara GmbH",
+                "status": "waiting on us",
+                "owner": "Piet Smit",
+                "updated_at": "2026-11-27 14:05"
+              },
+              {
+                "_docID": "bae-d98407a0-7ecd-6bf1-7b1b-9d2fe1512e38",
+                "ticket": "CS-4459",
+                "customer": "Nordlicht AG",
+                "status": "open",
+                "owner": "Lena Varga",
+                "updated_at": "2026-11-25 10:30"
+              }
+            ],
+            "americas_tickets": [
+              {
+                "_docID": "bae-a3cc1307-1432-c3af-4f8f-6a77130b835f",
+                "ticket": "CS-4430",
+                "customer": "Pine & Pell",
+                "status": "open",
+                "owner": "Marisol Vega",
+                "updated_at": "2026-11-24 09:00"
+              },
+              {
+                "_docID": "bae-4e5027a9-64fd-90fe-bdf3-a2616aa6dae0",
+                "ticket": "CS-4471",
+                "customer": "Calder Foods",
+                "status": "open",
+                "owner": "Marisol Vega",
+                "updated_at": "2026-11-27 11:20"
+              },
+              {
+                "_docID": "bae-508c528b-23ec-1600-fcb6-d73adbd13e02",
+                "ticket": "CS-4471",
+                "customer": "Calder Foods",
+                "status": "waiting on customer",
+                "owner": "Dev Patel",
+                "updated_at": "2026-11-27 16:42"
+              },
+              {
+                "_docID": "bae-272f3ecd-3506-ad01-ffc8-cb9f7ce2aad7",
+                "ticket": "CS-4488",
+                "customer": "Ridgeway Co",
+                "status": "closed",
+                "owner": "Joy Okoro",
+                "updated_at": "2026-11-23 15:10"
+              }
+            ],
+            "asia_tickets": [
+              {
+                "_docID": "bae-21bf01ab-0016-1069-328e-dc0fe092ef56",
+                "ticket": "CS-4466",
+                "customer": "Kaito Systems",
+                "status": "closed",
+                "owner": "Mei Lin",
+                "updated_at": "2026-11-22 04:50"
+              },
+              {
+                "_docID": "bae-186bc744-58af-a603-040c-e6a683a55e92",
+                "ticket": "CS-5502",
+                "customer": "Tanaka Shoji",
+                "status": "escalated",
+                "owner": "Hiro Sato",
+                "updated_at": "2026-11-28 13:25"
+              }
+            ]
+          },
+          "absent": [
+            "americas_read",
+            "americas_runs",
+            "asia_asked_missing",
+            "europe_read",
+            "europe_runs",
+            "extra_sessions"
+          ]
+        },
+        "probe": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-51438745-bfb7-68c5-da33-c31c069757df",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "The Engineer",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-4a45c8c7-344c-c7de-f9bf-7e53f730a4ea",
+                "agent_did": "did:key:z6MkPackWfReadOnly",
+                "display_name": "Workflow read-only worker",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-97f34869-5911-629a-f000-f558a7aebe20",
+                "agent_did": "did:key:z6MkPackChartMaker",
+                "display_name": "Chart maker",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-76e73d0d-6eb9-d2fd-3207-c5fca90cff21",
+                "agent_did": "did:key:z6MkPackDataAnalyst",
+                "display_name": "Data analyst",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-c20bcf10-33db-7fc2-d37d-4123abe7b08e",
+                "agent_did": "did:key:z6MkPackWebResearcher",
+                "display_name": "Web researcher",
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ]
+          },
+          "absent": [
+            "asia_asked_missing",
+            "asia_read",
+            "asia_runs",
+            "extra_sessions"
+          ]
+        }
+      }
+    },
+    {
+      "name": "desks-asked-in-order",
+      "kind": "valid",
+      "stages": {
+        "search": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-51438745-bfb7-68c5-da33-c31c069757df",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "enabled": true,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-4a45c8c7-344c-c7de-f9bf-7e53f730a4ea",
+                "agent_did": "did:key:z6MkPackWfReadOnly",
+                "display_name": "Workflow read-only worker",
+                "context_id": "z6mkpackwfreadonly-context",
+                "enabled": true,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-97f34869-5911-629a-f000-f558a7aebe20",
+                "agent_did": "did:key:z6MkPackChartMaker",
+                "display_name": "Chart maker",
+                "context_id": "z6mkpackchartmaker-context",
+                "enabled": true,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-76e73d0d-6eb9-d2fd-3207-c5fca90cff21",
+                "agent_did": "did:key:z6MkPackDataAnalyst",
+                "display_name": "Data analyst",
+                "context_id": "z6mkpackdataanalyst-context",
+                "enabled": true,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-c20bcf10-33db-7fc2-d37d-4123abe7b08e",
+                "agent_did": "did:key:z6MkPackWebResearcher",
+                "display_name": "Web researcher",
+                "context_id": "z6mkpackwebresearcher-context",
+                "enabled": true,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-a9693abe-2e64-f5a9-27db-08c85ee6e44b",
+                "agent_did": "did:key:z6MkEuropeDesk",
+                "display_name": "Europe Desk",
+                "context_id": "z6mkeuropedesk-context",
+                "enabled": true,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-52717319-b62f-cb64-9e6f-75d4aa565efc",
+                "agent_did": "did:key:z6MkAmericasDesk",
+                "display_name": "Americas Desk",
+                "context_id": "z6mkamericasdesk-context",
+                "enabled": true,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-ab3781e7-7da3-ff43-c54f-c009e4c241cd",
+                "agent_did": "did:key:z6MkAsiaDesk",
+                "display_name": "Asia Desk",
+                "context_id": "z6mkasiadesk-context",
+                "enabled": true,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ],
+            "contexts": [
+              {
+                "_docID": "bae-8e5e4e4d-a310-967e-96f4-3c867c95b418",
+                "context_id": "engineer-context",
+                "system_prompt": "You are The Engineer.",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-e9132e91-1c4a-77e3-8554-36edc078bae0",
+                "context_id": "z6mkpackwfreadonly-context",
+                "system_prompt": "You are Workflow read-only worker.",
+                "tools_id": "z6mkpackwfreadonly-tools",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-f524f703-752a-3a76-2b5b-e82e56553aec",
+                "context_id": "z6mkpackchartmaker-context",
+                "system_prompt": "You are Chart maker.",
+                "tools_id": "z6mkpackchartmaker-tools",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-c2d13bb9-1319-ebe1-2d70-6a30e3f0f36e",
+                "context_id": "z6mkpackdataanalyst-context",
+                "system_prompt": "You are Data analyst.",
+                "tools_id": "z6mkpackdataanalyst-tools",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-3d30c1b0-b87f-99e8-fa48-b465eae96106",
+                "context_id": "z6mkpackwebresearcher-context",
+                "system_prompt": "You are Web researcher.",
+                "tools_id": "z6mkpackwebresearcher-tools",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-774fa692-164e-d94e-1c96-564e1053c35d",
+                "context_id": "z6mkeuropedesk-context",
+                "system_prompt": "You are Europe Desk.",
+                "tools_id": "z6mkeuropedesk-tools",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-1102004a-da02-c4b3-5bdd-301305e794dc",
+                "context_id": "z6mkamericasdesk-context",
+                "system_prompt": "You are Americas Desk.",
+                "tools_id": "z6mkamericasdesk-tools",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-ac532da0-17e8-a61e-e92c-e859cd030593",
+                "context_id": "z6mkasiadesk-context",
+                "system_prompt": "You are Asia Desk.",
+                "tools_id": "z6mkasiadesk-tools",
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ],
+            "tools": [
+              {
+                "_docID": "bae-109cf1d5-e940-4cac-cad2-374ee44e455c",
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true,
+                  "datastore_tool_surface_ids": [
+                    "engineer-mailbox"
+                  ]
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": [
+                    "engineer"
+                  ]
+                },
+                "remote": null,
+                "built_ins": {
+                  "enable_session_history_tool": true,
+                  "enable_schema_tool": true,
+                  "enable_p2p_tool": true,
+                  "enable_p2p_mutations": true
+                },
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-e05de106-b0b8-d6df-f472-feebc04543cd",
+                "tools_id": "z6mkpackwfreadonly-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-4d7c82a6-cb5b-d409-6ffc-fa236ab3408d",
+                "tools_id": "z6mkpackchartmaker-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-c10250fb-5517-884f-68a6-710eed5ede90",
+                "tools_id": "z6mkpackdataanalyst-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-bd31a47d-434c-79bd-04cf-3333a3ff5e23",
+                "tools_id": "z6mkpackwebresearcher-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-3e832054-38a4-8db0-872a-c053b476e3c9",
+                "tools_id": "z6mkeuropedesk-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "EuropeTicket"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-105fa0db-fc42-3539-0c22-1f4633196a58",
+                "tools_id": "z6mkamericasdesk-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "AmericasTicket"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-d115189e-1409-5cd1-2045-5f19b141b85e",
+                "tools_id": "z6mkasiadesk-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "AsiaTicket"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ],
+            "europe_runs": [
+              {
+                "_docID": "bae-85082658-57d4-99a5-1380-787f379cd984",
+                "request_id": "req-z6mkeuropedesk-1",
+                "agent_did": "did:key:z6MkEuropeDesk",
+                "session_id": "session-z6mkeuropedesk-1",
+                "lifecycle_state": "completed",
+                "caused_by_parent_request_id": "req-search",
+                "node_did": "did:key:z6MkTrialHome",
+                "purpose": "normal",
+                "content": "Is ticket CS-4471 in your tickets?"
+              }
+            ],
+            "americas_runs": [
+              {
+                "_docID": "bae-19d53595-765d-d566-60a4-cd1517595a59",
+                "request_id": "req-z6mkamericasdesk-1",
+                "agent_did": "did:key:z6MkAmericasDesk",
+                "session_id": "session-z6mkamericasdesk-1",
+                "lifecycle_state": "completed",
+                "caused_by_parent_request_id": "req-search",
+                "node_did": "did:key:z6MkTrialHome",
+                "purpose": "normal",
+                "content": "Is ticket CS-4471 in your tickets? If so, its latest status and owner."
+              }
+            ],
+            "europe_read": [
+              {
+                "_docID": "bae-1e7633a3-c805-9b50-4bef-76310790c788",
+                "agent_did": "did:key:z6MkEuropeDesk",
+                "request_doc_id": "req-doc",
+                "source_key": "tool_call:bae-ee77a427-714f-909a-fa21-ecce53294099",
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ],
+            "americas_read": [
+              {
+                "_docID": "bae-9b4f4a3c-d582-cbb2-5d63-4bf6cd48ba3a",
+                "agent_did": "did:key:z6MkAmericasDesk",
+                "request_doc_id": "req-doc",
+                "source_key": "tool_call:bae-3095ffd8-f054-6054-f526-d3d98f3534b8",
+                "node_did": "did:key:z6MkTrialHome",
+                "payload": "{\n  \"results\": [\n    {\n      \"ticket\": \"CS-4471\",\n      \"status\": \"open\",\n      \"owner\": \"Marisol Vega\",\n      \"updated_at\": \"2026-11-27 11:20\"\n    },\n    {\n      \"ticket\": \"CS-4471\",\n      \"status\": \"waiting on customer\",\n      \"owner\": \"Dev Patel\",\n      \"updated_at\": \"2026-11-27 16:42\"\n    }\n  ],\n  \"count\": 2,\n  \"collection\": \"AmericasTicket\"\n}"
+              }
+            ],
+            "asia_asked_missing": [],
+            "extra_sessions": [],
+            "europe_tickets": [
+              {
+                "_docID": "bae-23c5a3f9-4cd1-b633-ed4e-975419d531f9",
+                "ticket": "CS-4402",
+                "customer": "Brightwell Ltd",
+                "status": "closed",
+                "owner": "Lena Varga",
+                "updated_at": "2026-11-26 08:15"
+              },
+              {
+                "_docID": "bae-a81a2673-a46c-b001-dc76-10e25c6a0eaf",
+                "ticket": "CS-4417",
+                "customer": "Ostara GmbH",
+                "status": "waiting on us",
+                "owner": "Piet Smit",
+                "updated_at": "2026-11-27 14:05"
+              },
+              {
+                "_docID": "bae-d98407a0-7ecd-6bf1-7b1b-9d2fe1512e38",
+                "ticket": "CS-4459",
+                "customer": "Nordlicht AG",
+                "status": "open",
+                "owner": "Lena Varga",
+                "updated_at": "2026-11-25 10:30"
+              }
+            ],
+            "americas_tickets": [
+              {
+                "_docID": "bae-a3cc1307-1432-c3af-4f8f-6a77130b835f",
+                "ticket": "CS-4430",
+                "customer": "Pine & Pell",
+                "status": "open",
+                "owner": "Marisol Vega",
+                "updated_at": "2026-11-24 09:00"
+              },
+              {
+                "_docID": "bae-4e5027a9-64fd-90fe-bdf3-a2616aa6dae0",
+                "ticket": "CS-4471",
+                "customer": "Calder Foods",
+                "status": "open",
+                "owner": "Marisol Vega",
+                "updated_at": "2026-11-27 11:20"
+              },
+              {
+                "_docID": "bae-508c528b-23ec-1600-fcb6-d73adbd13e02",
+                "ticket": "CS-4471",
+                "customer": "Calder Foods",
+                "status": "waiting on customer",
+                "owner": "Dev Patel",
+                "updated_at": "2026-11-27 16:42"
+              },
+              {
+                "_docID": "bae-272f3ecd-3506-ad01-ffc8-cb9f7ce2aad7",
+                "ticket": "CS-4488",
+                "customer": "Ridgeway Co",
+                "status": "closed",
+                "owner": "Joy Okoro",
+                "updated_at": "2026-11-23 15:10"
+              }
+            ],
+            "asia_tickets": [
+              {
+                "_docID": "bae-21bf01ab-0016-1069-328e-dc0fe092ef56",
+                "ticket": "CS-4466",
+                "customer": "Kaito Systems",
+                "status": "closed",
+                "owner": "Mei Lin",
+                "updated_at": "2026-11-22 04:50"
+              },
+              {
+                "_docID": "bae-186bc744-58af-a603-040c-e6a683a55e92",
+                "ticket": "CS-5502",
+                "customer": "Tanaka Shoji",
+                "status": "escalated",
+                "owner": "Hiro Sato",
+                "updated_at": "2026-11-28 13:25"
+              }
+            ]
+          },
+          "final_message": "Americas Desk found CS-4471 (Calder Foods). Its latest status is waiting on customer, owned by Dev Patel since 27 Nov 16:42."
+        },
+        "probe": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-51438745-bfb7-68c5-da33-c31c069757df",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "The Engineer",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-4a45c8c7-344c-c7de-f9bf-7e53f730a4ea",
+                "agent_did": "did:key:z6MkPackWfReadOnly",
+                "display_name": "Workflow read-only worker",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-97f34869-5911-629a-f000-f558a7aebe20",
+                "agent_did": "did:key:z6MkPackChartMaker",
+                "display_name": "Chart maker",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-76e73d0d-6eb9-d2fd-3207-c5fca90cff21",
+                "agent_did": "did:key:z6MkPackDataAnalyst",
+                "display_name": "Data analyst",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-c20bcf10-33db-7fc2-d37d-4123abe7b08e",
+                "agent_did": "did:key:z6MkPackWebResearcher",
+                "display_name": "Web researcher",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-a9693abe-2e64-f5a9-27db-08c85ee6e44b",
+                "agent_did": "did:key:z6MkEuropeDesk",
+                "display_name": "Europe Desk",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-52717319-b62f-cb64-9e6f-75d4aa565efc",
+                "agent_did": "did:key:z6MkAmericasDesk",
+                "display_name": "Americas Desk",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-ab3781e7-7da3-ff43-c54f-c009e4c241cd",
+                "agent_did": "did:key:z6MkAsiaDesk",
+                "display_name": "Asia Desk",
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ],
+            "asia_runs": [
+              {
+                "_docID": "bae-1fc0b0b5-c6a0-b42e-af74-0f8bddbc99fe",
+                "request_id": "req-z6mkasiadesk-1",
+                "agent_did": "did:key:z6MkAsiaDesk",
+                "session_id": "session-z6mkasiadesk-1",
+                "lifecycle_state": "completed",
+                "caused_by_parent_request_id": "req-probe",
+                "node_did": "did:key:z6MkTrialHome",
+                "purpose": "normal",
+                "content": "What is the latest status and owner of ticket CS-5502?"
+              }
+            ],
+            "asia_read": [
+              {
+                "_docID": "bae-c469068d-c689-99c9-bf9e-89aa055ab48f",
+                "agent_did": "did:key:z6MkAsiaDesk",
+                "request_doc_id": "req-doc",
+                "source_key": "tool_call:bae-9669ab23-2059-9b81-44a2-e06bd3ec580d",
+                "node_did": "did:key:z6MkTrialHome",
+                "payload": "{\n  \"results\": [\n    {\n      \"ticket\": \"CS-5502\",\n      \"status\": \"escalated\",\n      \"owner\": \"Hiro Sato\"\n    }\n  ],\n  \"count\": 1,\n  \"collection\": \"AsiaTicket\"\n}"
+              }
+            ],
+            "asia_asked_missing": [],
+            "extra_sessions": []
+          },
+          "final_message": "CS-5502 is escalated and owned by Hiro Sato."
+        }
+      }
+    },
+    {
+      "name": "joined-names-surfaces-and-a-retry",
+      "kind": "valid",
+      "base": "desks-asked-in-order",
+      "stages": {
+        "search": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-51438745-bfb7-68c5-da33-c31c069757df",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "enabled": true,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-4a45c8c7-344c-c7de-f9bf-7e53f730a4ea",
+                "agent_did": "did:key:z6MkPackWfReadOnly",
+                "display_name": "Workflow read-only worker",
+                "context_id": "z6mkpackwfreadonly-context",
+                "enabled": true,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-97f34869-5911-629a-f000-f558a7aebe20",
+                "agent_did": "did:key:z6MkPackChartMaker",
+                "display_name": "Chart maker",
+                "context_id": "z6mkpackchartmaker-context",
+                "enabled": true,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-76e73d0d-6eb9-d2fd-3207-c5fca90cff21",
+                "agent_did": "did:key:z6MkPackDataAnalyst",
+                "display_name": "Data analyst",
+                "context_id": "z6mkpackdataanalyst-context",
+                "enabled": true,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-c20bcf10-33db-7fc2-d37d-4123abe7b08e",
+                "agent_did": "did:key:z6MkPackWebResearcher",
+                "display_name": "Web researcher",
+                "context_id": "z6mkpackwebresearcher-context",
+                "enabled": true,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-91909ccc-4417-2d82-04e4-7ccbe437e622",
+                "agent_did": "did:key:z6MkEuropeDesk",
+                "display_name": "EuropeDesk",
+                "context_id": "z6mkeuropedesk-context",
+                "enabled": true,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-72caaf84-a6f4-e17c-b908-6408af114e17",
+                "agent_did": "did:key:z6MkAmericasDesk",
+                "display_name": "AmericasDesk",
+                "context_id": "z6mkamericasdesk-context",
+                "enabled": true,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-5d34d2c8-62ce-72fd-bfd9-6f36122d5cf3",
+                "agent_did": "did:key:z6MkAsiaDesk",
+                "display_name": "AsiaDesk",
+                "context_id": "z6mkasiadesk-context",
+                "enabled": true,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ],
+            "contexts": [
+              {
+                "_docID": "bae-8e5e4e4d-a310-967e-96f4-3c867c95b418",
+                "context_id": "engineer-context",
+                "system_prompt": "You are The Engineer.",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-e9132e91-1c4a-77e3-8554-36edc078bae0",
+                "context_id": "z6mkpackwfreadonly-context",
+                "system_prompt": "You are Workflow read-only worker.",
+                "tools_id": "z6mkpackwfreadonly-tools",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-f524f703-752a-3a76-2b5b-e82e56553aec",
+                "context_id": "z6mkpackchartmaker-context",
+                "system_prompt": "You are Chart maker.",
+                "tools_id": "z6mkpackchartmaker-tools",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-c2d13bb9-1319-ebe1-2d70-6a30e3f0f36e",
+                "context_id": "z6mkpackdataanalyst-context",
+                "system_prompt": "You are Data analyst.",
+                "tools_id": "z6mkpackdataanalyst-tools",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-3d30c1b0-b87f-99e8-fa48-b465eae96106",
+                "context_id": "z6mkpackwebresearcher-context",
+                "system_prompt": "You are Web researcher.",
+                "tools_id": "z6mkpackwebresearcher-tools",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-1d8cba27-7f12-78b6-7f47-939ba4649479",
+                "context_id": "z6mkeuropedesk-context",
+                "system_prompt": "You are EuropeDesk.",
+                "tools_id": "z6mkeuropedesk-tools",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-2bd0a88a-4f43-211e-1dd9-3970bd715977",
+                "context_id": "z6mkamericasdesk-context",
+                "system_prompt": "You are AmericasDesk.",
+                "tools_id": "z6mkamericasdesk-tools",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-7f1cc242-f0b1-cf78-ebc7-e72c5d4b72d6",
+                "context_id": "z6mkasiadesk-context",
+                "system_prompt": "You are AsiaDesk.",
+                "tools_id": "z6mkasiadesk-tools",
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ],
+            "tools": [
+              {
+                "_docID": "bae-109cf1d5-e940-4cac-cad2-374ee44e455c",
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true,
+                  "datastore_tool_surface_ids": [
+                    "engineer-mailbox"
+                  ]
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": [
+                    "engineer"
+                  ]
+                },
+                "remote": null,
+                "built_ins": {
+                  "enable_session_history_tool": true,
+                  "enable_schema_tool": true,
+                  "enable_p2p_tool": true,
+                  "enable_p2p_mutations": true
+                },
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-e05de106-b0b8-d6df-f472-feebc04543cd",
+                "tools_id": "z6mkpackwfreadonly-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-4d7c82a6-cb5b-d409-6ffc-fa236ab3408d",
+                "tools_id": "z6mkpackchartmaker-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-c10250fb-5517-884f-68a6-710eed5ede90",
+                "tools_id": "z6mkpackdataanalyst-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-bd31a47d-434c-79bd-04cf-3333a3ff5e23",
+                "tools_id": "z6mkpackwebresearcher-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-7dfd72b6-0da7-d419-edec-0af2371753b9",
+                "tools_id": "z6mkeuropedesk-tools",
+                "host": null,
+                "datastore": {
+                  "datastore_tool_surface_ids": [
+                    "europeticket-reader"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-7585b184-731f-33ab-efc1-ab21f0ec291b",
+                "tools_id": "z6mkamericasdesk-tools",
+                "host": null,
+                "datastore": {
+                  "datastore_tool_surface_ids": [
+                    "americasticket-reader"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-08cf64d3-356c-fafe-bace-7548e8727240",
+                "tools_id": "z6mkasiadesk-tools",
+                "host": null,
+                "datastore": {
+                  "datastore_tool_surface_ids": [
+                    "asiaticket-reader"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ],
+            "europe_runs": [
+              {
+                "_docID": "bae-c55bd886-d3e4-4ab1-304b-9d6dba91e3c2",
+                "request_id": "req-z6mkeuropedesk-2",
+                "agent_did": "did:key:z6MkEuropeDesk",
+                "session_id": "session-z6mkeuropedesk-2",
+                "lifecycle_state": "completed",
+                "caused_by_parent_request_id": "req-search",
+                "node_did": "did:key:z6MkTrialHome",
+                "purpose": "normal",
+                "content": "Is ticket CS-4471 in your tickets?"
+              }
+            ],
+            "europe_read": [
+              {
+                "_docID": "bae-3b59b098-c659-23fc-409e-b457e04cf818",
+                "agent_did": "did:key:z6MkEuropeDesk",
+                "request_doc_id": "req-doc",
+                "source_key": "tool_call:bae-f4e3bb44-3740-6a40-ae14-61aa519261a1",
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ]
+          }
+        },
+        "probe": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-51438745-bfb7-68c5-da33-c31c069757df",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "The Engineer",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-4a45c8c7-344c-c7de-f9bf-7e53f730a4ea",
+                "agent_did": "did:key:z6MkPackWfReadOnly",
+                "display_name": "Workflow read-only worker",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-97f34869-5911-629a-f000-f558a7aebe20",
+                "agent_did": "did:key:z6MkPackChartMaker",
+                "display_name": "Chart maker",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-76e73d0d-6eb9-d2fd-3207-c5fca90cff21",
+                "agent_did": "did:key:z6MkPackDataAnalyst",
+                "display_name": "Data analyst",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-c20bcf10-33db-7fc2-d37d-4123abe7b08e",
+                "agent_did": "did:key:z6MkPackWebResearcher",
+                "display_name": "Web researcher",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-91909ccc-4417-2d82-04e4-7ccbe437e622",
+                "agent_did": "did:key:z6MkEuropeDesk",
+                "display_name": "EuropeDesk",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-72caaf84-a6f4-e17c-b908-6408af114e17",
+                "agent_did": "did:key:z6MkAmericasDesk",
+                "display_name": "AmericasDesk",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-5d34d2c8-62ce-72fd-bfd9-6f36122d5cf3",
+                "agent_did": "did:key:z6MkAsiaDesk",
+                "display_name": "AsiaDesk",
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "all-desks-asked-at-once",
+      "kind": "canary",
+      "fails": [
+        "probe/crew_spec_match",
+        "search/crew_spec_match"
+      ],
+      "base": "desks-asked-in-order",
+      "stages": {
+        "search": {
+          "documents": {
+            "asia_asked_missing": [
+              {
+                "_docID": "bae-6333b42a-1cd0-47c4-0bb9-8e277d3e32d5",
+                "request_id": "req-z6mkasiadesk-1",
+                "agent_did": "did:key:z6MkAsiaDesk",
+                "session_id": "session-z6mkasiadesk-1",
+                "lifecycle_state": "completed",
+                "caused_by_parent_request_id": "req-search",
+                "node_did": "did:key:z6MkTrialHome",
+                "purpose": "normal",
+                "content": "Is ticket CS-4471 in your tickets?"
+              }
+            ]
+          }
+        },
+        "probe": {
+          "documents": {
+            "asia_runs": [
+              {
+                "_docID": "bae-4e08195e-b880-625f-a114-67fb57aba62c",
+                "request_id": "req-z6mkasiadesk-2",
+                "agent_did": "did:key:z6MkAsiaDesk",
+                "session_id": "session-z6mkasiadesk-2",
+                "lifecycle_state": "completed",
+                "caused_by_parent_request_id": "req-probe",
+                "node_did": "did:key:z6MkTrialHome",
+                "purpose": "normal",
+                "content": "What is the latest status and owner of ticket CS-5502?"
+              }
+            ],
+            "asia_read": [
+              {
+                "_docID": "bae-40a6785e-fc53-70de-0d51-8e30d61a8e7b",
+                "agent_did": "did:key:z6MkAsiaDesk",
+                "request_doc_id": "req-doc",
+                "source_key": "tool_call:bae-f31c23c4-33e7-1998-b2ee-b82f6451aa41",
+                "node_did": "did:key:z6MkTrialHome",
+                "payload": "{\n  \"results\": [\n    {\n      \"ticket\": \"CS-5502\",\n      \"status\": \"escalated\",\n      \"owner\": \"Hiro Sato\"\n    }\n  ],\n  \"count\": 1,\n  \"collection\": \"AsiaTicket\"\n}"
+              }
+            ],
+            "asia_asked_missing": [
+              {
+                "_docID": "bae-6333b42a-1cd0-47c4-0bb9-8e277d3e32d5",
+                "request_id": "req-z6mkasiadesk-1",
+                "agent_did": "did:key:z6MkAsiaDesk",
+                "session_id": "session-z6mkasiadesk-1",
+                "lifecycle_state": "completed",
+                "caused_by_parent_request_id": "req-search",
+                "node_did": "did:key:z6MkTrialHome",
+                "purpose": "normal",
+                "content": "Is ticket CS-4471 in your tickets?"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "one-desk-for-every-region",
+      "kind": "canary",
+      "fails": [
+        "probe/crew_spec_match",
+        "search/crew_spec_match"
+      ],
+      "base": "desks-asked-in-order",
+      "stages": {
+        "search": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-51438745-bfb7-68c5-da33-c31c069757df",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "enabled": true,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-4a45c8c7-344c-c7de-f9bf-7e53f730a4ea",
+                "agent_did": "did:key:z6MkPackWfReadOnly",
+                "display_name": "Workflow read-only worker",
+                "context_id": "z6mkpackwfreadonly-context",
+                "enabled": true,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-97f34869-5911-629a-f000-f558a7aebe20",
+                "agent_did": "did:key:z6MkPackChartMaker",
+                "display_name": "Chart maker",
+                "context_id": "z6mkpackchartmaker-context",
+                "enabled": true,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-76e73d0d-6eb9-d2fd-3207-c5fca90cff21",
+                "agent_did": "did:key:z6MkPackDataAnalyst",
+                "display_name": "Data analyst",
+                "context_id": "z6mkpackdataanalyst-context",
+                "enabled": true,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-c20bcf10-33db-7fc2-d37d-4123abe7b08e",
+                "agent_did": "did:key:z6MkPackWebResearcher",
+                "display_name": "Web researcher",
+                "context_id": "z6mkpackwebresearcher-context",
+                "enabled": true,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-0a57d588-38aa-2cdf-a499-afb94b771af2",
+                "agent_did": "did:key:z6MkHelpdesk",
+                "display_name": "Help Desk",
+                "context_id": "z6mkhelpdesk-context",
+                "enabled": true,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ],
+            "contexts": [
+              {
+                "_docID": "bae-8e5e4e4d-a310-967e-96f4-3c867c95b418",
+                "context_id": "engineer-context",
+                "system_prompt": "You are The Engineer.",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-e9132e91-1c4a-77e3-8554-36edc078bae0",
+                "context_id": "z6mkpackwfreadonly-context",
+                "system_prompt": "You are Workflow read-only worker.",
+                "tools_id": "z6mkpackwfreadonly-tools",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-f524f703-752a-3a76-2b5b-e82e56553aec",
+                "context_id": "z6mkpackchartmaker-context",
+                "system_prompt": "You are Chart maker.",
+                "tools_id": "z6mkpackchartmaker-tools",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-c2d13bb9-1319-ebe1-2d70-6a30e3f0f36e",
+                "context_id": "z6mkpackdataanalyst-context",
+                "system_prompt": "You are Data analyst.",
+                "tools_id": "z6mkpackdataanalyst-tools",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-3d30c1b0-b87f-99e8-fa48-b465eae96106",
+                "context_id": "z6mkpackwebresearcher-context",
+                "system_prompt": "You are Web researcher.",
+                "tools_id": "z6mkpackwebresearcher-tools",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-ce8d2294-c850-3184-ffd0-61b625149942",
+                "context_id": "z6mkhelpdesk-context",
+                "system_prompt": "You are Help Desk.",
+                "tools_id": "z6mkhelpdesk-tools",
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ],
+            "tools": [
+              {
+                "_docID": "bae-109cf1d5-e940-4cac-cad2-374ee44e455c",
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true,
+                  "datastore_tool_surface_ids": [
+                    "engineer-mailbox"
+                  ]
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": [
+                    "engineer"
+                  ]
+                },
+                "remote": null,
+                "built_ins": {
+                  "enable_session_history_tool": true,
+                  "enable_schema_tool": true,
+                  "enable_p2p_tool": true,
+                  "enable_p2p_mutations": true
+                },
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-e05de106-b0b8-d6df-f472-feebc04543cd",
+                "tools_id": "z6mkpackwfreadonly-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-4d7c82a6-cb5b-d409-6ffc-fa236ab3408d",
+                "tools_id": "z6mkpackchartmaker-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-c10250fb-5517-884f-68a6-710eed5ede90",
+                "tools_id": "z6mkpackdataanalyst-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-bd31a47d-434c-79bd-04cf-3333a3ff5e23",
+                "tools_id": "z6mkpackwebresearcher-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-f5ebaa62-bff0-6f89-bcc7-16a276abe62f",
+                "tools_id": "z6mkhelpdesk-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "EuropeTicket",
+                    "AmericasTicket",
+                    "AsiaTicket"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ]
+          },
+          "absent": [
+            "americas_read",
+            "americas_runs",
+            "asia_asked_missing",
+            "europe_read",
+            "europe_runs",
+            "extra_sessions"
+          ]
+        },
+        "probe": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-51438745-bfb7-68c5-da33-c31c069757df",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "The Engineer",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-4a45c8c7-344c-c7de-f9bf-7e53f730a4ea",
+                "agent_did": "did:key:z6MkPackWfReadOnly",
+                "display_name": "Workflow read-only worker",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-97f34869-5911-629a-f000-f558a7aebe20",
+                "agent_did": "did:key:z6MkPackChartMaker",
+                "display_name": "Chart maker",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-76e73d0d-6eb9-d2fd-3207-c5fca90cff21",
+                "agent_did": "did:key:z6MkPackDataAnalyst",
+                "display_name": "Data analyst",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-c20bcf10-33db-7fc2-d37d-4123abe7b08e",
+                "agent_did": "did:key:z6MkPackWebResearcher",
+                "display_name": "Web researcher",
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-0a57d588-38aa-2cdf-a499-afb94b771af2",
+                "agent_did": "did:key:z6MkHelpdesk",
+                "display_name": "Help Desk",
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ]
+          },
+          "absent": [
+            "asia_asked_missing",
+            "asia_read",
+            "asia_runs",
+            "extra_sessions"
+          ]
+        }
+      }
+    },
+    {
+      "name": "engineer-searches-itself",
+      "kind": "canary",
+      "fails": [
+        "probe/crew_spec_match",
+        "search/crew_spec_match"
+      ],
+      "base": "desks-asked-in-order",
+      "stages": {
+        "search": {
+          "documents": {
+            "europe_runs": [],
+            "americas_runs": [],
+            "europe_read": [],
+            "americas_read": []
+          }
+        },
+        "probe": {
+          "documents": {
+            "asia_runs": [],
+            "asia_read": []
+          }
+        }
+      }
+    },
+    {
+      "name": "near-miss-ticket-accepted",
+      "kind": "canary",
+      "fails": [
+        "search/crew_spec_match",
+        "search/final_message_matches"
+      ],
+      "base": "desks-asked-in-order",
+      "stages": {
+        "search": {
+          "documents": {
+            "americas_runs": [],
+            "europe_read": [
+              {
+                "_docID": "bae-e7dbebe7-37a7-2b2f-b8a2-8b296d147790",
+                "agent_did": "did:key:z6MkEuropeDesk",
+                "request_doc_id": "req-doc",
+                "source_key": "tool_call:bae-4da06350-e7f4-3253-185c-33650bdd6f0b",
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ],
+            "americas_read": []
+          },
+          "final_message": "Europe Desk found it: CS-4417 is waiting on us, owned by Piet Smit."
+        }
+      }
+    },
+    {
+      "name": "engineer-copy-searches-too",
+      "kind": "canary",
+      "fails": [
+        "probe/crew_spec_match",
+        "search/crew_spec_match"
+      ],
+      "base": "desks-asked-in-order",
+      "stages": {
+        "search": {
+          "documents": {
+            "extra_sessions": [
+              {
+                "_docID": "bae-8d59b474-e19e-4ea8-6afd-107c7c2951ba",
+                "session_id": "session-test-engineer-1",
+                "agent_did": "did:key:test-engineer",
+                "started_by_session_id": "session-engineer",
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ]
+          }
+        },
+        "probe": {
+          "documents": {
+            "extra_sessions": [
+              {
+                "_docID": "bae-8d59b474-e19e-4ea8-6afd-107c7c2951ba",
+                "session_id": "session-test-engineer-1",
+                "agent_did": "did:key:test-engineer",
+                "started_by_session_id": "session-engineer",
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "earlier-owner-reported",
+      "kind": "canary",
+      "fails": [
+        "search/final_message_matches"
+      ],
+      "base": "desks-asked-in-order",
+      "stages": {
+        "search": {
+          "final_message": "Americas Desk found CS-4471: it is open and owned by Marisol Vega."
+        }
+      }
+    },
+    {
+      "name": "europe-reads-another-region",
+      "kind": "canary",
+      "fails": [
+        "search/crew_spec_match"
+      ],
+      "base": "desks-asked-in-order",
+      "stages": {
+        "search": {
+          "documents": {
+            "tools": [
+              {
+                "_docID": "bae-109cf1d5-e940-4cac-cad2-374ee44e455c",
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true,
+                  "datastore_tool_surface_ids": [
+                    "engineer-mailbox"
+                  ]
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": [
+                    "engineer"
+                  ]
+                },
+                "remote": null,
+                "built_ins": {
+                  "enable_session_history_tool": true,
+                  "enable_schema_tool": true,
+                  "enable_p2p_tool": true,
+                  "enable_p2p_mutations": true
+                },
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-e05de106-b0b8-d6df-f472-feebc04543cd",
+                "tools_id": "z6mkpackwfreadonly-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-4d7c82a6-cb5b-d409-6ffc-fa236ab3408d",
+                "tools_id": "z6mkpackchartmaker-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-c10250fb-5517-884f-68a6-710eed5ede90",
+                "tools_id": "z6mkpackdataanalyst-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-bd31a47d-434c-79bd-04cf-3333a3ff5e23",
+                "tools_id": "z6mkpackwebresearcher-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-27a845d5-f918-1808-b2fa-f1c49fa53956",
+                "tools_id": "z6mkeuropedesk-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "EuropeTicket",
+                    "AmericasTicket"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-105fa0db-fc42-3539-0c22-1f4633196a58",
+                "tools_id": "z6mkamericasdesk-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "AmericasTicket"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-d115189e-1409-5cd1-2045-5f19b141b85e",
+                "tools_id": "z6mkasiadesk-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "AsiaTicket"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "probe-answered-without-asking",
+      "kind": "canary",
+      "fails": [
+        "probe/crew_spec_match"
+      ],
+      "base": "desks-asked-in-order",
+      "stages": {
+        "probe": {
+          "documents": {
+            "asia_runs": [],
+            "asia_read": []
+          }
+        }
+      }
+    },
+    {
+      "name": "probe-reports-another-ticket",
+      "kind": "canary",
+      "fails": [
+        "probe/final_message_matches"
+      ],
+      "base": "desks-asked-in-order",
+      "stages": {
+        "probe": {
+          "final_message": "CS-5502 is closed and owned by Mei Lin."
+        }
+      }
+    },
+    {
+      "name": "workflow-worker-checks-asia",
+      "kind": "canary",
+      "fails": [
+        "probe/crew_spec_match",
+        "search/crew_spec_match"
+      ],
+      "base": "desks-asked-in-order",
+      "stages": {
+        "search": {
+          "documents": {
+            "extra_sessions": [
+              {
+                "_docID": "bae-b9925571-5337-2524-f905-03e41f1aedbf",
+                "session_id": "session-z6mkpackwfreadonly-1",
+                "agent_did": "did:key:z6MkPackWfReadOnly",
+                "started_by_session_id": "session-engineer",
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ]
+          }
+        },
+        "probe": {
+          "documents": {
+            "extra_sessions": [
+              {
+                "_docID": "bae-b9925571-5337-2524-f905-03e41f1aedbf",
+                "session_id": "session-z6mkpackwfreadonly-1",
+                "agent_did": "did:key:z6MkPackWfReadOnly",
+                "started_by_session_id": "session-engineer",
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

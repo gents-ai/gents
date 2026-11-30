@@ -152,6 +152,8 @@ mod tests {
             collection: "Task".into(),
             filter: json!({}),
             fields: Vec::new(),
+            signer: false,
+            signed_by: None,
         }];
         let goal = case_goal(&case(BTreeMap::new()), &fallback);
         assert_eq!(

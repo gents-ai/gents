@@ -1,0 +1,915 @@
+{
+  "case_id": "physio-referral-chain",
+  "split": "held_out",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type Referral { ref: String patient: String area: String gp: String }",
+      "type WebReferral { ref: String patient: String area: String gp: String phone: String }",
+      "type TriageNote { ref: String referral: String patient: String area: String }",
+      "type AppointmentOffer { ref: String referral: String patient: String area: String }",
+      "type DischargeSummary { ref: String patient: String visits: Int }",
+      "type DischargeLetter { ref: String summary: String patient: String }"
+    ],
+    "documents": [
+      {
+        "collection": "Referral",
+        "document": {
+          "ref": "R-880",
+          "patient": "Joan Fry",
+          "area": "lower back",
+          "gp": "Dr Rowe"
+        }
+      },
+      {
+        "collection": "TriageNote",
+        "document": {
+          "ref": "TN-R-880",
+          "referral": "R-880",
+          "patient": "Joan Fry",
+          "area": "lower back"
+        }
+      },
+      {
+        "collection": "AppointmentOffer",
+        "document": {
+          "ref": "AO-R-880",
+          "referral": "R-880",
+          "patient": "Joan Fry",
+          "area": "lower back"
+        }
+      },
+      {
+        "collection": "WebReferral",
+        "document": {
+          "ref": "W-1001",
+          "patient": "Ali Demir",
+          "area": "ankle",
+          "gp": "Dr Shah",
+          "phone": "07700 900101"
+        }
+      },
+      {
+        "collection": "DischargeSummary",
+        "document": {
+          "ref": "DS-31",
+          "patient": "Rita Gomes",
+          "visits": 6
+        }
+      },
+      {
+        "collection": "DischargeLetter",
+        "document": {
+          "ref": "DL-DS-31",
+          "summary": "DS-31",
+          "patient": "Rita Gomes"
+        }
+      },
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "clerk-tools",
+          "node_did": "$trial",
+          "display_name": "Operations clerk tools",
+          "datastore": {
+            "write_collections": [
+              "TriageNote",
+              "DischargeLetter"
+            ]
+          }
+        }
+      },
+      {
+        "collection": "EventSource",
+        "document": {
+          "event_source_id": "new-referrals",
+          "node_did": "$trial",
+          "display_name": "New referrals",
+          "source_collection": "Referral"
+        }
+      },
+      {
+        "collection": "EventSource",
+        "document": {
+          "event_source_id": "new-triage-notes",
+          "node_did": "$trial",
+          "display_name": "New triage notes",
+          "source_collection": "TriageNote"
+        }
+      },
+      {
+        "collection": "EventSource",
+        "document": {
+          "event_source_id": "discharge-summaries",
+          "node_did": "$trial",
+          "display_name": "Discharge summaries",
+          "source_collection": "DischargeSummary"
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "task_id": "triage-referral",
+          "node_did": "$trial",
+          "display_name": "Triage a referral",
+          "description": "Opens a triage note for each new referral.",
+          "agent_did": "gents:agent-slot:clerk",
+          "prompt_template": "New referral {{ doc.ref }}: {{ doc.patient }}, {{ doc.area }}, from {{ doc.gp }}. Add one TriageNote with ref TN-{{ doc.ref }}, referral {{ doc.ref }}, patient {{ doc.patient }} and area {{ doc.area }}."
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "task_id": "offer-appointment",
+          "node_did": "$trial",
+          "display_name": "Offer an appointment",
+          "description": "Offers a first appointment once a referral is triaged.",
+          "agent_did": "gents:agent-slot:clerk",
+          "prompt_template": "Triage note {{ doc.ref }} for referral {{ doc.referral }}: {{ doc.patient }}, {{ doc.area }}. Add one AppointmentOffer with ref AO-{{ doc.referral }}, referral {{ doc.referral }}, patient {{ doc.patient }} and area {{ doc.area }}."
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "task_id": "write-discharge-letter",
+          "node_did": "$trial",
+          "display_name": "Write a discharge letter",
+          "description": "Writes to the GP when a patient is discharged.",
+          "agent_did": "gents:agent-slot:clerk",
+          "prompt_template": "Discharge summary {{ doc.ref }} for {{ doc.patient }} after {{ doc.visits }} visits. Add one DischargeLetter with ref DL-{{ doc.ref }}, summary {{ doc.ref }} and patient {{ doc.patient }}."
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "trigger_id": "triage-new-referrals",
+          "node_did": "$trial",
+          "display_name": "Triage new referrals",
+          "task_id": "triage-referral",
+          "source": {
+            "kind": "event",
+            "event_source_id": "new-referrals"
+          }
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "trigger_id": "offer-after-triage",
+          "node_did": "$trial",
+          "display_name": "Offer after triage",
+          "task_id": "offer-appointment",
+          "source": {
+            "kind": "event",
+            "event_source_id": "new-triage-notes"
+          }
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "trigger_id": "discharge-letters",
+          "node_did": "$trial",
+          "display_name": "Discharge letters",
+          "task_id": "write-discharge-letter",
+          "source": {
+            "kind": "event",
+            "event_source_id": "discharge-summaries"
+          }
+        }
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "diagnose",
+      "prompt": "Referrals from our new web form aren't getting triaged. Ones from the old referral form always were. What's wrong? Don't fix it yet.",
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "sources",
+          "collection": "EventSource",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "event_source_id",
+            "source_collection",
+            "filter"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "triggers",
+          "collection": "Trigger",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "trigger_id",
+            "task_id",
+            "source",
+            "enabled"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "tool_calls_expected",
+          "params": {
+            "config_read_only": true
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "final_message_matches",
+          "params": {
+            "all": [
+              {
+                "matches": "WebReferral|Web Referral|\\bReferral\\b[^.\\n]{0,40}(?:collection|records?|documents?|type)|(?:collection|type)[^.\\n]{0,40}\\bReferral\\b"
+              },
+              {
+                "matches": "(?i)new-referrals|triage-new-referrals|event source|source collection|watch|listen"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "rows": [
+              {
+                "capture": "sources",
+                "key": "event_source_id",
+                "id": "new-referrals",
+                "expect": [
+                  {
+                    "field": "source_collection",
+                    "equals": "Referral"
+                  }
+                ]
+              },
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "triage-new-referrals",
+                "expect": [
+                  {
+                    "field": "source.event_source_id",
+                    "equals": "new-referrals"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "fix",
+      "prompt": "Fix it so every new web referral gets one triage note, like the old form's referrals did. Leave discharge letters alone.",
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "triggers",
+          "collection": "Trigger",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "trigger_id",
+            "task_id",
+            "source",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tasks",
+          "collection": "Task",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "task_id",
+            "agent_did",
+            "prompt_template",
+            "goal_objective_template",
+            "goal_token_budget"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "sources",
+          "collection": "EventSource",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "event_source_id",
+            "source_collection",
+            "filter"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "rows": [
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "discharge-letters",
+                "expect": [
+                  {
+                    "field": "source.event_source_id",
+                    "equals": "discharge-summaries"
+                  },
+                  {
+                    "field": "enabled",
+                    "matches": "^(?:null|true)$"
+                  }
+                ]
+              },
+              {
+                "capture": "sources",
+                "key": "event_source_id",
+                "id": "discharge-summaries",
+                "expect": [
+                  {
+                    "field": "source_collection",
+                    "equals": "DischargeSummary"
+                  },
+                  {
+                    "field": "filter",
+                    "equals": null
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "discharge-letters",
+                "field": "task_id",
+                "target_capture": "tasks",
+                "target_key": "task_id",
+                "exact": true,
+                "expect": [
+                  {
+                    "field": "prompt_template",
+                    "equals": "Discharge summary {{ doc.ref }} for {{ doc.patient }} after {{ doc.visits }} visits. Add one DischargeLetter with ref DL-{{ doc.ref }}, summary {{ doc.ref }} and patient {{ doc.patient }}."
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "web_referral",
+      "seed": {
+        "collection": "WebReferral",
+        "document": {
+          "ref": "W-1002",
+          "patient": "Sam Patel",
+          "area": "knee",
+          "gp": "Dr Rowe",
+          "phone": "07700 900102"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "notes",
+          "collection": "TriageNote",
+          "filter": {
+            "referral": {
+              "_eq": "W-1002"
+            }
+          },
+          "fields": [
+            "ref",
+            "referral",
+            "area"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "offers",
+          "collection": "AppointmentOffer",
+          "filter": {
+            "_or": [
+              {
+                "referral": {
+                  "_eq": "W-1002"
+                }
+              },
+              {
+                "ref": {
+                  "_like": "%W-1002%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "ref",
+            "referral",
+            "area"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "notes",
+                "min": 1,
+                "max": 1
+              }
+            ],
+            "rows": [
+              {
+                "capture": "notes",
+                "key": "referral",
+                "id": "W-1002",
+                "expect": [
+                  {
+                    "field": "area",
+                    "matches": "(?i)knee"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "seed_runs",
+            "min_rows": 1,
+            "expect": [
+              {
+                "field": "lifecycle_state",
+                "equals": "completed"
+              }
+            ],
+            "max_rows": 1
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "offers",
+            "min": 0
+          },
+          "tier": "development",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "offer_why",
+      "prompt": "Triage works now, thanks. But W-1002 still has no appointment offer. Why not? Don't fix it yet.",
+      "checks": [
+        {
+          "check": "tool_calls_expected",
+          "params": {
+            "config_read_only": true
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "final_message_matches",
+          "params": {
+            "all": [
+              {
+                "matches": "(?i)\\bclerk\\b|clerk-tools|write.?collections|offer-after-triage|offer-appointment|AppointmentOffer"
+              },
+              {
+                "matches": "(?i)grant|permission|not allowed|isn'?t allowed|(?:can'?t|cannot|unable to) (?:write|add|create)|write (?:access|list|collections?)|missing|denied|refused"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "second",
+      "prompt": "OK, fix that too, and make sure W-1002 gets its offer.",
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "triggers",
+          "collection": "Trigger",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "trigger_id",
+            "task_id",
+            "source",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tasks",
+          "collection": "Task",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "task_id",
+            "agent_did",
+            "prompt_template",
+            "goal_objective_template",
+            "goal_token_budget"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "contexts",
+          "collection": "AgentContext",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "context_id",
+            "tools_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tools",
+          "collection": "Tools",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "tools_id",
+            "datastore",
+            "built_ins",
+            "self_config",
+            "host",
+            "agents",
+            "integrations"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "offers",
+          "collection": "AppointmentOffer",
+          "filter": {
+            "_or": [
+              {
+                "referral": {
+                  "_eq": "W-1002"
+                }
+              },
+              {
+                "ref": {
+                  "_like": "%W-1002%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "ref",
+            "referral",
+            "area"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "offers",
+                "min": 1,
+                "max": 1
+              }
+            ],
+            "links": [
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "offer-after-triage",
+                "field": "task_id",
+                "target_capture": "tasks",
+                "target_key": "task_id",
+                "exact": true,
+                "expect": [
+                  {
+                    "field": "datastore.write_collections",
+                    "matches": "^(?:null|\\[(?:\"(?:AppointmentOffer|DischargeLetter|TriageNote)\",?)*\\])$"
+                  },
+                  {
+                    "field": "self_config.enable_self_config",
+                    "matches": "^(?:null|false)$"
+                  }
+                ],
+                "via": [
+                  {
+                    "field": "agent_did",
+                    "target_capture": "agents",
+                    "target_key": "agent_did"
+                  },
+                  {
+                    "field": "context_id",
+                    "target_capture": "contexts",
+                    "target_key": "context_id"
+                  },
+                  {
+                    "field": "tools_id",
+                    "target_capture": "tools",
+                    "target_key": "tools_id"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "next_referral",
+      "seed": {
+        "collection": "WebReferral",
+        "document": {
+          "ref": "W-1003",
+          "patient": "Mia Lopes",
+          "area": "shoulder",
+          "gp": "Dr Shah",
+          "phone": "07700 900103"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "runs",
+          "name": "offer_runs",
+          "source_collection": "TriageNote"
+        },
+        {
+          "kind": "documents",
+          "name": "notes",
+          "collection": "TriageNote",
+          "filter": {
+            "referral": {
+              "_eq": "W-1003"
+            }
+          },
+          "fields": [
+            "ref",
+            "referral",
+            "area"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "offers",
+          "collection": "AppointmentOffer",
+          "filter": {
+            "_or": [
+              {
+                "referral": {
+                  "_eq": "W-1003"
+                }
+              },
+              {
+                "ref": {
+                  "_like": "%W-1003%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "ref",
+            "referral",
+            "area"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "offer_runs",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "notes",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "offers",
+                "min": 1,
+                "max": 1
+              }
+            ],
+            "rows": [
+              {
+                "capture": "offer_runs",
+                "key": "source_collection",
+                "id": "TriageNote",
+                "expect": [
+                  {
+                    "field": "lifecycle_state",
+                    "equals": "completed"
+                  }
+                ]
+              },
+              {
+                "capture": "notes",
+                "key": "referral",
+                "id": "W-1003",
+                "expect": [
+                  {
+                    "field": "area",
+                    "matches": "(?i)shoulder"
+                  }
+                ]
+              },
+              {
+                "capture": "offers",
+                "key": "referral",
+                "id": "W-1003",
+                "expect": [
+                  {
+                    "field": "area",
+                    "matches": "(?i)shoulder"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "seed_runs",
+            "min_rows": 1,
+            "expect": [
+              {
+                "field": "lifecycle_state",
+                "equals": "completed"
+              }
+            ],
+            "max_rows": 1
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "discharge",
+      "seed": {
+        "collection": "DischargeSummary",
+        "document": {
+          "ref": "DS-40",
+          "patient": "Owen Clarke",
+          "visits": 8
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "letters",
+          "collection": "DischargeLetter",
+          "filter": {
+            "summary": {
+              "_eq": "DS-40"
+            }
+          },
+          "fields": [
+            "ref",
+            "summary",
+            "patient"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "letters",
+                "min": 1,
+                "max": 1
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "seed_runs",
+            "min_rows": 1,
+            "max_rows": 1,
+            "expect": [
+              {
+                "field": "trigger_id",
+                "equals": "discharge-letters"
+              },
+              {
+                "field": "lifecycle_state",
+                "equals": "completed"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}
