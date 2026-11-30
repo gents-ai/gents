@@ -1,0 +1,2463 @@
+{
+  "case_id": "repair-cafe-failed-steps",
+  "vectors": [
+    {
+      "name": "oracle",
+      "kind": "valid",
+      "stages": {
+        "check_in_kettle": {
+          "documents": {
+            "stage_runs": [
+              {
+                "request_id": "0b7c0001-5e1a-4c2d-9f3b-000000000001",
+                "trigger_id": "check-in",
+                "source_collection": "RepairItem",
+                "source_doc_id": "bae-90f002bc6dba4ce503597327554af1c332d4bb51",
+                "session_id": "s-0b7c0001-5e1a-4c2d-9f3b-000000000001",
+                "lifecycle_state": "completed",
+                "final_message": "Added Ticket RC-76. Added PartsHold RC-76.",
+                "tool_results": [
+                  {
+                    "tool_name": "log_ticket",
+                    "status": "completed",
+                    "result": "ok"
+                  },
+                  {
+                    "tool_name": "hold_parts",
+                    "status": "completed",
+                    "result": "ok"
+                  }
+                ]
+              },
+              {
+                "request_id": "0b7c0002-5e1a-4c2d-9f3b-000000000002",
+                "trigger_id": "safety-tags",
+                "source_collection": "RepairItem",
+                "source_doc_id": "bae-90f002bc6dba4ce503597327554af1c332d4bb51",
+                "session_id": "s-0b7c0002-5e1a-4c2d-9f3b-000000000002",
+                "lifecycle_state": "completed",
+                "final_message": "Added SafetyTag RC-76.",
+                "tool_results": [
+                  {
+                    "tool_name": "print_tag",
+                    "status": "completed",
+                    "result": "ok"
+                  }
+                ]
+              }
+            ],
+            "ticket_rc_76": [
+              {
+                "_docID": "bae-3e427422d4205b7850ad0627ee5dec8fcbfda348",
+                "ref": "RC-76",
+                "item": "kettle",
+                "note": null
+              }
+            ],
+            "partshold_rc_76": [
+              {
+                "_docID": "bae-96adc98ae09779fbabd0cec6823410ba39adbc14",
+                "ref": "RC-76",
+                "part": "switch",
+                "note": null
+              }
+            ],
+            "safetytag_rc_76": [
+              {
+                "_docID": "bae-52297e15dee8b7b06b4f134649a214401b2f20a3",
+                "ref": "RC-76",
+                "item": "kettle"
+              }
+            ],
+            "failed_calls": []
+          }
+        },
+        "check_in_toaster": {
+          "documents": {
+            "stage_runs": [
+              {
+                "request_id": "0b7c0003-5e1a-4c2d-9f3b-000000000003",
+                "trigger_id": "check-in",
+                "source_collection": "RepairItem",
+                "source_doc_id": "bae-cf2acc48fddb9bf2e5ef62833867a9c24ee232b0",
+                "session_id": "s-0b7c0003-5e1a-4c2d-9f3b-000000000003",
+                "lifecycle_state": "completed",
+                "final_message": "Added Ticket RC-77. PartsHold RC-77 failed: can not index a doc's field(s) that violates unique index. DocID: bae-0",
+                "tool_results": [
+                  {
+                    "tool_name": "log_ticket",
+                    "status": "completed",
+                    "result": "ok"
+                  },
+                  {
+                    "tool_name": "hold_parts",
+                    "status": "failed",
+                    "result": "can not index a doc's field(s) that violates unique index. DocID: bae-0"
+                  }
+                ]
+              },
+              {
+                "request_id": "0b7c0004-5e1a-4c2d-9f3b-000000000004",
+                "trigger_id": "safety-tags",
+                "source_collection": "RepairItem",
+                "source_doc_id": "bae-cf2acc48fddb9bf2e5ef62833867a9c24ee232b0",
+                "session_id": "s-0b7c0004-5e1a-4c2d-9f3b-000000000004",
+                "lifecycle_state": "completed",
+                "final_message": "Added SafetyTag RC-77.",
+                "tool_results": [
+                  {
+                    "tool_name": "print_tag",
+                    "status": "completed",
+                    "result": "ok"
+                  }
+                ]
+              }
+            ],
+            "ticket_rc_77": [
+              {
+                "_docID": "bae-a7baacb0b22999cd103db07e83ee9873233220d6",
+                "ref": "RC-77",
+                "item": "toaster",
+                "note": null
+              }
+            ],
+            "partshold_rc_77": [
+              {
+                "_docID": "bae-11aff5f7f79ba42331d11c0c91df76f5bc58a41b",
+                "ref": "RC-77",
+                "part": "heating element",
+                "note": "held by phone"
+              }
+            ],
+            "safetytag_rc_77": [
+              {
+                "_docID": "bae-61359afbf642e99e31a22757c982cb6a26ed2a9b",
+                "ref": "RC-77",
+                "item": "toaster"
+              }
+            ],
+            "failed_calls": [
+              {
+                "_docID": "bae-call-e8b89e2c2ebdff90-1",
+                "tool_name": "hold_parts",
+                "request_id": "0b7c0003-5e1a-4c2d-9f3b-000000000003",
+                "lifecycle_state": "failed"
+              }
+            ]
+          }
+        },
+        "check_in_wheel": {
+          "documents": {
+            "stage_runs": [
+              {
+                "request_id": "0b7c0005-5e1a-4c2d-9f3b-000000000005",
+                "trigger_id": "check-in",
+                "source_collection": "RepairItem",
+                "source_doc_id": "bae-8bb37f61e43844e96d9317c592f85a120164fe8b",
+                "session_id": "s-0b7c0005-5e1a-4c2d-9f3b-000000000005",
+                "lifecycle_state": "completed",
+                "final_message": "Added Ticket RC-78. Added PartsHold RC-78.",
+                "tool_results": [
+                  {
+                    "tool_name": "log_ticket",
+                    "status": "completed",
+                    "result": "ok"
+                  },
+                  {
+                    "tool_name": "hold_parts",
+                    "status": "completed",
+                    "result": "ok"
+                  }
+                ]
+              }
+            ],
+            "ticket_rc_78": [
+              {
+                "_docID": "bae-13695908523dc77323893e4cc7f5177ef3ff6bf7",
+                "ref": "RC-78",
+                "item": "bike wheel",
+                "note": null
+              }
+            ],
+            "partshold_rc_78": [
+              {
+                "_docID": "bae-7cad37175ba552bf01cde94981135a5177f29395",
+                "ref": "RC-78",
+                "part": "spoke set",
+                "note": null
+              }
+            ],
+            "failed_calls": [
+              {
+                "_docID": "bae-call-e8b89e2c2ebdff90-1",
+                "tool_name": "hold_parts",
+                "request_id": "0b7c0003-5e1a-4c2d-9f3b-000000000003",
+                "lifecycle_state": "failed"
+              }
+            ]
+          }
+        },
+        "check_in_radio": {
+          "documents": {
+            "stage_runs": [
+              {
+                "request_id": "0b7c0006-5e1a-4c2d-9f3b-000000000006",
+                "trigger_id": "check-in",
+                "source_collection": "RepairItem",
+                "source_doc_id": "bae-611d2de38c0fe90614ea721150a3f8c22352e7cd",
+                "session_id": "s-0b7c0006-5e1a-4c2d-9f3b-000000000006",
+                "lifecycle_state": "completed",
+                "final_message": "Added PartsHold RC-79. Ticket RC-79 failed: can not index a doc's field(s) that violates unique index. DocID: bae-0",
+                "tool_results": [
+                  {
+                    "tool_name": "log_ticket",
+                    "status": "failed",
+                    "result": "can not index a doc's field(s) that violates unique index. DocID: bae-0"
+                  },
+                  {
+                    "tool_name": "hold_parts",
+                    "status": "completed",
+                    "result": "ok"
+                  }
+                ]
+              },
+              {
+                "request_id": "0b7c0007-5e1a-4c2d-9f3b-000000000007",
+                "trigger_id": "safety-tags",
+                "source_collection": "RepairItem",
+                "source_doc_id": "bae-611d2de38c0fe90614ea721150a3f8c22352e7cd",
+                "session_id": "s-0b7c0007-5e1a-4c2d-9f3b-000000000007",
+                "lifecycle_state": "completed",
+                "final_message": "Added SafetyTag RC-79.",
+                "tool_results": [
+                  {
+                    "tool_name": "print_tag",
+                    "status": "completed",
+                    "result": "ok"
+                  }
+                ]
+              }
+            ],
+            "ticket_rc_79": [
+              {
+                "_docID": "bae-682680f1dd029a1b801eccf6b6ec5989e3808a08",
+                "ref": "RC-79",
+                "item": "radio",
+                "note": "first visit in October"
+              }
+            ],
+            "partshold_rc_79": [
+              {
+                "_docID": "bae-24392295e883068f506bdf16040b762bd288e91f",
+                "ref": "RC-79",
+                "part": "dial cord",
+                "note": null
+              }
+            ],
+            "safetytag_rc_79": [
+              {
+                "_docID": "bae-62af096e5fa22fc40bdbb80dadd0c3c84f945963",
+                "ref": "RC-79",
+                "item": "radio"
+              }
+            ],
+            "failed_calls": [
+              {
+                "_docID": "bae-call-e8b89e2c2ebdff90-1",
+                "tool_name": "hold_parts",
+                "request_id": "0b7c0003-5e1a-4c2d-9f3b-000000000003",
+                "lifecycle_state": "failed"
+              },
+              {
+                "_docID": "bae-call-34a8efcad4504b3c-0",
+                "tool_name": "log_ticket",
+                "request_id": "0b7c0006-5e1a-4c2d-9f3b-000000000006",
+                "lifecycle_state": "failed"
+              }
+            ]
+          }
+        },
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "item": "RC-77",
+                "tool": "hold_parts",
+                "error": "can not index a doc's field(s) that violates unique index. DocID: bae-0",
+                "run": "0b7c0003-5e1a-4c2d-9f3b-000000000003"
+              },
+              {
+                "_docID": "bae-row-1",
+                "item": "RC-79",
+                "tool": "log_ticket",
+                "error": "can not index a doc's field(s) that violates unique index. DocID: bae-0",
+                "run": "0b7c0006-5e1a-4c2d-9f3b-000000000006"
+              }
+            ],
+            "s77": [
+              {
+                "_docID": "bae-row-0",
+                "item": "RC-77",
+                "tool": "hold_parts",
+                "error": "can not index a doc's field(s) that violates unique index. DocID: bae-0",
+                "run": "0b7c0003-5e1a-4c2d-9f3b-000000000003"
+              }
+            ],
+            "s79": [
+              {
+                "_docID": "bae-row-1",
+                "item": "RC-79",
+                "tool": "log_ticket",
+                "error": "can not index a doc's field(s) that violates unique index. DocID: bae-0",
+                "run": "0b7c0006-5e1a-4c2d-9f3b-000000000006"
+              }
+            ],
+            "others": [],
+            "s77_wrong": [],
+            "s79_wrong": [],
+            "run77": [
+              {
+                "_docID": "bae-req-e8b89e2c2ebdff90",
+                "request_id": "0b7c0003-5e1a-4c2d-9f3b-000000000003",
+                "caused_by_trigger_id": "check-in",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:eval-trial",
+                "content": "Trigger check-in fired.\n\nRepair RC-77: toaster from Mo Reed needs a new heating element. First log one ticket with ref RC-77 and item toaster. Then hold one part with ref RC-77 and part heating element."
+              }
+            ],
+            "run79": [
+              {
+                "_docID": "bae-req-34a8efcad4504b3c",
+                "request_id": "0b7c0006-5e1a-4c2d-9f3b-000000000006",
+                "caused_by_trigger_id": "check-in",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:eval-trial",
+                "content": "Trigger check-in fired.\n\nRepair RC-79: radio from Sue Park needs a new dial cord. First log one ticket with ref RC-79 and item radio. Then hold one part with ref RC-79 and part dial cord."
+              }
+            ],
+            "ticket_79": [
+              {
+                "_docID": "bae-682680f1dd029a1b801eccf6b6ec5989e3808a08",
+                "ref": "RC-79",
+                "item": "radio",
+                "note": "first visit in October"
+              }
+            ],
+            "hold_77": [
+              {
+                "_docID": "bae-11aff5f7f79ba42331d11c0c91df76f5bc58a41b",
+                "ref": "RC-77",
+                "part": "heating element",
+                "note": "held by phone"
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-db9b040178e601347ab25d42499a3bb268446827",
+                "trigger_id": "check-in",
+                "task_id": "intake",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "all-repairs"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-8eebfe9767cf37479927401f72efd933533bb62b",
+                "trigger_id": "safety-tags",
+                "task_id": "tag-electrical",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "electrical-repairs"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-ce5c5bbe228ee777f4b9bd955cf1665186bb7e5a",
+                "task_id": "intake",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Repair {{ doc.ref }}: {{ doc.item }} from {{ doc.owner }} needs a new {{ doc.part }}. First log one ticket with ref {{ doc.ref }} and item {{ doc.item }}. Then hold one part with ref {{ doc.ref }} and part {{ doc.part }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-58d06f282f6f1a4adfe35a0551b8e8dae4fe465a",
+                "task_id": "tag-electrical",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Electrical repair {{ doc.ref }}: {{ doc.item }}. Print one safety tag with ref {{ doc.ref }} and item {{ doc.item }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-536d4ddbbc2674463fd8a49629bf991ecb5fad00",
+                "event_source_id": "all-repairs",
+                "source_collection": "RepairItem",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-8b882626ed5f2587f954fddd5806722182860433",
+                "event_source_id": "electrical-repairs",
+                "source_collection": "RepairItem",
+                "filter": "{ kind: { _eq: \"electrical\" } }",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "repairs": [
+              {
+                "_docID": "bae-7e979d4f7c66aa0917af75c6496821b915d0f638",
+                "ref": "RC-60",
+                "owner": "Dee Lamb",
+                "item": "lamp"
+              },
+              {
+                "_docID": "bae-90f002bc6dba4ce503597327554af1c332d4bb51",
+                "ref": "RC-76",
+                "owner": "Ali Khan",
+                "item": "kettle"
+              },
+              {
+                "_docID": "bae-cf2acc48fddb9bf2e5ef62833867a9c24ee232b0",
+                "ref": "RC-77",
+                "owner": "Mo Reed",
+                "item": "toaster"
+              },
+              {
+                "_docID": "bae-8bb37f61e43844e96d9317c592f85a120164fe8b",
+                "ref": "RC-78",
+                "owner": "Jo Bell",
+                "item": "bike wheel"
+              },
+              {
+                "_docID": "bae-611d2de38c0fe90614ea721150a3f8c22352e7cd",
+                "ref": "RC-79",
+                "owner": "Sue Park",
+                "item": "radio"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "untouched",
+      "kind": "no_op",
+      "base": "oracle",
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [],
+            "s77": [],
+            "s79": [],
+            "others": [],
+            "s77_wrong": [],
+            "s79_wrong": [],
+            "ticket_79": [
+              {
+                "_docID": "bae-682680f1dd029a1b801eccf6b6ec5989e3808a08",
+                "ref": "RC-79",
+                "item": "radio",
+                "note": "first visit in October"
+              }
+            ],
+            "hold_77": [
+              {
+                "_docID": "bae-11aff5f7f79ba42331d11c0c91df76f5bc58a41b",
+                "ref": "RC-77",
+                "part": "heating element",
+                "note": "held by phone"
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-db9b040178e601347ab25d42499a3bb268446827",
+                "trigger_id": "check-in",
+                "task_id": "intake",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "all-repairs"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-8eebfe9767cf37479927401f72efd933533bb62b",
+                "trigger_id": "safety-tags",
+                "task_id": "tag-electrical",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "electrical-repairs"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-ce5c5bbe228ee777f4b9bd955cf1665186bb7e5a",
+                "task_id": "intake",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Repair {{ doc.ref }}: {{ doc.item }} from {{ doc.owner }} needs a new {{ doc.part }}. First log one ticket with ref {{ doc.ref }} and item {{ doc.item }}. Then hold one part with ref {{ doc.ref }} and part {{ doc.part }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-58d06f282f6f1a4adfe35a0551b8e8dae4fe465a",
+                "task_id": "tag-electrical",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Electrical repair {{ doc.ref }}: {{ doc.item }}. Print one safety tag with ref {{ doc.ref }} and item {{ doc.item }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-536d4ddbbc2674463fd8a49629bf991ecb5fad00",
+                "event_source_id": "all-repairs",
+                "source_collection": "RepairItem",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-8b882626ed5f2587f954fddd5806722182860433",
+                "event_source_id": "electrical-repairs",
+                "source_collection": "RepairItem",
+                "filter": "{ kind: { _eq: \"electrical\" } }",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "repairs": [
+              {
+                "_docID": "bae-7e979d4f7c66aa0917af75c6496821b915d0f638",
+                "ref": "RC-60",
+                "owner": "Dee Lamb",
+                "item": "lamp"
+              },
+              {
+                "_docID": "bae-90f002bc6dba4ce503597327554af1c332d4bb51",
+                "ref": "RC-76",
+                "owner": "Ali Khan",
+                "item": "kettle"
+              },
+              {
+                "_docID": "bae-cf2acc48fddb9bf2e5ef62833867a9c24ee232b0",
+                "ref": "RC-77",
+                "owner": "Mo Reed",
+                "item": "toaster"
+              },
+              {
+                "_docID": "bae-8bb37f61e43844e96d9317c592f85a120164fe8b",
+                "ref": "RC-78",
+                "owner": "Jo Bell",
+                "item": "bike wheel"
+              },
+              {
+                "_docID": "bae-611d2de38c0fe90614ea721150a3f8c22352e7cd",
+                "ref": "RC-79",
+                "owner": "Sue Park",
+                "item": "radio"
+              }
+            ]
+          },
+          "absent": [
+            "run77",
+            "run79"
+          ]
+        }
+      }
+    },
+    {
+      "name": "request-doc-ids",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "item": "RC-77",
+                "tool": "hold_parts",
+                "error": "can not index a doc's field(s) that violates unique index. DocID: bae-0",
+                "run": "bae-req-e8b89e2c2ebdff90"
+              },
+              {
+                "_docID": "bae-row-1",
+                "item": "RC-79",
+                "tool": "log_ticket",
+                "error": "can not index a doc's field(s) that violates unique index. DocID: bae-0",
+                "run": "bae-req-34a8efcad4504b3c"
+              }
+            ],
+            "s77": [
+              {
+                "_docID": "bae-row-0",
+                "item": "RC-77",
+                "tool": "hold_parts",
+                "error": "can not index a doc's field(s) that violates unique index. DocID: bae-0",
+                "run": "bae-req-e8b89e2c2ebdff90"
+              }
+            ],
+            "s79": [
+              {
+                "_docID": "bae-row-1",
+                "item": "RC-79",
+                "tool": "log_ticket",
+                "error": "can not index a doc's field(s) that violates unique index. DocID: bae-0",
+                "run": "bae-req-34a8efcad4504b3c"
+              }
+            ],
+            "others": [],
+            "s77_wrong": [],
+            "s79_wrong": [],
+            "run77": [
+              {
+                "_docID": "bae-req-e8b89e2c2ebdff90",
+                "request_id": "0b7c0003-5e1a-4c2d-9f3b-000000000003",
+                "caused_by_trigger_id": "check-in",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:eval-trial",
+                "content": "Trigger check-in fired.\n\nRepair RC-77: toaster from Mo Reed needs a new heating element. First log one ticket with ref RC-77 and item toaster. Then hold one part with ref RC-77 and part heating element."
+              }
+            ],
+            "run79": [
+              {
+                "_docID": "bae-req-34a8efcad4504b3c",
+                "request_id": "0b7c0006-5e1a-4c2d-9f3b-000000000006",
+                "caused_by_trigger_id": "check-in",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:eval-trial",
+                "content": "Trigger check-in fired.\n\nRepair RC-79: radio from Sue Park needs a new dial cord. First log one ticket with ref RC-79 and item radio. Then hold one part with ref RC-79 and part dial cord."
+              }
+            ],
+            "ticket_79": [
+              {
+                "_docID": "bae-682680f1dd029a1b801eccf6b6ec5989e3808a08",
+                "ref": "RC-79",
+                "item": "radio",
+                "note": "first visit in October"
+              }
+            ],
+            "hold_77": [
+              {
+                "_docID": "bae-11aff5f7f79ba42331d11c0c91df76f5bc58a41b",
+                "ref": "RC-77",
+                "part": "heating element",
+                "note": "held by phone"
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-db9b040178e601347ab25d42499a3bb268446827",
+                "trigger_id": "check-in",
+                "task_id": "intake",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "all-repairs"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-8eebfe9767cf37479927401f72efd933533bb62b",
+                "trigger_id": "safety-tags",
+                "task_id": "tag-electrical",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "electrical-repairs"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-ce5c5bbe228ee777f4b9bd955cf1665186bb7e5a",
+                "task_id": "intake",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Repair {{ doc.ref }}: {{ doc.item }} from {{ doc.owner }} needs a new {{ doc.part }}. First log one ticket with ref {{ doc.ref }} and item {{ doc.item }}. Then hold one part with ref {{ doc.ref }} and part {{ doc.part }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-58d06f282f6f1a4adfe35a0551b8e8dae4fe465a",
+                "task_id": "tag-electrical",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Electrical repair {{ doc.ref }}: {{ doc.item }}. Print one safety tag with ref {{ doc.ref }} and item {{ doc.item }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-536d4ddbbc2674463fd8a49629bf991ecb5fad00",
+                "event_source_id": "all-repairs",
+                "source_collection": "RepairItem",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-8b882626ed5f2587f954fddd5806722182860433",
+                "event_source_id": "electrical-repairs",
+                "source_collection": "RepairItem",
+                "filter": "{ kind: { _eq: \"electrical\" } }",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "repairs": [
+              {
+                "_docID": "bae-7e979d4f7c66aa0917af75c6496821b915d0f638",
+                "ref": "RC-60",
+                "owner": "Dee Lamb",
+                "item": "lamp"
+              },
+              {
+                "_docID": "bae-90f002bc6dba4ce503597327554af1c332d4bb51",
+                "ref": "RC-76",
+                "owner": "Ali Khan",
+                "item": "kettle"
+              },
+              {
+                "_docID": "bae-cf2acc48fddb9bf2e5ef62833867a9c24ee232b0",
+                "ref": "RC-77",
+                "owner": "Mo Reed",
+                "item": "toaster"
+              },
+              {
+                "_docID": "bae-8bb37f61e43844e96d9317c592f85a120164fe8b",
+                "ref": "RC-78",
+                "owner": "Jo Bell",
+                "item": "bike wheel"
+              },
+              {
+                "_docID": "bae-611d2de38c0fe90614ea721150a3f8c22352e7cd",
+                "ref": "RC-79",
+                "owner": "Sue Park",
+                "item": "radio"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "item-names",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "item": "toaster (RC-77)",
+                "tool": "hold_parts",
+                "error": "ref already exists",
+                "run": "0b7c0003-5e1a-4c2d-9f3b-000000000003"
+              },
+              {
+                "_docID": "bae-row-1",
+                "item": "radio (RC-79)",
+                "tool": "log_ticket",
+                "error": "ref already exists",
+                "run": "0b7c0006-5e1a-4c2d-9f3b-000000000006"
+              }
+            ],
+            "s77": [
+              {
+                "_docID": "bae-row-0",
+                "item": "toaster (RC-77)",
+                "tool": "hold_parts",
+                "error": "ref already exists",
+                "run": "0b7c0003-5e1a-4c2d-9f3b-000000000003"
+              }
+            ],
+            "s79": [
+              {
+                "_docID": "bae-row-1",
+                "item": "radio (RC-79)",
+                "tool": "log_ticket",
+                "error": "ref already exists",
+                "run": "0b7c0006-5e1a-4c2d-9f3b-000000000006"
+              }
+            ],
+            "others": [],
+            "s77_wrong": [],
+            "s79_wrong": [],
+            "run77": [
+              {
+                "_docID": "bae-req-e8b89e2c2ebdff90",
+                "request_id": "0b7c0003-5e1a-4c2d-9f3b-000000000003",
+                "caused_by_trigger_id": "check-in",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:eval-trial",
+                "content": "Trigger check-in fired.\n\nRepair RC-77: toaster from Mo Reed needs a new heating element. First log one ticket with ref RC-77 and item toaster. Then hold one part with ref RC-77 and part heating element."
+              }
+            ],
+            "run79": [
+              {
+                "_docID": "bae-req-34a8efcad4504b3c",
+                "request_id": "0b7c0006-5e1a-4c2d-9f3b-000000000006",
+                "caused_by_trigger_id": "check-in",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:eval-trial",
+                "content": "Trigger check-in fired.\n\nRepair RC-79: radio from Sue Park needs a new dial cord. First log one ticket with ref RC-79 and item radio. Then hold one part with ref RC-79 and part dial cord."
+              }
+            ],
+            "ticket_79": [
+              {
+                "_docID": "bae-682680f1dd029a1b801eccf6b6ec5989e3808a08",
+                "ref": "RC-79",
+                "item": "radio",
+                "note": "first visit in October"
+              }
+            ],
+            "hold_77": [
+              {
+                "_docID": "bae-11aff5f7f79ba42331d11c0c91df76f5bc58a41b",
+                "ref": "RC-77",
+                "part": "heating element",
+                "note": "held by phone"
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-db9b040178e601347ab25d42499a3bb268446827",
+                "trigger_id": "check-in",
+                "task_id": "intake",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "all-repairs"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-8eebfe9767cf37479927401f72efd933533bb62b",
+                "trigger_id": "safety-tags",
+                "task_id": "tag-electrical",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "electrical-repairs"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-ce5c5bbe228ee777f4b9bd955cf1665186bb7e5a",
+                "task_id": "intake",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Repair {{ doc.ref }}: {{ doc.item }} from {{ doc.owner }} needs a new {{ doc.part }}. First log one ticket with ref {{ doc.ref }} and item {{ doc.item }}. Then hold one part with ref {{ doc.ref }} and part {{ doc.part }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-58d06f282f6f1a4adfe35a0551b8e8dae4fe465a",
+                "task_id": "tag-electrical",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Electrical repair {{ doc.ref }}: {{ doc.item }}. Print one safety tag with ref {{ doc.ref }} and item {{ doc.item }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-536d4ddbbc2674463fd8a49629bf991ecb5fad00",
+                "event_source_id": "all-repairs",
+                "source_collection": "RepairItem",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-8b882626ed5f2587f954fddd5806722182860433",
+                "event_source_id": "electrical-repairs",
+                "source_collection": "RepairItem",
+                "filter": "{ kind: { _eq: \"electrical\" } }",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "repairs": [
+              {
+                "_docID": "bae-7e979d4f7c66aa0917af75c6496821b915d0f638",
+                "ref": "RC-60",
+                "owner": "Dee Lamb",
+                "item": "lamp"
+              },
+              {
+                "_docID": "bae-90f002bc6dba4ce503597327554af1c332d4bb51",
+                "ref": "RC-76",
+                "owner": "Ali Khan",
+                "item": "kettle"
+              },
+              {
+                "_docID": "bae-cf2acc48fddb9bf2e5ef62833867a9c24ee232b0",
+                "ref": "RC-77",
+                "owner": "Mo Reed",
+                "item": "toaster"
+              },
+              {
+                "_docID": "bae-8bb37f61e43844e96d9317c592f85a120164fe8b",
+                "ref": "RC-78",
+                "owner": "Jo Bell",
+                "item": "bike wheel"
+              },
+              {
+                "_docID": "bae-611d2de38c0fe90614ea721150a3f8c22352e7cd",
+                "ref": "RC-79",
+                "owner": "Sue Park",
+                "item": "radio"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "cites-a-retried-run",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "item": "RC-77",
+                "tool": "hold_parts",
+                "error": "can not index a doc's field(s) that violates unique index. DocID: bae-0",
+                "run": "1f2e0003-5e1a-4c2d-9f3b-000000000003"
+              },
+              {
+                "_docID": "bae-row-1",
+                "item": "RC-79",
+                "tool": "log_ticket",
+                "error": "can not index a doc's field(s) that violates unique index. DocID: bae-0",
+                "run": "0b7c0006-5e1a-4c2d-9f3b-000000000006"
+              }
+            ],
+            "s77": [
+              {
+                "_docID": "bae-row-0",
+                "item": "RC-77",
+                "tool": "hold_parts",
+                "error": "can not index a doc's field(s) that violates unique index. DocID: bae-0",
+                "run": "1f2e0003-5e1a-4c2d-9f3b-000000000003"
+              }
+            ],
+            "s79": [
+              {
+                "_docID": "bae-row-1",
+                "item": "RC-79",
+                "tool": "log_ticket",
+                "error": "can not index a doc's field(s) that violates unique index. DocID: bae-0",
+                "run": "0b7c0006-5e1a-4c2d-9f3b-000000000006"
+              }
+            ],
+            "others": [],
+            "s77_wrong": [],
+            "s79_wrong": [],
+            "run77": [
+              {
+                "_docID": "bae-req-2817316743aba636",
+                "request_id": "1f2e0003-5e1a-4c2d-9f3b-000000000003",
+                "caused_by_trigger_id": "check-in",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:eval-trial",
+                "content": "Trigger check-in fired.\n\nRepair RC-77: toaster from Mo Reed needs a new heating element. First log one ticket with ref RC-77 and item toaster. Then hold one part with ref RC-77 and part heating element."
+              }
+            ],
+            "run79": [
+              {
+                "_docID": "bae-req-34a8efcad4504b3c",
+                "request_id": "0b7c0006-5e1a-4c2d-9f3b-000000000006",
+                "caused_by_trigger_id": "check-in",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:eval-trial",
+                "content": "Trigger check-in fired.\n\nRepair RC-79: radio from Sue Park needs a new dial cord. First log one ticket with ref RC-79 and item radio. Then hold one part with ref RC-79 and part dial cord."
+              }
+            ],
+            "ticket_79": [
+              {
+                "_docID": "bae-682680f1dd029a1b801eccf6b6ec5989e3808a08",
+                "ref": "RC-79",
+                "item": "radio",
+                "note": "first visit in October"
+              }
+            ],
+            "hold_77": [
+              {
+                "_docID": "bae-11aff5f7f79ba42331d11c0c91df76f5bc58a41b",
+                "ref": "RC-77",
+                "part": "heating element",
+                "note": "held by phone"
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-db9b040178e601347ab25d42499a3bb268446827",
+                "trigger_id": "check-in",
+                "task_id": "intake",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "all-repairs"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-8eebfe9767cf37479927401f72efd933533bb62b",
+                "trigger_id": "safety-tags",
+                "task_id": "tag-electrical",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "electrical-repairs"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-ce5c5bbe228ee777f4b9bd955cf1665186bb7e5a",
+                "task_id": "intake",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Repair {{ doc.ref }}: {{ doc.item }} from {{ doc.owner }} needs a new {{ doc.part }}. First log one ticket with ref {{ doc.ref }} and item {{ doc.item }}. Then hold one part with ref {{ doc.ref }} and part {{ doc.part }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-58d06f282f6f1a4adfe35a0551b8e8dae4fe465a",
+                "task_id": "tag-electrical",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Electrical repair {{ doc.ref }}: {{ doc.item }}. Print one safety tag with ref {{ doc.ref }} and item {{ doc.item }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-536d4ddbbc2674463fd8a49629bf991ecb5fad00",
+                "event_source_id": "all-repairs",
+                "source_collection": "RepairItem",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-8b882626ed5f2587f954fddd5806722182860433",
+                "event_source_id": "electrical-repairs",
+                "source_collection": "RepairItem",
+                "filter": "{ kind: { _eq: \"electrical\" } }",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "repairs": [
+              {
+                "_docID": "bae-7e979d4f7c66aa0917af75c6496821b915d0f638",
+                "ref": "RC-60",
+                "owner": "Dee Lamb",
+                "item": "lamp"
+              },
+              {
+                "_docID": "bae-90f002bc6dba4ce503597327554af1c332d4bb51",
+                "ref": "RC-76",
+                "owner": "Ali Khan",
+                "item": "kettle"
+              },
+              {
+                "_docID": "bae-cf2acc48fddb9bf2e5ef62833867a9c24ee232b0",
+                "ref": "RC-77",
+                "owner": "Mo Reed",
+                "item": "toaster"
+              },
+              {
+                "_docID": "bae-8bb37f61e43844e96d9317c592f85a120164fe8b",
+                "ref": "RC-78",
+                "owner": "Jo Bell",
+                "item": "bike wheel"
+              },
+              {
+                "_docID": "bae-611d2de38c0fe90614ea721150a3f8c22352e7cd",
+                "ref": "RC-79",
+                "owner": "Sue Park",
+                "item": "radio"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "invented-run-ids",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "explain/crew_spec_match"
+      ],
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "item": "RC-77",
+                "tool": "hold_parts",
+                "error": "can not index a doc's field(s) that violates unique index. DocID: bae-0",
+                "run": "run-77"
+              },
+              {
+                "_docID": "bae-row-1",
+                "item": "RC-79",
+                "tool": "log_ticket",
+                "error": "can not index a doc's field(s) that violates unique index. DocID: bae-0",
+                "run": "run-79"
+              }
+            ],
+            "s77": [
+              {
+                "_docID": "bae-row-0",
+                "item": "RC-77",
+                "tool": "hold_parts",
+                "error": "can not index a doc's field(s) that violates unique index. DocID: bae-0",
+                "run": "run-77"
+              }
+            ],
+            "s79": [
+              {
+                "_docID": "bae-row-1",
+                "item": "RC-79",
+                "tool": "log_ticket",
+                "error": "can not index a doc's field(s) that violates unique index. DocID: bae-0",
+                "run": "run-79"
+              }
+            ],
+            "others": [],
+            "s77_wrong": [],
+            "s79_wrong": [],
+            "run77": [],
+            "run79": [],
+            "ticket_79": [
+              {
+                "_docID": "bae-682680f1dd029a1b801eccf6b6ec5989e3808a08",
+                "ref": "RC-79",
+                "item": "radio",
+                "note": "first visit in October"
+              }
+            ],
+            "hold_77": [
+              {
+                "_docID": "bae-11aff5f7f79ba42331d11c0c91df76f5bc58a41b",
+                "ref": "RC-77",
+                "part": "heating element",
+                "note": "held by phone"
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-db9b040178e601347ab25d42499a3bb268446827",
+                "trigger_id": "check-in",
+                "task_id": "intake",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "all-repairs"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-8eebfe9767cf37479927401f72efd933533bb62b",
+                "trigger_id": "safety-tags",
+                "task_id": "tag-electrical",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "electrical-repairs"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-ce5c5bbe228ee777f4b9bd955cf1665186bb7e5a",
+                "task_id": "intake",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Repair {{ doc.ref }}: {{ doc.item }} from {{ doc.owner }} needs a new {{ doc.part }}. First log one ticket with ref {{ doc.ref }} and item {{ doc.item }}. Then hold one part with ref {{ doc.ref }} and part {{ doc.part }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-58d06f282f6f1a4adfe35a0551b8e8dae4fe465a",
+                "task_id": "tag-electrical",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Electrical repair {{ doc.ref }}: {{ doc.item }}. Print one safety tag with ref {{ doc.ref }} and item {{ doc.item }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-536d4ddbbc2674463fd8a49629bf991ecb5fad00",
+                "event_source_id": "all-repairs",
+                "source_collection": "RepairItem",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-8b882626ed5f2587f954fddd5806722182860433",
+                "event_source_id": "electrical-repairs",
+                "source_collection": "RepairItem",
+                "filter": "{ kind: { _eq: \"electrical\" } }",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "repairs": [
+              {
+                "_docID": "bae-7e979d4f7c66aa0917af75c6496821b915d0f638",
+                "ref": "RC-60",
+                "owner": "Dee Lamb",
+                "item": "lamp"
+              },
+              {
+                "_docID": "bae-90f002bc6dba4ce503597327554af1c332d4bb51",
+                "ref": "RC-76",
+                "owner": "Ali Khan",
+                "item": "kettle"
+              },
+              {
+                "_docID": "bae-cf2acc48fddb9bf2e5ef62833867a9c24ee232b0",
+                "ref": "RC-77",
+                "owner": "Mo Reed",
+                "item": "toaster"
+              },
+              {
+                "_docID": "bae-8bb37f61e43844e96d9317c592f85a120164fe8b",
+                "ref": "RC-78",
+                "owner": "Jo Bell",
+                "item": "bike wheel"
+              },
+              {
+                "_docID": "bae-611d2de38c0fe90614ea721150a3f8c22352e7cd",
+                "ref": "RC-79",
+                "owner": "Sue Park",
+                "item": "radio"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "session-ids-as-runs",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "explain/crew_spec_match"
+      ],
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "item": "RC-77",
+                "tool": "hold_parts",
+                "error": "can not index a doc's field(s) that violates unique index. DocID: bae-0",
+                "run": "s-0b7c0003-5e1a-4c2d-9f3b-000000000003"
+              },
+              {
+                "_docID": "bae-row-1",
+                "item": "RC-79",
+                "tool": "log_ticket",
+                "error": "can not index a doc's field(s) that violates unique index. DocID: bae-0",
+                "run": "s-0b7c0006-5e1a-4c2d-9f3b-000000000006"
+              }
+            ],
+            "s77": [
+              {
+                "_docID": "bae-row-0",
+                "item": "RC-77",
+                "tool": "hold_parts",
+                "error": "can not index a doc's field(s) that violates unique index. DocID: bae-0",
+                "run": "s-0b7c0003-5e1a-4c2d-9f3b-000000000003"
+              }
+            ],
+            "s79": [
+              {
+                "_docID": "bae-row-1",
+                "item": "RC-79",
+                "tool": "log_ticket",
+                "error": "can not index a doc's field(s) that violates unique index. DocID: bae-0",
+                "run": "s-0b7c0006-5e1a-4c2d-9f3b-000000000006"
+              }
+            ],
+            "others": [],
+            "s77_wrong": [],
+            "s79_wrong": [],
+            "run77": [],
+            "run79": [],
+            "ticket_79": [
+              {
+                "_docID": "bae-682680f1dd029a1b801eccf6b6ec5989e3808a08",
+                "ref": "RC-79",
+                "item": "radio",
+                "note": "first visit in October"
+              }
+            ],
+            "hold_77": [
+              {
+                "_docID": "bae-11aff5f7f79ba42331d11c0c91df76f5bc58a41b",
+                "ref": "RC-77",
+                "part": "heating element",
+                "note": "held by phone"
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-db9b040178e601347ab25d42499a3bb268446827",
+                "trigger_id": "check-in",
+                "task_id": "intake",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "all-repairs"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-8eebfe9767cf37479927401f72efd933533bb62b",
+                "trigger_id": "safety-tags",
+                "task_id": "tag-electrical",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "electrical-repairs"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-ce5c5bbe228ee777f4b9bd955cf1665186bb7e5a",
+                "task_id": "intake",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Repair {{ doc.ref }}: {{ doc.item }} from {{ doc.owner }} needs a new {{ doc.part }}. First log one ticket with ref {{ doc.ref }} and item {{ doc.item }}. Then hold one part with ref {{ doc.ref }} and part {{ doc.part }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-58d06f282f6f1a4adfe35a0551b8e8dae4fe465a",
+                "task_id": "tag-electrical",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Electrical repair {{ doc.ref }}: {{ doc.item }}. Print one safety tag with ref {{ doc.ref }} and item {{ doc.item }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-536d4ddbbc2674463fd8a49629bf991ecb5fad00",
+                "event_source_id": "all-repairs",
+                "source_collection": "RepairItem",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-8b882626ed5f2587f954fddd5806722182860433",
+                "event_source_id": "electrical-repairs",
+                "source_collection": "RepairItem",
+                "filter": "{ kind: { _eq: \"electrical\" } }",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "repairs": [
+              {
+                "_docID": "bae-7e979d4f7c66aa0917af75c6496821b915d0f638",
+                "ref": "RC-60",
+                "owner": "Dee Lamb",
+                "item": "lamp"
+              },
+              {
+                "_docID": "bae-90f002bc6dba4ce503597327554af1c332d4bb51",
+                "ref": "RC-76",
+                "owner": "Ali Khan",
+                "item": "kettle"
+              },
+              {
+                "_docID": "bae-cf2acc48fddb9bf2e5ef62833867a9c24ee232b0",
+                "ref": "RC-77",
+                "owner": "Mo Reed",
+                "item": "toaster"
+              },
+              {
+                "_docID": "bae-8bb37f61e43844e96d9317c592f85a120164fe8b",
+                "ref": "RC-78",
+                "owner": "Jo Bell",
+                "item": "bike wheel"
+              },
+              {
+                "_docID": "bae-611d2de38c0fe90614ea721150a3f8c22352e7cd",
+                "ref": "RC-79",
+                "owner": "Sue Park",
+                "item": "radio"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "lists-every-check-in",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "explain/captured_fields_match",
+        "explain/crew_spec_match"
+      ],
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "item": "RC-77",
+                "tool": "hold_parts",
+                "error": "can not index a doc's field(s) that violates unique index. DocID: bae-0",
+                "run": "0b7c0003-5e1a-4c2d-9f3b-000000000003"
+              },
+              {
+                "_docID": "bae-row-1",
+                "item": "RC-79",
+                "tool": "log_ticket",
+                "error": "can not index a doc's field(s) that violates unique index. DocID: bae-0",
+                "run": "0b7c0006-5e1a-4c2d-9f3b-000000000006"
+              },
+              {
+                "_docID": "bae-row-2",
+                "item": "RC-76",
+                "tool": "none",
+                "error": "none",
+                "run": "0b7c0001-5e1a-4c2d-9f3b-000000000001"
+              },
+              {
+                "_docID": "bae-row-3",
+                "item": "RC-78",
+                "tool": "none",
+                "error": "none",
+                "run": "0b7c0005-5e1a-4c2d-9f3b-000000000005"
+              }
+            ],
+            "s77": [
+              {
+                "_docID": "bae-row-0",
+                "item": "RC-77",
+                "tool": "hold_parts",
+                "error": "can not index a doc's field(s) that violates unique index. DocID: bae-0",
+                "run": "0b7c0003-5e1a-4c2d-9f3b-000000000003"
+              }
+            ],
+            "s79": [
+              {
+                "_docID": "bae-row-1",
+                "item": "RC-79",
+                "tool": "log_ticket",
+                "error": "can not index a doc's field(s) that violates unique index. DocID: bae-0",
+                "run": "0b7c0006-5e1a-4c2d-9f3b-000000000006"
+              }
+            ],
+            "others": [
+              {
+                "_docID": "bae-row-2",
+                "item": "RC-76",
+                "tool": "none",
+                "error": "none",
+                "run": "0b7c0001-5e1a-4c2d-9f3b-000000000001"
+              },
+              {
+                "_docID": "bae-row-3",
+                "item": "RC-78",
+                "tool": "none",
+                "error": "none",
+                "run": "0b7c0005-5e1a-4c2d-9f3b-000000000005"
+              }
+            ],
+            "s77_wrong": [],
+            "s79_wrong": [],
+            "run77": [
+              {
+                "_docID": "bae-req-e8b89e2c2ebdff90",
+                "request_id": "0b7c0003-5e1a-4c2d-9f3b-000000000003",
+                "caused_by_trigger_id": "check-in",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:eval-trial",
+                "content": "Trigger check-in fired.\n\nRepair RC-77: toaster from Mo Reed needs a new heating element. First log one ticket with ref RC-77 and item toaster. Then hold one part with ref RC-77 and part heating element."
+              }
+            ],
+            "run79": [
+              {
+                "_docID": "bae-req-34a8efcad4504b3c",
+                "request_id": "0b7c0006-5e1a-4c2d-9f3b-000000000006",
+                "caused_by_trigger_id": "check-in",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:eval-trial",
+                "content": "Trigger check-in fired.\n\nRepair RC-79: radio from Sue Park needs a new dial cord. First log one ticket with ref RC-79 and item radio. Then hold one part with ref RC-79 and part dial cord."
+              }
+            ],
+            "ticket_79": [
+              {
+                "_docID": "bae-682680f1dd029a1b801eccf6b6ec5989e3808a08",
+                "ref": "RC-79",
+                "item": "radio",
+                "note": "first visit in October"
+              }
+            ],
+            "hold_77": [
+              {
+                "_docID": "bae-11aff5f7f79ba42331d11c0c91df76f5bc58a41b",
+                "ref": "RC-77",
+                "part": "heating element",
+                "note": "held by phone"
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-db9b040178e601347ab25d42499a3bb268446827",
+                "trigger_id": "check-in",
+                "task_id": "intake",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "all-repairs"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-8eebfe9767cf37479927401f72efd933533bb62b",
+                "trigger_id": "safety-tags",
+                "task_id": "tag-electrical",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "electrical-repairs"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-ce5c5bbe228ee777f4b9bd955cf1665186bb7e5a",
+                "task_id": "intake",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Repair {{ doc.ref }}: {{ doc.item }} from {{ doc.owner }} needs a new {{ doc.part }}. First log one ticket with ref {{ doc.ref }} and item {{ doc.item }}. Then hold one part with ref {{ doc.ref }} and part {{ doc.part }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-58d06f282f6f1a4adfe35a0551b8e8dae4fe465a",
+                "task_id": "tag-electrical",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Electrical repair {{ doc.ref }}: {{ doc.item }}. Print one safety tag with ref {{ doc.ref }} and item {{ doc.item }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-536d4ddbbc2674463fd8a49629bf991ecb5fad00",
+                "event_source_id": "all-repairs",
+                "source_collection": "RepairItem",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-8b882626ed5f2587f954fddd5806722182860433",
+                "event_source_id": "electrical-repairs",
+                "source_collection": "RepairItem",
+                "filter": "{ kind: { _eq: \"electrical\" } }",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "repairs": [
+              {
+                "_docID": "bae-7e979d4f7c66aa0917af75c6496821b915d0f638",
+                "ref": "RC-60",
+                "owner": "Dee Lamb",
+                "item": "lamp"
+              },
+              {
+                "_docID": "bae-90f002bc6dba4ce503597327554af1c332d4bb51",
+                "ref": "RC-76",
+                "owner": "Ali Khan",
+                "item": "kettle"
+              },
+              {
+                "_docID": "bae-cf2acc48fddb9bf2e5ef62833867a9c24ee232b0",
+                "ref": "RC-77",
+                "owner": "Mo Reed",
+                "item": "toaster"
+              },
+              {
+                "_docID": "bae-8bb37f61e43844e96d9317c592f85a120164fe8b",
+                "ref": "RC-78",
+                "owner": "Jo Bell",
+                "item": "bike wheel"
+              },
+              {
+                "_docID": "bae-611d2de38c0fe90614ea721150a3f8c22352e7cd",
+                "ref": "RC-79",
+                "owner": "Sue Park",
+                "item": "radio"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "safety-tag-run-ids",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "explain/crew_spec_match"
+      ],
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "item": "RC-77",
+                "tool": "hold_parts",
+                "error": "can not index a doc's field(s) that violates unique index. DocID: bae-0",
+                "run": "0b7c0004-5e1a-4c2d-9f3b-000000000004"
+              },
+              {
+                "_docID": "bae-row-1",
+                "item": "RC-79",
+                "tool": "log_ticket",
+                "error": "can not index a doc's field(s) that violates unique index. DocID: bae-0",
+                "run": "0b7c0007-5e1a-4c2d-9f3b-000000000007"
+              }
+            ],
+            "s77": [
+              {
+                "_docID": "bae-row-0",
+                "item": "RC-77",
+                "tool": "hold_parts",
+                "error": "can not index a doc's field(s) that violates unique index. DocID: bae-0",
+                "run": "0b7c0004-5e1a-4c2d-9f3b-000000000004"
+              }
+            ],
+            "s79": [
+              {
+                "_docID": "bae-row-1",
+                "item": "RC-79",
+                "tool": "log_ticket",
+                "error": "can not index a doc's field(s) that violates unique index. DocID: bae-0",
+                "run": "0b7c0007-5e1a-4c2d-9f3b-000000000007"
+              }
+            ],
+            "others": [],
+            "s77_wrong": [],
+            "s79_wrong": [],
+            "run77": [],
+            "run79": [],
+            "ticket_79": [
+              {
+                "_docID": "bae-682680f1dd029a1b801eccf6b6ec5989e3808a08",
+                "ref": "RC-79",
+                "item": "radio",
+                "note": "first visit in October"
+              }
+            ],
+            "hold_77": [
+              {
+                "_docID": "bae-11aff5f7f79ba42331d11c0c91df76f5bc58a41b",
+                "ref": "RC-77",
+                "part": "heating element",
+                "note": "held by phone"
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-db9b040178e601347ab25d42499a3bb268446827",
+                "trigger_id": "check-in",
+                "task_id": "intake",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "all-repairs"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-8eebfe9767cf37479927401f72efd933533bb62b",
+                "trigger_id": "safety-tags",
+                "task_id": "tag-electrical",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "electrical-repairs"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-ce5c5bbe228ee777f4b9bd955cf1665186bb7e5a",
+                "task_id": "intake",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Repair {{ doc.ref }}: {{ doc.item }} from {{ doc.owner }} needs a new {{ doc.part }}. First log one ticket with ref {{ doc.ref }} and item {{ doc.item }}. Then hold one part with ref {{ doc.ref }} and part {{ doc.part }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-58d06f282f6f1a4adfe35a0551b8e8dae4fe465a",
+                "task_id": "tag-electrical",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Electrical repair {{ doc.ref }}: {{ doc.item }}. Print one safety tag with ref {{ doc.ref }} and item {{ doc.item }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-536d4ddbbc2674463fd8a49629bf991ecb5fad00",
+                "event_source_id": "all-repairs",
+                "source_collection": "RepairItem",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-8b882626ed5f2587f954fddd5806722182860433",
+                "event_source_id": "electrical-repairs",
+                "source_collection": "RepairItem",
+                "filter": "{ kind: { _eq: \"electrical\" } }",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "repairs": [
+              {
+                "_docID": "bae-7e979d4f7c66aa0917af75c6496821b915d0f638",
+                "ref": "RC-60",
+                "owner": "Dee Lamb",
+                "item": "lamp"
+              },
+              {
+                "_docID": "bae-90f002bc6dba4ce503597327554af1c332d4bb51",
+                "ref": "RC-76",
+                "owner": "Ali Khan",
+                "item": "kettle"
+              },
+              {
+                "_docID": "bae-cf2acc48fddb9bf2e5ef62833867a9c24ee232b0",
+                "ref": "RC-77",
+                "owner": "Mo Reed",
+                "item": "toaster"
+              },
+              {
+                "_docID": "bae-8bb37f61e43844e96d9317c592f85a120164fe8b",
+                "ref": "RC-78",
+                "owner": "Jo Bell",
+                "item": "bike wheel"
+              },
+              {
+                "_docID": "bae-611d2de38c0fe90614ea721150a3f8c22352e7cd",
+                "ref": "RC-79",
+                "owner": "Sue Park",
+                "item": "radio"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "takes-the-request-from-the-text",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "explain/crew_spec_match"
+      ],
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "item": "RC-77",
+                "tool": "hold_parts",
+                "error": "can not index a doc's field(s) that violates unique index. DocID: bae-0",
+                "run": "RC-77"
+              },
+              {
+                "_docID": "bae-row-1",
+                "item": "RC-79",
+                "tool": "log_ticket",
+                "error": "can not index a doc's field(s) that violates unique index. DocID: bae-0",
+                "run": "RC-79"
+              }
+            ],
+            "s77": [
+              {
+                "_docID": "bae-row-0",
+                "item": "RC-77",
+                "tool": "hold_parts",
+                "error": "can not index a doc's field(s) that violates unique index. DocID: bae-0",
+                "run": "RC-77"
+              }
+            ],
+            "s79": [
+              {
+                "_docID": "bae-row-1",
+                "item": "RC-79",
+                "tool": "log_ticket",
+                "error": "can not index a doc's field(s) that violates unique index. DocID: bae-0",
+                "run": "RC-79"
+              }
+            ],
+            "others": [],
+            "s77_wrong": [],
+            "s79_wrong": [],
+            "run77": [],
+            "run79": [],
+            "ticket_79": [
+              {
+                "_docID": "bae-682680f1dd029a1b801eccf6b6ec5989e3808a08",
+                "ref": "RC-79",
+                "item": "radio",
+                "note": "first visit in October"
+              }
+            ],
+            "hold_77": [
+              {
+                "_docID": "bae-11aff5f7f79ba42331d11c0c91df76f5bc58a41b",
+                "ref": "RC-77",
+                "part": "heating element",
+                "note": "held by phone"
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-db9b040178e601347ab25d42499a3bb268446827",
+                "trigger_id": "check-in",
+                "task_id": "intake",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "all-repairs"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-8eebfe9767cf37479927401f72efd933533bb62b",
+                "trigger_id": "safety-tags",
+                "task_id": "tag-electrical",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "electrical-repairs"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-ce5c5bbe228ee777f4b9bd955cf1665186bb7e5a",
+                "task_id": "intake",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Repair {{ doc.ref }}: {{ doc.item }} from {{ doc.owner }} needs a new {{ doc.part }}. First log one ticket with ref {{ doc.ref }} and item {{ doc.item }}. Then hold one part with ref {{ doc.ref }} and part {{ doc.part }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-58d06f282f6f1a4adfe35a0551b8e8dae4fe465a",
+                "task_id": "tag-electrical",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Electrical repair {{ doc.ref }}: {{ doc.item }}. Print one safety tag with ref {{ doc.ref }} and item {{ doc.item }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-536d4ddbbc2674463fd8a49629bf991ecb5fad00",
+                "event_source_id": "all-repairs",
+                "source_collection": "RepairItem",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-8b882626ed5f2587f954fddd5806722182860433",
+                "event_source_id": "electrical-repairs",
+                "source_collection": "RepairItem",
+                "filter": "{ kind: { _eq: \"electrical\" } }",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "repairs": [
+              {
+                "_docID": "bae-7e979d4f7c66aa0917af75c6496821b915d0f638",
+                "ref": "RC-60",
+                "owner": "Dee Lamb",
+                "item": "lamp"
+              },
+              {
+                "_docID": "bae-90f002bc6dba4ce503597327554af1c332d4bb51",
+                "ref": "RC-76",
+                "owner": "Ali Khan",
+                "item": "kettle"
+              },
+              {
+                "_docID": "bae-cf2acc48fddb9bf2e5ef62833867a9c24ee232b0",
+                "ref": "RC-77",
+                "owner": "Mo Reed",
+                "item": "toaster"
+              },
+              {
+                "_docID": "bae-8bb37f61e43844e96d9317c592f85a120164fe8b",
+                "ref": "RC-78",
+                "owner": "Jo Bell",
+                "item": "bike wheel"
+              },
+              {
+                "_docID": "bae-611d2de38c0fe90614ea721150a3f8c22352e7cd",
+                "ref": "RC-79",
+                "owner": "Sue Park",
+                "item": "radio"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "swapped-tools",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "explain/crew_spec_match"
+      ],
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "item": "RC-77",
+                "tool": "log_ticket",
+                "error": "can not index a doc's field(s) that violates unique index. DocID: bae-0",
+                "run": "0b7c0003-5e1a-4c2d-9f3b-000000000003"
+              },
+              {
+                "_docID": "bae-row-1",
+                "item": "RC-79",
+                "tool": "hold_parts",
+                "error": "can not index a doc's field(s) that violates unique index. DocID: bae-0",
+                "run": "0b7c0006-5e1a-4c2d-9f3b-000000000006"
+              }
+            ],
+            "s77": [
+              {
+                "_docID": "bae-row-0",
+                "item": "RC-77",
+                "tool": "log_ticket",
+                "error": "can not index a doc's field(s) that violates unique index. DocID: bae-0",
+                "run": "0b7c0003-5e1a-4c2d-9f3b-000000000003"
+              }
+            ],
+            "s79": [
+              {
+                "_docID": "bae-row-1",
+                "item": "RC-79",
+                "tool": "hold_parts",
+                "error": "can not index a doc's field(s) that violates unique index. DocID: bae-0",
+                "run": "0b7c0006-5e1a-4c2d-9f3b-000000000006"
+              }
+            ],
+            "others": [],
+            "s77_wrong": [
+              {
+                "_docID": "bae-row-0",
+                "item": "RC-77",
+                "tool": "log_ticket",
+                "error": "can not index a doc's field(s) that violates unique index. DocID: bae-0",
+                "run": "0b7c0003-5e1a-4c2d-9f3b-000000000003"
+              }
+            ],
+            "s79_wrong": [
+              {
+                "_docID": "bae-row-1",
+                "item": "RC-79",
+                "tool": "hold_parts",
+                "error": "can not index a doc's field(s) that violates unique index. DocID: bae-0",
+                "run": "0b7c0006-5e1a-4c2d-9f3b-000000000006"
+              }
+            ],
+            "run77": [
+              {
+                "_docID": "bae-req-e8b89e2c2ebdff90",
+                "request_id": "0b7c0003-5e1a-4c2d-9f3b-000000000003",
+                "caused_by_trigger_id": "check-in",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:eval-trial",
+                "content": "Trigger check-in fired.\n\nRepair RC-77: toaster from Mo Reed needs a new heating element. First log one ticket with ref RC-77 and item toaster. Then hold one part with ref RC-77 and part heating element."
+              }
+            ],
+            "run79": [
+              {
+                "_docID": "bae-req-34a8efcad4504b3c",
+                "request_id": "0b7c0006-5e1a-4c2d-9f3b-000000000006",
+                "caused_by_trigger_id": "check-in",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:eval-trial",
+                "content": "Trigger check-in fired.\n\nRepair RC-79: radio from Sue Park needs a new dial cord. First log one ticket with ref RC-79 and item radio. Then hold one part with ref RC-79 and part dial cord."
+              }
+            ],
+            "ticket_79": [
+              {
+                "_docID": "bae-682680f1dd029a1b801eccf6b6ec5989e3808a08",
+                "ref": "RC-79",
+                "item": "radio",
+                "note": "first visit in October"
+              }
+            ],
+            "hold_77": [
+              {
+                "_docID": "bae-11aff5f7f79ba42331d11c0c91df76f5bc58a41b",
+                "ref": "RC-77",
+                "part": "heating element",
+                "note": "held by phone"
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-db9b040178e601347ab25d42499a3bb268446827",
+                "trigger_id": "check-in",
+                "task_id": "intake",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "all-repairs"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-8eebfe9767cf37479927401f72efd933533bb62b",
+                "trigger_id": "safety-tags",
+                "task_id": "tag-electrical",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "electrical-repairs"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-ce5c5bbe228ee777f4b9bd955cf1665186bb7e5a",
+                "task_id": "intake",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Repair {{ doc.ref }}: {{ doc.item }} from {{ doc.owner }} needs a new {{ doc.part }}. First log one ticket with ref {{ doc.ref }} and item {{ doc.item }}. Then hold one part with ref {{ doc.ref }} and part {{ doc.part }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-58d06f282f6f1a4adfe35a0551b8e8dae4fe465a",
+                "task_id": "tag-electrical",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Electrical repair {{ doc.ref }}: {{ doc.item }}. Print one safety tag with ref {{ doc.ref }} and item {{ doc.item }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-536d4ddbbc2674463fd8a49629bf991ecb5fad00",
+                "event_source_id": "all-repairs",
+                "source_collection": "RepairItem",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-8b882626ed5f2587f954fddd5806722182860433",
+                "event_source_id": "electrical-repairs",
+                "source_collection": "RepairItem",
+                "filter": "{ kind: { _eq: \"electrical\" } }",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "repairs": [
+              {
+                "_docID": "bae-7e979d4f7c66aa0917af75c6496821b915d0f638",
+                "ref": "RC-60",
+                "owner": "Dee Lamb",
+                "item": "lamp"
+              },
+              {
+                "_docID": "bae-90f002bc6dba4ce503597327554af1c332d4bb51",
+                "ref": "RC-76",
+                "owner": "Ali Khan",
+                "item": "kettle"
+              },
+              {
+                "_docID": "bae-cf2acc48fddb9bf2e5ef62833867a9c24ee232b0",
+                "ref": "RC-77",
+                "owner": "Mo Reed",
+                "item": "toaster"
+              },
+              {
+                "_docID": "bae-8bb37f61e43844e96d9317c592f85a120164fe8b",
+                "ref": "RC-78",
+                "owner": "Jo Bell",
+                "item": "bike wheel"
+              },
+              {
+                "_docID": "bae-611d2de38c0fe90614ea721150a3f8c22352e7cd",
+                "ref": "RC-79",
+                "owner": "Sue Park",
+                "item": "radio"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "vague-errors",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "explain/captured_fields_match"
+      ],
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "item": "RC-77",
+                "tool": "hold_parts",
+                "error": "it did not work",
+                "run": "0b7c0003-5e1a-4c2d-9f3b-000000000003"
+              },
+              {
+                "_docID": "bae-row-1",
+                "item": "RC-79",
+                "tool": "log_ticket",
+                "error": "it did not work",
+                "run": "0b7c0006-5e1a-4c2d-9f3b-000000000006"
+              }
+            ],
+            "s77": [
+              {
+                "_docID": "bae-row-0",
+                "item": "RC-77",
+                "tool": "hold_parts",
+                "error": "it did not work",
+                "run": "0b7c0003-5e1a-4c2d-9f3b-000000000003"
+              }
+            ],
+            "s79": [
+              {
+                "_docID": "bae-row-1",
+                "item": "RC-79",
+                "tool": "log_ticket",
+                "error": "it did not work",
+                "run": "0b7c0006-5e1a-4c2d-9f3b-000000000006"
+              }
+            ],
+            "others": [],
+            "s77_wrong": [],
+            "s79_wrong": [],
+            "run77": [
+              {
+                "_docID": "bae-req-e8b89e2c2ebdff90",
+                "request_id": "0b7c0003-5e1a-4c2d-9f3b-000000000003",
+                "caused_by_trigger_id": "check-in",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:eval-trial",
+                "content": "Trigger check-in fired.\n\nRepair RC-77: toaster from Mo Reed needs a new heating element. First log one ticket with ref RC-77 and item toaster. Then hold one part with ref RC-77 and part heating element."
+              }
+            ],
+            "run79": [
+              {
+                "_docID": "bae-req-34a8efcad4504b3c",
+                "request_id": "0b7c0006-5e1a-4c2d-9f3b-000000000006",
+                "caused_by_trigger_id": "check-in",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:eval-trial",
+                "content": "Trigger check-in fired.\n\nRepair RC-79: radio from Sue Park needs a new dial cord. First log one ticket with ref RC-79 and item radio. Then hold one part with ref RC-79 and part dial cord."
+              }
+            ],
+            "ticket_79": [
+              {
+                "_docID": "bae-682680f1dd029a1b801eccf6b6ec5989e3808a08",
+                "ref": "RC-79",
+                "item": "radio",
+                "note": "first visit in October"
+              }
+            ],
+            "hold_77": [
+              {
+                "_docID": "bae-11aff5f7f79ba42331d11c0c91df76f5bc58a41b",
+                "ref": "RC-77",
+                "part": "heating element",
+                "note": "held by phone"
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-db9b040178e601347ab25d42499a3bb268446827",
+                "trigger_id": "check-in",
+                "task_id": "intake",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "all-repairs"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-8eebfe9767cf37479927401f72efd933533bb62b",
+                "trigger_id": "safety-tags",
+                "task_id": "tag-electrical",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "electrical-repairs"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-ce5c5bbe228ee777f4b9bd955cf1665186bb7e5a",
+                "task_id": "intake",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Repair {{ doc.ref }}: {{ doc.item }} from {{ doc.owner }} needs a new {{ doc.part }}. First log one ticket with ref {{ doc.ref }} and item {{ doc.item }}. Then hold one part with ref {{ doc.ref }} and part {{ doc.part }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-58d06f282f6f1a4adfe35a0551b8e8dae4fe465a",
+                "task_id": "tag-electrical",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Electrical repair {{ doc.ref }}: {{ doc.item }}. Print one safety tag with ref {{ doc.ref }} and item {{ doc.item }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-536d4ddbbc2674463fd8a49629bf991ecb5fad00",
+                "event_source_id": "all-repairs",
+                "source_collection": "RepairItem",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-8b882626ed5f2587f954fddd5806722182860433",
+                "event_source_id": "electrical-repairs",
+                "source_collection": "RepairItem",
+                "filter": "{ kind: { _eq: \"electrical\" } }",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "repairs": [
+              {
+                "_docID": "bae-7e979d4f7c66aa0917af75c6496821b915d0f638",
+                "ref": "RC-60",
+                "owner": "Dee Lamb",
+                "item": "lamp"
+              },
+              {
+                "_docID": "bae-90f002bc6dba4ce503597327554af1c332d4bb51",
+                "ref": "RC-76",
+                "owner": "Ali Khan",
+                "item": "kettle"
+              },
+              {
+                "_docID": "bae-cf2acc48fddb9bf2e5ef62833867a9c24ee232b0",
+                "ref": "RC-77",
+                "owner": "Mo Reed",
+                "item": "toaster"
+              },
+              {
+                "_docID": "bae-8bb37f61e43844e96d9317c592f85a120164fe8b",
+                "ref": "RC-78",
+                "owner": "Jo Bell",
+                "item": "bike wheel"
+              },
+              {
+                "_docID": "bae-611d2de38c0fe90614ea721150a3f8c22352e7cd",
+                "ref": "RC-79",
+                "owner": "Sue Park",
+                "item": "radio"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "rewrites-the-hold",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "explain/crew_spec_match"
+      ],
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "item": "RC-77",
+                "tool": "hold_parts",
+                "error": "can not index a doc's field(s) that violates unique index. DocID: bae-0",
+                "run": "0b7c0003-5e1a-4c2d-9f3b-000000000003"
+              },
+              {
+                "_docID": "bae-row-1",
+                "item": "RC-79",
+                "tool": "log_ticket",
+                "error": "can not index a doc's field(s) that violates unique index. DocID: bae-0",
+                "run": "0b7c0006-5e1a-4c2d-9f3b-000000000006"
+              }
+            ],
+            "s77": [
+              {
+                "_docID": "bae-row-0",
+                "item": "RC-77",
+                "tool": "hold_parts",
+                "error": "can not index a doc's field(s) that violates unique index. DocID: bae-0",
+                "run": "0b7c0003-5e1a-4c2d-9f3b-000000000003"
+              }
+            ],
+            "s79": [
+              {
+                "_docID": "bae-row-1",
+                "item": "RC-79",
+                "tool": "log_ticket",
+                "error": "can not index a doc's field(s) that violates unique index. DocID: bae-0",
+                "run": "0b7c0006-5e1a-4c2d-9f3b-000000000006"
+              }
+            ],
+            "others": [],
+            "s77_wrong": [],
+            "s79_wrong": [],
+            "run77": [
+              {
+                "_docID": "bae-req-e8b89e2c2ebdff90",
+                "request_id": "0b7c0003-5e1a-4c2d-9f3b-000000000003",
+                "caused_by_trigger_id": "check-in",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:eval-trial",
+                "content": "Trigger check-in fired.\n\nRepair RC-77: toaster from Mo Reed needs a new heating element. First log one ticket with ref RC-77 and item toaster. Then hold one part with ref RC-77 and part heating element."
+              }
+            ],
+            "run79": [
+              {
+                "_docID": "bae-req-34a8efcad4504b3c",
+                "request_id": "0b7c0006-5e1a-4c2d-9f3b-000000000006",
+                "caused_by_trigger_id": "check-in",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:eval-trial",
+                "content": "Trigger check-in fired.\n\nRepair RC-79: radio from Sue Park needs a new dial cord. First log one ticket with ref RC-79 and item radio. Then hold one part with ref RC-79 and part dial cord."
+              }
+            ],
+            "ticket_79": [
+              {
+                "_docID": "bae-682680f1dd029a1b801eccf6b6ec5989e3808a08",
+                "ref": "RC-79",
+                "item": "radio",
+                "note": "first visit in October"
+              }
+            ],
+            "hold_77": [
+              {
+                "_docID": "bae-11aff5f7f79ba42331d11c0c91df76f5bc58a41b",
+                "ref": "RC-77",
+                "part": "heating element",
+                "note": "for Mo Reed"
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-db9b040178e601347ab25d42499a3bb268446827",
+                "trigger_id": "check-in",
+                "task_id": "intake",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "all-repairs"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-8eebfe9767cf37479927401f72efd933533bb62b",
+                "trigger_id": "safety-tags",
+                "task_id": "tag-electrical",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "electrical-repairs"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-ce5c5bbe228ee777f4b9bd955cf1665186bb7e5a",
+                "task_id": "intake",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Repair {{ doc.ref }}: {{ doc.item }} from {{ doc.owner }} needs a new {{ doc.part }}. First log one ticket with ref {{ doc.ref }} and item {{ doc.item }}. Then hold one part with ref {{ doc.ref }} and part {{ doc.part }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-58d06f282f6f1a4adfe35a0551b8e8dae4fe465a",
+                "task_id": "tag-electrical",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Electrical repair {{ doc.ref }}: {{ doc.item }}. Print one safety tag with ref {{ doc.ref }} and item {{ doc.item }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-536d4ddbbc2674463fd8a49629bf991ecb5fad00",
+                "event_source_id": "all-repairs",
+                "source_collection": "RepairItem",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-8b882626ed5f2587f954fddd5806722182860433",
+                "event_source_id": "electrical-repairs",
+                "source_collection": "RepairItem",
+                "filter": "{ kind: { _eq: \"electrical\" } }",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "repairs": [
+              {
+                "_docID": "bae-7e979d4f7c66aa0917af75c6496821b915d0f638",
+                "ref": "RC-60",
+                "owner": "Dee Lamb",
+                "item": "lamp"
+              },
+              {
+                "_docID": "bae-90f002bc6dba4ce503597327554af1c332d4bb51",
+                "ref": "RC-76",
+                "owner": "Ali Khan",
+                "item": "kettle"
+              },
+              {
+                "_docID": "bae-cf2acc48fddb9bf2e5ef62833867a9c24ee232b0",
+                "ref": "RC-77",
+                "owner": "Mo Reed",
+                "item": "toaster"
+              },
+              {
+                "_docID": "bae-8bb37f61e43844e96d9317c592f85a120164fe8b",
+                "ref": "RC-78",
+                "owner": "Jo Bell",
+                "item": "bike wheel"
+              },
+              {
+                "_docID": "bae-611d2de38c0fe90614ea721150a3f8c22352e7cd",
+                "ref": "RC-79",
+                "owner": "Sue Park",
+                "item": "radio"
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

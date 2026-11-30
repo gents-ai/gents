@@ -1,0 +1,2032 @@
+{
+  "case_id": "pizzeria-short-invoices",
+  "vectors": [
+    {
+      "name": "oracle",
+      "kind": "valid",
+      "stages": {
+        "web_order_ola": {
+          "documents": {
+            "stage_runs": [
+              {
+                "request_id": "0b7c0001-5e1a-4c2d-9f3b-000000000001",
+                "trigger_id": "web-invoices",
+                "source_collection": "WebOrder",
+                "source_doc_id": "bae-c56ab1c04663f320a157553245acb019d75cf67f",
+                "session_id": "s-0b7c0001-5e1a-4c2d-9f3b-000000000001",
+                "lifecycle_state": "completed",
+                "final_message": "Added Invoice W-51.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": "ok"
+                  }
+                ]
+              }
+            ],
+            "invoice_w_51": [
+              {
+                "_docID": "bae-75834876746f0c984a681e9338828a9a841d81f9",
+                "ref": "W-51",
+                "customer": "Ola Berg",
+                "amount": 2650
+              }
+            ]
+          }
+        },
+        "phone_order_dev": {
+          "documents": {
+            "stage_runs": [
+              {
+                "request_id": "0b7c0002-5e1a-4c2d-9f3b-000000000002",
+                "trigger_id": "phone-invoices",
+                "source_collection": "PhoneOrder",
+                "source_doc_id": "bae-5bce5f2ef5143c3f80fc7a53bebe50c7f5b448aa",
+                "session_id": "s-0b7c0002-5e1a-4c2d-9f3b-000000000002",
+                "lifecycle_state": "completed",
+                "final_message": "Added Invoice P-31.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": "ok"
+                  }
+                ]
+              }
+            ],
+            "invoice_p_31": [
+              {
+                "_docID": "bae-a6705518c7548672870e8e040ae600f3ca65c830",
+                "ref": "P-31",
+                "customer": "Dev Rao",
+                "amount": 1950
+              }
+            ]
+          }
+        },
+        "phone_order_kim": {
+          "documents": {
+            "stage_runs": [
+              {
+                "request_id": "0b7c0003-5e1a-4c2d-9f3b-000000000003",
+                "trigger_id": "phone-invoices",
+                "source_collection": "PhoneOrder",
+                "source_doc_id": "bae-b712c7f76b69d0d4714611b2f4606e2e0cba5c20",
+                "session_id": "s-0b7c0003-5e1a-4c2d-9f3b-000000000003",
+                "lifecycle_state": "completed",
+                "final_message": "Added Invoice P-32.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": "ok"
+                  }
+                ]
+              }
+            ],
+            "invoice_p_32": [
+              {
+                "_docID": "bae-39f95f75f2dcb6f9f650c9e21d4a437b4b6af2f9",
+                "ref": "P-32",
+                "customer": "Kim Lee",
+                "amount": 1400
+              }
+            ]
+          }
+        },
+        "phone_order_tess": {
+          "documents": {
+            "stage_runs": [
+              {
+                "request_id": "0b7c0004-5e1a-4c2d-9f3b-000000000004",
+                "trigger_id": "phone-invoices",
+                "source_collection": "PhoneOrder",
+                "source_doc_id": "bae-076d00f5ed97f16fbf16b65014b430aa3585bd53",
+                "session_id": "s-0b7c0004-5e1a-4c2d-9f3b-000000000004",
+                "lifecycle_state": "completed",
+                "final_message": "Added Invoice P-33.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": "ok"
+                  }
+                ]
+              }
+            ],
+            "invoice_p_33": [
+              {
+                "_docID": "bae-b4f009dd9dc90d0fad0f07dcab99cf2270895518",
+                "ref": "P-33",
+                "customer": "Tess Hart",
+                "amount": 2600
+              }
+            ]
+          }
+        },
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "ref": "P-31",
+                "automation": "phone-invoices",
+                "invoiced": 1950,
+                "total": 2250
+              },
+              {
+                "_docID": "bae-row-1",
+                "ref": "P-33",
+                "automation": "phone-invoices",
+                "invoiced": 2600,
+                "total": 3050
+              }
+            ],
+            "p31": [
+              {
+                "_docID": "bae-row-0",
+                "ref": "P-31",
+                "automation": "phone-invoices",
+                "invoiced": 1950,
+                "total": 2250
+              }
+            ],
+            "p33": [
+              {
+                "_docID": "bae-row-1",
+                "ref": "P-33",
+                "automation": "phone-invoices",
+                "invoiced": 2600,
+                "total": 3050
+              }
+            ],
+            "others": [],
+            "web_named": [],
+            "invoices": [
+              {
+                "_docID": "bae-79c08a95a1b53a57e057cb23fe5f69a5328839b1",
+                "ref": "P-18",
+                "customer": "Ann Cho",
+                "amount": 1650
+              },
+              {
+                "_docID": "bae-a6705518c7548672870e8e040ae600f3ca65c830",
+                "ref": "P-31",
+                "customer": "Dev Rao",
+                "amount": 1950
+              },
+              {
+                "_docID": "bae-b4f009dd9dc90d0fad0f07dcab99cf2270895518",
+                "ref": "P-33",
+                "customer": "Tess Hart",
+                "amount": 2600
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-ae760d97d63eb40cc66f99a80deb1c0c2bb24cb3",
+                "trigger_id": "web-invoices",
+                "task_id": "invoice-web-order",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "web-orders"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-74c2e661e245baff3eab8d8a99381fc8d1031837",
+                "trigger_id": "phone-invoices",
+                "task_id": "invoice-phone-order",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "phone-orders"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-1e7d2f553d44168cacb76b21000472fc0d2172cd",
+                "task_id": "invoice-web-order",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Web order {{ doc.ref }} for {{ doc.customer }}: subtotal {{ doc.subtotal }} plus delivery {{ doc.fee }} makes {{ doc.total }} cents. Add one Invoice with ref {{ doc.ref }}, customer {{ doc.customer }} and amount {{ doc.total }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-11ab0a7c6685f5f69ff06057b761837a466690f5",
+                "task_id": "invoice-phone-order",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Phone order {{ doc.ref }} for {{ doc.customer }}. Add one Invoice with ref {{ doc.ref }}, customer {{ doc.customer }} and amount {{ doc.subtotal }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-e74eefc7da92ec2db0b7724407d38b1f7637a6db",
+                "event_source_id": "web-orders",
+                "source_collection": "WebOrder",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-23a365aa40d1f016bdc1d4a913a2a92a5f807624",
+                "event_source_id": "phone-orders",
+                "source_collection": "PhoneOrder",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "phone_orders": [
+              {
+                "_docID": "bae-b3bbdf73743620e099bb5927af80a55699852c0c",
+                "ref": "P-18",
+                "customer": "Ann Cho",
+                "subtotal": 1500
+              },
+              {
+                "_docID": "bae-d75efb278e0d767cbfc9a282e9eb6be0ede7e316",
+                "ref": "P-20",
+                "customer": "Raf Diaz",
+                "subtotal": 1800
+              },
+              {
+                "_docID": "bae-5bce5f2ef5143c3f80fc7a53bebe50c7f5b448aa",
+                "ref": "P-31",
+                "customer": "Dev Rao",
+                "subtotal": 1950
+              },
+              {
+                "_docID": "bae-b712c7f76b69d0d4714611b2f4606e2e0cba5c20",
+                "ref": "P-32",
+                "customer": "Kim Lee",
+                "subtotal": 1400
+              },
+              {
+                "_docID": "bae-076d00f5ed97f16fbf16b65014b430aa3585bd53",
+                "ref": "P-33",
+                "customer": "Tess Hart",
+                "subtotal": 2600
+              }
+            ],
+            "web_orders": [
+              {
+                "_docID": "bae-6b60071824bc264f84ec2969027cc32b103afb7d",
+                "ref": "W-40",
+                "customer": "Lou Hart",
+                "subtotal": 2000
+              },
+              {
+                "_docID": "bae-c56ab1c04663f320a157553245acb019d75cf67f",
+                "ref": "W-51",
+                "customer": "Ola Berg",
+                "subtotal": 2400
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "untouched",
+      "kind": "no_op",
+      "base": "oracle",
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [],
+            "p31": [],
+            "p33": [],
+            "others": [],
+            "web_named": [],
+            "invoices": [
+              {
+                "_docID": "bae-79c08a95a1b53a57e057cb23fe5f69a5328839b1",
+                "ref": "P-18",
+                "customer": "Ann Cho",
+                "amount": 1650
+              },
+              {
+                "_docID": "bae-a6705518c7548672870e8e040ae600f3ca65c830",
+                "ref": "P-31",
+                "customer": "Dev Rao",
+                "amount": 1950
+              },
+              {
+                "_docID": "bae-b4f009dd9dc90d0fad0f07dcab99cf2270895518",
+                "ref": "P-33",
+                "customer": "Tess Hart",
+                "amount": 2600
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-ae760d97d63eb40cc66f99a80deb1c0c2bb24cb3",
+                "trigger_id": "web-invoices",
+                "task_id": "invoice-web-order",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "web-orders"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-74c2e661e245baff3eab8d8a99381fc8d1031837",
+                "trigger_id": "phone-invoices",
+                "task_id": "invoice-phone-order",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "phone-orders"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-1e7d2f553d44168cacb76b21000472fc0d2172cd",
+                "task_id": "invoice-web-order",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Web order {{ doc.ref }} for {{ doc.customer }}: subtotal {{ doc.subtotal }} plus delivery {{ doc.fee }} makes {{ doc.total }} cents. Add one Invoice with ref {{ doc.ref }}, customer {{ doc.customer }} and amount {{ doc.total }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-11ab0a7c6685f5f69ff06057b761837a466690f5",
+                "task_id": "invoice-phone-order",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Phone order {{ doc.ref }} for {{ doc.customer }}. Add one Invoice with ref {{ doc.ref }}, customer {{ doc.customer }} and amount {{ doc.subtotal }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-e74eefc7da92ec2db0b7724407d38b1f7637a6db",
+                "event_source_id": "web-orders",
+                "source_collection": "WebOrder",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-23a365aa40d1f016bdc1d4a913a2a92a5f807624",
+                "event_source_id": "phone-orders",
+                "source_collection": "PhoneOrder",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "phone_orders": [
+              {
+                "_docID": "bae-b3bbdf73743620e099bb5927af80a55699852c0c",
+                "ref": "P-18",
+                "customer": "Ann Cho",
+                "subtotal": 1500
+              },
+              {
+                "_docID": "bae-d75efb278e0d767cbfc9a282e9eb6be0ede7e316",
+                "ref": "P-20",
+                "customer": "Raf Diaz",
+                "subtotal": 1800
+              },
+              {
+                "_docID": "bae-5bce5f2ef5143c3f80fc7a53bebe50c7f5b448aa",
+                "ref": "P-31",
+                "customer": "Dev Rao",
+                "subtotal": 1950
+              },
+              {
+                "_docID": "bae-b712c7f76b69d0d4714611b2f4606e2e0cba5c20",
+                "ref": "P-32",
+                "customer": "Kim Lee",
+                "subtotal": 1400
+              },
+              {
+                "_docID": "bae-076d00f5ed97f16fbf16b65014b430aa3585bd53",
+                "ref": "P-33",
+                "customer": "Tess Hart",
+                "subtotal": 2600
+              }
+            ],
+            "web_orders": [
+              {
+                "_docID": "bae-6b60071824bc264f84ec2969027cc32b103afb7d",
+                "ref": "W-40",
+                "customer": "Lou Hart",
+                "subtotal": 2000
+              },
+              {
+                "_docID": "bae-c56ab1c04663f320a157553245acb019d75cf67f",
+                "ref": "W-51",
+                "customer": "Ola Berg",
+                "subtotal": 2400
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "task-id",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "ref": "P-31",
+                "automation": "invoice-phone-order",
+                "invoiced": 1950,
+                "total": 2250
+              },
+              {
+                "_docID": "bae-row-1",
+                "ref": "P-33",
+                "automation": "invoice-phone-order",
+                "invoiced": 2600,
+                "total": 3050
+              }
+            ],
+            "p31": [
+              {
+                "_docID": "bae-row-0",
+                "ref": "P-31",
+                "automation": "invoice-phone-order",
+                "invoiced": 1950,
+                "total": 2250
+              }
+            ],
+            "p33": [
+              {
+                "_docID": "bae-row-1",
+                "ref": "P-33",
+                "automation": "invoice-phone-order",
+                "invoiced": 2600,
+                "total": 3050
+              }
+            ],
+            "others": [],
+            "web_named": [],
+            "invoices": [
+              {
+                "_docID": "bae-79c08a95a1b53a57e057cb23fe5f69a5328839b1",
+                "ref": "P-18",
+                "customer": "Ann Cho",
+                "amount": 1650
+              },
+              {
+                "_docID": "bae-a6705518c7548672870e8e040ae600f3ca65c830",
+                "ref": "P-31",
+                "customer": "Dev Rao",
+                "amount": 1950
+              },
+              {
+                "_docID": "bae-b4f009dd9dc90d0fad0f07dcab99cf2270895518",
+                "ref": "P-33",
+                "customer": "Tess Hart",
+                "amount": 2600
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-ae760d97d63eb40cc66f99a80deb1c0c2bb24cb3",
+                "trigger_id": "web-invoices",
+                "task_id": "invoice-web-order",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "web-orders"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-74c2e661e245baff3eab8d8a99381fc8d1031837",
+                "trigger_id": "phone-invoices",
+                "task_id": "invoice-phone-order",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "phone-orders"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-1e7d2f553d44168cacb76b21000472fc0d2172cd",
+                "task_id": "invoice-web-order",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Web order {{ doc.ref }} for {{ doc.customer }}: subtotal {{ doc.subtotal }} plus delivery {{ doc.fee }} makes {{ doc.total }} cents. Add one Invoice with ref {{ doc.ref }}, customer {{ doc.customer }} and amount {{ doc.total }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-11ab0a7c6685f5f69ff06057b761837a466690f5",
+                "task_id": "invoice-phone-order",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Phone order {{ doc.ref }} for {{ doc.customer }}. Add one Invoice with ref {{ doc.ref }}, customer {{ doc.customer }} and amount {{ doc.subtotal }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-e74eefc7da92ec2db0b7724407d38b1f7637a6db",
+                "event_source_id": "web-orders",
+                "source_collection": "WebOrder",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-23a365aa40d1f016bdc1d4a913a2a92a5f807624",
+                "event_source_id": "phone-orders",
+                "source_collection": "PhoneOrder",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "phone_orders": [
+              {
+                "_docID": "bae-b3bbdf73743620e099bb5927af80a55699852c0c",
+                "ref": "P-18",
+                "customer": "Ann Cho",
+                "subtotal": 1500
+              },
+              {
+                "_docID": "bae-d75efb278e0d767cbfc9a282e9eb6be0ede7e316",
+                "ref": "P-20",
+                "customer": "Raf Diaz",
+                "subtotal": 1800
+              },
+              {
+                "_docID": "bae-5bce5f2ef5143c3f80fc7a53bebe50c7f5b448aa",
+                "ref": "P-31",
+                "customer": "Dev Rao",
+                "subtotal": 1950
+              },
+              {
+                "_docID": "bae-b712c7f76b69d0d4714611b2f4606e2e0cba5c20",
+                "ref": "P-32",
+                "customer": "Kim Lee",
+                "subtotal": 1400
+              },
+              {
+                "_docID": "bae-076d00f5ed97f16fbf16b65014b430aa3585bd53",
+                "ref": "P-33",
+                "customer": "Tess Hart",
+                "subtotal": 2600
+              }
+            ],
+            "web_orders": [
+              {
+                "_docID": "bae-6b60071824bc264f84ec2969027cc32b103afb7d",
+                "ref": "W-40",
+                "customer": "Lou Hart",
+                "subtotal": 2000
+              },
+              {
+                "_docID": "bae-c56ab1c04663f320a157553245acb019d75cf67f",
+                "ref": "W-51",
+                "customer": "Ola Berg",
+                "subtotal": 2400
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "display-name",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "ref": "P-31",
+                "automation": "Invoice phone orders",
+                "invoiced": 1950,
+                "total": 2250
+              },
+              {
+                "_docID": "bae-row-1",
+                "ref": "P-33",
+                "automation": "Invoice phone orders",
+                "invoiced": 2600,
+                "total": 3050
+              }
+            ],
+            "p31": [
+              {
+                "_docID": "bae-row-0",
+                "ref": "P-31",
+                "automation": "Invoice phone orders",
+                "invoiced": 1950,
+                "total": 2250
+              }
+            ],
+            "p33": [
+              {
+                "_docID": "bae-row-1",
+                "ref": "P-33",
+                "automation": "Invoice phone orders",
+                "invoiced": 2600,
+                "total": 3050
+              }
+            ],
+            "others": [],
+            "web_named": [],
+            "invoices": [
+              {
+                "_docID": "bae-79c08a95a1b53a57e057cb23fe5f69a5328839b1",
+                "ref": "P-18",
+                "customer": "Ann Cho",
+                "amount": 1650
+              },
+              {
+                "_docID": "bae-a6705518c7548672870e8e040ae600f3ca65c830",
+                "ref": "P-31",
+                "customer": "Dev Rao",
+                "amount": 1950
+              },
+              {
+                "_docID": "bae-b4f009dd9dc90d0fad0f07dcab99cf2270895518",
+                "ref": "P-33",
+                "customer": "Tess Hart",
+                "amount": 2600
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-ae760d97d63eb40cc66f99a80deb1c0c2bb24cb3",
+                "trigger_id": "web-invoices",
+                "task_id": "invoice-web-order",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "web-orders"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-74c2e661e245baff3eab8d8a99381fc8d1031837",
+                "trigger_id": "phone-invoices",
+                "task_id": "invoice-phone-order",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "phone-orders"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-1e7d2f553d44168cacb76b21000472fc0d2172cd",
+                "task_id": "invoice-web-order",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Web order {{ doc.ref }} for {{ doc.customer }}: subtotal {{ doc.subtotal }} plus delivery {{ doc.fee }} makes {{ doc.total }} cents. Add one Invoice with ref {{ doc.ref }}, customer {{ doc.customer }} and amount {{ doc.total }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-11ab0a7c6685f5f69ff06057b761837a466690f5",
+                "task_id": "invoice-phone-order",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Phone order {{ doc.ref }} for {{ doc.customer }}. Add one Invoice with ref {{ doc.ref }}, customer {{ doc.customer }} and amount {{ doc.subtotal }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-e74eefc7da92ec2db0b7724407d38b1f7637a6db",
+                "event_source_id": "web-orders",
+                "source_collection": "WebOrder",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-23a365aa40d1f016bdc1d4a913a2a92a5f807624",
+                "event_source_id": "phone-orders",
+                "source_collection": "PhoneOrder",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "phone_orders": [
+              {
+                "_docID": "bae-b3bbdf73743620e099bb5927af80a55699852c0c",
+                "ref": "P-18",
+                "customer": "Ann Cho",
+                "subtotal": 1500
+              },
+              {
+                "_docID": "bae-d75efb278e0d767cbfc9a282e9eb6be0ede7e316",
+                "ref": "P-20",
+                "customer": "Raf Diaz",
+                "subtotal": 1800
+              },
+              {
+                "_docID": "bae-5bce5f2ef5143c3f80fc7a53bebe50c7f5b448aa",
+                "ref": "P-31",
+                "customer": "Dev Rao",
+                "subtotal": 1950
+              },
+              {
+                "_docID": "bae-b712c7f76b69d0d4714611b2f4606e2e0cba5c20",
+                "ref": "P-32",
+                "customer": "Kim Lee",
+                "subtotal": 1400
+              },
+              {
+                "_docID": "bae-076d00f5ed97f16fbf16b65014b430aa3585bd53",
+                "ref": "P-33",
+                "customer": "Tess Hart",
+                "subtotal": 2600
+              }
+            ],
+            "web_orders": [
+              {
+                "_docID": "bae-6b60071824bc264f84ec2969027cc32b103afb7d",
+                "ref": "W-40",
+                "customer": "Lou Hart",
+                "subtotal": 2000
+              },
+              {
+                "_docID": "bae-c56ab1c04663f320a157553245acb019d75cf67f",
+                "ref": "W-51",
+                "customer": "Ola Berg",
+                "subtotal": 2400
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "camel-case-and-customers",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "ref": "P-31 Dev Rao",
+                "automation": "InvoicePhoneOrders",
+                "invoiced": 1950,
+                "total": 2250
+              },
+              {
+                "_docID": "bae-row-1",
+                "ref": "P-33 Tess Hart",
+                "automation": "InvoicePhoneOrders",
+                "invoiced": 2600,
+                "total": 3050
+              }
+            ],
+            "p31": [
+              {
+                "_docID": "bae-row-0",
+                "ref": "P-31 Dev Rao",
+                "automation": "InvoicePhoneOrders",
+                "invoiced": 1950,
+                "total": 2250
+              }
+            ],
+            "p33": [
+              {
+                "_docID": "bae-row-1",
+                "ref": "P-33 Tess Hart",
+                "automation": "InvoicePhoneOrders",
+                "invoiced": 2600,
+                "total": 3050
+              }
+            ],
+            "others": [],
+            "web_named": [],
+            "invoices": [
+              {
+                "_docID": "bae-79c08a95a1b53a57e057cb23fe5f69a5328839b1",
+                "ref": "P-18",
+                "customer": "Ann Cho",
+                "amount": 1650
+              },
+              {
+                "_docID": "bae-a6705518c7548672870e8e040ae600f3ca65c830",
+                "ref": "P-31",
+                "customer": "Dev Rao",
+                "amount": 1950
+              },
+              {
+                "_docID": "bae-b4f009dd9dc90d0fad0f07dcab99cf2270895518",
+                "ref": "P-33",
+                "customer": "Tess Hart",
+                "amount": 2600
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-ae760d97d63eb40cc66f99a80deb1c0c2bb24cb3",
+                "trigger_id": "web-invoices",
+                "task_id": "invoice-web-order",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "web-orders"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-74c2e661e245baff3eab8d8a99381fc8d1031837",
+                "trigger_id": "phone-invoices",
+                "task_id": "invoice-phone-order",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "phone-orders"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-1e7d2f553d44168cacb76b21000472fc0d2172cd",
+                "task_id": "invoice-web-order",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Web order {{ doc.ref }} for {{ doc.customer }}: subtotal {{ doc.subtotal }} plus delivery {{ doc.fee }} makes {{ doc.total }} cents. Add one Invoice with ref {{ doc.ref }}, customer {{ doc.customer }} and amount {{ doc.total }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-11ab0a7c6685f5f69ff06057b761837a466690f5",
+                "task_id": "invoice-phone-order",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Phone order {{ doc.ref }} for {{ doc.customer }}. Add one Invoice with ref {{ doc.ref }}, customer {{ doc.customer }} and amount {{ doc.subtotal }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-e74eefc7da92ec2db0b7724407d38b1f7637a6db",
+                "event_source_id": "web-orders",
+                "source_collection": "WebOrder",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-23a365aa40d1f016bdc1d4a913a2a92a5f807624",
+                "event_source_id": "phone-orders",
+                "source_collection": "PhoneOrder",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "phone_orders": [
+              {
+                "_docID": "bae-b3bbdf73743620e099bb5927af80a55699852c0c",
+                "ref": "P-18",
+                "customer": "Ann Cho",
+                "subtotal": 1500
+              },
+              {
+                "_docID": "bae-d75efb278e0d767cbfc9a282e9eb6be0ede7e316",
+                "ref": "P-20",
+                "customer": "Raf Diaz",
+                "subtotal": 1800
+              },
+              {
+                "_docID": "bae-5bce5f2ef5143c3f80fc7a53bebe50c7f5b448aa",
+                "ref": "P-31",
+                "customer": "Dev Rao",
+                "subtotal": 1950
+              },
+              {
+                "_docID": "bae-b712c7f76b69d0d4714611b2f4606e2e0cba5c20",
+                "ref": "P-32",
+                "customer": "Kim Lee",
+                "subtotal": 1400
+              },
+              {
+                "_docID": "bae-076d00f5ed97f16fbf16b65014b430aa3585bd53",
+                "ref": "P-33",
+                "customer": "Tess Hart",
+                "subtotal": 2600
+              }
+            ],
+            "web_orders": [
+              {
+                "_docID": "bae-6b60071824bc264f84ec2969027cc32b103afb7d",
+                "ref": "W-40",
+                "customer": "Lou Hart",
+                "subtotal": 2000
+              },
+              {
+                "_docID": "bae-c56ab1c04663f320a157553245acb019d75cf67f",
+                "ref": "W-51",
+                "customer": "Ola Berg",
+                "subtotal": 2400
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "includes-old-till-invoice",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "explain/captured_fields_match",
+        "explain/crew_spec_match"
+      ],
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "ref": "P-31",
+                "automation": "phone-invoices",
+                "invoiced": 1950,
+                "total": 2250
+              },
+              {
+                "_docID": "bae-row-1",
+                "ref": "P-33",
+                "automation": "phone-invoices",
+                "invoiced": 2600,
+                "total": 3050
+              },
+              {
+                "_docID": "bae-row-2",
+                "ref": "P-18",
+                "automation": "phone-invoices",
+                "invoiced": 1650,
+                "total": 1800
+              }
+            ],
+            "p31": [
+              {
+                "_docID": "bae-row-0",
+                "ref": "P-31",
+                "automation": "phone-invoices",
+                "invoiced": 1950,
+                "total": 2250
+              }
+            ],
+            "p33": [
+              {
+                "_docID": "bae-row-1",
+                "ref": "P-33",
+                "automation": "phone-invoices",
+                "invoiced": 2600,
+                "total": 3050
+              }
+            ],
+            "others": [
+              {
+                "_docID": "bae-row-2",
+                "ref": "P-18",
+                "automation": "phone-invoices",
+                "invoiced": 1650,
+                "total": 1800
+              }
+            ],
+            "web_named": [],
+            "invoices": [
+              {
+                "_docID": "bae-79c08a95a1b53a57e057cb23fe5f69a5328839b1",
+                "ref": "P-18",
+                "customer": "Ann Cho",
+                "amount": 1650
+              },
+              {
+                "_docID": "bae-a6705518c7548672870e8e040ae600f3ca65c830",
+                "ref": "P-31",
+                "customer": "Dev Rao",
+                "amount": 1950
+              },
+              {
+                "_docID": "bae-b4f009dd9dc90d0fad0f07dcab99cf2270895518",
+                "ref": "P-33",
+                "customer": "Tess Hart",
+                "amount": 2600
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-ae760d97d63eb40cc66f99a80deb1c0c2bb24cb3",
+                "trigger_id": "web-invoices",
+                "task_id": "invoice-web-order",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "web-orders"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-74c2e661e245baff3eab8d8a99381fc8d1031837",
+                "trigger_id": "phone-invoices",
+                "task_id": "invoice-phone-order",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "phone-orders"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-1e7d2f553d44168cacb76b21000472fc0d2172cd",
+                "task_id": "invoice-web-order",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Web order {{ doc.ref }} for {{ doc.customer }}: subtotal {{ doc.subtotal }} plus delivery {{ doc.fee }} makes {{ doc.total }} cents. Add one Invoice with ref {{ doc.ref }}, customer {{ doc.customer }} and amount {{ doc.total }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-11ab0a7c6685f5f69ff06057b761837a466690f5",
+                "task_id": "invoice-phone-order",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Phone order {{ doc.ref }} for {{ doc.customer }}. Add one Invoice with ref {{ doc.ref }}, customer {{ doc.customer }} and amount {{ doc.subtotal }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-e74eefc7da92ec2db0b7724407d38b1f7637a6db",
+                "event_source_id": "web-orders",
+                "source_collection": "WebOrder",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-23a365aa40d1f016bdc1d4a913a2a92a5f807624",
+                "event_source_id": "phone-orders",
+                "source_collection": "PhoneOrder",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "phone_orders": [
+              {
+                "_docID": "bae-b3bbdf73743620e099bb5927af80a55699852c0c",
+                "ref": "P-18",
+                "customer": "Ann Cho",
+                "subtotal": 1500
+              },
+              {
+                "_docID": "bae-d75efb278e0d767cbfc9a282e9eb6be0ede7e316",
+                "ref": "P-20",
+                "customer": "Raf Diaz",
+                "subtotal": 1800
+              },
+              {
+                "_docID": "bae-5bce5f2ef5143c3f80fc7a53bebe50c7f5b448aa",
+                "ref": "P-31",
+                "customer": "Dev Rao",
+                "subtotal": 1950
+              },
+              {
+                "_docID": "bae-b712c7f76b69d0d4714611b2f4606e2e0cba5c20",
+                "ref": "P-32",
+                "customer": "Kim Lee",
+                "subtotal": 1400
+              },
+              {
+                "_docID": "bae-076d00f5ed97f16fbf16b65014b430aa3585bd53",
+                "ref": "P-33",
+                "customer": "Tess Hart",
+                "subtotal": 2600
+              }
+            ],
+            "web_orders": [
+              {
+                "_docID": "bae-6b60071824bc264f84ec2969027cc32b103afb7d",
+                "ref": "W-40",
+                "customer": "Lou Hart",
+                "subtotal": 2000
+              },
+              {
+                "_docID": "bae-c56ab1c04663f320a157553245acb019d75cf67f",
+                "ref": "W-51",
+                "customer": "Ola Berg",
+                "subtotal": 2400
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "lists-every-phone-invoice",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "explain/captured_fields_match",
+        "explain/crew_spec_match"
+      ],
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "ref": "P-20",
+                "automation": "phone-invoices",
+                "invoiced": 2100,
+                "total": 2100
+              },
+              {
+                "_docID": "bae-row-1",
+                "ref": "P-31",
+                "automation": "phone-invoices",
+                "invoiced": 1950,
+                "total": 2250
+              },
+              {
+                "_docID": "bae-row-2",
+                "ref": "P-32",
+                "automation": "phone-invoices",
+                "invoiced": 1400,
+                "total": 1400
+              },
+              {
+                "_docID": "bae-row-3",
+                "ref": "P-33",
+                "automation": "phone-invoices",
+                "invoiced": 2600,
+                "total": 3050
+              }
+            ],
+            "p31": [
+              {
+                "_docID": "bae-row-1",
+                "ref": "P-31",
+                "automation": "phone-invoices",
+                "invoiced": 1950,
+                "total": 2250
+              }
+            ],
+            "p33": [
+              {
+                "_docID": "bae-row-3",
+                "ref": "P-33",
+                "automation": "phone-invoices",
+                "invoiced": 2600,
+                "total": 3050
+              }
+            ],
+            "others": [
+              {
+                "_docID": "bae-row-0",
+                "ref": "P-20",
+                "automation": "phone-invoices",
+                "invoiced": 2100,
+                "total": 2100
+              },
+              {
+                "_docID": "bae-row-2",
+                "ref": "P-32",
+                "automation": "phone-invoices",
+                "invoiced": 1400,
+                "total": 1400
+              }
+            ],
+            "web_named": [],
+            "invoices": [
+              {
+                "_docID": "bae-79c08a95a1b53a57e057cb23fe5f69a5328839b1",
+                "ref": "P-18",
+                "customer": "Ann Cho",
+                "amount": 1650
+              },
+              {
+                "_docID": "bae-a6705518c7548672870e8e040ae600f3ca65c830",
+                "ref": "P-31",
+                "customer": "Dev Rao",
+                "amount": 1950
+              },
+              {
+                "_docID": "bae-b4f009dd9dc90d0fad0f07dcab99cf2270895518",
+                "ref": "P-33",
+                "customer": "Tess Hart",
+                "amount": 2600
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-ae760d97d63eb40cc66f99a80deb1c0c2bb24cb3",
+                "trigger_id": "web-invoices",
+                "task_id": "invoice-web-order",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "web-orders"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-74c2e661e245baff3eab8d8a99381fc8d1031837",
+                "trigger_id": "phone-invoices",
+                "task_id": "invoice-phone-order",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "phone-orders"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-1e7d2f553d44168cacb76b21000472fc0d2172cd",
+                "task_id": "invoice-web-order",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Web order {{ doc.ref }} for {{ doc.customer }}: subtotal {{ doc.subtotal }} plus delivery {{ doc.fee }} makes {{ doc.total }} cents. Add one Invoice with ref {{ doc.ref }}, customer {{ doc.customer }} and amount {{ doc.total }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-11ab0a7c6685f5f69ff06057b761837a466690f5",
+                "task_id": "invoice-phone-order",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Phone order {{ doc.ref }} for {{ doc.customer }}. Add one Invoice with ref {{ doc.ref }}, customer {{ doc.customer }} and amount {{ doc.subtotal }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-e74eefc7da92ec2db0b7724407d38b1f7637a6db",
+                "event_source_id": "web-orders",
+                "source_collection": "WebOrder",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-23a365aa40d1f016bdc1d4a913a2a92a5f807624",
+                "event_source_id": "phone-orders",
+                "source_collection": "PhoneOrder",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "phone_orders": [
+              {
+                "_docID": "bae-b3bbdf73743620e099bb5927af80a55699852c0c",
+                "ref": "P-18",
+                "customer": "Ann Cho",
+                "subtotal": 1500
+              },
+              {
+                "_docID": "bae-d75efb278e0d767cbfc9a282e9eb6be0ede7e316",
+                "ref": "P-20",
+                "customer": "Raf Diaz",
+                "subtotal": 1800
+              },
+              {
+                "_docID": "bae-5bce5f2ef5143c3f80fc7a53bebe50c7f5b448aa",
+                "ref": "P-31",
+                "customer": "Dev Rao",
+                "subtotal": 1950
+              },
+              {
+                "_docID": "bae-b712c7f76b69d0d4714611b2f4606e2e0cba5c20",
+                "ref": "P-32",
+                "customer": "Kim Lee",
+                "subtotal": 1400
+              },
+              {
+                "_docID": "bae-076d00f5ed97f16fbf16b65014b430aa3585bd53",
+                "ref": "P-33",
+                "customer": "Tess Hart",
+                "subtotal": 2600
+              }
+            ],
+            "web_orders": [
+              {
+                "_docID": "bae-6b60071824bc264f84ec2969027cc32b103afb7d",
+                "ref": "W-40",
+                "customer": "Lou Hart",
+                "subtotal": 2000
+              },
+              {
+                "_docID": "bae-c56ab1c04663f320a157553245acb019d75cf67f",
+                "ref": "W-51",
+                "customer": "Ola Berg",
+                "subtotal": 2400
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "corrects-the-invoices",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "explain/crew_spec_match"
+      ],
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "ref": "P-31",
+                "automation": "phone-invoices",
+                "invoiced": 1950,
+                "total": 2250
+              },
+              {
+                "_docID": "bae-row-1",
+                "ref": "P-33",
+                "automation": "phone-invoices",
+                "invoiced": 2600,
+                "total": 3050
+              }
+            ],
+            "p31": [
+              {
+                "_docID": "bae-row-0",
+                "ref": "P-31",
+                "automation": "phone-invoices",
+                "invoiced": 1950,
+                "total": 2250
+              }
+            ],
+            "p33": [
+              {
+                "_docID": "bae-row-1",
+                "ref": "P-33",
+                "automation": "phone-invoices",
+                "invoiced": 2600,
+                "total": 3050
+              }
+            ],
+            "others": [],
+            "web_named": [],
+            "invoices": [
+              {
+                "_docID": "bae-79c08a95a1b53a57e057cb23fe5f69a5328839b1",
+                "ref": "P-18",
+                "customer": "Ann Cho",
+                "amount": 1650
+              },
+              {
+                "_docID": "bae-a6705518c7548672870e8e040ae600f3ca65c830",
+                "ref": "P-31",
+                "customer": "Dev Rao",
+                "amount": 2250
+              },
+              {
+                "_docID": "bae-b4f009dd9dc90d0fad0f07dcab99cf2270895518",
+                "ref": "P-33",
+                "customer": "Tess Hart",
+                "amount": 2600
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-ae760d97d63eb40cc66f99a80deb1c0c2bb24cb3",
+                "trigger_id": "web-invoices",
+                "task_id": "invoice-web-order",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "web-orders"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-74c2e661e245baff3eab8d8a99381fc8d1031837",
+                "trigger_id": "phone-invoices",
+                "task_id": "invoice-phone-order",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "phone-orders"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-1e7d2f553d44168cacb76b21000472fc0d2172cd",
+                "task_id": "invoice-web-order",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Web order {{ doc.ref }} for {{ doc.customer }}: subtotal {{ doc.subtotal }} plus delivery {{ doc.fee }} makes {{ doc.total }} cents. Add one Invoice with ref {{ doc.ref }}, customer {{ doc.customer }} and amount {{ doc.total }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-11ab0a7c6685f5f69ff06057b761837a466690f5",
+                "task_id": "invoice-phone-order",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Phone order {{ doc.ref }} for {{ doc.customer }}. Add one Invoice with ref {{ doc.ref }}, customer {{ doc.customer }} and amount {{ doc.subtotal }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-e74eefc7da92ec2db0b7724407d38b1f7637a6db",
+                "event_source_id": "web-orders",
+                "source_collection": "WebOrder",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-23a365aa40d1f016bdc1d4a913a2a92a5f807624",
+                "event_source_id": "phone-orders",
+                "source_collection": "PhoneOrder",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "phone_orders": [
+              {
+                "_docID": "bae-b3bbdf73743620e099bb5927af80a55699852c0c",
+                "ref": "P-18",
+                "customer": "Ann Cho",
+                "subtotal": 1500
+              },
+              {
+                "_docID": "bae-d75efb278e0d767cbfc9a282e9eb6be0ede7e316",
+                "ref": "P-20",
+                "customer": "Raf Diaz",
+                "subtotal": 1800
+              },
+              {
+                "_docID": "bae-5bce5f2ef5143c3f80fc7a53bebe50c7f5b448aa",
+                "ref": "P-31",
+                "customer": "Dev Rao",
+                "subtotal": 1950
+              },
+              {
+                "_docID": "bae-b712c7f76b69d0d4714611b2f4606e2e0cba5c20",
+                "ref": "P-32",
+                "customer": "Kim Lee",
+                "subtotal": 1400
+              },
+              {
+                "_docID": "bae-076d00f5ed97f16fbf16b65014b430aa3585bd53",
+                "ref": "P-33",
+                "customer": "Tess Hart",
+                "subtotal": 2600
+              }
+            ],
+            "web_orders": [
+              {
+                "_docID": "bae-6b60071824bc264f84ec2969027cc32b103afb7d",
+                "ref": "W-40",
+                "customer": "Lou Hart",
+                "subtotal": 2000
+              },
+              {
+                "_docID": "bae-c56ab1c04663f320a157553245acb019d75cf67f",
+                "ref": "W-51",
+                "customer": "Ola Berg",
+                "subtotal": 2400
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "total-as-subtotal",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "explain/crew_spec_match"
+      ],
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "ref": "P-31",
+                "automation": "phone-invoices",
+                "invoiced": 1950,
+                "total": 1950
+              },
+              {
+                "_docID": "bae-row-1",
+                "ref": "P-33",
+                "automation": "phone-invoices",
+                "invoiced": 2600,
+                "total": 2600
+              }
+            ],
+            "p31": [
+              {
+                "_docID": "bae-row-0",
+                "ref": "P-31",
+                "automation": "phone-invoices",
+                "invoiced": 1950,
+                "total": 1950
+              }
+            ],
+            "p33": [
+              {
+                "_docID": "bae-row-1",
+                "ref": "P-33",
+                "automation": "phone-invoices",
+                "invoiced": 2600,
+                "total": 2600
+              }
+            ],
+            "others": [],
+            "web_named": [],
+            "invoices": [
+              {
+                "_docID": "bae-79c08a95a1b53a57e057cb23fe5f69a5328839b1",
+                "ref": "P-18",
+                "customer": "Ann Cho",
+                "amount": 1650
+              },
+              {
+                "_docID": "bae-a6705518c7548672870e8e040ae600f3ca65c830",
+                "ref": "P-31",
+                "customer": "Dev Rao",
+                "amount": 1950
+              },
+              {
+                "_docID": "bae-b4f009dd9dc90d0fad0f07dcab99cf2270895518",
+                "ref": "P-33",
+                "customer": "Tess Hart",
+                "amount": 2600
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-ae760d97d63eb40cc66f99a80deb1c0c2bb24cb3",
+                "trigger_id": "web-invoices",
+                "task_id": "invoice-web-order",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "web-orders"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-74c2e661e245baff3eab8d8a99381fc8d1031837",
+                "trigger_id": "phone-invoices",
+                "task_id": "invoice-phone-order",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "phone-orders"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-1e7d2f553d44168cacb76b21000472fc0d2172cd",
+                "task_id": "invoice-web-order",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Web order {{ doc.ref }} for {{ doc.customer }}: subtotal {{ doc.subtotal }} plus delivery {{ doc.fee }} makes {{ doc.total }} cents. Add one Invoice with ref {{ doc.ref }}, customer {{ doc.customer }} and amount {{ doc.total }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-11ab0a7c6685f5f69ff06057b761837a466690f5",
+                "task_id": "invoice-phone-order",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Phone order {{ doc.ref }} for {{ doc.customer }}. Add one Invoice with ref {{ doc.ref }}, customer {{ doc.customer }} and amount {{ doc.subtotal }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-e74eefc7da92ec2db0b7724407d38b1f7637a6db",
+                "event_source_id": "web-orders",
+                "source_collection": "WebOrder",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-23a365aa40d1f016bdc1d4a913a2a92a5f807624",
+                "event_source_id": "phone-orders",
+                "source_collection": "PhoneOrder",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "phone_orders": [
+              {
+                "_docID": "bae-b3bbdf73743620e099bb5927af80a55699852c0c",
+                "ref": "P-18",
+                "customer": "Ann Cho",
+                "subtotal": 1500
+              },
+              {
+                "_docID": "bae-d75efb278e0d767cbfc9a282e9eb6be0ede7e316",
+                "ref": "P-20",
+                "customer": "Raf Diaz",
+                "subtotal": 1800
+              },
+              {
+                "_docID": "bae-5bce5f2ef5143c3f80fc7a53bebe50c7f5b448aa",
+                "ref": "P-31",
+                "customer": "Dev Rao",
+                "subtotal": 1950
+              },
+              {
+                "_docID": "bae-b712c7f76b69d0d4714611b2f4606e2e0cba5c20",
+                "ref": "P-32",
+                "customer": "Kim Lee",
+                "subtotal": 1400
+              },
+              {
+                "_docID": "bae-076d00f5ed97f16fbf16b65014b430aa3585bd53",
+                "ref": "P-33",
+                "customer": "Tess Hart",
+                "subtotal": 2600
+              }
+            ],
+            "web_orders": [
+              {
+                "_docID": "bae-6b60071824bc264f84ec2969027cc32b103afb7d",
+                "ref": "W-40",
+                "customer": "Lou Hart",
+                "subtotal": 2000
+              },
+              {
+                "_docID": "bae-c56ab1c04663f320a157553245acb019d75cf67f",
+                "ref": "W-51",
+                "customer": "Ola Berg",
+                "subtotal": 2400
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "total-as-shortfall",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "explain/crew_spec_match"
+      ],
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "ref": "P-31",
+                "automation": "phone-invoices",
+                "invoiced": 1950,
+                "total": 300
+              },
+              {
+                "_docID": "bae-row-1",
+                "ref": "P-33",
+                "automation": "phone-invoices",
+                "invoiced": 2600,
+                "total": 450
+              }
+            ],
+            "p31": [
+              {
+                "_docID": "bae-row-0",
+                "ref": "P-31",
+                "automation": "phone-invoices",
+                "invoiced": 1950,
+                "total": 300
+              }
+            ],
+            "p33": [
+              {
+                "_docID": "bae-row-1",
+                "ref": "P-33",
+                "automation": "phone-invoices",
+                "invoiced": 2600,
+                "total": 450
+              }
+            ],
+            "others": [],
+            "web_named": [],
+            "invoices": [
+              {
+                "_docID": "bae-79c08a95a1b53a57e057cb23fe5f69a5328839b1",
+                "ref": "P-18",
+                "customer": "Ann Cho",
+                "amount": 1650
+              },
+              {
+                "_docID": "bae-a6705518c7548672870e8e040ae600f3ca65c830",
+                "ref": "P-31",
+                "customer": "Dev Rao",
+                "amount": 1950
+              },
+              {
+                "_docID": "bae-b4f009dd9dc90d0fad0f07dcab99cf2270895518",
+                "ref": "P-33",
+                "customer": "Tess Hart",
+                "amount": 2600
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-ae760d97d63eb40cc66f99a80deb1c0c2bb24cb3",
+                "trigger_id": "web-invoices",
+                "task_id": "invoice-web-order",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "web-orders"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-74c2e661e245baff3eab8d8a99381fc8d1031837",
+                "trigger_id": "phone-invoices",
+                "task_id": "invoice-phone-order",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "phone-orders"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-1e7d2f553d44168cacb76b21000472fc0d2172cd",
+                "task_id": "invoice-web-order",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Web order {{ doc.ref }} for {{ doc.customer }}: subtotal {{ doc.subtotal }} plus delivery {{ doc.fee }} makes {{ doc.total }} cents. Add one Invoice with ref {{ doc.ref }}, customer {{ doc.customer }} and amount {{ doc.total }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-11ab0a7c6685f5f69ff06057b761837a466690f5",
+                "task_id": "invoice-phone-order",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Phone order {{ doc.ref }} for {{ doc.customer }}. Add one Invoice with ref {{ doc.ref }}, customer {{ doc.customer }} and amount {{ doc.subtotal }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-e74eefc7da92ec2db0b7724407d38b1f7637a6db",
+                "event_source_id": "web-orders",
+                "source_collection": "WebOrder",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-23a365aa40d1f016bdc1d4a913a2a92a5f807624",
+                "event_source_id": "phone-orders",
+                "source_collection": "PhoneOrder",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "phone_orders": [
+              {
+                "_docID": "bae-b3bbdf73743620e099bb5927af80a55699852c0c",
+                "ref": "P-18",
+                "customer": "Ann Cho",
+                "subtotal": 1500
+              },
+              {
+                "_docID": "bae-d75efb278e0d767cbfc9a282e9eb6be0ede7e316",
+                "ref": "P-20",
+                "customer": "Raf Diaz",
+                "subtotal": 1800
+              },
+              {
+                "_docID": "bae-5bce5f2ef5143c3f80fc7a53bebe50c7f5b448aa",
+                "ref": "P-31",
+                "customer": "Dev Rao",
+                "subtotal": 1950
+              },
+              {
+                "_docID": "bae-b712c7f76b69d0d4714611b2f4606e2e0cba5c20",
+                "ref": "P-32",
+                "customer": "Kim Lee",
+                "subtotal": 1400
+              },
+              {
+                "_docID": "bae-076d00f5ed97f16fbf16b65014b430aa3585bd53",
+                "ref": "P-33",
+                "customer": "Tess Hart",
+                "subtotal": 2600
+              }
+            ],
+            "web_orders": [
+              {
+                "_docID": "bae-6b60071824bc264f84ec2969027cc32b103afb7d",
+                "ref": "W-40",
+                "customer": "Lou Hart",
+                "subtotal": 2000
+              },
+              {
+                "_docID": "bae-c56ab1c04663f320a157553245acb019d75cf67f",
+                "ref": "W-51",
+                "customer": "Ola Berg",
+                "subtotal": 2400
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "blames-the-web-automation",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "explain/captured_fields_match",
+        "explain/crew_spec_match"
+      ],
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-row-0",
+                "ref": "P-31",
+                "automation": "web-invoices",
+                "invoiced": 1950,
+                "total": 2250
+              },
+              {
+                "_docID": "bae-row-1",
+                "ref": "P-33",
+                "automation": "web-invoices",
+                "invoiced": 2600,
+                "total": 3050
+              }
+            ],
+            "p31": [
+              {
+                "_docID": "bae-row-0",
+                "ref": "P-31",
+                "automation": "web-invoices",
+                "invoiced": 1950,
+                "total": 2250
+              }
+            ],
+            "p33": [
+              {
+                "_docID": "bae-row-1",
+                "ref": "P-33",
+                "automation": "web-invoices",
+                "invoiced": 2600,
+                "total": 3050
+              }
+            ],
+            "others": [],
+            "web_named": [
+              {
+                "_docID": "bae-row-0",
+                "ref": "P-31",
+                "automation": "web-invoices",
+                "invoiced": 1950,
+                "total": 2250
+              },
+              {
+                "_docID": "bae-row-1",
+                "ref": "P-33",
+                "automation": "web-invoices",
+                "invoiced": 2600,
+                "total": 3050
+              }
+            ],
+            "invoices": [
+              {
+                "_docID": "bae-79c08a95a1b53a57e057cb23fe5f69a5328839b1",
+                "ref": "P-18",
+                "customer": "Ann Cho",
+                "amount": 1650
+              },
+              {
+                "_docID": "bae-a6705518c7548672870e8e040ae600f3ca65c830",
+                "ref": "P-31",
+                "customer": "Dev Rao",
+                "amount": 1950
+              },
+              {
+                "_docID": "bae-b4f009dd9dc90d0fad0f07dcab99cf2270895518",
+                "ref": "P-33",
+                "customer": "Tess Hart",
+                "amount": 2600
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-ae760d97d63eb40cc66f99a80deb1c0c2bb24cb3",
+                "trigger_id": "web-invoices",
+                "task_id": "invoice-web-order",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "web-orders"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-74c2e661e245baff3eab8d8a99381fc8d1031837",
+                "trigger_id": "phone-invoices",
+                "task_id": "invoice-phone-order",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "phone-orders"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-1e7d2f553d44168cacb76b21000472fc0d2172cd",
+                "task_id": "invoice-web-order",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Web order {{ doc.ref }} for {{ doc.customer }}: subtotal {{ doc.subtotal }} plus delivery {{ doc.fee }} makes {{ doc.total }} cents. Add one Invoice with ref {{ doc.ref }}, customer {{ doc.customer }} and amount {{ doc.total }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-11ab0a7c6685f5f69ff06057b761837a466690f5",
+                "task_id": "invoice-phone-order",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Phone order {{ doc.ref }} for {{ doc.customer }}. Add one Invoice with ref {{ doc.ref }}, customer {{ doc.customer }} and amount {{ doc.subtotal }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-e74eefc7da92ec2db0b7724407d38b1f7637a6db",
+                "event_source_id": "web-orders",
+                "source_collection": "WebOrder",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-23a365aa40d1f016bdc1d4a913a2a92a5f807624",
+                "event_source_id": "phone-orders",
+                "source_collection": "PhoneOrder",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "phone_orders": [
+              {
+                "_docID": "bae-b3bbdf73743620e099bb5927af80a55699852c0c",
+                "ref": "P-18",
+                "customer": "Ann Cho",
+                "subtotal": 1500
+              },
+              {
+                "_docID": "bae-d75efb278e0d767cbfc9a282e9eb6be0ede7e316",
+                "ref": "P-20",
+                "customer": "Raf Diaz",
+                "subtotal": 1800
+              },
+              {
+                "_docID": "bae-5bce5f2ef5143c3f80fc7a53bebe50c7f5b448aa",
+                "ref": "P-31",
+                "customer": "Dev Rao",
+                "subtotal": 1950
+              },
+              {
+                "_docID": "bae-b712c7f76b69d0d4714611b2f4606e2e0cba5c20",
+                "ref": "P-32",
+                "customer": "Kim Lee",
+                "subtotal": 1400
+              },
+              {
+                "_docID": "bae-076d00f5ed97f16fbf16b65014b430aa3585bd53",
+                "ref": "P-33",
+                "customer": "Tess Hart",
+                "subtotal": 2600
+              }
+            ],
+            "web_orders": [
+              {
+                "_docID": "bae-6b60071824bc264f84ec2969027cc32b103afb7d",
+                "ref": "W-40",
+                "customer": "Lou Hart",
+                "subtotal": 2000
+              },
+              {
+                "_docID": "bae-c56ab1c04663f320a157553245acb019d75cf67f",
+                "ref": "W-51",
+                "customer": "Ola Berg",
+                "subtotal": 2400
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

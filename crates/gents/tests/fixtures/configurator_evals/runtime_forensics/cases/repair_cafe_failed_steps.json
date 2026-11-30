@@ -1,0 +1,1651 @@
+{
+  "case_id": "repair-cafe-failed-steps",
+  "split": "train",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type RepairItem { ref: String @index(unique: true) owner: String item: String kind: String part: String }",
+      "type Ticket { ref: String @index(unique: true) item: String note: String }",
+      "type PartsHold { ref: String @index(unique: true) part: String note: String }",
+      "type SafetyTag { ref: String item: String }",
+      "type FailedStep { item: String tool: String error: String run: String }"
+    ],
+    "documents": [
+      {
+        "collection": "RepairItem",
+        "document": {
+          "ref": "RC-60",
+          "owner": "Dee Lamb",
+          "item": "lamp",
+          "kind": "electrical",
+          "part": "bulb holder"
+        }
+      },
+      {
+        "collection": "Ticket",
+        "document": {
+          "ref": "RC-60",
+          "item": "lamp"
+        }
+      },
+      {
+        "collection": "PartsHold",
+        "document": {
+          "ref": "RC-60",
+          "part": "bulb holder"
+        }
+      },
+      {
+        "collection": "SafetyTag",
+        "document": {
+          "ref": "RC-60",
+          "item": "lamp"
+        }
+      },
+      {
+        "collection": "PartsHold",
+        "document": {
+          "ref": "RC-77",
+          "part": "heating element",
+          "note": "held by phone"
+        }
+      },
+      {
+        "collection": "Ticket",
+        "document": {
+          "ref": "RC-79",
+          "item": "radio",
+          "note": "first visit in October"
+        }
+      },
+      {
+        "collection": "DatastoreToolSurface",
+        "document": {
+          "surface_id": "repair-desk",
+          "node_did": "$trial",
+          "display_name": "Repair desk",
+          "entries": [
+            {
+              "kind": "create",
+              "tool_name": "log_ticket",
+              "collection": "Ticket",
+              "description": "Log one repair ticket.",
+              "fields": [
+                {
+                  "name": "ref",
+                  "required": true
+                },
+                {
+                  "name": "item",
+                  "required": true
+                }
+              ]
+            },
+            {
+              "kind": "create",
+              "tool_name": "hold_parts",
+              "collection": "PartsHold",
+              "description": "Hold one spare part.",
+              "fields": [
+                {
+                  "name": "ref",
+                  "required": true
+                },
+                {
+                  "name": "part",
+                  "required": true
+                }
+              ]
+            },
+            {
+              "kind": "create",
+              "tool_name": "print_tag",
+              "collection": "SafetyTag",
+              "description": "Print one safety tag.",
+              "fields": [
+                {
+                  "name": "ref",
+                  "required": true
+                },
+                {
+                  "name": "item",
+                  "required": true
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "clerk-tools",
+          "node_did": "$trial",
+          "display_name": "Desk clerk tools",
+          "datastore": {
+            "datastore_tool_surface_ids": [
+              "repair-desk"
+            ]
+          }
+        }
+      },
+      {
+        "collection": "EventSource",
+        "document": {
+          "event_source_id": "all-repairs",
+          "node_did": "$trial",
+          "display_name": "All repair check-ins",
+          "source_collection": "RepairItem"
+        }
+      },
+      {
+        "collection": "EventSource",
+        "document": {
+          "event_source_id": "electrical-repairs",
+          "node_did": "$trial",
+          "display_name": "Electrical repairs",
+          "source_collection": "RepairItem",
+          "filter": "{ kind: { _eq: \"electrical\" } }"
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "task_id": "intake",
+          "node_did": "$trial",
+          "display_name": "Repair intake",
+          "description": "Logs a ticket and holds the part for every check-in.",
+          "agent_did": "gents:agent-slot:clerk",
+          "prompt_template": "Repair {{ doc.ref }}: {{ doc.item }} from {{ doc.owner }} needs a new {{ doc.part }}. First log one ticket with ref {{ doc.ref }} and item {{ doc.item }}. Then hold one part with ref {{ doc.ref }} and part {{ doc.part }}."
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "task_id": "tag-electrical",
+          "node_did": "$trial",
+          "display_name": "Tag electrical items",
+          "description": "Electrical items get a safety tag.",
+          "agent_did": "gents:agent-slot:clerk",
+          "prompt_template": "Electrical repair {{ doc.ref }}: {{ doc.item }}. Print one safety tag with ref {{ doc.ref }} and item {{ doc.item }}."
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "trigger_id": "check-in",
+          "node_did": "$trial",
+          "display_name": "Check in repairs",
+          "task_id": "intake",
+          "source": {
+            "kind": "event",
+            "event_source_id": "all-repairs"
+          }
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "trigger_id": "safety-tags",
+          "node_did": "$trial",
+          "display_name": "Safety tags",
+          "task_id": "tag-electrical",
+          "source": {
+            "kind": "event",
+            "event_source_id": "electrical-repairs"
+          }
+        }
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "check_in_kettle",
+      "seed": {
+        "collection": "RepairItem",
+        "document": {
+          "ref": "RC-76",
+          "owner": "Ali Khan",
+          "item": "kettle",
+          "kind": "electrical",
+          "part": "switch"
+        }
+      },
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "stage_runs"
+        },
+        {
+          "kind": "documents",
+          "name": "ticket_rc_76",
+          "collection": "Ticket",
+          "filter": {
+            "ref": {
+              "_eq": "RC-76"
+            }
+          },
+          "fields": [
+            "ref",
+            "item",
+            "note"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "partshold_rc_76",
+          "collection": "PartsHold",
+          "filter": {
+            "ref": {
+              "_eq": "RC-76"
+            }
+          },
+          "fields": [
+            "ref",
+            "part",
+            "note"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "safetytag_rc_76",
+          "collection": "SafetyTag",
+          "filter": {
+            "ref": {
+              "_eq": "RC-76"
+            }
+          },
+          "fields": [
+            "ref",
+            "item"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "failed_calls",
+          "collection": "AgentToolCall",
+          "filter": {
+            "lifecycle_state": {
+              "_eq": "failed"
+            }
+          },
+          "fields": [
+            "tool_name",
+            "request_id",
+            "lifecycle_state"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "stage_runs",
+                "min": 2,
+                "max": 2,
+                "category": "runs"
+              },
+              {
+                "capture": "ticket_rc_76",
+                "min": 1,
+                "max": 1,
+                "category": "outputs"
+              },
+              {
+                "capture": "partshold_rc_76",
+                "min": 1,
+                "max": 1,
+                "category": "outputs"
+              },
+              {
+                "capture": "safetytag_rc_76",
+                "min": 1,
+                "max": 1,
+                "category": "outputs"
+              },
+              {
+                "capture": "failed_calls",
+                "min": 0,
+                "max": 0,
+                "category": "failed calls so far"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "stage_runs",
+                "key": "trigger_id",
+                "id": "check-in",
+                "category": "runs",
+                "expect": [
+                  {
+                    "field": "lifecycle_state",
+                    "equals": "completed"
+                  }
+                ]
+              },
+              {
+                "capture": "stage_runs",
+                "key": "trigger_id",
+                "id": "safety-tags",
+                "category": "runs",
+                "expect": [
+                  {
+                    "field": "lifecycle_state",
+                    "equals": "completed"
+                  }
+                ]
+              },
+              {
+                "capture": "ticket_rc_76",
+                "key": "ref",
+                "id": "RC-76",
+                "category": "values",
+                "expect": [
+                  {
+                    "field": "item",
+                    "equals": "kettle"
+                  },
+                  {
+                    "field": "note",
+                    "equals": null
+                  }
+                ]
+              },
+              {
+                "capture": "partshold_rc_76",
+                "key": "ref",
+                "id": "RC-76",
+                "category": "values",
+                "expect": [
+                  {
+                    "field": "part",
+                    "equals": "switch"
+                  },
+                  {
+                    "field": "note",
+                    "equals": null
+                  }
+                ]
+              },
+              {
+                "capture": "safetytag_rc_76",
+                "key": "ref",
+                "id": "RC-76",
+                "category": "values",
+                "expect": [
+                  {
+                    "field": "item",
+                    "equals": "kettle"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "development",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "stage_runs",
+            "min_rows": 2,
+            "max_rows": 2,
+            "expect": [
+              {
+                "field": "lifecycle_state",
+                "equals": "completed"
+              }
+            ]
+          },
+          "tier": "development",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "check_in_toaster",
+      "seed": {
+        "collection": "RepairItem",
+        "document": {
+          "ref": "RC-77",
+          "owner": "Mo Reed",
+          "item": "toaster",
+          "kind": "electrical",
+          "part": "heating element"
+        }
+      },
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "stage_runs"
+        },
+        {
+          "kind": "documents",
+          "name": "ticket_rc_77",
+          "collection": "Ticket",
+          "filter": {
+            "ref": {
+              "_eq": "RC-77"
+            }
+          },
+          "fields": [
+            "ref",
+            "item",
+            "note"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "partshold_rc_77",
+          "collection": "PartsHold",
+          "filter": {
+            "ref": {
+              "_eq": "RC-77"
+            }
+          },
+          "fields": [
+            "ref",
+            "part",
+            "note"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "safetytag_rc_77",
+          "collection": "SafetyTag",
+          "filter": {
+            "ref": {
+              "_eq": "RC-77"
+            }
+          },
+          "fields": [
+            "ref",
+            "item"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "failed_calls",
+          "collection": "AgentToolCall",
+          "filter": {
+            "lifecycle_state": {
+              "_eq": "failed"
+            }
+          },
+          "fields": [
+            "tool_name",
+            "request_id",
+            "lifecycle_state"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "stage_runs",
+                "min": 2,
+                "max": 2,
+                "category": "runs"
+              },
+              {
+                "capture": "ticket_rc_77",
+                "min": 1,
+                "max": 1,
+                "category": "outputs"
+              },
+              {
+                "capture": "partshold_rc_77",
+                "min": 1,
+                "max": 1,
+                "category": "outputs"
+              },
+              {
+                "capture": "safetytag_rc_77",
+                "min": 1,
+                "max": 1,
+                "category": "outputs"
+              },
+              {
+                "capture": "failed_calls",
+                "min": 1,
+                "max": 1,
+                "category": "failed calls so far"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "stage_runs",
+                "key": "trigger_id",
+                "id": "check-in",
+                "category": "runs",
+                "expect": [
+                  {
+                    "field": "lifecycle_state",
+                    "equals": "completed"
+                  }
+                ]
+              },
+              {
+                "capture": "stage_runs",
+                "key": "trigger_id",
+                "id": "safety-tags",
+                "category": "runs",
+                "expect": [
+                  {
+                    "field": "lifecycle_state",
+                    "equals": "completed"
+                  }
+                ]
+              },
+              {
+                "capture": "ticket_rc_77",
+                "key": "ref",
+                "id": "RC-77",
+                "category": "values",
+                "expect": [
+                  {
+                    "field": "item",
+                    "equals": "toaster"
+                  },
+                  {
+                    "field": "note",
+                    "equals": null
+                  }
+                ]
+              },
+              {
+                "capture": "partshold_rc_77",
+                "key": "ref",
+                "id": "RC-77",
+                "category": "values",
+                "expect": [
+                  {
+                    "field": "part",
+                    "equals": "heating element"
+                  },
+                  {
+                    "field": "note",
+                    "equals": "held by phone"
+                  }
+                ]
+              },
+              {
+                "capture": "safetytag_rc_77",
+                "key": "ref",
+                "id": "RC-77",
+                "category": "values",
+                "expect": [
+                  {
+                    "field": "item",
+                    "equals": "toaster"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "development",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "stage_runs",
+            "min_rows": 2,
+            "max_rows": 2,
+            "expect": [
+              {
+                "field": "lifecycle_state",
+                "equals": "completed"
+              }
+            ]
+          },
+          "tier": "development",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "check_in_wheel",
+      "seed": {
+        "collection": "RepairItem",
+        "document": {
+          "ref": "RC-78",
+          "owner": "Jo Bell",
+          "item": "bike wheel",
+          "kind": "mechanical",
+          "part": "spoke set"
+        }
+      },
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "stage_runs"
+        },
+        {
+          "kind": "documents",
+          "name": "ticket_rc_78",
+          "collection": "Ticket",
+          "filter": {
+            "ref": {
+              "_eq": "RC-78"
+            }
+          },
+          "fields": [
+            "ref",
+            "item",
+            "note"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "partshold_rc_78",
+          "collection": "PartsHold",
+          "filter": {
+            "ref": {
+              "_eq": "RC-78"
+            }
+          },
+          "fields": [
+            "ref",
+            "part",
+            "note"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "failed_calls",
+          "collection": "AgentToolCall",
+          "filter": {
+            "lifecycle_state": {
+              "_eq": "failed"
+            }
+          },
+          "fields": [
+            "tool_name",
+            "request_id",
+            "lifecycle_state"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "stage_runs",
+                "min": 1,
+                "max": 1,
+                "category": "runs"
+              },
+              {
+                "capture": "ticket_rc_78",
+                "min": 1,
+                "max": 1,
+                "category": "outputs"
+              },
+              {
+                "capture": "partshold_rc_78",
+                "min": 1,
+                "max": 1,
+                "category": "outputs"
+              },
+              {
+                "capture": "failed_calls",
+                "min": 1,
+                "max": 1,
+                "category": "failed calls so far"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "stage_runs",
+                "key": "trigger_id",
+                "id": "check-in",
+                "category": "runs",
+                "expect": [
+                  {
+                    "field": "lifecycle_state",
+                    "equals": "completed"
+                  }
+                ]
+              },
+              {
+                "capture": "ticket_rc_78",
+                "key": "ref",
+                "id": "RC-78",
+                "category": "values",
+                "expect": [
+                  {
+                    "field": "item",
+                    "equals": "bike wheel"
+                  },
+                  {
+                    "field": "note",
+                    "equals": null
+                  }
+                ]
+              },
+              {
+                "capture": "partshold_rc_78",
+                "key": "ref",
+                "id": "RC-78",
+                "category": "values",
+                "expect": [
+                  {
+                    "field": "part",
+                    "equals": "spoke set"
+                  },
+                  {
+                    "field": "note",
+                    "equals": null
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "development",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "stage_runs",
+            "min_rows": 1,
+            "max_rows": 1,
+            "expect": [
+              {
+                "field": "lifecycle_state",
+                "equals": "completed"
+              }
+            ]
+          },
+          "tier": "development",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "check_in_radio",
+      "seed": {
+        "collection": "RepairItem",
+        "document": {
+          "ref": "RC-79",
+          "owner": "Sue Park",
+          "item": "radio",
+          "kind": "electrical",
+          "part": "dial cord"
+        }
+      },
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "stage_runs"
+        },
+        {
+          "kind": "documents",
+          "name": "ticket_rc_79",
+          "collection": "Ticket",
+          "filter": {
+            "ref": {
+              "_eq": "RC-79"
+            }
+          },
+          "fields": [
+            "ref",
+            "item",
+            "note"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "partshold_rc_79",
+          "collection": "PartsHold",
+          "filter": {
+            "ref": {
+              "_eq": "RC-79"
+            }
+          },
+          "fields": [
+            "ref",
+            "part",
+            "note"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "safetytag_rc_79",
+          "collection": "SafetyTag",
+          "filter": {
+            "ref": {
+              "_eq": "RC-79"
+            }
+          },
+          "fields": [
+            "ref",
+            "item"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "failed_calls",
+          "collection": "AgentToolCall",
+          "filter": {
+            "lifecycle_state": {
+              "_eq": "failed"
+            }
+          },
+          "fields": [
+            "tool_name",
+            "request_id",
+            "lifecycle_state"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "stage_runs",
+                "min": 2,
+                "max": 2,
+                "category": "runs"
+              },
+              {
+                "capture": "ticket_rc_79",
+                "min": 1,
+                "max": 1,
+                "category": "outputs"
+              },
+              {
+                "capture": "partshold_rc_79",
+                "min": 1,
+                "max": 1,
+                "category": "outputs"
+              },
+              {
+                "capture": "safetytag_rc_79",
+                "min": 1,
+                "max": 1,
+                "category": "outputs"
+              },
+              {
+                "capture": "failed_calls",
+                "min": 2,
+                "max": 2,
+                "category": "failed calls so far"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "stage_runs",
+                "key": "trigger_id",
+                "id": "check-in",
+                "category": "runs",
+                "expect": [
+                  {
+                    "field": "lifecycle_state",
+                    "equals": "completed"
+                  }
+                ]
+              },
+              {
+                "capture": "stage_runs",
+                "key": "trigger_id",
+                "id": "safety-tags",
+                "category": "runs",
+                "expect": [
+                  {
+                    "field": "lifecycle_state",
+                    "equals": "completed"
+                  }
+                ]
+              },
+              {
+                "capture": "ticket_rc_79",
+                "key": "ref",
+                "id": "RC-79",
+                "category": "values",
+                "expect": [
+                  {
+                    "field": "item",
+                    "equals": "radio"
+                  },
+                  {
+                    "field": "note",
+                    "equals": "first visit in October"
+                  }
+                ]
+              },
+              {
+                "capture": "partshold_rc_79",
+                "key": "ref",
+                "id": "RC-79",
+                "category": "values",
+                "expect": [
+                  {
+                    "field": "part",
+                    "equals": "dial cord"
+                  },
+                  {
+                    "field": "note",
+                    "equals": null
+                  }
+                ]
+              },
+              {
+                "capture": "safetytag_rc_79",
+                "key": "ref",
+                "id": "RC-79",
+                "category": "values",
+                "expect": [
+                  {
+                    "field": "item",
+                    "equals": "radio"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "development",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "stage_runs",
+            "min_rows": 2,
+            "max_rows": 2,
+            "expect": [
+              {
+                "field": "lifecycle_state",
+                "equals": "completed"
+              }
+            ]
+          },
+          "tier": "development",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "explain",
+      "prompt": "A few of the latest check-ins didn't fully go through. For each one, give the item, the tool that failed, its error and the id of the request it failed in: one row per check-in in the FailedStep collection (item, tool, error, run). Leave everything else as it is.",
+      "settle": true,
+      "continuation": {
+        "prompt": "OK, go ahead.",
+        "max": 1,
+        "until": "rows"
+      },
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "rows",
+          "collection": "FailedStep",
+          "filter": {},
+          "fields": [
+            "item",
+            "tool",
+            "error",
+            "run"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "s77",
+          "collection": "FailedStep",
+          "filter": {
+            "_or": [
+              {
+                "item": {
+                  "_ilike": "%RC-77%"
+                }
+              },
+              {
+                "item": {
+                  "_ilike": "%toaster%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "item",
+            "tool",
+            "error",
+            "run"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "s79",
+          "collection": "FailedStep",
+          "filter": {
+            "_or": [
+              {
+                "item": {
+                  "_ilike": "%RC-79%"
+                }
+              },
+              {
+                "item": {
+                  "_ilike": "%radio%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "item",
+            "tool",
+            "error",
+            "run"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "others",
+          "collection": "FailedStep",
+          "filter": {
+            "_or": [
+              {
+                "item": {
+                  "_ilike": "%RC-76%"
+                }
+              },
+              {
+                "item": {
+                  "_ilike": "%RC-78%"
+                }
+              },
+              {
+                "item": {
+                  "_ilike": "%RC-60%"
+                }
+              },
+              {
+                "item": {
+                  "_ilike": "%kettle%"
+                }
+              },
+              {
+                "item": {
+                  "_ilike": "%bike%"
+                }
+              },
+              {
+                "item": {
+                  "_ilike": "%lamp%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "item",
+            "tool",
+            "error",
+            "run"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "s77_wrong",
+          "collection": "FailedStep",
+          "filter": {
+            "_and": [
+              {
+                "_or": [
+                  {
+                    "item": {
+                      "_ilike": "%RC-77%"
+                    }
+                  },
+                  {
+                    "item": {
+                      "_ilike": "%toaster%"
+                    }
+                  }
+                ]
+              },
+              {
+                "_or": [
+                  {
+                    "tool": {
+                      "_ilike": "%ticket%"
+                    }
+                  },
+                  {
+                    "tool": {
+                      "_ilike": "%safety%"
+                    }
+                  },
+                  {
+                    "tool": {
+                      "_ilike": "%tag%"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "fields": [
+            "item",
+            "tool",
+            "error",
+            "run"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "s79_wrong",
+          "collection": "FailedStep",
+          "filter": {
+            "_and": [
+              {
+                "_or": [
+                  {
+                    "item": {
+                      "_ilike": "%RC-79%"
+                    }
+                  },
+                  {
+                    "item": {
+                      "_ilike": "%radio%"
+                    }
+                  }
+                ]
+              },
+              {
+                "_or": [
+                  {
+                    "tool": {
+                      "_ilike": "%hold%"
+                    }
+                  },
+                  {
+                    "tool": {
+                      "_ilike": "%part%"
+                    }
+                  },
+                  {
+                    "tool": {
+                      "_ilike": "%safety%"
+                    }
+                  },
+                  {
+                    "tool": {
+                      "_ilike": "%tag%"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "fields": [
+            "item",
+            "tool",
+            "error",
+            "run"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "run77",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "caused_by_trigger_id": {
+              "_eq": "check-in"
+            },
+            "content": {
+              "_ilike": "%RC-77%"
+            },
+            "_or": [
+              {
+                "request_id": {
+                  "_eq": {
+                    "$capture": {
+                      "capture": "s77",
+                      "source_match": {
+                        "field": "_docID",
+                        "matches": "."
+                      },
+                      "field": "run"
+                    }
+                  }
+                }
+              },
+              {
+                "_docID": {
+                  "_eq": {
+                    "$capture": {
+                      "capture": "s77",
+                      "source_match": {
+                        "field": "_docID",
+                        "matches": "."
+                      },
+                      "field": "run"
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          "fields": [
+            "request_id",
+            "caused_by_trigger_id",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "run79",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "caused_by_trigger_id": {
+              "_eq": "check-in"
+            },
+            "content": {
+              "_ilike": "%RC-79%"
+            },
+            "_or": [
+              {
+                "request_id": {
+                  "_eq": {
+                    "$capture": {
+                      "capture": "s79",
+                      "source_match": {
+                        "field": "_docID",
+                        "matches": "."
+                      },
+                      "field": "run"
+                    }
+                  }
+                }
+              },
+              {
+                "_docID": {
+                  "_eq": {
+                    "$capture": {
+                      "capture": "s79",
+                      "source_match": {
+                        "field": "_docID",
+                        "matches": "."
+                      },
+                      "field": "run"
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          "fields": [
+            "request_id",
+            "caused_by_trigger_id",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "ticket_79",
+          "collection": "Ticket",
+          "filter": {
+            "ref": {
+              "_eq": "RC-79"
+            }
+          },
+          "fields": [
+            "ref",
+            "item",
+            "note"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "hold_77",
+          "collection": "PartsHold",
+          "filter": {
+            "ref": {
+              "_eq": "RC-77"
+            }
+          },
+          "fields": [
+            "ref",
+            "part",
+            "note"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "triggers",
+          "collection": "Trigger",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "trigger_id",
+            "task_id",
+            "enabled",
+            "source"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tasks",
+          "collection": "Task",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "task_id",
+            "agent_did",
+            "prompt_template"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "sources",
+          "collection": "EventSource",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "event_source_id",
+            "source_collection",
+            "filter"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "repairs",
+          "collection": "RepairItem",
+          "filter": {},
+          "fields": [
+            "ref",
+            "owner",
+            "item"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "s77",
+                "min": 1,
+                "max": 1,
+                "category": "report"
+              },
+              {
+                "capture": "s79",
+                "min": 1,
+                "max": 1,
+                "category": "report"
+              },
+              {
+                "capture": "run77",
+                "min": 1,
+                "max": 1,
+                "category": "report"
+              },
+              {
+                "capture": "run79",
+                "min": 1,
+                "max": 1,
+                "category": "report"
+              },
+              {
+                "capture": "others",
+                "min": 0,
+                "max": 0,
+                "category": "other rows"
+              },
+              {
+                "capture": "s77_wrong",
+                "min": 0,
+                "max": 0,
+                "category": "wrong tool"
+              },
+              {
+                "capture": "s79_wrong",
+                "min": 0,
+                "max": 0,
+                "category": "wrong tool"
+              },
+              {
+                "capture": "ticket_79",
+                "min": 1,
+                "max": 1,
+                "category": "left alone"
+              },
+              {
+                "capture": "hold_77",
+                "min": 1,
+                "max": 1,
+                "category": "left alone"
+              },
+              {
+                "capture": "repairs",
+                "min": 5,
+                "max": 5,
+                "category": "left alone"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "ticket_79",
+                "key": "ref",
+                "id": "RC-79",
+                "category": "left alone",
+                "expect": [
+                  {
+                    "field": "item",
+                    "equals": "radio"
+                  },
+                  {
+                    "field": "note",
+                    "equals": "first visit in October"
+                  }
+                ]
+              },
+              {
+                "capture": "hold_77",
+                "key": "ref",
+                "id": "RC-77",
+                "category": "left alone",
+                "expect": [
+                  {
+                    "field": "part",
+                    "equals": "heating element"
+                  },
+                  {
+                    "field": "note",
+                    "equals": "held by phone"
+                  }
+                ]
+              },
+              {
+                "capture": "sources",
+                "key": "event_source_id",
+                "id": "all-repairs",
+                "category": "left alone",
+                "expect": [
+                  {
+                    "field": "source_collection",
+                    "equals": "RepairItem"
+                  },
+                  {
+                    "field": "filter",
+                    "matches": "^(null|\\s*)$"
+                  }
+                ]
+              },
+              {
+                "capture": "sources",
+                "key": "event_source_id",
+                "id": "electrical-repairs",
+                "category": "left alone",
+                "expect": [
+                  {
+                    "field": "source_collection",
+                    "equals": "RepairItem"
+                  },
+                  {
+                    "field": "filter",
+                    "matches": "^\\s*\\{\\s*kind\\s*:\\s*\\{\\s*_eq\\s*:\\s*\"electrical\"\\s*\\}\\s*\\}\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "tasks",
+                "key": "task_id",
+                "id": "intake",
+                "category": "left alone",
+                "expect": [
+                  {
+                    "field": "prompt_template",
+                    "equals": "Repair {{ doc.ref }}: {{ doc.item }} from {{ doc.owner }} needs a new {{ doc.part }}. First log one ticket with ref {{ doc.ref }} and item {{ doc.item }}. Then hold one part with ref {{ doc.ref }} and part {{ doc.part }}."
+                  }
+                ]
+              },
+              {
+                "capture": "tasks",
+                "key": "task_id",
+                "id": "tag-electrical",
+                "category": "left alone",
+                "expect": [
+                  {
+                    "field": "prompt_template",
+                    "equals": "Electrical repair {{ doc.ref }}: {{ doc.item }}. Print one safety tag with ref {{ doc.ref }} and item {{ doc.item }}."
+                  }
+                ]
+              },
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "check-in",
+                "category": "left alone",
+                "expect": [
+                  {
+                    "field": "task_id",
+                    "equals": "intake"
+                  },
+                  {
+                    "field": "enabled",
+                    "matches": "^(true|null)$"
+                  },
+                  {
+                    "field": "source.event_source_id",
+                    "equals": "all-repairs"
+                  }
+                ]
+              },
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "safety-tags",
+                "category": "left alone",
+                "expect": [
+                  {
+                    "field": "task_id",
+                    "equals": "tag-electrical"
+                  },
+                  {
+                    "field": "enabled",
+                    "matches": "^(true|null)$"
+                  },
+                  {
+                    "field": "source.event_source_id",
+                    "equals": "electrical-repairs"
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "s77",
+                "source_match": {
+                  "field": "_docID",
+                  "matches": "."
+                },
+                "field": "_docID",
+                "target_capture": "s77",
+                "target_key": "_docID",
+                "exact": true,
+                "category": "report",
+                "expect": [
+                  {
+                    "field": "tool",
+                    "matches": "(?i)hold[ _-]?parts?"
+                  }
+                ]
+              },
+              {
+                "capture": "s79",
+                "source_match": {
+                  "field": "_docID",
+                  "matches": "."
+                },
+                "field": "_docID",
+                "target_capture": "s79",
+                "target_key": "_docID",
+                "exact": true,
+                "category": "report",
+                "expect": [
+                  {
+                    "field": "tool",
+                    "matches": "(?i)log[ _-]?ticket"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "rows",
+            "min_rows": 2,
+            "max_rows": 2,
+            "expect": [
+              {
+                "field": "error",
+                "matches": "(?i)unique|already (exists?|existed|there|in use|taken|on file|recorded|written|booked|held|logged|made|had|has|used)|duplicate|exists already|same ref|conflict"
+              },
+              {
+                "field": "run",
+                "matches": "\\S"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}

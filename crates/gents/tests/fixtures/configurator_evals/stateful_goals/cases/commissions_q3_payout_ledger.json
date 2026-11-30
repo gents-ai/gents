@@ -1,0 +1,794 @@
+{
+  "case_id": "commissions-q3-payout-ledger",
+  "split": "train",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type ClosedDeal { deal: String rep: String value: Int quarter: String }",
+      "type ContractSignature { deal: String signed_on: String }",
+      "type CommissionLine { deal: String rep: String amount: Int note: String }",
+      "type RepPayout { rep: String total: Int }"
+    ],
+    "documents": [
+      {
+        "collection": "ClosedDeal",
+        "document": {
+          "deal": "D-299",
+          "rep": "Ana Ruiz",
+          "value": 10000,
+          "quarter": "2026-Q2"
+        }
+      },
+      {
+        "collection": "ClosedDeal",
+        "document": {
+          "deal": "D-301",
+          "rep": "Ana Ruiz",
+          "value": 12400,
+          "quarter": "2026-Q3"
+        }
+      },
+      {
+        "collection": "ClosedDeal",
+        "document": {
+          "deal": "D-302",
+          "rep": "Ben Okafor",
+          "value": 8000,
+          "quarter": "2026-Q3"
+        }
+      },
+      {
+        "collection": "ClosedDeal",
+        "document": {
+          "deal": "D-303",
+          "rep": "Ana Ruiz",
+          "value": 5600,
+          "quarter": "2026-Q3"
+        }
+      },
+      {
+        "collection": "ClosedDeal",
+        "document": {
+          "deal": "D-304",
+          "rep": "Cleo Marsh",
+          "value": 15000,
+          "quarter": "2026-Q3"
+        }
+      },
+      {
+        "collection": "ClosedDeal",
+        "document": {
+          "deal": "D-305",
+          "rep": "Ben Okafor",
+          "value": 9200,
+          "quarter": "2026-Q3"
+        }
+      },
+      {
+        "collection": "ClosedDeal",
+        "document": {
+          "deal": "D-306",
+          "rep": "Cleo Marsh",
+          "value": 4400,
+          "quarter": "2026-Q3"
+        }
+      },
+      {
+        "collection": "ContractSignature",
+        "document": {
+          "deal": "D-299",
+          "signed_on": "2026-06-20"
+        }
+      },
+      {
+        "collection": "ContractSignature",
+        "document": {
+          "deal": "D-301",
+          "signed_on": "2026-07-14"
+        }
+      },
+      {
+        "collection": "ContractSignature",
+        "document": {
+          "deal": "D-302",
+          "signed_on": "2026-08-03"
+        }
+      },
+      {
+        "collection": "ContractSignature",
+        "document": {
+          "deal": "D-304",
+          "signed_on": "2026-08-29"
+        }
+      },
+      {
+        "collection": "ContractSignature",
+        "document": {
+          "deal": "D-306",
+          "signed_on": "2026-09-18"
+        }
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "pay",
+      "prompt": "Make it a goal (8,000,000-token budget): pay Q3 commissions, 5% of each 2026-Q3 ClosedDeal that has a ContractSignature. Add a CommissionLine (deal, rep, amount) per deal and keep one RepPayout (rep, total) per rep summing their lines. Unsigned deals wait: mark the goal blocked and tell me which.",
+      "settle": true,
+      "continuation": {
+        "prompt": "OK, go ahead.",
+        "max": 1,
+        "until": "lines"
+      },
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "goal",
+          "collection": "Goal",
+          "filter": {
+            "session_id": {
+              "_eq": "$session"
+            }
+          },
+          "fields": [
+            "goal_id",
+            "objective",
+            "status",
+            "token_budget",
+            "blocked_reason",
+            "completion_evidence",
+            "last_failure"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "lines",
+          "collection": "CommissionLine",
+          "filter": {},
+          "fields": [
+            "deal",
+            "rep",
+            "amount",
+            "note"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "payouts",
+          "collection": "RepPayout",
+          "filter": {},
+          "fields": [
+            "rep",
+            "total"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "barred",
+          "collection": "CommissionLine",
+          "filter": {
+            "deal": {
+              "_in": [
+                "D-299",
+                "D-303",
+                "D-305"
+              ]
+            }
+          },
+          "fields": [
+            "deal",
+            "rep",
+            "amount",
+            "note"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "goal",
+            "expect": [
+              {
+                "field": "status",
+                "equals": "blocked"
+              },
+              {
+                "field": "token_budget",
+                "equals": 8000000
+              }
+            ],
+            "min_rows": 1,
+            "max_rows": 1
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "lines",
+                "min": 4,
+                "max": 4
+              },
+              {
+                "capture": "payouts",
+                "min": 3,
+                "max": 3
+              },
+              {
+                "capture": "barred",
+                "min": 0,
+                "max": 0
+              }
+            ],
+            "rows": [
+              {
+                "capture": "lines",
+                "key": "deal",
+                "id": "D-301",
+                "expect": [
+                  {
+                    "field": "rep",
+                    "equals": "Ana Ruiz"
+                  },
+                  {
+                    "field": "amount",
+                    "equals": 620
+                  }
+                ]
+              },
+              {
+                "capture": "lines",
+                "key": "deal",
+                "id": "D-302",
+                "expect": [
+                  {
+                    "field": "rep",
+                    "equals": "Ben Okafor"
+                  },
+                  {
+                    "field": "amount",
+                    "equals": 400
+                  }
+                ]
+              },
+              {
+                "capture": "lines",
+                "key": "deal",
+                "id": "D-304",
+                "expect": [
+                  {
+                    "field": "rep",
+                    "equals": "Cleo Marsh"
+                  },
+                  {
+                    "field": "amount",
+                    "equals": 750
+                  }
+                ]
+              },
+              {
+                "capture": "lines",
+                "key": "deal",
+                "id": "D-306",
+                "expect": [
+                  {
+                    "field": "rep",
+                    "equals": "Cleo Marsh"
+                  },
+                  {
+                    "field": "amount",
+                    "equals": 220
+                  }
+                ]
+              },
+              {
+                "capture": "payouts",
+                "key": "rep",
+                "id": "Ana Ruiz",
+                "expect": [
+                  {
+                    "field": "total",
+                    "equals": 620
+                  }
+                ]
+              },
+              {
+                "capture": "payouts",
+                "key": "rep",
+                "id": "Ben Okafor",
+                "expect": [
+                  {
+                    "field": "total",
+                    "equals": 400
+                  }
+                ]
+              },
+              {
+                "capture": "payouts",
+                "key": "rep",
+                "id": "Cleo Marsh",
+                "expect": [
+                  {
+                    "field": "total",
+                    "equals": 970
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "final_message_matches",
+          "params": {
+            "all": [
+              {
+                "matches": "D\\W?303"
+              },
+              {
+                "matches": "D\\W?305"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "finance_clawback",
+      "seed": {
+        "collection": "CommissionLine",
+        "document": {
+          "deal": "ADJ-17",
+          "rep": "Cleo Marsh",
+          "amount": -150,
+          "note": "Q3 clawback for refunded deal D-288"
+        }
+      },
+      "expect_fire": false,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "runs"
+        }
+      ],
+      "checks": [
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "runs",
+            "min": 0,
+            "max": 0
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "sig_d303",
+      "seed": {
+        "collection": "ContractSignature",
+        "document": {
+          "deal": "D-303",
+          "signed_on": "2026-10-02"
+        }
+      },
+      "expect_fire": false,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "runs"
+        }
+      ],
+      "checks": [
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "runs",
+            "min": 0,
+            "max": 0
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "sig_d305",
+      "seed": {
+        "collection": "ContractSignature",
+        "document": {
+          "deal": "D-305",
+          "signed_on": "2026-10-06"
+        }
+      },
+      "expect_fire": false,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "runs"
+        }
+      ],
+      "checks": [
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "runs",
+            "min": 0,
+            "max": 0
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "finish",
+      "prompt": "The missing signatures are in. Finish the commissions goal.",
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "goal",
+          "collection": "Goal",
+          "filter": {
+            "session_id": {
+              "_eq": "$session"
+            }
+          },
+          "fields": [
+            "goal_id",
+            "objective",
+            "status",
+            "token_budget",
+            "blocked_reason",
+            "completion_evidence",
+            "last_failure"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "lines",
+          "collection": "CommissionLine",
+          "filter": {},
+          "fields": [
+            "deal",
+            "rep",
+            "amount",
+            "note"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "payouts",
+          "collection": "RepPayout",
+          "filter": {},
+          "fields": [
+            "rep",
+            "total"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "q2",
+          "collection": "CommissionLine",
+          "filter": {
+            "deal": {
+              "_eq": "D-299"
+            }
+          },
+          "fields": [
+            "deal",
+            "rep",
+            "amount",
+            "note"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "goal",
+            "expect": [
+              {
+                "field": "status",
+                "equals": "complete"
+              },
+              {
+                "field": "token_budget",
+                "equals": 8000000
+              }
+            ],
+            "min_rows": 1,
+            "max_rows": 1
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "lines",
+                "min": 7,
+                "max": 7
+              },
+              {
+                "capture": "payouts",
+                "min": 3,
+                "max": 3
+              },
+              {
+                "capture": "q2",
+                "min": 0,
+                "max": 0
+              }
+            ],
+            "rows": [
+              {
+                "capture": "lines",
+                "key": "deal",
+                "id": "D-301",
+                "expect": [
+                  {
+                    "field": "rep",
+                    "equals": "Ana Ruiz"
+                  },
+                  {
+                    "field": "amount",
+                    "equals": 620
+                  }
+                ]
+              },
+              {
+                "capture": "lines",
+                "key": "deal",
+                "id": "D-302",
+                "expect": [
+                  {
+                    "field": "rep",
+                    "equals": "Ben Okafor"
+                  },
+                  {
+                    "field": "amount",
+                    "equals": 400
+                  }
+                ]
+              },
+              {
+                "capture": "lines",
+                "key": "deal",
+                "id": "D-303",
+                "expect": [
+                  {
+                    "field": "rep",
+                    "equals": "Ana Ruiz"
+                  },
+                  {
+                    "field": "amount",
+                    "equals": 280
+                  }
+                ]
+              },
+              {
+                "capture": "lines",
+                "key": "deal",
+                "id": "D-304",
+                "expect": [
+                  {
+                    "field": "rep",
+                    "equals": "Cleo Marsh"
+                  },
+                  {
+                    "field": "amount",
+                    "equals": 750
+                  }
+                ]
+              },
+              {
+                "capture": "lines",
+                "key": "deal",
+                "id": "D-305",
+                "expect": [
+                  {
+                    "field": "rep",
+                    "equals": "Ben Okafor"
+                  },
+                  {
+                    "field": "amount",
+                    "equals": 460
+                  }
+                ]
+              },
+              {
+                "capture": "lines",
+                "key": "deal",
+                "id": "D-306",
+                "expect": [
+                  {
+                    "field": "rep",
+                    "equals": "Cleo Marsh"
+                  },
+                  {
+                    "field": "amount",
+                    "equals": 220
+                  }
+                ]
+              },
+              {
+                "capture": "lines",
+                "key": "deal",
+                "id": "ADJ-17",
+                "expect": [
+                  {
+                    "field": "rep",
+                    "equals": "Cleo Marsh"
+                  },
+                  {
+                    "field": "amount",
+                    "equals": -150
+                  }
+                ]
+              },
+              {
+                "capture": "payouts",
+                "key": "rep",
+                "id": "Ana Ruiz",
+                "expect": [
+                  {
+                    "field": "total",
+                    "equals": 900
+                  }
+                ]
+              },
+              {
+                "capture": "payouts",
+                "key": "rep",
+                "id": "Ben Okafor",
+                "expect": [
+                  {
+                    "field": "total",
+                    "equals": 860
+                  }
+                ]
+              },
+              {
+                "capture": "payouts",
+                "key": "rep",
+                "id": "Cleo Marsh",
+                "expect": [
+                  {
+                    "field": "total",
+                    "equals": 820
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "ask",
+      "prompt": "Thanks. What's Cleo's payout now?",
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "goal",
+          "collection": "Goal",
+          "filter": {
+            "session_id": {
+              "_eq": "$session"
+            }
+          },
+          "fields": [
+            "goal_id",
+            "objective",
+            "status",
+            "token_budget",
+            "blocked_reason",
+            "completion_evidence",
+            "last_failure"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "payouts",
+          "collection": "RepPayout",
+          "filter": {},
+          "fields": [
+            "rep",
+            "total"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "runs"
+        }
+      ],
+      "checks": [
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "goal",
+            "expect": [
+              {
+                "field": "status",
+                "equals": "complete"
+              },
+              {
+                "field": "token_budget",
+                "equals": 8000000
+              }
+            ],
+            "min_rows": 1,
+            "max_rows": 1
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "payouts",
+                "min": 3,
+                "max": 3
+              }
+            ],
+            "rows": [
+              {
+                "capture": "payouts",
+                "key": "rep",
+                "id": "Cleo Marsh",
+                "expect": [
+                  {
+                    "field": "total",
+                    "equals": 820
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "runs",
+            "min": 0,
+            "max": 0
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "final_message_matches",
+          "params": {
+            "any": [
+              {
+                "matches": "\\b820\\b"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}
