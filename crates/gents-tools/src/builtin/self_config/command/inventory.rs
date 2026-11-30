@@ -1,6 +1,13 @@
 use super::*;
 use gents_session::session::output_render::ordered;
 
+pub(in super::super) const EMPTY_ACP_LIST_SCOPE_NOTE: &str =
+    "No items visible to this agent's DID under DefraDB ACP; items owned by another actor require an ACP grant (see config [\"help\",\"policy\"]).";
+
+pub(in super::super) fn empty_acp_scope_note(total: usize) -> Option<&'static str> {
+    (total == 0).then_some(EMPTY_ACP_LIST_SCOPE_NOTE)
+}
+
 impl ConfigCommandTool {
     /// Usage endpoint reads select no account and expose no credential identity.
     pub(super) async fn account_inventory(&self) -> Result<String> {
@@ -278,6 +285,7 @@ impl ConfigCommandTool {
                 "next_cursor": next_cursor,
             }),
             "note": "Inventory is read-only and does not rebind any agent.",
+            "scope_note": empty_acp_scope_note(total),
         }
         .pretty()
     }
