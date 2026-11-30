@@ -54,7 +54,7 @@ fn timeout_secs_schema(
         "minimum": 1,
         "maximum": max_secs,
         "description": format!(
-            "Timeout in seconds; omitted foreground runs use the default ({}s), and explicit foreground values are capped at the foreground ceiling ({}s). Backgrounded runs (spawn_process) end at the configured {}s lifetime; explicit values are floored at 1s and capped by it.",
+            "Timeout secs (default {}s, max {}s; background: configured {}s lifetime).",
             default_timeout.as_secs(),
             max_secs,
             background_lifetime.as_secs(),
@@ -165,25 +165,24 @@ impl Tool for ReadOnlyBashTool {
     async fn definition(&self, _prompt: String) -> ToolDefinition {
         ToolDefinition {
             name: Self::NAME.to_string(),
-            description: "Run a single read-only command under the allowed root. On macOS the command and every program it starts run in a sandbox that refuses every file write, every read of saved credentials and every connection except curl's and tailscale's, so \"Operation not permitted\" on a write or a credential is the sandbox. Relative cwd values resolve from the active request workspace when one is provided, otherwise from the root. Returns compact text with first-line gents_exec metadata. Set raw_json=true for structured JSON."
+            description: "Run one read-only command under workspace/root (macOS sandbox blocks writes, saved credentials, and network except curl/tailscale)."
                 .to_string(),
             parameters: serde_json::json!({
                 "type": "object",
                 "properties": {
                     "command": {
                         "type": "string",
-                        "description": format!("One executable name or path, not a shell command string. Base read-only executables: {}. Configured argv restrictions and command-specific safety checks still apply. Example: {{\"command\":\"ls\",\"args\":[\"crates\"]}}.", self.policy.read_only_allowlist().join(", "))
+                        "description": format!("One executable (not shell string), e.g. {{\"command\":\"ls\",\"args\":[\"crates\"]}}. Allowed: {}.", self.policy.read_only_allowlist().join(", "))
                     },
                     "args": {
                         "type": "array",
                         "items": { "type": "string" },
                         "default": [],
-                        "description": "Exec-style arguments. Do not include the executable name here."
+                        "description": "Exec args (exclude executable)."
                     },
                     "cwd": {
                         "type": "string",
-                        "default": ".",
-                        "description": "Working directory under the allowed root. Omit for the active workspace/root."
+                        "default": "."
                     },
                     "timeout_secs": timeout_secs_schema(
                         self.default_timeout,
@@ -193,7 +192,7 @@ impl Tool for ReadOnlyBashTool {
                     "raw_json": {
                         "type": "boolean",
                         "default": false,
-                        "description": "When true, return structured JSON instead of the compact default text."
+                        "description": "JSON."
                     }
                 },
                 "required": ["command"]
@@ -266,53 +265,50 @@ impl Tool for UnrestrictedBashTool {
         let policy = crate::native::effective_command_policy(call, &self.policy);
         let policy_description = match policy.mode {
             CommandExecutionMode::ReadOnly => {
-                "read-only policy; on macOS the command and every program it starts run in a sandbox that refuses every file write, every read of saved credentials and every connection except curl's and tailscale's"
+                "read-only policy (macOS sandbox blocks writes/credentials)"
             }
             CommandExecutionMode::ArtifactWrite => {
-                "artifact_write policy; source stays read-only, with compiler output and temporary files confined to the request's private artifact directory. CARGO_TARGET_DIR and TMPDIR are supplied automatically"
+                "artifact_write policy (source read-only; CARGO_TARGET_DIR/TMPDIR in private artifact dir)"
             }
             CommandExecutionMode::WorkspaceWrite => {
-                "workspace_write policy; macOS uses sandbox-exec to contain writes to the tool root. Inside it ps and kill cannot see or signal processes this command did not start, so their \"Operation not permitted\" is the sandbox, not missing privileges, and programs that open a network monitor, such as a P2P gents server, fail to start; inspect or restart other processes through their service manager or a tool built for them"
+                "workspace_write policy (macOS sandbox confines writes to root; ps and kill cannot see or signal processes this command did not start)"
             }
-            CommandExecutionMode::Unrestricted => {
-                "unrestricted policy; commands run without the macOS seatbelt sandbox"
-            }
+            CommandExecutionMode::Unrestricted => "unrestricted policy (no sandbox)",
         };
         let network_description = match policy.effective_network_mode() {
             super::shared::CommandNetworkMode::Disabled => "network access is disabled",
-            super::shared::CommandNetworkMode::Enabled => "network access is enabled by policy",
-            super::shared::CommandNetworkMode::Inherit => "network access follows the host policy",
+            super::shared::CommandNetworkMode::Enabled => "network enabled",
+            super::shared::CommandNetworkMode::Inherit => "network follows host",
         };
         let credential_description = if matches!(
             policy.mode,
             CommandExecutionMode::WorkspaceWrite | CommandExecutionMode::ArtifactWrite
         ) {
-            "; saved credentials are protected from this command"
+            "; saved credentials are protected"
         } else {
             ""
         };
         ToolDefinition {
             name: Self::NAME.to_string(),
             description: format!(
-                "Run a command under the configured execution policy. Relative cwd values resolve from the active request workspace when one is provided, otherwise from the root. Current command policy: {policy_description}; {network_description}{credential_description}. If args is empty, command may be a shell command string; if args is present, command is treated as an executable name or path. Shell pipelines normally report only their final command's exit status, so avoid pipelines that mask an upstream failure or invoke a shell with pipefail explicitly. Returns compact text with first-line gents_exec metadata. Set raw_json=true for structured JSON."
+                "Run a command under workspace/root. Policy: {policy_description}; {network_description}{credential_description}. Empty args runs /bin/sh -lc."
             ),
             parameters: serde_json::json!({
                 "type": "object",
                 "properties": {
                     "command": {
                         "type": "string",
-                        "description": "Executable name/path, or a shell command string when args is empty."
+                        "description": "Executable, or shell string if args is empty."
                     },
                     "args": {
                         "type": "array",
                         "items": { "type": "string" },
                         "default": [],
-                        "description": "Arguments for exec-style invocation. Leave empty to run command through /bin/sh -lc."
+                        "description": "Exec args; empty runs /bin/sh -lc."
                     },
                     "cwd": {
                         "type": "string",
-                        "default": ".",
-                        "description": "Working directory under the configured writable root. Omit for the active workspace/root."
+                        "default": "."
                     },
                     "timeout_secs": timeout_secs_schema(
                         self.default_timeout,
@@ -322,7 +318,7 @@ impl Tool for UnrestrictedBashTool {
                     "raw_json": {
                         "type": "boolean",
                         "default": false,
-                        "description": "When true, return structured JSON instead of the compact default text."
+                        "description": "JSON."
                     }
                 },
                 "required": ["command"]

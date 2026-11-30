@@ -90,31 +90,30 @@ impl Tool for WriteFileTool {
     async fn definition(&self, _prompt: String) -> ToolDefinition {
         ToolDefinition {
             name: Self::NAME.to_string(),
-            description: "Write full file contents under the configured root. Relative paths resolve from the active request workspace when one is provided, otherwise from the root. Creating a new file needs no guard. Replacing an existing file requires expected_content_hash (the content_hash from your latest read_file, write_file, or edit_file of that file) and is rejected if the file changed since then; set overwrite=true only to replace it regardless of its current content. Prefer edit_file for targeted changes. Returns compact success metadata, including the written content_hash. Set raw_json=true for structured JSON.".to_string(),
+            description: "Write a full file under workspace/root (prefer edit_file for edits). Overwriting an existing file requires expected_content_hash or overwrite=true.".to_string(),
             parameters: serde_json::json!({
                 "type": "object",
                 "properties": {
                     "path": {
-                        "type": "string",
-                        "description": "File to create or overwrite, relative to the active workspace/root unless an allowed absolute path is provided."
+                        "type": "string"
                     },
                     "content": {
                         "type": "string",
-                        "description": "Complete file contents to write. Existing file contents are replaced."
+                        "description": "Full text. Existing file contents are replaced."
                     },
                     "expected_content_hash": {
                         "type": "string",
-                        "description": "content_hash from your latest read_file (or write_file/edit_file result) of this file. Required to replace an existing file unless overwrite=true; if the file's current bytes hash differently, the write is rejected."
+                        "description": "content_hash guard from read_file."
                     },
                     "overwrite": {
                         "type": "boolean",
                         "default": false,
-                        "description": "When true, replace an existing file without checking whether it changed since you last saw it. Do not combine with expected_content_hash."
+                        "description": "Replace without hash check."
                     },
                     "raw_json": {
                         "type": "boolean",
                         "default": false,
-                        "description": "When true, return structured JSON instead of the compact default text."
+                        "description": "JSON."
                     }
                 },
                 "required": ["path", "content"]

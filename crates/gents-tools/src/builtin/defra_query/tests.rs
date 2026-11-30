@@ -583,14 +583,10 @@ async fn wildcard_mixed_with_fields_is_rejected_with_hint() {
     let node = seeded_node().await;
     let tool = DefraQueryTool::new(node, CollectionScope::all());
 
-    let definition = Tool::definition(&tool, String::new()).await;
-    let fields_desc = definition.parameters["properties"]["options"]["properties"]["fields"]
-        ["description"]
-        .as_str()
-        .expect("fields description");
+    let find_help = query_help(Some("find")).expect("find help");
     assert!(
-        fields_desc.contains("\"*\"") && fields_desc.contains("sole entry"),
-        "{fields_desc}"
+        find_help.contains("\"*\"") && find_help.contains("argv:[\"fields\"]"),
+        "{find_help}"
     );
 
     for bad_fields in [
@@ -1341,16 +1337,25 @@ async fn definition_documents_verb_only_argv_and_option_properties() {
 
     assert_eq!(def.name, "query");
     assert!(
-        def.description.contains("never in argv"),
+        def.description.contains("never in argv") && def.description.contains("help"),
         "{}",
         def.description
     );
     let props = &def.parameters["properties"];
     let argv_desc = props["argv"]["description"].as_str().unwrap();
     assert!(argv_desc.contains("collection"), "{argv_desc}");
-    assert!(argv_desc.contains("Never put the collection name in argv"));
+    assert!(argv_desc.contains("Never put collection in argv"));
 
-    let option_props = props["options"]["properties"].as_object().unwrap();
+    assert_eq!(props["options"]["type"], "object");
+    assert_eq!(props["options"]["additionalProperties"], true);
+    let options_desc = props["options"]["description"].as_str().unwrap();
+    assert!(options_desc.contains("help"), "{options_desc}");
+
+    let all_help = ["find", "search", "explain", "count", "field_page", "signer"]
+        .into_iter()
+        .map(|verb| query_help(Some(verb)).unwrap())
+        .collect::<Vec<_>>()
+        .join("\n");
     for key in [
         "fields",
         "filter",
@@ -1365,41 +1370,11 @@ async fn definition_documents_verb_only_argv_and_option_properties() {
         "field_page",
         "signer",
     ] {
-        let entry = option_props
-            .get(key)
-            .unwrap_or_else(|| panic!("missing options.{key} in definition"));
         assert!(
-            entry["type"].is_string(),
-            "options.{key} must declare a JSON Schema type: {entry}"
-        );
-        assert!(
-            entry["description"].as_str().is_some_and(|s| !s.is_empty()),
-            "options.{key} must have a description: {entry}"
+            all_help.contains(key),
+            "query help must document options.{key}"
         );
     }
-    assert!(
-        option_props["fields"]["description"]
-            .as_str()
-            .unwrap()
-            .contains("Required for find"),
-        "{}",
-        option_props["fields"]
-    );
-    assert!(
-        def.description.contains("not an option on find")
-            && def.description.contains("options.mode:\"simple\"")
-            && def.description.contains("options.mode:\"execute\""),
-        "{}",
-        def.description
-    );
-    assert!(
-        option_props["mode"]["description"]
-            .as_str()
-            .unwrap()
-            .contains("not find"),
-        "{}",
-        option_props["mode"]
-    );
     node.shutdown().await.expect("shut down test node");
 }
 
