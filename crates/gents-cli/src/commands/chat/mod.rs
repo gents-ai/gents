@@ -5,6 +5,7 @@ use std::path::Path;
 
 use anyhow::{bail, Result};
 use gents_protocol::operations::request::{DeliveryChoice, MessageSendInput};
+use gents_protocol::request_input::RequestInput;
 use gents_store::config_client::{ConfigAccess, GraphqlEndpoint};
 use gents_tools::plugin::approval::Answer;
 
@@ -18,19 +19,32 @@ pub(crate) use streaming::stream_turn_progress;
 const PRINT_TIMEOUT_SECS: u64 = 86_400;
 const PRINT_POLL_SECS: u64 = 1;
 
+pub(crate) struct PrintReply<'a> {
+    pub(crate) home: &'a Path,
+    pub(crate) graphql: &'a GraphqlEndpoint,
+    pub(crate) node_did: &'a str,
+    pub(crate) agent_did: Option<&'a str>,
+    pub(crate) session: Option<&'a str>,
+    pub(crate) message: &'a str,
+    pub(crate) steer: bool,
+    pub(crate) unrestricted_run: bool,
+}
+
 /// Sends `message` as a turn of `session`, or of a new session, and prints the reply. A turn
 /// still running in that session finishes first unless `steer` asks to steer it. Only the reply
 /// reaches stdout, so `gents -p` can feed a pipe, and an approval the turn asks for is denied
 /// because nobody is there to answer it.
-pub(crate) async fn print_reply(
-    home: &Path,
-    graphql: &GraphqlEndpoint,
-    node_did: &str,
-    agent_did: Option<&str>,
-    session: Option<&str>,
-    message: &str,
-    steer: bool,
-) -> Result<()> {
+pub(crate) async fn print_reply(request: PrintReply<'_>) -> Result<()> {
+    let PrintReply {
+        home,
+        graphql,
+        node_did,
+        agent_did,
+        session,
+        message,
+        steer,
+        unrestricted_run,
+    } = request;
     // The turn is the User's: it is signed by the CLI's client key, never the Node's.
     gents_service::home_state::client_identity_for(home).await?;
     let session_id = session.map_or_else(|| uuid::Uuid::new_v4().to_string(), str::to_owned);
@@ -44,6 +58,10 @@ pub(crate) async fn print_reply(
             session_id: Some(session_id.clone()),
             agent_did: agent_did.map(str::to_owned),
             content: message.to_owned(),
+            input: RequestInput {
+                unrestricted_run,
+                ..Default::default()
+            },
             delivery: DeliveryChoice::steer_when(steer),
             ..Default::default()
         },

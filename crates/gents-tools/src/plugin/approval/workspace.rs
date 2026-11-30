@@ -25,7 +25,9 @@ pub use review_task::{
 
 use gents_loop::tool_policy::workspace_permissions::{self as policy, Grant, Input, Review, Route};
 
-pub use gents_loop::tool_policy::workspace_permissions::{Mode, Preference, Scope, SelectionError};
+pub use gents_loop::tool_policy::workspace_permissions::{
+    approval_gate_active, Mode, Preference, Scope, SelectionError,
+};
 
 pub const CONTRACT_VERSION: u32 = 1;
 pub const STATUS_SUPPORT_FIELD: &str = "workspace_permissions";

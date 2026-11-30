@@ -306,6 +306,7 @@ pub fn steering_compatible(
                 && queue.background_completion_wake_version.is_none()
         }) && input.cwd == head.input.cwd
             && input.selected_skill_ids == head.input.selected_skill_ids
+            && input.unrestricted_run == head.input.unrestricted_run
             && input.initial_title.is_none()
             && input.goal_continuation.is_none()
             && super::folding::same_goal_assignment(head, row)

@@ -55,6 +55,9 @@ pub(super) struct Opening {
     pub(super) prompt: Option<String>,
     /// `gents --continue`'s session, which `agent` then names the agent of.
     pub(super) session: Option<String>,
+    /// The Engineer DID when this shell was opened with `gents --yolo`; turns
+    /// sent to it carry `unrestricted_run: true` for this run only.
+    pub(super) unrestricted_agent: Option<String>,
     pub(super) work: Result<Work, String>,
     pub(super) home: PathBuf,
     /// Where the branch is read.
@@ -80,6 +83,7 @@ pub(super) async fn run(
         agent,
         prompt,
         session,
+        unrestricted_agent,
         work,
         home,
         cwd,
@@ -89,6 +93,7 @@ pub(super) async fn run(
     let mut source = Source::new(updates, work, home, runtime.clone(), watching);
     source.principal = node;
     source.tree = tree;
+    source.unrestricted_agent = unrestricted_agent;
     let work = match source.work.clone() {
         Ok(work) => work,
         Err(off) => return source.lost(no_runtime(&off)),
@@ -722,6 +727,8 @@ struct Source {
     pack_changes: Arc<tokio::sync::Mutex<()>>,
     /// Each agent's last listed skills, whose ids a skill turn may send.
     skills: RapidHashMap<String, Vec<String>>,
+    /// The Engineer DID when opened with `gents --yolo`.
+    unrestricted_agent: Option<String>,
 }
 
 impl Source {
@@ -778,6 +785,7 @@ impl Source {
             pack_page: 1,
             pack_changes: Arc::default(),
             skills: RapidHashMap::new(),
+            unrestricted_agent: None,
         }
     }
 
@@ -2068,7 +2076,17 @@ impl Source {
             return self.tell(Update::StartFailed { tab, message });
         }
         let session = self.session_for(tab, session);
-        let submitted = submit(&work, &self.principal, &session, agent, &text, skills).await;
+        let unrestricted_run = self.unrestricted_agent.as_deref() == Some(agent);
+        let submitted = submit(
+            &work,
+            &self.principal,
+            &session,
+            agent,
+            &text,
+            skills,
+            unrestricted_run,
+        )
+        .await;
         if self.open.insert(session.clone()) {
             self.reread_work();
         }
@@ -2161,6 +2179,7 @@ async fn submit(
     agent: &str,
     text: &str,
     skills: Vec<String>,
+    unrestricted_run: bool,
 ) -> anyhow::Result<RequestReceipt> {
     let access = work.access();
     let signer = crate::request_helpers::client_signer(&access)?;
@@ -2171,6 +2190,7 @@ async fn submit(
         content: text.to_owned(),
         input: RequestInput {
             selected_skill_ids: skills,
+            unrestricted_run,
             ..Default::default()
         },
         ..Default::default()

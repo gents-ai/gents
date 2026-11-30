@@ -55,6 +55,7 @@ pub struct ToolHostContext {
     pub workspace: ToolWorkspaceScope,
     pub interactive: bool,
     pub approval: Option<crate::plugin::approval::workspace::Context>,
+    pub unrestricted_run: bool,
 }
 
 impl ToolHostContext {
