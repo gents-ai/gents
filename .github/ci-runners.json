@@ -49,7 +49,7 @@
       }
     },
     "ios": {
-      "labels": ["self-hosted", "macOS", "ARM64", "ci-ios"],
+      "labels": ["self-hosted", "macOS", "ARM64", "ci-macos"],
       "pool": "hosted",
       "hosted": "macos-26"
     },
