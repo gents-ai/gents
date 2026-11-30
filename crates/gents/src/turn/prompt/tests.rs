@@ -187,7 +187,7 @@ async fn hidden_tools_are_surfaced_in_preamble_and_script_definition_only_when_a
     assert_eq!(active_hidden, vec!["provider_limits", "p2p"]);
     assert!(
         active_preamble.contains(&format!(
-            "Additional granted tools are hidden inside `script`: {}; inspect `tools.NAME.description` and `tools.NAME.parameters` and call `await tools.NAME({{...}})` inside `script`.",
+            "Additional granted tools are hidden inside `script`: {}; inspect `tools.NAME.description` and `tools.NAME.parameters`, then call `await tools.NAME({{...}})`.",
             active_hidden.join(", ")
         )),
         "preamble should name hidden tools and how to invoke them in script: {active_preamble}"

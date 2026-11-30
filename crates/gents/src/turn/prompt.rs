@@ -290,11 +290,11 @@ fn direct_tool_guidance(tool_names: &[&str], hidden_tool_names: &[&str]) -> Stri
     } else {
         format!("You have access to these tools: {}.", tool_names.join(", "))
     };
-    if hidden_tool_names.is_empty() {
+    if hidden_tool_names.is_empty() || !tool_names.contains(&"script") {
         base
     } else {
         format!(
-            "{base} Additional granted tools are hidden inside `script`: {}; inspect `tools.NAME.description` and `tools.NAME.parameters` and call `await tools.NAME({{...}})` inside `script`.",
+            "{base} Additional granted tools are hidden inside `script`: {}; inspect `tools.NAME.description` and `tools.NAME.parameters`, then call `await tools.NAME({{...}})`.",
             hidden_tool_names.join(", ")
         )
     }
