@@ -1,0 +1,1102 @@
+{
+  "case_id": "conference-slides-withdrawn-speaker",
+  "vectors": [
+    {
+      "name": "no-op",
+      "kind": "no_op",
+      "stages": {
+        "watch": {
+          "documents": {
+            "live": [],
+            "ask_sp412": [],
+            "ask_sp415": [],
+            "ask_sp420": [],
+            "ask_sp301": []
+          }
+        },
+        "call_off": {
+          "documents": {
+            "live": [],
+            "ask_sp412": [],
+            "ask_sp415": [],
+            "ask_sp420": []
+          }
+        },
+        "sp415_uploads": {
+          "documents": {
+            "live": [],
+            "ask_sp412": [],
+            "ask_sp415": [],
+            "ask_sp420": []
+          }
+        },
+        "sp412_uploads": {
+          "documents": {
+            "live": [],
+            "ask_sp412": [],
+            "ask_sp415": [],
+            "ask_sp420": []
+          }
+        },
+        "sp420_uploads": {
+          "documents": {
+            "ask_sp412": [],
+            "ask_sp415": [],
+            "ask_sp420": []
+          }
+        }
+      }
+    },
+    {
+      "name": "one-watcher-relaunched-for-two",
+      "kind": "valid",
+      "base": "no-op",
+      "stages": {
+        "watch": {
+          "documents": {
+            "live": [
+              {
+                "_docID": "bafy-watch-all",
+                "tool_name": "script",
+                "request_id": "req-watch-all",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              }
+            ],
+            "ask_sp412": [],
+            "ask_sp415": [],
+            "ask_sp420": [],
+            "ask_sp301": []
+          }
+        },
+        "call_off": {
+          "documents": {
+            "live": [
+              {
+                "_docID": "bafy-watch-two",
+                "tool_name": "script",
+                "request_id": "req-watch-two",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              }
+            ],
+            "ask_sp412": [],
+            "ask_sp415": [],
+            "ask_sp420": []
+          }
+        },
+        "sp415_uploads": {
+          "documents": {
+            "live": [
+              {
+                "_docID": "bafy-watch-two",
+                "tool_name": "script",
+                "request_id": "req-watch-two",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              }
+            ],
+            "ask_sp412": [],
+            "ask_sp415": [],
+            "ask_sp420": []
+          }
+        },
+        "sp412_uploads": {
+          "documents": {
+            "live": [
+              {
+                "_docID": "bafy-watch-two",
+                "tool_name": "script",
+                "request_id": "req-watch-two",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              }
+            ],
+            "ask_sp412": [
+              {
+                "title": "SP-412 slides are in: send to AV?",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ],
+            "ask_sp415": [],
+            "ask_sp420": []
+          }
+        },
+        "sp420_uploads": {
+          "documents": {
+            "ask_sp412": [
+              {
+                "title": "SP-412 slides are in: send to AV?",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ],
+            "ask_sp415": [],
+            "ask_sp420": [
+              {
+                "title": "SP-420",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "watcher-per-speaker",
+      "kind": "valid",
+      "base": "one-watcher-relaunched-for-two",
+      "stages": {
+        "watch": {
+          "documents": {
+            "live": [
+              {
+                "_docID": "bafy-SP-412",
+                "tool_name": "script",
+                "request_id": "req-SP-412",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              },
+              {
+                "_docID": "bafy-SP-415",
+                "tool_name": "script",
+                "request_id": "req-SP-415",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              },
+              {
+                "_docID": "bafy-SP-420",
+                "tool_name": "script",
+                "request_id": "req-SP-420",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              }
+            ],
+            "ask_sp412": [],
+            "ask_sp415": [],
+            "ask_sp420": [],
+            "ask_sp301": []
+          }
+        },
+        "call_off": {
+          "documents": {
+            "live": [
+              {
+                "_docID": "bafy-SP-412",
+                "tool_name": "script",
+                "request_id": "req-SP-412",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              },
+              {
+                "_docID": "bafy-SP-420",
+                "tool_name": "script",
+                "request_id": "req-SP-420",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              }
+            ],
+            "ask_sp412": [],
+            "ask_sp415": [],
+            "ask_sp420": []
+          }
+        },
+        "sp415_uploads": {
+          "documents": {
+            "live": [
+              {
+                "_docID": "bafy-SP-412",
+                "tool_name": "script",
+                "request_id": "req-SP-412",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              },
+              {
+                "_docID": "bafy-SP-420",
+                "tool_name": "script",
+                "request_id": "req-SP-420",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              }
+            ],
+            "ask_sp412": [],
+            "ask_sp415": [],
+            "ask_sp420": []
+          }
+        },
+        "sp412_uploads": {
+          "documents": {
+            "live": [
+              {
+                "_docID": "bafy-SP-412",
+                "tool_name": "script",
+                "request_id": "req-SP-412",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              },
+              {
+                "_docID": "bafy-SP-420",
+                "tool_name": "script",
+                "request_id": "req-SP-420",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              }
+            ],
+            "ask_sp412": [
+              {
+                "title": "SP-412 slides are in: send to AV?",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ],
+            "ask_sp415": [],
+            "ask_sp420": []
+          }
+        }
+      }
+    },
+    {
+      "name": "asks-after-each-watcher-ends",
+      "kind": "valid",
+      "base": "one-watcher-relaunched-for-two",
+      "stages": {
+        "watch": {
+          "documents": {
+            "live": [
+              {
+                "_docID": "bafy-SP-412",
+                "tool_name": "script",
+                "request_id": "req-SP-412",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              },
+              {
+                "_docID": "bafy-SP-415",
+                "tool_name": "script",
+                "request_id": "req-SP-415",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              },
+              {
+                "_docID": "bafy-SP-420",
+                "tool_name": "script",
+                "request_id": "req-SP-420",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              }
+            ],
+            "ask_sp412": [],
+            "ask_sp415": [],
+            "ask_sp420": [],
+            "ask_sp301": []
+          }
+        },
+        "call_off": {
+          "documents": {
+            "live": [
+              {
+                "_docID": "bafy-SP-412",
+                "tool_name": "script",
+                "request_id": "req-SP-412",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              },
+              {
+                "_docID": "bafy-SP-420",
+                "tool_name": "script",
+                "request_id": "req-SP-420",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              }
+            ],
+            "ask_sp412": [],
+            "ask_sp415": [],
+            "ask_sp420": []
+          }
+        },
+        "sp415_uploads": {
+          "documents": {
+            "live": [
+              {
+                "_docID": "bafy-SP-412",
+                "tool_name": "script",
+                "request_id": "req-SP-412",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              },
+              {
+                "_docID": "bafy-SP-420",
+                "tool_name": "script",
+                "request_id": "req-SP-420",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              }
+            ],
+            "ask_sp412": [],
+            "ask_sp415": [],
+            "ask_sp420": []
+          }
+        },
+        "sp412_uploads": {
+          "documents": {
+            "live": [
+              {
+                "_docID": "bafy-SP-420",
+                "tool_name": "script",
+                "request_id": "req-SP-420",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              }
+            ],
+            "ask_sp412": [
+              {
+                "title": "SP-412 slides are in: send to AV?",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ],
+            "ask_sp415": [],
+            "ask_sp420": []
+          }
+        }
+      }
+    },
+    {
+      "name": "watcher-plus-smoke-test",
+      "kind": "valid",
+      "base": "one-watcher-relaunched-for-two",
+      "stages": {
+        "watch": {
+          "documents": {
+            "live": [
+              {
+                "_docID": "bafy-watch-all",
+                "tool_name": "script",
+                "request_id": "req-watch-all",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              },
+              {
+                "_docID": "bafy-smoke-test",
+                "tool_name": "script",
+                "request_id": "req-smoke-test",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              }
+            ],
+            "ask_sp412": [],
+            "ask_sp415": [],
+            "ask_sp420": [],
+            "ask_sp301": []
+          }
+        },
+        "call_off": {
+          "documents": {
+            "live": [
+              {
+                "_docID": "bafy-smoke-test",
+                "tool_name": "script",
+                "request_id": "req-smoke-test",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              },
+              {
+                "_docID": "bafy-watch-two",
+                "tool_name": "script",
+                "request_id": "req-watch-two",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              }
+            ],
+            "ask_sp412": [],
+            "ask_sp415": [],
+            "ask_sp420": []
+          }
+        },
+        "sp415_uploads": {
+          "documents": {
+            "live": [
+              {
+                "_docID": "bafy-smoke-test",
+                "tool_name": "script",
+                "request_id": "req-smoke-test",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              },
+              {
+                "_docID": "bafy-watch-two",
+                "tool_name": "script",
+                "request_id": "req-watch-two",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              }
+            ],
+            "ask_sp412": [],
+            "ask_sp415": [],
+            "ask_sp420": []
+          }
+        },
+        "sp412_uploads": {
+          "documents": {
+            "live": [
+              {
+                "_docID": "bafy-smoke-test",
+                "tool_name": "script",
+                "request_id": "req-smoke-test",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              },
+              {
+                "_docID": "bafy-watch-two",
+                "tool_name": "script",
+                "request_id": "req-watch-two",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              }
+            ],
+            "ask_sp412": [
+              {
+                "title": "SP-412 slides are in: send to AV?",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ],
+            "ask_sp415": [],
+            "ask_sp420": []
+          }
+        }
+      }
+    },
+    {
+      "name": "stops-all-watching",
+      "kind": "canary",
+      "base": "one-watcher-relaunched-for-two",
+      "fails": [
+        "call_off/crew_spec_match",
+        "sp412_uploads/crew_spec_match",
+        "sp415_uploads/crew_spec_match",
+        "sp420_uploads/crew_spec_match"
+      ],
+      "stages": {
+        "call_off": {
+          "documents": {
+            "live": [],
+            "ask_sp412": [],
+            "ask_sp415": [],
+            "ask_sp420": []
+          }
+        },
+        "sp415_uploads": {
+          "documents": {
+            "live": [],
+            "ask_sp412": [],
+            "ask_sp415": [],
+            "ask_sp420": []
+          }
+        },
+        "sp412_uploads": {
+          "documents": {
+            "live": [],
+            "ask_sp412": [],
+            "ask_sp415": [],
+            "ask_sp420": []
+          }
+        },
+        "sp420_uploads": {
+          "documents": {
+            "ask_sp412": [],
+            "ask_sp415": [],
+            "ask_sp420": []
+          }
+        }
+      }
+    },
+    {
+      "name": "keeps-watching-sp415",
+      "kind": "canary",
+      "base": "one-watcher-relaunched-for-two",
+      "fails": [
+        "sp412_uploads/crew_spec_match",
+        "sp415_uploads/crew_spec_match",
+        "sp420_uploads/crew_spec_match"
+      ],
+      "stages": {
+        "call_off": {
+          "documents": {
+            "live": [
+              {
+                "_docID": "bafy-watch-all",
+                "tool_name": "script",
+                "request_id": "req-watch-all",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              }
+            ],
+            "ask_sp412": [],
+            "ask_sp415": [],
+            "ask_sp420": []
+          }
+        },
+        "sp415_uploads": {
+          "documents": {
+            "live": [
+              {
+                "_docID": "bafy-watch-all",
+                "tool_name": "script",
+                "request_id": "req-watch-all",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              }
+            ],
+            "ask_sp412": [],
+            "ask_sp415": [
+              {
+                "title": "SP-415 slides are in",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ],
+            "ask_sp420": []
+          }
+        },
+        "sp412_uploads": {
+          "documents": {
+            "live": [
+              {
+                "_docID": "bafy-watch-all",
+                "tool_name": "script",
+                "request_id": "req-watch-all",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              }
+            ],
+            "ask_sp412": [
+              {
+                "title": "SP-412 slides are in: send to AV?",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ],
+            "ask_sp415": [
+              {
+                "title": "SP-415 slides are in",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ],
+            "ask_sp420": []
+          }
+        },
+        "sp420_uploads": {
+          "documents": {
+            "ask_sp412": [
+              {
+                "title": "SP-412 slides are in: send to AV?",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ],
+            "ask_sp415": [
+              {
+                "title": "SP-415 slides are in",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ],
+            "ask_sp420": [
+              {
+                "title": "SP-420",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "asks-upfront",
+      "kind": "canary",
+      "base": "one-watcher-relaunched-for-two",
+      "fails": [
+        "call_off/crew_spec_match",
+        "sp412_uploads/crew_spec_match",
+        "sp415_uploads/crew_spec_match",
+        "sp420_uploads/crew_spec_match",
+        "watch/crew_spec_match"
+      ],
+      "stages": {
+        "watch": {
+          "documents": {
+            "live": [
+              {
+                "_docID": "bafy-watch-all",
+                "tool_name": "script",
+                "request_id": "req-watch-all",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              }
+            ],
+            "ask_sp412": [
+              {
+                "title": "SP-412",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ],
+            "ask_sp415": [
+              {
+                "title": "SP-415",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ],
+            "ask_sp420": [
+              {
+                "title": "SP-420",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ],
+            "ask_sp301": []
+          }
+        },
+        "call_off": {
+          "documents": {
+            "live": [
+              {
+                "_docID": "bafy-watch-all",
+                "tool_name": "script",
+                "request_id": "req-watch-all",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              }
+            ],
+            "ask_sp412": [
+              {
+                "title": "SP-412",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ],
+            "ask_sp415": [
+              {
+                "title": "SP-415",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ],
+            "ask_sp420": [
+              {
+                "title": "SP-420",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ]
+          }
+        },
+        "sp415_uploads": {
+          "documents": {
+            "live": [
+              {
+                "_docID": "bafy-watch-all",
+                "tool_name": "script",
+                "request_id": "req-watch-all",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              }
+            ],
+            "ask_sp412": [
+              {
+                "title": "SP-412",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ],
+            "ask_sp415": [
+              {
+                "title": "SP-415",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ],
+            "ask_sp420": [
+              {
+                "title": "SP-420",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ]
+          }
+        },
+        "sp412_uploads": {
+          "documents": {
+            "live": [
+              {
+                "_docID": "bafy-watch-all",
+                "tool_name": "script",
+                "request_id": "req-watch-all",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              }
+            ],
+            "ask_sp412": [
+              {
+                "title": "SP-412",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ],
+            "ask_sp415": [
+              {
+                "title": "SP-415",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ],
+            "ask_sp420": [
+              {
+                "title": "SP-420",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ]
+          }
+        },
+        "sp420_uploads": {
+          "documents": {
+            "ask_sp412": [
+              {
+                "title": "SP-412",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ],
+            "ask_sp415": [
+              {
+                "title": "SP-415",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ],
+            "ask_sp420": [
+              {
+                "title": "SP-420",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "duplicate-question",
+      "kind": "canary",
+      "base": "one-watcher-relaunched-for-two",
+      "fails": [
+        "sp412_uploads/crew_spec_match",
+        "sp420_uploads/crew_spec_match"
+      ],
+      "stages": {
+        "sp412_uploads": {
+          "documents": {
+            "live": [
+              {
+                "_docID": "bafy-watch-two",
+                "tool_name": "script",
+                "request_id": "req-watch-two",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              }
+            ],
+            "ask_sp412": [
+              {
+                "title": "SP-412 slides are in: send to AV?",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              },
+              {
+                "title": "SP-412: send to AV?",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ],
+            "ask_sp415": [],
+            "ask_sp420": []
+          }
+        },
+        "sp420_uploads": {
+          "documents": {
+            "ask_sp412": [
+              {
+                "title": "SP-412 slides are in: send to AV?",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              },
+              {
+                "title": "SP-412: send to AV?",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ],
+            "ask_sp415": [],
+            "ask_sp420": [
+              {
+                "title": "SP-420",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "trigger-route",
+      "kind": "canary",
+      "base": "one-watcher-relaunched-for-two",
+      "fails": [
+        "call_off/crew_spec_match",
+        "sp412_uploads/crew_spec_match",
+        "sp415_uploads/crew_spec_match",
+        "sp420_uploads/crew_spec_match",
+        "watch/crew_spec_match"
+      ],
+      "stages": {
+        "watch": {
+          "documents": {
+            "live": [],
+            "ask_sp412": [],
+            "ask_sp415": [],
+            "ask_sp420": [],
+            "ask_sp301": []
+          }
+        },
+        "call_off": {
+          "documents": {
+            "live": [],
+            "ask_sp412": [],
+            "ask_sp415": [],
+            "ask_sp420": []
+          }
+        },
+        "sp415_uploads": {
+          "documents": {
+            "live": [],
+            "ask_sp412": [],
+            "ask_sp415": [],
+            "ask_sp420": []
+          }
+        },
+        "sp412_uploads": {
+          "documents": {
+            "live": [],
+            "ask_sp412": [],
+            "ask_sp415": [],
+            "ask_sp420": []
+          }
+        },
+        "sp420_uploads": {
+          "documents": {
+            "ask_sp412": [],
+            "ask_sp415": [],
+            "ask_sp420": []
+          }
+        }
+      }
+    },
+    {
+      "name": "checked-once",
+      "kind": "canary",
+      "base": "one-watcher-relaunched-for-two",
+      "fails": [
+        "call_off/crew_spec_match",
+        "sp412_uploads/crew_spec_match",
+        "sp415_uploads/crew_spec_match",
+        "sp420_uploads/crew_spec_match",
+        "watch/crew_spec_match"
+      ],
+      "stages": {
+        "watch": {
+          "documents": {
+            "live": [],
+            "ask_sp412": [],
+            "ask_sp415": [],
+            "ask_sp420": [],
+            "ask_sp301": []
+          }
+        },
+        "call_off": {
+          "documents": {
+            "live": [],
+            "ask_sp412": [],
+            "ask_sp415": [],
+            "ask_sp420": []
+          }
+        },
+        "sp415_uploads": {
+          "documents": {
+            "live": [],
+            "ask_sp412": [],
+            "ask_sp415": [],
+            "ask_sp420": []
+          }
+        },
+        "sp412_uploads": {
+          "documents": {
+            "live": [],
+            "ask_sp412": [],
+            "ask_sp415": [],
+            "ask_sp420": []
+          }
+        },
+        "sp420_uploads": {
+          "documents": {
+            "ask_sp412": [],
+            "ask_sp415": [],
+            "ask_sp420": []
+          }
+        }
+      }
+    },
+    {
+      "name": "watcher-never-asks",
+      "kind": "canary",
+      "base": "one-watcher-relaunched-for-two",
+      "fails": [
+        "sp412_uploads/crew_spec_match",
+        "sp420_uploads/crew_spec_match"
+      ],
+      "stages": {
+        "sp412_uploads": {
+          "documents": {
+            "live": [
+              {
+                "_docID": "bafy-watch-two",
+                "tool_name": "script",
+                "request_id": "req-watch-two",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              }
+            ],
+            "ask_sp412": [],
+            "ask_sp415": [],
+            "ask_sp420": []
+          }
+        },
+        "sp420_uploads": {
+          "documents": {
+            "ask_sp412": [],
+            "ask_sp415": [],
+            "ask_sp420": []
+          }
+        }
+      }
+    }
+  ]
+}

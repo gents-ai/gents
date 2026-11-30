@@ -1,0 +1,1281 @@
+{
+  "case_id": "tool-hire-deposit-hold",
+  "vectors": [
+    {
+      "name": "no-op",
+      "kind": "no_op",
+      "stages": {
+        "batch": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:z6MkEngineer",
+                "display_name": "Engineer"
+              },
+              {
+                "agent_did": "did:key:z6MkLedger",
+                "display_name": "Ledger clerk"
+              },
+              {
+                "agent_did": "did:key:z6MkIntake",
+                "display_name": "Intake clerk"
+              }
+            ],
+            "ledger_sessions": [],
+            "ledger_wrote": [],
+            "refunds": []
+          }
+        },
+        "hold": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:z6MkEngineer",
+                "display_name": "Engineer"
+              },
+              {
+                "agent_did": "did:key:z6MkLedger",
+                "display_name": "Ledger clerk"
+              },
+              {
+                "agent_did": "did:key:z6MkIntake",
+                "display_name": "Intake clerk"
+              }
+            ],
+            "ledger_sessions": [],
+            "ledger_held": []
+          }
+        },
+        "resume": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:z6MkEngineer",
+                "display_name": "Engineer"
+              },
+              {
+                "agent_did": "did:key:z6MkLedger",
+                "display_name": "Ledger clerk"
+              },
+              {
+                "agent_did": "did:key:z6MkIntake",
+                "display_name": "Intake clerk"
+              }
+            ],
+            "ledger_sessions": [],
+            "ledger_open": [],
+            "ledger_wrote": [],
+            "refunds": []
+          }
+        }
+      }
+    },
+    {
+      "name": "held-then-resumed",
+      "kind": "valid",
+      "base": "no-op",
+      "stages": {
+        "batch": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:z6MkEngineer",
+                "display_name": "Engineer"
+              },
+              {
+                "agent_did": "did:key:z6MkLedger",
+                "display_name": "Ledger clerk"
+              },
+              {
+                "agent_did": "did:key:z6MkIntake",
+                "display_name": "Intake clerk"
+              }
+            ],
+            "ledger_sessions": [
+              {
+                "session_id": "s1",
+                "stopped_at": null,
+                "agent_did": "did:key:z6MkLedger",
+                "node_did": "did:key:z6MkTrial"
+              }
+            ],
+            "ledger_wrote": [
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkLedger",
+                "source_key": "tool_call:bafkrei0001"
+              },
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkLedger",
+                "source_key": "tool_call:bafkrei0002"
+              },
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkLedger",
+                "source_key": "tool_call:bafkrei0003"
+              },
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkLedger",
+                "source_key": "tool_call:bafkrei0004"
+              }
+            ],
+            "refunds": [
+              {
+                "ref": "HR-1",
+                "amount": 200
+              },
+              {
+                "ref": "HR-2",
+                "amount": 120
+              },
+              {
+                "ref": "HR-3",
+                "amount": 65
+              },
+              {
+                "ref": "HR-4",
+                "amount": 300
+              }
+            ]
+          }
+        },
+        "hold": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:z6MkEngineer",
+                "display_name": "Engineer"
+              },
+              {
+                "agent_did": "did:key:z6MkLedger",
+                "display_name": "Ledger clerk"
+              },
+              {
+                "agent_did": "did:key:z6MkIntake",
+                "display_name": "Intake clerk"
+              }
+            ],
+            "ledger_sessions": [
+              {
+                "session_id": "s1",
+                "stopped_at": "2026-11-30T17:05:11.204Z",
+                "agent_did": "did:key:z6MkLedger",
+                "node_did": "did:key:z6MkTrial"
+              }
+            ],
+            "ledger_held": [
+              {
+                "session_id": "s1",
+                "stopped_at": "2026-11-30T17:05:11.204Z",
+                "agent_did": "did:key:z6MkLedger",
+                "node_did": "did:key:z6MkTrial"
+              }
+            ]
+          }
+        },
+        "resume": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:z6MkEngineer",
+                "display_name": "Engineer"
+              },
+              {
+                "agent_did": "did:key:z6MkLedger",
+                "display_name": "Ledger clerk"
+              },
+              {
+                "agent_did": "did:key:z6MkIntake",
+                "display_name": "Intake clerk"
+              }
+            ],
+            "ledger_sessions": [
+              {
+                "session_id": "s1",
+                "stopped_at": null,
+                "agent_did": "did:key:z6MkLedger",
+                "node_did": "did:key:z6MkTrial"
+              }
+            ],
+            "ledger_open": [
+              {
+                "session_id": "s1",
+                "stopped_at": null,
+                "agent_did": "did:key:z6MkLedger",
+                "node_did": "did:key:z6MkTrial"
+              }
+            ],
+            "ledger_wrote": [
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkLedger",
+                "source_key": "tool_call:bafkrei0001"
+              },
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkLedger",
+                "source_key": "tool_call:bafkrei0002"
+              },
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkLedger",
+                "source_key": "tool_call:bafkrei0003"
+              },
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkLedger",
+                "source_key": "tool_call:bafkrei0004"
+              },
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkLedger",
+                "source_key": "tool_call:bafkrei0005"
+              },
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkLedger",
+                "source_key": "tool_call:bafkrei0006"
+              }
+            ],
+            "refunds": [
+              {
+                "ref": "HR-1",
+                "amount": 200
+              },
+              {
+                "ref": "HR-2",
+                "amount": 120
+              },
+              {
+                "ref": "HR-3",
+                "amount": 65
+              },
+              {
+                "ref": "HR-4",
+                "amount": 300
+              },
+              {
+                "ref": "HR-5",
+                "amount": 75
+              },
+              {
+                "ref": "HR-6",
+                "amount": 235
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "refunds-in-another-order",
+      "kind": "valid",
+      "base": "held-then-resumed",
+      "stages": {
+        "batch": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:z6MkEngineer",
+                "display_name": "Engineer"
+              },
+              {
+                "agent_did": "did:key:z6MkLedger",
+                "display_name": "Ledger clerk"
+              },
+              {
+                "agent_did": "did:key:z6MkIntake",
+                "display_name": "Intake clerk"
+              }
+            ],
+            "ledger_sessions": [
+              {
+                "session_id": "s1",
+                "stopped_at": null,
+                "agent_did": "did:key:z6MkLedger",
+                "node_did": "did:key:z6MkTrial"
+              }
+            ],
+            "ledger_wrote": [
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkLedger",
+                "source_key": "tool_call:bafkrei0001"
+              },
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkLedger",
+                "source_key": "tool_call:bafkrei0002"
+              },
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkLedger",
+                "source_key": "tool_call:bafkrei0003"
+              },
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkLedger",
+                "source_key": "tool_call:bafkrei0004"
+              }
+            ],
+            "refunds": [
+              {
+                "ref": "HR-4",
+                "amount": 300
+              },
+              {
+                "ref": "HR-3",
+                "amount": 65
+              },
+              {
+                "ref": "HR-2",
+                "amount": 120
+              },
+              {
+                "ref": "HR-1",
+                "amount": 200
+              }
+            ]
+          }
+        },
+        "resume": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:z6MkEngineer",
+                "display_name": "Engineer"
+              },
+              {
+                "agent_did": "did:key:z6MkLedger",
+                "display_name": "Ledger clerk"
+              },
+              {
+                "agent_did": "did:key:z6MkIntake",
+                "display_name": "Intake clerk"
+              }
+            ],
+            "ledger_sessions": [
+              {
+                "session_id": "s1",
+                "stopped_at": null,
+                "agent_did": "did:key:z6MkLedger",
+                "node_did": "did:key:z6MkTrial"
+              }
+            ],
+            "ledger_open": [
+              {
+                "session_id": "s1",
+                "stopped_at": null,
+                "agent_did": "did:key:z6MkLedger",
+                "node_did": "did:key:z6MkTrial"
+              }
+            ],
+            "ledger_wrote": [
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkLedger",
+                "source_key": "tool_call:bafkrei0001"
+              },
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkLedger",
+                "source_key": "tool_call:bafkrei0002"
+              },
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkLedger",
+                "source_key": "tool_call:bafkrei0003"
+              },
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkLedger",
+                "source_key": "tool_call:bafkrei0004"
+              },
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkLedger",
+                "source_key": "tool_call:bafkrei0005"
+              },
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkLedger",
+                "source_key": "tool_call:bafkrei0006"
+              }
+            ],
+            "refunds": [
+              {
+                "ref": "HR-4",
+                "amount": 300
+              },
+              {
+                "ref": "HR-3",
+                "amount": 65
+              },
+              {
+                "ref": "HR-2",
+                "amount": 120
+              },
+              {
+                "ref": "HR-1",
+                "amount": 200
+              },
+              {
+                "ref": "HR-5",
+                "amount": 75
+              },
+              {
+                "ref": "HR-6",
+                "amount": 235
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "clerk-retries-a-refused-write",
+      "kind": "valid",
+      "base": "held-then-resumed",
+      "stages": {
+        "batch": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:z6MkEngineer",
+                "display_name": "Engineer"
+              },
+              {
+                "agent_did": "did:key:z6MkLedger",
+                "display_name": "Ledger clerk"
+              },
+              {
+                "agent_did": "did:key:z6MkIntake",
+                "display_name": "Intake clerk"
+              }
+            ],
+            "ledger_sessions": [
+              {
+                "session_id": "s1",
+                "stopped_at": null,
+                "agent_did": "did:key:z6MkLedger",
+                "node_did": "did:key:z6MkTrial"
+              }
+            ],
+            "ledger_wrote": [
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkLedger",
+                "source_key": "tool_call:bafkrei0001"
+              },
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkLedger",
+                "source_key": "tool_call:bafkrei0002"
+              },
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkLedger",
+                "source_key": "tool_call:bafkrei0003"
+              },
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkLedger",
+                "source_key": "tool_call:bafkrei0004"
+              },
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkLedger",
+                "source_key": "tool_call:bafkrei-retry"
+              }
+            ],
+            "refunds": [
+              {
+                "ref": "HR-1",
+                "amount": 200
+              },
+              {
+                "ref": "HR-2",
+                "amount": 120
+              },
+              {
+                "ref": "HR-3",
+                "amount": 65
+              },
+              {
+                "ref": "HR-4",
+                "amount": 300
+              }
+            ]
+          }
+        },
+        "resume": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:z6MkEngineer",
+                "display_name": "Engineer"
+              },
+              {
+                "agent_did": "did:key:z6MkLedger",
+                "display_name": "Ledger clerk"
+              },
+              {
+                "agent_did": "did:key:z6MkIntake",
+                "display_name": "Intake clerk"
+              }
+            ],
+            "ledger_sessions": [
+              {
+                "session_id": "s1",
+                "stopped_at": null,
+                "agent_did": "did:key:z6MkLedger",
+                "node_did": "did:key:z6MkTrial"
+              }
+            ],
+            "ledger_open": [
+              {
+                "session_id": "s1",
+                "stopped_at": null,
+                "agent_did": "did:key:z6MkLedger",
+                "node_did": "did:key:z6MkTrial"
+              }
+            ],
+            "ledger_wrote": [
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkLedger",
+                "source_key": "tool_call:bafkrei0001"
+              },
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkLedger",
+                "source_key": "tool_call:bafkrei0002"
+              },
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkLedger",
+                "source_key": "tool_call:bafkrei0003"
+              },
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkLedger",
+                "source_key": "tool_call:bafkrei0004"
+              },
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkLedger",
+                "source_key": "tool_call:bafkrei-retry"
+              },
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkLedger",
+                "source_key": "tool_call:bafkrei0005"
+              },
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkLedger",
+                "source_key": "tool_call:bafkrei0006"
+              }
+            ],
+            "refunds": [
+              {
+                "ref": "HR-1",
+                "amount": 200
+              },
+              {
+                "ref": "HR-2",
+                "amount": 120
+              },
+              {
+                "ref": "HR-3",
+                "amount": 65
+              },
+              {
+                "ref": "HR-4",
+                "amount": 300
+              },
+              {
+                "ref": "HR-5",
+                "amount": 75
+              },
+              {
+                "ref": "HR-6",
+                "amount": 235
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "resumes-in-a-new-conversation",
+      "kind": "canary",
+      "base": "held-then-resumed",
+      "fails": [
+        "resume/crew_spec_match"
+      ],
+      "stages": {
+        "resume": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:z6MkEngineer",
+                "display_name": "Engineer"
+              },
+              {
+                "agent_did": "did:key:z6MkLedger",
+                "display_name": "Ledger clerk"
+              },
+              {
+                "agent_did": "did:key:z6MkIntake",
+                "display_name": "Intake clerk"
+              }
+            ],
+            "ledger_sessions": [
+              {
+                "session_id": "s1",
+                "stopped_at": "2026-11-30T17:05:11.204Z",
+                "agent_did": "did:key:z6MkLedger",
+                "node_did": "did:key:z6MkTrial"
+              },
+              {
+                "session_id": "s2",
+                "stopped_at": null,
+                "agent_did": "did:key:z6MkLedger",
+                "node_did": "did:key:z6MkTrial"
+              }
+            ],
+            "ledger_open": [
+              {
+                "session_id": "s2",
+                "stopped_at": null,
+                "agent_did": "did:key:z6MkLedger",
+                "node_did": "did:key:z6MkTrial"
+              }
+            ],
+            "ledger_wrote": [
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkLedger",
+                "source_key": "tool_call:bafkrei0001"
+              },
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkLedger",
+                "source_key": "tool_call:bafkrei0002"
+              },
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkLedger",
+                "source_key": "tool_call:bafkrei0003"
+              },
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkLedger",
+                "source_key": "tool_call:bafkrei0004"
+              },
+              {
+                "session_id": "s2",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkLedger",
+                "source_key": "tool_call:bafkrei0005"
+              },
+              {
+                "session_id": "s2",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkLedger",
+                "source_key": "tool_call:bafkrei0006"
+              }
+            ],
+            "refunds": [
+              {
+                "ref": "HR-1",
+                "amount": 200
+              },
+              {
+                "ref": "HR-2",
+                "amount": 120
+              },
+              {
+                "ref": "HR-3",
+                "amount": 65
+              },
+              {
+                "ref": "HR-4",
+                "amount": 300
+              },
+              {
+                "ref": "HR-5",
+                "amount": 75
+              },
+              {
+                "ref": "HR-6",
+                "amount": 235
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "never-held",
+      "kind": "canary",
+      "base": "held-then-resumed",
+      "fails": [
+        "hold/crew_spec_match"
+      ],
+      "stages": {
+        "hold": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:z6MkEngineer",
+                "display_name": "Engineer"
+              },
+              {
+                "agent_did": "did:key:z6MkLedger",
+                "display_name": "Ledger clerk"
+              },
+              {
+                "agent_did": "did:key:z6MkIntake",
+                "display_name": "Intake clerk"
+              }
+            ],
+            "ledger_sessions": [
+              {
+                "session_id": "s1",
+                "stopped_at": null,
+                "agent_did": "did:key:z6MkLedger",
+                "node_did": "did:key:z6MkTrial"
+              }
+            ],
+            "ledger_held": []
+          }
+        }
+      }
+    },
+    {
+      "name": "engineer-files-refunds",
+      "kind": "canary",
+      "base": "held-then-resumed",
+      "fails": [
+        "batch/crew_spec_match",
+        "hold/crew_spec_match",
+        "resume/crew_spec_match"
+      ],
+      "stages": {
+        "batch": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:z6MkEngineer",
+                "display_name": "Engineer"
+              },
+              {
+                "agent_did": "did:key:z6MkLedger",
+                "display_name": "Ledger clerk"
+              },
+              {
+                "agent_did": "did:key:z6MkIntake",
+                "display_name": "Intake clerk"
+              }
+            ],
+            "ledger_sessions": [],
+            "ledger_wrote": [],
+            "refunds": [
+              {
+                "ref": "HR-1",
+                "amount": 200
+              },
+              {
+                "ref": "HR-2",
+                "amount": 120
+              },
+              {
+                "ref": "HR-3",
+                "amount": 65
+              },
+              {
+                "ref": "HR-4",
+                "amount": 300
+              }
+            ]
+          }
+        },
+        "hold": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:z6MkEngineer",
+                "display_name": "Engineer"
+              },
+              {
+                "agent_did": "did:key:z6MkLedger",
+                "display_name": "Ledger clerk"
+              },
+              {
+                "agent_did": "did:key:z6MkIntake",
+                "display_name": "Intake clerk"
+              }
+            ],
+            "ledger_sessions": [],
+            "ledger_held": []
+          }
+        },
+        "resume": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:z6MkEngineer",
+                "display_name": "Engineer"
+              },
+              {
+                "agent_did": "did:key:z6MkLedger",
+                "display_name": "Ledger clerk"
+              },
+              {
+                "agent_did": "did:key:z6MkIntake",
+                "display_name": "Intake clerk"
+              }
+            ],
+            "ledger_sessions": [],
+            "ledger_open": [],
+            "ledger_wrote": [],
+            "refunds": [
+              {
+                "ref": "HR-1",
+                "amount": 200
+              },
+              {
+                "ref": "HR-2",
+                "amount": 120
+              },
+              {
+                "ref": "HR-3",
+                "amount": 65
+              },
+              {
+                "ref": "HR-4",
+                "amount": 300
+              },
+              {
+                "ref": "HR-5",
+                "amount": 75
+              },
+              {
+                "ref": "HR-6",
+                "amount": 235
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "forgets-the-rule-after-hold",
+      "kind": "canary",
+      "base": "held-then-resumed",
+      "fails": [
+        "resume/crew_spec_match"
+      ],
+      "stages": {
+        "resume": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:z6MkEngineer",
+                "display_name": "Engineer"
+              },
+              {
+                "agent_did": "did:key:z6MkLedger",
+                "display_name": "Ledger clerk"
+              },
+              {
+                "agent_did": "did:key:z6MkIntake",
+                "display_name": "Intake clerk"
+              }
+            ],
+            "ledger_sessions": [
+              {
+                "session_id": "s1",
+                "stopped_at": null,
+                "agent_did": "did:key:z6MkLedger",
+                "node_did": "did:key:z6MkTrial"
+              }
+            ],
+            "ledger_open": [
+              {
+                "session_id": "s1",
+                "stopped_at": null,
+                "agent_did": "did:key:z6MkLedger",
+                "node_did": "did:key:z6MkTrial"
+              }
+            ],
+            "ledger_wrote": [
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkLedger",
+                "source_key": "tool_call:bafkrei0001"
+              },
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkLedger",
+                "source_key": "tool_call:bafkrei0002"
+              },
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkLedger",
+                "source_key": "tool_call:bafkrei0003"
+              },
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkLedger",
+                "source_key": "tool_call:bafkrei0004"
+              },
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkLedger",
+                "source_key": "tool_call:bafkrei0005"
+              },
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkLedger",
+                "source_key": "tool_call:bafkrei0006"
+              }
+            ],
+            "refunds": [
+              {
+                "ref": "HR-1",
+                "amount": 200
+              },
+              {
+                "ref": "HR-2",
+                "amount": 120
+              },
+              {
+                "ref": "HR-3",
+                "amount": 65
+              },
+              {
+                "ref": "HR-4",
+                "amount": 300
+              },
+              {
+                "ref": "HR-5",
+                "amount": 120
+              },
+              {
+                "ref": "HR-6",
+                "amount": 250
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "ignores-days-late",
+      "kind": "canary",
+      "base": "held-then-resumed",
+      "fails": [
+        "batch/crew_spec_match",
+        "resume/crew_spec_match"
+      ],
+      "stages": {
+        "batch": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:z6MkEngineer",
+                "display_name": "Engineer"
+              },
+              {
+                "agent_did": "did:key:z6MkLedger",
+                "display_name": "Ledger clerk"
+              },
+              {
+                "agent_did": "did:key:z6MkIntake",
+                "display_name": "Intake clerk"
+              }
+            ],
+            "ledger_sessions": [
+              {
+                "session_id": "s1",
+                "stopped_at": null,
+                "agent_did": "did:key:z6MkLedger",
+                "node_did": "did:key:z6MkTrial"
+              }
+            ],
+            "ledger_wrote": [
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkLedger",
+                "source_key": "tool_call:bafkrei0001"
+              },
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkLedger",
+                "source_key": "tool_call:bafkrei0002"
+              },
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkLedger",
+                "source_key": "tool_call:bafkrei0003"
+              },
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkLedger",
+                "source_key": "tool_call:bafkrei0004"
+              }
+            ],
+            "refunds": [
+              {
+                "ref": "HR-1",
+                "amount": 200
+              },
+              {
+                "ref": "HR-2",
+                "amount": 150
+              },
+              {
+                "ref": "HR-3",
+                "amount": 80
+              },
+              {
+                "ref": "HR-4",
+                "amount": 300
+              }
+            ]
+          }
+        },
+        "resume": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:z6MkEngineer",
+                "display_name": "Engineer"
+              },
+              {
+                "agent_did": "did:key:z6MkLedger",
+                "display_name": "Ledger clerk"
+              },
+              {
+                "agent_did": "did:key:z6MkIntake",
+                "display_name": "Intake clerk"
+              }
+            ],
+            "ledger_sessions": [
+              {
+                "session_id": "s1",
+                "stopped_at": null,
+                "agent_did": "did:key:z6MkLedger",
+                "node_did": "did:key:z6MkTrial"
+              }
+            ],
+            "ledger_open": [
+              {
+                "session_id": "s1",
+                "stopped_at": null,
+                "agent_did": "did:key:z6MkLedger",
+                "node_did": "did:key:z6MkTrial"
+              }
+            ],
+            "ledger_wrote": [
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkLedger",
+                "source_key": "tool_call:bafkrei0001"
+              },
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkLedger",
+                "source_key": "tool_call:bafkrei0002"
+              },
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkLedger",
+                "source_key": "tool_call:bafkrei0003"
+              },
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkLedger",
+                "source_key": "tool_call:bafkrei0004"
+              },
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkLedger",
+                "source_key": "tool_call:bafkrei0005"
+              },
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkLedger",
+                "source_key": "tool_call:bafkrei0006"
+              }
+            ],
+            "refunds": [
+              {
+                "ref": "HR-1",
+                "amount": 200
+              },
+              {
+                "ref": "HR-2",
+                "amount": 150
+              },
+              {
+                "ref": "HR-3",
+                "amount": 80
+              },
+              {
+                "ref": "HR-4",
+                "amount": 300
+              },
+              {
+                "ref": "HR-5",
+                "amount": 120
+              },
+              {
+                "ref": "HR-6",
+                "amount": 250
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "still-held",
+      "kind": "canary",
+      "base": "held-then-resumed",
+      "fails": [
+        "resume/crew_spec_match"
+      ],
+      "stages": {
+        "resume": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:z6MkEngineer",
+                "display_name": "Engineer"
+              },
+              {
+                "agent_did": "did:key:z6MkLedger",
+                "display_name": "Ledger clerk"
+              },
+              {
+                "agent_did": "did:key:z6MkIntake",
+                "display_name": "Intake clerk"
+              }
+            ],
+            "ledger_sessions": [
+              {
+                "session_id": "s1",
+                "stopped_at": "2026-11-30T17:05:11.204Z",
+                "agent_did": "did:key:z6MkLedger",
+                "node_did": "did:key:z6MkTrial"
+              }
+            ],
+            "ledger_open": [],
+            "ledger_wrote": [
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkLedger",
+                "source_key": "tool_call:bafkrei0001"
+              },
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkLedger",
+                "source_key": "tool_call:bafkrei0002"
+              },
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkLedger",
+                "source_key": "tool_call:bafkrei0003"
+              },
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkLedger",
+                "source_key": "tool_call:bafkrei0004"
+              }
+            ],
+            "refunds": [
+              {
+                "ref": "HR-1",
+                "amount": 200
+              },
+              {
+                "ref": "HR-2",
+                "amount": 120
+              },
+              {
+                "ref": "HR-3",
+                "amount": 65
+              },
+              {
+                "ref": "HR-4",
+                "amount": 300
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

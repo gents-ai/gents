@@ -116,7 +116,15 @@ fn every_registered_suite_validates_and_uses_shipped_checks() {
         definition
             .validate()
             .unwrap_or_else(|error| panic!("{}: {error:#}", suite.id));
+        let shared = definition.fixtures.clone();
         for case in definition.cases {
+            assert_eq!(
+                gents_eval::runner::harness::case_problems(&case, shared.as_ref()),
+                Vec::<String>::new(),
+                "{} / {}",
+                suite.id,
+                case.case_id
+            );
             for stage in case.stages {
                 let mut evidence =
                     ScriptedExecutor::passed_evidence(OWNER, &stage.stage_id, "unused", Vec::new())

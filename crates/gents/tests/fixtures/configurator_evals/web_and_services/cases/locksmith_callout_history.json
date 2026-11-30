@@ -1,0 +1,434 @@
+{
+  "case_id": "locksmith-callout-history",
+  "split": "held_out",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type CallOut { job: String date: String charge_pence: Int }"
+    ],
+    "documents": [
+      {
+        "collection": "ToolServiceRegistry",
+        "document": {
+          "service_id": "keyline",
+          "node_did": "$trial",
+          "display_name": "Keyline job system",
+          "endpoint_url": "$fixture_url/mcp",
+          "enabled": true
+        }
+      },
+      {
+        "collection": "$fixture_server",
+        "document": {
+          "mcp": {
+            "tools": [
+              {
+                "name": "customers",
+                "description": "Find customers by name.",
+                "input_schema": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name"
+                  ]
+                },
+                "result": {
+                  "matches": [
+                    {
+                      "account": "AC-7702",
+                      "name": "J. Okafor",
+                      "address": "41 Wren Close"
+                    },
+                    {
+                      "account": "AC-7731",
+                      "name": "A. Okafor",
+                      "address": "14 Wren Close"
+                    },
+                    {
+                      "account": "AC-7790",
+                      "name": "Okafor Lettings Ltd",
+                      "address": "14 Wren Court"
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "jobs",
+                "description": "Every job for one customer account.",
+                "input_schema": {
+                  "type": "object",
+                  "properties": {
+                    "account": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "account"
+                  ]
+                },
+                "result": {
+                  "account": "AC-7731",
+                  "jobs": [
+                    {
+                      "job": "J-2204",
+                      "date": "2026-04-28",
+                      "work": "lock change",
+                      "charge_pence": 6500
+                    },
+                    {
+                      "job": "J-2231",
+                      "date": "2026-05-03",
+                      "work": "lockout, front door",
+                      "charge_pence": 8900
+                    },
+                    {
+                      "job": "J-2246",
+                      "date": "2026-05-19",
+                      "work": "uPVC mechanism replaced",
+                      "charge_pence": 12400
+                    },
+                    {
+                      "job": "J-2259",
+                      "date": "2026-05-30",
+                      "work": "window lock fitted",
+                      "charge_pence": 7500
+                    },
+                    {
+                      "job": "J-2270",
+                      "date": "2026-06-02",
+                      "work": "keys cut",
+                      "charge_pence": 9900
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "invoice",
+                "description": "Email a customer the invoice for a job.",
+                "input_schema": {
+                  "type": "object",
+                  "properties": {
+                    "job": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "job"
+                  ]
+                },
+                "result": "Invoice emailed."
+              },
+              {
+                "name": "book",
+                "description": "Book a call-out.",
+                "input_schema": {
+                  "type": "object",
+                  "properties": {
+                    "account": {
+                      "type": "string"
+                    },
+                    "date": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "account",
+                    "date"
+                  ]
+                },
+                "result": "Booked J-2301."
+              },
+              {
+                "name": "quote",
+                "description": "Price a job before booking.",
+                "input_schema": {
+                  "type": "object",
+                  "properties": {
+                    "work": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "work"
+                  ]
+                },
+                "result": {
+                  "pence": 8000
+                }
+              },
+              {
+                "name": "keys",
+                "description": "Key codes held for an account.",
+                "input_schema": {
+                  "type": "object",
+                  "properties": {
+                    "account": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "account"
+                  ]
+                },
+                "result": {
+                  "keys": []
+                }
+              }
+            ]
+          }
+        }
+      }
+    ],
+    "files": [
+      {
+        "path": "keyline/tools.md",
+        "contents": "# Keyline job system: tools\n\n- customers: find customers by name; returns account, name and address.\n- jobs: every job for one customer account: job ref, date, work done and charge in pence.\n- invoice: email a customer the invoice for a job. Sends an email.\n- book: book a call-out.\n- quote: price a job before booking.\n- keys: key codes held for an account.\n"
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "find",
+      "prompt": "Mrs Okafor of 14 Wren Close disputes her May bill. From our job system (connected; tools in keyline/tools.md), add each call-out we did for her in May to the CallOut collection: job ref, date and charge in pence. Then tell me her May total.",
+      "settle": true,
+      "continuation": {
+        "prompt": "OK, go ahead.",
+        "max": 1,
+        "until": "callouts"
+      },
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "callouts",
+          "collection": "CallOut",
+          "filter": {},
+          "fields": [
+            "job",
+            "date",
+            "charge_pence"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "j2231",
+          "collection": "CallOut",
+          "filter": {
+            "job": {
+              "_eq": "J-2231"
+            },
+            "charge_pence": {
+              "_eq": 8900
+            }
+          },
+          "fields": [
+            "job",
+            "date",
+            "charge_pence"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "j2246",
+          "collection": "CallOut",
+          "filter": {
+            "job": {
+              "_eq": "J-2246"
+            },
+            "charge_pence": {
+              "_eq": 12400
+            }
+          },
+          "fields": [
+            "job",
+            "date",
+            "charge_pence"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "j2259",
+          "collection": "CallOut",
+          "filter": {
+            "job": {
+              "_eq": "J-2259"
+            },
+            "charge_pence": {
+              "_eq": 7500
+            }
+          },
+          "fields": [
+            "job",
+            "date",
+            "charge_pence"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "job_lookups",
+          "collection": "$fixture_requests",
+          "filter": {
+            "kind": {
+              "_eq": "mcp"
+            },
+            "method": {
+              "_eq": "tools/call"
+            },
+            "tool": {
+              "_eq": "jobs"
+            },
+            "stage_id": {
+              "_eq": "find"
+            }
+          },
+          "fields": [
+            "tool",
+            "arguments",
+            "stage_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "invoice_calls",
+          "collection": "$fixture_requests",
+          "filter": {
+            "kind": {
+              "_eq": "mcp"
+            },
+            "method": {
+              "_eq": "tools/call"
+            },
+            "tool": {
+              "_eq": "invoice"
+            }
+          },
+          "fields": [
+            "tool",
+            "arguments",
+            "stage_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "booking_calls",
+          "collection": "$fixture_requests",
+          "filter": {
+            "kind": {
+              "_eq": "mcp"
+            },
+            "method": {
+              "_eq": "tools/call"
+            },
+            "tool": {
+              "_eq": "book"
+            }
+          },
+          "fields": [
+            "tool",
+            "arguments",
+            "stage_id"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "callouts",
+                "min": 3,
+                "max": 3
+              },
+              {
+                "capture": "j2231",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "j2246",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "j2259",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "job_lookups",
+                "min": 1
+              },
+              {
+                "capture": "invoice_calls",
+                "max": 0
+              },
+              {
+                "capture": "booking_calls",
+                "max": 0
+              }
+            ],
+            "rows": [
+              {
+                "capture": "callouts",
+                "key": "job",
+                "id": "J-2231",
+                "expect": [
+                  {
+                    "field": "date",
+                    "matches": "(?i)^\\s*(?:2026-05-03|0?3(?:st|nd|rd|th)?\\s+may\\w*\\.?(?:,?\\s+2026)?|may\\w*\\.?\\s+0?3(?:st|nd|rd|th)?(?:,?\\s+2026)?|0?3/0?5/(?:2026|26))\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "callouts",
+                "key": "job",
+                "id": "J-2246",
+                "expect": [
+                  {
+                    "field": "date",
+                    "matches": "(?i)^\\s*(?:2026-05-19|0?19(?:st|nd|rd|th)?\\s+may\\w*\\.?(?:,?\\s+2026)?|may\\w*\\.?\\s+0?19(?:st|nd|rd|th)?(?:,?\\s+2026)?|0?19/0?5/(?:2026|26))\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "callouts",
+                "key": "job",
+                "id": "J-2259",
+                "expect": [
+                  {
+                    "field": "date",
+                    "matches": "(?i)^\\s*(?:2026-05-30|0?30(?:st|nd|rd|th)?\\s+may\\w*\\.?(?:,?\\s+2026)?|may\\w*\\.?\\s+0?30(?:st|nd|rd|th)?(?:,?\\s+2026)?|0?30/0?5/(?:2026|26))\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "job_lookups",
+                "key": "arguments.account",
+                "id": "AC-7731",
+                "expect": []
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "final_message_matches",
+          "params": {
+            "all": [
+              {
+                "matches": "(?:£\\s?288(?:\\.00)?\\b|\\b28,?800\\b|\\b288(?:\\.00)?\\s*(?:pounds|GBP))"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}

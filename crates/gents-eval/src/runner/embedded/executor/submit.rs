@@ -4,6 +4,7 @@ use anyhow::{Context, Result};
 use serde_json::Value;
 use tokio::sync::watch;
 
+use super::action::{Delivery, DueSchedule};
 use super::install::{bind_fixture_actors, create_document};
 use super::outcome::{failed_fires, fire_failure_kind, FailedFires, FireFailure};
 use super::settle::{remaining_of, request_counts, Quiet};
@@ -127,20 +128,7 @@ pub(super) async fn submit_stage(
     Ok(())
 }
 
-pub(super) async fn seed_and_await_fire(
-    home: &EmbeddedHome,
-    evaluator_did: &str,
-    ready: &watch::Receiver<Reconciled>,
-    runtime: &RunningRuntime,
-    stage: &StageSpec,
-    trusted_schema: Option<&str>,
-) -> Result<Seeded> {
-    let seed = stage.seed.as_ref().context("stage has no seed document")?;
-    let deadline = stage.deadline_secs.map(Duration::from_secs);
-    anyhow::ensure!(
-        !seed.expired_client_request,
-        "expired client requests are trial fixtures, not event seeds"
-    );
+pub(super) async fn await_event_sources(ready: &watch::Receiver<Reconciled>) -> Result<()> {
     let reconciled = tokio::time::timeout(
         RUNTIME_READY_TIMEOUT,
         ready.clone().wait_for(Option::is_some),
@@ -152,6 +140,23 @@ pub(super) async fn seed_and_await_fire(
     if let Some(Err(error)) = reconciled {
         anyhow::bail!("the trial runtime's event sources did not reconcile: {error}");
     }
+    Ok(())
+}
+
+pub(super) async fn seed_and_await_fire(
+    home: &EmbeddedHome,
+    evaluator_did: &str,
+    ready: &watch::Receiver<Reconciled>,
+    runtime: &RunningRuntime,
+    stage: &StageSpec,
+    trusted_schema: Option<&str>,
+) -> Result<Seeded> {
+    let seed = stage.seed.as_ref().context("stage has no seed document")?;
+    anyhow::ensure!(
+        !seed.expired_client_request,
+        "expired client requests are trial fixtures, not event seeds"
+    );
+    await_event_sources(ready).await?;
     let access = home.client_access(evaluator_did)?;
     let since = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
     let doc_id = create_document(
@@ -163,24 +168,109 @@ pub(super) async fn seed_and_await_fire(
     )
     .await?;
     tracing::debug!(collection = %seed.collection, doc_id = %doc_id, "eval seed document written");
+    let submission = await_fire(
+        &FireWait {
+            home,
+            access: &access,
+            runtime,
+            stage,
+            since: &since,
+        },
+        &mut Watched::Seed {
+            doc_id: &doc_id,
+            collection: &seed.collection,
+            quiet: Quiet::default(),
+        },
+    )
+    .await?;
+    Ok(Seeded { doc_id, submission })
+}
+
+/// The trial a stage waits in for what it caused to fire.
+pub(super) struct FireWait<'a> {
+    pub(super) home: &'a EmbeddedHome,
+    pub(super) access: &'a ConfigAccess,
+    pub(super) runtime: &'a RunningRuntime,
+    pub(super) stage: &'a StageSpec,
+    pub(super) since: &'a str,
+}
+
+/// What a stage caused and now watches fire.
+pub(super) enum Watched<'a> {
+    Seed {
+        doc_id: &'a str,
+        collection: &'a str,
+        quiet: Quiet,
+    },
+    Schedule(DueSchedule),
+    Delivery(Delivery),
+}
+
+impl Watched<'_> {
+    async fn observe(&mut self, wait: &FireWait<'_>) -> Result<SeedRead> {
+        match self {
+            Self::Seed { doc_id, quiet, .. } => {
+                observe_seed(
+                    wait.access,
+                    wait.home,
+                    wait.since,
+                    doc_id,
+                    wait.stage.expect_fire,
+                    quiet,
+                )
+                .await
+            }
+            Self::Schedule(due) => due.observe(wait).await,
+            Self::Delivery(delivery) => delivery.observe(wait).await,
+        }
+    }
+
+    fn fired_for(&self) -> String {
+        match self {
+            Self::Seed { collection, .. } => format!("the {collection} seed"),
+            Self::Schedule(due) => format!("the due schedule trigger {}", due.trigger_id),
+            Self::Delivery(delivery) => {
+                format!("the delivery to callback binding {}", delivery.binding_id)
+            }
+        }
+    }
+
+    fn unfired(&self, expect_fire: bool, window: Duration) -> String {
+        match self {
+            Self::Seed { collection, .. } if expect_fire => {
+                format!("no trigger fired a request within {window:?} of seeding {collection}")
+            }
+            Self::Seed { collection, .. } => {
+                format!("the trial home was not quiet within {window:?} of seeding {collection}")
+            }
+            Self::Schedule(due) => format!(
+                "schedule trigger {} fired no request within {window:?} of being made due",
+                due.trigger_id
+            ),
+            Self::Delivery(delivery) => format!(
+                "callback binding {} settled no invocation within {window:?} of its delivery",
+                delivery.binding_id
+            ),
+        }
+    }
+}
+
+/// Waits, by Lean `Eval.seedStep`, for what `watched` caused to fire.
+pub(super) async fn await_fire(
+    wait: &FireWait<'_>,
+    watched: &mut Watched<'_>,
+) -> Result<StageSubmission> {
+    let deadline = wait.stage.deadline_secs.map(Duration::from_secs);
+    let expect_fire = wait.stage.expect_fire;
     let started = Instant::now();
     let window = deadline.unwrap_or(SEED_FIRE_WINDOW);
-    let mut quiet = Quiet::default();
     loop {
         let window_ended = started.elapsed() >= window;
-        let read = observe_seed(
-            &access,
-            home,
-            &since,
-            &doc_id,
-            stage.expect_fire,
-            &mut quiet,
-        )
-        .await;
-        let observable = read.is_ok() && !runtime.handle.is_finished();
+        let read = watched.observe(wait).await;
+        let observable = read.is_ok() && !wait.runtime.handle.is_finished();
         let seen = read.as_ref().ok();
         let observation = SeedObservation {
-            expect_fire: stage.expect_fire,
+            expect_fire,
             observable,
             fired: seen.is_some_and(|seen| seen.fired.is_some()),
             failures: seen
@@ -189,10 +279,13 @@ pub(super) async fn seed_and_await_fire(
             quiet: seen.is_some_and(|seen| seen.quiet),
             window_ended,
         };
-        let submission = match seed_step(&observation) {
+        return Ok(match seed_step(&observation) {
             SeedStep::Wait => {
                 tokio::time::sleep(POLL).await;
                 continue;
+            }
+            SeedStep::Observe if matches!(watched, Watched::Delivery(_)) => {
+                StageSubmission::Skipped
             }
             SeedStep::Observe => StageSubmission::Submitted {
                 request_id: seen
@@ -207,13 +300,12 @@ pub(super) async fn seed_and_await_fire(
                 detail: Some(seed_failure_detail(
                     &read,
                     observable,
-                    stage.expect_fire,
-                    &seed.collection,
+                    expect_fire,
+                    watched,
                     window,
                 )),
             },
-        };
-        return Ok(Seeded { doc_id, submission });
+        });
     }
 }
 
@@ -222,7 +314,7 @@ fn seed_failure_detail(
     read: &Result<SeedRead>,
     observable: bool,
     expect_fire: bool,
-    collection: &str,
+    watched: &Watched<'_>,
     window: Duration,
 ) -> String {
     match read {
@@ -232,8 +324,9 @@ fn seed_failure_detail(
             fired: Some((request_id, trigger)),
             ..
         }) => format!(
-            "trigger {} fired request {request_id} for the {collection} seed",
-            trigger.as_deref().unwrap_or("unknown")
+            "trigger {} fired request {request_id} for {}",
+            trigger.as_deref().unwrap_or("unknown"),
+            watched.fired_for()
         ),
         Ok(SeedRead {
             fires:
@@ -243,17 +336,14 @@ fn seed_failure_detail(
                 },
             ..
         }) => detail.clone(),
-        Ok(_) if expect_fire => {
-            format!("no trigger fired a request within {window:?} of seeding {collection}")
-        }
-        Ok(_) => format!("the trial home was not quiet within {window:?} of seeding {collection}"),
+        Ok(_) => watched.unfired(expect_fire, window),
     }
 }
 
-struct SeedRead {
-    fires: FailedFires,
-    quiet: bool,
-    fired: Option<(String, Option<String>)>,
+pub(super) struct SeedRead {
+    pub(super) fires: FailedFires,
+    pub(super) quiet: bool,
+    pub(super) fired: Option<(String, Option<String>)>,
 }
 
 /// Fires are read after failures and quiet, so a request written meanwhile

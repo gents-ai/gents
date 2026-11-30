@@ -27,7 +27,7 @@ use self::snapshot::{
 };
 use self::validate::{
     select_cases, validate_cell_identity, validate_core_pack_installer, validate_core_packs,
-    validate_evaluator, validate_purpose, validate_seed_range,
+    validate_evaluator, validate_harness, validate_purpose, validate_seed_range,
 };
 
 #[derive(Clone, Debug)]
@@ -126,6 +126,7 @@ pub async fn freeze(
     validate_seed_range(request)?;
     let definition = load_definition(access, &request.owner, &request.definition_id).await?;
     validate_core_packs(&definition, gents_core_packs::archives())?;
+    validate_harness(&definition)?;
     let case_ids = select_cases(request, &definition)?;
 
     let run_dir = request.runs_dir.join(&request.run_id);

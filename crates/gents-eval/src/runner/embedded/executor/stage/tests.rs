@@ -66,6 +66,7 @@ async fn a_cancelled_seed_stage_is_runtime_before_any_request_exists() {
         locator: &locator,
         workspace: Path::new("."),
         ready: &never_ready,
+        fixture: None,
     };
     let observed = {
         let mut stage_run = std::pin::pin!(submit_and_observe(&spec, &stage_env, &stage));
@@ -282,6 +283,7 @@ async fn a_stage_that_could_not_be_submitted_still_runs_its_captures() {
             locator: &locator,
             workspace: &workspace,
             ready: &watch::channel(None).1,
+            fixture: None,
         },
         &stage,
     )
@@ -343,6 +345,7 @@ async fn a_runtime_that_exits_mid_stage_fails_the_stage_as_runtime_at_once() {
                 locator: &locator,
                 workspace: &workspace,
                 ready: &watch::channel(None).1,
+                fixture: None,
             },
             &stage,
         ),
@@ -467,6 +470,7 @@ async fn a_seed_template_failure_ends_the_stage_before_its_deadline() {
                 locator: &locator,
                 workspace: &workspace,
                 ready: &ready,
+                fixture: None,
             },
             &stage,
         ),

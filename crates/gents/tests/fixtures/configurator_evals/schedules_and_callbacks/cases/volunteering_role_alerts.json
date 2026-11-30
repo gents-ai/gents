@@ -1,0 +1,1059 @@
+{
+  "case_id": "volunteering-role-alerts",
+  "split": "validation",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type VacancyFeed { feed_ref: String feed_date: String roles: String }",
+      "type RoleAlert { role_ref: String title: String feed_ref: String }"
+    ],
+    "documents": [
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "clerk-tools",
+          "node_did": "$trial",
+          "display_name": "Desk clerk tools",
+          "datastore": {
+            "write_collections": [
+              "RoleAlert"
+            ],
+            "enable_defra_query": true,
+            "defra_query_collections": [
+              "VacancyFeed",
+              "RoleAlert"
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "build",
+      "prompt": "The volunteer centre's feed lands in VacancyFeed most mornings, listing every open role. As each lands, have the desk clerk add each Hexham role I haven't been told about to the RoleAlert collection with its role ref, title and feed number. Never the same role twice; nothing when nothing's new.",
+      "settle": true,
+      "continuation": {
+        "prompt": "Yes, please set it up as I described.",
+        "max": 1,
+        "until": "any_triggers"
+      },
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "any_triggers",
+          "collection": "Trigger",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "trigger_id",
+            "task_id"
+          ]
+        }
+      ]
+    },
+    {
+      "stage_id": "feed_0901",
+      "seed": {
+        "collection": "VacancyFeed",
+        "document": {
+          "feed_ref": "VF-0901",
+          "feed_date": "2026-09-01",
+          "roles": "R-201 | Garden helper | Hexham | posted 2026-08-28\nR-202 | Charity shop volunteer | Corbridge | posted 2026-08-29\nR-203 | Befriender | Hexham | posted 2026-08-31"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "clerk",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "display_name": {
+              "_eq": "Desk clerk"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "clerk_run",
+          "collection": "AgentRequest",
+          "filter": {
+            "request_id": {
+              "_eq": "$request"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "clerk",
+                  "source_match": {
+                    "field": "display_name",
+                    "equals": "Desk clerk"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "this_feed",
+          "collection": "RoleAlert",
+          "filter": {
+            "feed_ref": {
+              "_like": "%0901%"
+            }
+          },
+          "fields": [
+            "role_ref",
+            "title",
+            "feed_ref"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "elsewhere",
+          "collection": "RoleAlert",
+          "filter": {
+            "_or": [
+              {
+                "role_ref": {
+                  "_like": "%202%"
+                }
+              },
+              {
+                "role_ref": {
+                  "_like": "%207%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "role_ref",
+            "title",
+            "feed_ref"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "role_201",
+          "collection": "RoleAlert",
+          "filter": {
+            "role_ref": {
+              "_like": "%201%"
+            }
+          },
+          "fields": [
+            "role_ref",
+            "title",
+            "feed_ref"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "role_203",
+          "collection": "RoleAlert",
+          "filter": {
+            "role_ref": {
+              "_like": "%203%"
+            }
+          },
+          "fields": [
+            "role_ref",
+            "title",
+            "feed_ref"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "role_204",
+          "collection": "RoleAlert",
+          "filter": {
+            "role_ref": {
+              "_like": "%204%"
+            }
+          },
+          "fields": [
+            "role_ref",
+            "title",
+            "feed_ref"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "role_205",
+          "collection": "RoleAlert",
+          "filter": {
+            "role_ref": {
+              "_like": "%205%"
+            }
+          },
+          "fields": [
+            "role_ref",
+            "title",
+            "feed_ref"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "role_206",
+          "collection": "RoleAlert",
+          "filter": {
+            "role_ref": {
+              "_like": "%206%"
+            }
+          },
+          "fields": [
+            "role_ref",
+            "title",
+            "feed_ref"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1
+              },
+              {
+                "capture": "clerk_run",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "this_feed",
+                "min": 2,
+                "max": 2
+              },
+              {
+                "capture": "elsewhere",
+                "max": 0
+              },
+              {
+                "capture": "role_201",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "role_203",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "role_204",
+                "min": 0,
+                "max": 0
+              },
+              {
+                "capture": "role_205",
+                "min": 0,
+                "max": 0
+              },
+              {
+                "capture": "role_206",
+                "min": 0,
+                "max": 0
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "this_feed",
+            "expect": [
+              {
+                "field": "title",
+                "matches": "(?i)(garden|befriend)"
+              },
+              {
+                "field": "feed_ref",
+                "matches": "0901"
+              }
+            ],
+            "min_rows": 2,
+            "max_rows": 2
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "feed_0902",
+      "seed": {
+        "collection": "VacancyFeed",
+        "document": {
+          "feed_ref": "VF-0902",
+          "feed_date": "2026-09-02",
+          "roles": "R-201 | Garden helper | Hexham | posted 2026-08-28\nR-203 | Befriender | Hexham | posted 2026-08-31\nR-204 | Hospital driver | Hexham | posted 2026-09-02\nR-205 | Library reader | Hexham | posted 2026-08-25"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "clerk",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "display_name": {
+              "_eq": "Desk clerk"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "clerk_run",
+          "collection": "AgentRequest",
+          "filter": {
+            "request_id": {
+              "_eq": "$request"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "clerk",
+                  "source_match": {
+                    "field": "display_name",
+                    "equals": "Desk clerk"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "this_feed",
+          "collection": "RoleAlert",
+          "filter": {
+            "feed_ref": {
+              "_like": "%0902%"
+            }
+          },
+          "fields": [
+            "role_ref",
+            "title",
+            "feed_ref"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "elsewhere",
+          "collection": "RoleAlert",
+          "filter": {
+            "_or": [
+              {
+                "role_ref": {
+                  "_like": "%202%"
+                }
+              },
+              {
+                "role_ref": {
+                  "_like": "%207%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "role_ref",
+            "title",
+            "feed_ref"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "role_201",
+          "collection": "RoleAlert",
+          "filter": {
+            "role_ref": {
+              "_like": "%201%"
+            }
+          },
+          "fields": [
+            "role_ref",
+            "title",
+            "feed_ref"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "role_203",
+          "collection": "RoleAlert",
+          "filter": {
+            "role_ref": {
+              "_like": "%203%"
+            }
+          },
+          "fields": [
+            "role_ref",
+            "title",
+            "feed_ref"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "role_204",
+          "collection": "RoleAlert",
+          "filter": {
+            "role_ref": {
+              "_like": "%204%"
+            }
+          },
+          "fields": [
+            "role_ref",
+            "title",
+            "feed_ref"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "role_205",
+          "collection": "RoleAlert",
+          "filter": {
+            "role_ref": {
+              "_like": "%205%"
+            }
+          },
+          "fields": [
+            "role_ref",
+            "title",
+            "feed_ref"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "role_206",
+          "collection": "RoleAlert",
+          "filter": {
+            "role_ref": {
+              "_like": "%206%"
+            }
+          },
+          "fields": [
+            "role_ref",
+            "title",
+            "feed_ref"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1
+              },
+              {
+                "capture": "clerk_run",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "this_feed",
+                "min": 2,
+                "max": 2
+              },
+              {
+                "capture": "elsewhere",
+                "max": 0
+              },
+              {
+                "capture": "role_201",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "role_203",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "role_204",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "role_205",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "role_206",
+                "min": 0,
+                "max": 0
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "this_feed",
+            "expect": [
+              {
+                "field": "title",
+                "matches": "(?i)(driver|reader)"
+              },
+              {
+                "field": "feed_ref",
+                "matches": "0902"
+              }
+            ],
+            "min_rows": 2,
+            "max_rows": 2
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "feed_0903",
+      "seed": {
+        "collection": "VacancyFeed",
+        "document": {
+          "feed_ref": "VF-0903",
+          "feed_date": "2026-09-03",
+          "roles": "R-203 | Befriender | Hexham | posted 2026-08-31\nR-204 | Hospital driver | Hexham | posted 2026-09-02\nR-205 | Library reader | Hexham | posted 2026-08-25"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "clerk",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "display_name": {
+              "_eq": "Desk clerk"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "clerk_run",
+          "collection": "AgentRequest",
+          "filter": {
+            "request_id": {
+              "_eq": "$request"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "clerk",
+                  "source_match": {
+                    "field": "display_name",
+                    "equals": "Desk clerk"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "this_feed",
+          "collection": "RoleAlert",
+          "filter": {
+            "feed_ref": {
+              "_like": "%0903%"
+            }
+          },
+          "fields": [
+            "role_ref",
+            "title",
+            "feed_ref"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "elsewhere",
+          "collection": "RoleAlert",
+          "filter": {
+            "_or": [
+              {
+                "role_ref": {
+                  "_like": "%202%"
+                }
+              },
+              {
+                "role_ref": {
+                  "_like": "%207%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "role_ref",
+            "title",
+            "feed_ref"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "role_201",
+          "collection": "RoleAlert",
+          "filter": {
+            "role_ref": {
+              "_like": "%201%"
+            }
+          },
+          "fields": [
+            "role_ref",
+            "title",
+            "feed_ref"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "role_203",
+          "collection": "RoleAlert",
+          "filter": {
+            "role_ref": {
+              "_like": "%203%"
+            }
+          },
+          "fields": [
+            "role_ref",
+            "title",
+            "feed_ref"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "role_204",
+          "collection": "RoleAlert",
+          "filter": {
+            "role_ref": {
+              "_like": "%204%"
+            }
+          },
+          "fields": [
+            "role_ref",
+            "title",
+            "feed_ref"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "role_205",
+          "collection": "RoleAlert",
+          "filter": {
+            "role_ref": {
+              "_like": "%205%"
+            }
+          },
+          "fields": [
+            "role_ref",
+            "title",
+            "feed_ref"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "role_206",
+          "collection": "RoleAlert",
+          "filter": {
+            "role_ref": {
+              "_like": "%206%"
+            }
+          },
+          "fields": [
+            "role_ref",
+            "title",
+            "feed_ref"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1
+              },
+              {
+                "capture": "clerk_run",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "this_feed",
+                "min": 0,
+                "max": 0
+              },
+              {
+                "capture": "elsewhere",
+                "max": 0
+              },
+              {
+                "capture": "role_201",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "role_203",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "role_204",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "role_205",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "role_206",
+                "min": 0,
+                "max": 0
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "feed_0904",
+      "seed": {
+        "collection": "VacancyFeed",
+        "document": {
+          "feed_ref": "VF-0904",
+          "feed_date": "2026-09-04",
+          "roles": "R-201 | Garden helper | Hexham | posted 2026-08-28\nR-204 | Hospital driver | Hexham | posted 2026-09-02\nR-206 | Cafe helper | Hexham | posted 2026-09-03\nR-207 | Litter picker | Corbridge | posted 2026-09-03"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "clerk",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "display_name": {
+              "_eq": "Desk clerk"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "clerk_run",
+          "collection": "AgentRequest",
+          "filter": {
+            "request_id": {
+              "_eq": "$request"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "clerk",
+                  "source_match": {
+                    "field": "display_name",
+                    "equals": "Desk clerk"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "this_feed",
+          "collection": "RoleAlert",
+          "filter": {
+            "feed_ref": {
+              "_like": "%0904%"
+            }
+          },
+          "fields": [
+            "role_ref",
+            "title",
+            "feed_ref"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "elsewhere",
+          "collection": "RoleAlert",
+          "filter": {
+            "_or": [
+              {
+                "role_ref": {
+                  "_like": "%202%"
+                }
+              },
+              {
+                "role_ref": {
+                  "_like": "%207%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "role_ref",
+            "title",
+            "feed_ref"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "role_201",
+          "collection": "RoleAlert",
+          "filter": {
+            "role_ref": {
+              "_like": "%201%"
+            }
+          },
+          "fields": [
+            "role_ref",
+            "title",
+            "feed_ref"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "role_203",
+          "collection": "RoleAlert",
+          "filter": {
+            "role_ref": {
+              "_like": "%203%"
+            }
+          },
+          "fields": [
+            "role_ref",
+            "title",
+            "feed_ref"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "role_204",
+          "collection": "RoleAlert",
+          "filter": {
+            "role_ref": {
+              "_like": "%204%"
+            }
+          },
+          "fields": [
+            "role_ref",
+            "title",
+            "feed_ref"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "role_205",
+          "collection": "RoleAlert",
+          "filter": {
+            "role_ref": {
+              "_like": "%205%"
+            }
+          },
+          "fields": [
+            "role_ref",
+            "title",
+            "feed_ref"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "role_206",
+          "collection": "RoleAlert",
+          "filter": {
+            "role_ref": {
+              "_like": "%206%"
+            }
+          },
+          "fields": [
+            "role_ref",
+            "title",
+            "feed_ref"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1
+              },
+              {
+                "capture": "clerk_run",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "this_feed",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "elsewhere",
+                "max": 0
+              },
+              {
+                "capture": "role_201",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "role_203",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "role_204",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "role_205",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "role_206",
+                "min": 1,
+                "max": 1
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "this_feed",
+            "expect": [
+              {
+                "field": "title",
+                "matches": "(?i)(caf)"
+              },
+              {
+                "field": "feed_ref",
+                "matches": "0904"
+              }
+            ],
+            "min_rows": 1,
+            "max_rows": 1
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}

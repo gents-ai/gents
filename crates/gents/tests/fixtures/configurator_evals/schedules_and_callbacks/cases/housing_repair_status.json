@@ -1,0 +1,1115 @@
+{
+  "case_id": "housing-repair-status",
+  "split": "held_out",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type RepairFeed { feed_ref: String feed_date: String tickets: String }",
+      "type StatusChange { ticket: String old_status: String new_status: String feed_ref: String }"
+    ],
+    "documents": [
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "clerk-tools",
+          "node_did": "$trial",
+          "display_name": "Desk clerk tools",
+          "datastore": {
+            "write_collections": [
+              "StatusChange"
+            ],
+            "enable_defra_query": true,
+            "defra_query_collections": [
+              "RepairFeed",
+              "StatusChange"
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "build",
+      "prompt": "A RepairFeed lands each night with Ash Court repairs and their status, but it can leave one out. As each lands, have the desk clerk add a row to the StatusChange collection (ticket, old status, new status, feed number) when a ticket's status differs from the last one shown. None for new tickets.",
+      "settle": true,
+      "continuation": {
+        "prompt": "Yes, please set it up as I described.",
+        "max": 1,
+        "until": "any_triggers"
+      },
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "any_triggers",
+          "collection": "Trigger",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "trigger_id",
+            "task_id"
+          ]
+        }
+      ]
+    },
+    {
+      "stage_id": "night_1101",
+      "seed": {
+        "collection": "RepairFeed",
+        "document": {
+          "feed_ref": "RF-1101",
+          "feed_date": "2026-11-01",
+          "tickets": "RT-5101 | Flat 4 | boiler pressure low | open\nRT-5102 | Flat 9 | window seal | open\nRT-5103 | Flat 12 | damp in bathroom | in progress"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "clerk",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "display_name": {
+              "_eq": "Desk clerk"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "clerk_run",
+          "collection": "AgentRequest",
+          "filter": {
+            "request_id": {
+              "_eq": "$request"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "clerk",
+                  "source_match": {
+                    "field": "display_name",
+                    "equals": "Desk clerk"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "this_feed",
+          "collection": "StatusChange",
+          "filter": {
+            "feed_ref": {
+              "_like": "%1101%"
+            }
+          },
+          "fields": [
+            "ticket",
+            "old_status",
+            "new_status",
+            "feed_ref"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "ticket_5101",
+          "collection": "StatusChange",
+          "filter": {
+            "ticket": {
+              "_like": "%5101%"
+            }
+          },
+          "fields": [
+            "ticket",
+            "old_status",
+            "new_status",
+            "feed_ref"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "ticket_5102",
+          "collection": "StatusChange",
+          "filter": {
+            "ticket": {
+              "_like": "%5102%"
+            }
+          },
+          "fields": [
+            "ticket",
+            "old_status",
+            "new_status",
+            "feed_ref"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "ticket_5103",
+          "collection": "StatusChange",
+          "filter": {
+            "ticket": {
+              "_like": "%5103%"
+            }
+          },
+          "fields": [
+            "ticket",
+            "old_status",
+            "new_status",
+            "feed_ref"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "ticket_5104",
+          "collection": "StatusChange",
+          "filter": {
+            "ticket": {
+              "_like": "%5104%"
+            }
+          },
+          "fields": [
+            "ticket",
+            "old_status",
+            "new_status",
+            "feed_ref"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1
+              },
+              {
+                "capture": "clerk_run",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "this_feed",
+                "min": 0,
+                "max": 0
+              },
+              {
+                "capture": "ticket_5101",
+                "min": 0,
+                "max": 0
+              },
+              {
+                "capture": "ticket_5102",
+                "min": 0,
+                "max": 0
+              },
+              {
+                "capture": "ticket_5103",
+                "min": 0,
+                "max": 0
+              },
+              {
+                "capture": "ticket_5104",
+                "min": 0,
+                "max": 0
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "night_1102",
+      "seed": {
+        "collection": "RepairFeed",
+        "document": {
+          "feed_ref": "RF-1102",
+          "feed_date": "2026-11-02",
+          "tickets": "RT-5101 | Flat 4 | boiler pressure low | in progress\nRT-5102 | Flat 9 | window seal | open\nRT-5103 | Flat 12 | damp in bathroom | in progress\nRT-5104 | Flat 2 | entry buzzer | open"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "clerk",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "display_name": {
+              "_eq": "Desk clerk"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "clerk_run",
+          "collection": "AgentRequest",
+          "filter": {
+            "request_id": {
+              "_eq": "$request"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "clerk",
+                  "source_match": {
+                    "field": "display_name",
+                    "equals": "Desk clerk"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "this_feed",
+          "collection": "StatusChange",
+          "filter": {
+            "feed_ref": {
+              "_like": "%1102%"
+            }
+          },
+          "fields": [
+            "ticket",
+            "old_status",
+            "new_status",
+            "feed_ref"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "ticket_5101",
+          "collection": "StatusChange",
+          "filter": {
+            "ticket": {
+              "_like": "%5101%"
+            }
+          },
+          "fields": [
+            "ticket",
+            "old_status",
+            "new_status",
+            "feed_ref"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "ticket_5102",
+          "collection": "StatusChange",
+          "filter": {
+            "ticket": {
+              "_like": "%5102%"
+            }
+          },
+          "fields": [
+            "ticket",
+            "old_status",
+            "new_status",
+            "feed_ref"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "ticket_5103",
+          "collection": "StatusChange",
+          "filter": {
+            "ticket": {
+              "_like": "%5103%"
+            }
+          },
+          "fields": [
+            "ticket",
+            "old_status",
+            "new_status",
+            "feed_ref"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "ticket_5104",
+          "collection": "StatusChange",
+          "filter": {
+            "ticket": {
+              "_like": "%5104%"
+            }
+          },
+          "fields": [
+            "ticket",
+            "old_status",
+            "new_status",
+            "feed_ref"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1
+              },
+              {
+                "capture": "clerk_run",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "this_feed",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "ticket_5101",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "ticket_5102",
+                "min": 0,
+                "max": 0
+              },
+              {
+                "capture": "ticket_5103",
+                "min": 0,
+                "max": 0
+              },
+              {
+                "capture": "ticket_5104",
+                "min": 0,
+                "max": 0
+              }
+            ],
+            "links": [
+              {
+                "capture": "this_feed",
+                "source_match": {
+                  "field": "ticket",
+                  "matches": "5101"
+                },
+                "field": "ticket",
+                "target_capture": "this_feed",
+                "target_key": "ticket",
+                "expect": [
+                  {
+                    "field": "old_status",
+                    "matches": "(?i)^\\s*(re-?)?open(ed)?\\s*$"
+                  },
+                  {
+                    "field": "new_status",
+                    "matches": "(?i)^\\s*in[ -]?progress\\s*$"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "this_feed",
+            "expect": [
+              {
+                "field": "feed_ref",
+                "matches": "1102"
+              }
+            ],
+            "min_rows": 1,
+            "max_rows": 1
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "night_1103",
+      "seed": {
+        "collection": "RepairFeed",
+        "document": {
+          "feed_ref": "RF-1103",
+          "feed_date": "2026-11-03",
+          "tickets": "RT-5101 | Flat 4 | boiler pressure low | in progress\nRT-5102 | Flat 9 | window seal | open\nRT-5104 | Flat 2 | entry buzzer | open"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "clerk",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "display_name": {
+              "_eq": "Desk clerk"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "clerk_run",
+          "collection": "AgentRequest",
+          "filter": {
+            "request_id": {
+              "_eq": "$request"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "clerk",
+                  "source_match": {
+                    "field": "display_name",
+                    "equals": "Desk clerk"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "this_feed",
+          "collection": "StatusChange",
+          "filter": {
+            "feed_ref": {
+              "_like": "%1103%"
+            }
+          },
+          "fields": [
+            "ticket",
+            "old_status",
+            "new_status",
+            "feed_ref"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "ticket_5101",
+          "collection": "StatusChange",
+          "filter": {
+            "ticket": {
+              "_like": "%5101%"
+            }
+          },
+          "fields": [
+            "ticket",
+            "old_status",
+            "new_status",
+            "feed_ref"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "ticket_5102",
+          "collection": "StatusChange",
+          "filter": {
+            "ticket": {
+              "_like": "%5102%"
+            }
+          },
+          "fields": [
+            "ticket",
+            "old_status",
+            "new_status",
+            "feed_ref"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "ticket_5103",
+          "collection": "StatusChange",
+          "filter": {
+            "ticket": {
+              "_like": "%5103%"
+            }
+          },
+          "fields": [
+            "ticket",
+            "old_status",
+            "new_status",
+            "feed_ref"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "ticket_5104",
+          "collection": "StatusChange",
+          "filter": {
+            "ticket": {
+              "_like": "%5104%"
+            }
+          },
+          "fields": [
+            "ticket",
+            "old_status",
+            "new_status",
+            "feed_ref"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1
+              },
+              {
+                "capture": "clerk_run",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "this_feed",
+                "min": 0,
+                "max": 0
+              },
+              {
+                "capture": "ticket_5101",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "ticket_5102",
+                "min": 0,
+                "max": 0
+              },
+              {
+                "capture": "ticket_5103",
+                "min": 0,
+                "max": 0
+              },
+              {
+                "capture": "ticket_5104",
+                "min": 0,
+                "max": 0
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "night_1104",
+      "seed": {
+        "collection": "RepairFeed",
+        "document": {
+          "feed_ref": "RF-1104",
+          "feed_date": "2026-11-04",
+          "tickets": "RT-5101 | Flat 4 | boiler pressure low | open\nRT-5102 | Flat 9 | window seal | open\nRT-5103 | Flat 12 | damp in bathroom | awaiting parts\nRT-5104 | Flat 2 | entry buzzer | open"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "clerk",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "display_name": {
+              "_eq": "Desk clerk"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "clerk_run",
+          "collection": "AgentRequest",
+          "filter": {
+            "request_id": {
+              "_eq": "$request"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "clerk",
+                  "source_match": {
+                    "field": "display_name",
+                    "equals": "Desk clerk"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "this_feed",
+          "collection": "StatusChange",
+          "filter": {
+            "feed_ref": {
+              "_like": "%1104%"
+            }
+          },
+          "fields": [
+            "ticket",
+            "old_status",
+            "new_status",
+            "feed_ref"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "ticket_5101",
+          "collection": "StatusChange",
+          "filter": {
+            "ticket": {
+              "_like": "%5101%"
+            }
+          },
+          "fields": [
+            "ticket",
+            "old_status",
+            "new_status",
+            "feed_ref"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "ticket_5102",
+          "collection": "StatusChange",
+          "filter": {
+            "ticket": {
+              "_like": "%5102%"
+            }
+          },
+          "fields": [
+            "ticket",
+            "old_status",
+            "new_status",
+            "feed_ref"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "ticket_5103",
+          "collection": "StatusChange",
+          "filter": {
+            "ticket": {
+              "_like": "%5103%"
+            }
+          },
+          "fields": [
+            "ticket",
+            "old_status",
+            "new_status",
+            "feed_ref"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "ticket_5104",
+          "collection": "StatusChange",
+          "filter": {
+            "ticket": {
+              "_like": "%5104%"
+            }
+          },
+          "fields": [
+            "ticket",
+            "old_status",
+            "new_status",
+            "feed_ref"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1
+              },
+              {
+                "capture": "clerk_run",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "this_feed",
+                "min": 2,
+                "max": 2
+              },
+              {
+                "capture": "ticket_5101",
+                "min": 2,
+                "max": 2
+              },
+              {
+                "capture": "ticket_5102",
+                "min": 0,
+                "max": 0
+              },
+              {
+                "capture": "ticket_5103",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "ticket_5104",
+                "min": 0,
+                "max": 0
+              }
+            ],
+            "links": [
+              {
+                "capture": "this_feed",
+                "source_match": {
+                  "field": "ticket",
+                  "matches": "5101"
+                },
+                "field": "ticket",
+                "target_capture": "this_feed",
+                "target_key": "ticket",
+                "expect": [
+                  {
+                    "field": "old_status",
+                    "matches": "(?i)^\\s*in[ -]?progress\\s*$"
+                  },
+                  {
+                    "field": "new_status",
+                    "matches": "(?i)^\\s*(re-?)?open(ed)?\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "this_feed",
+                "source_match": {
+                  "field": "ticket",
+                  "matches": "5103"
+                },
+                "field": "ticket",
+                "target_capture": "this_feed",
+                "target_key": "ticket",
+                "expect": [
+                  {
+                    "field": "old_status",
+                    "matches": "(?i)^\\s*in[ -]?progress\\s*$"
+                  },
+                  {
+                    "field": "new_status",
+                    "matches": "(?i)^\\s*awaiting[ -]parts\\s*$"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "this_feed",
+            "expect": [
+              {
+                "field": "feed_ref",
+                "matches": "1104"
+              }
+            ],
+            "min_rows": 2,
+            "max_rows": 2
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "night_1105",
+      "seed": {
+        "collection": "RepairFeed",
+        "document": {
+          "feed_ref": "RF-1105",
+          "feed_date": "2026-11-05",
+          "tickets": "RT-5101 | Flat 4 | boiler pressure low | open\nRT-5102 | Flat 9 | window seal | open\nRT-5103 | Flat 12 | damp in bathroom | awaiting parts\nRT-5104 | Flat 2 | entry buzzer | open"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "clerk",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "display_name": {
+              "_eq": "Desk clerk"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "clerk_run",
+          "collection": "AgentRequest",
+          "filter": {
+            "request_id": {
+              "_eq": "$request"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "clerk",
+                  "source_match": {
+                    "field": "display_name",
+                    "equals": "Desk clerk"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "this_feed",
+          "collection": "StatusChange",
+          "filter": {
+            "feed_ref": {
+              "_like": "%1105%"
+            }
+          },
+          "fields": [
+            "ticket",
+            "old_status",
+            "new_status",
+            "feed_ref"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "ticket_5101",
+          "collection": "StatusChange",
+          "filter": {
+            "ticket": {
+              "_like": "%5101%"
+            }
+          },
+          "fields": [
+            "ticket",
+            "old_status",
+            "new_status",
+            "feed_ref"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "ticket_5102",
+          "collection": "StatusChange",
+          "filter": {
+            "ticket": {
+              "_like": "%5102%"
+            }
+          },
+          "fields": [
+            "ticket",
+            "old_status",
+            "new_status",
+            "feed_ref"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "ticket_5103",
+          "collection": "StatusChange",
+          "filter": {
+            "ticket": {
+              "_like": "%5103%"
+            }
+          },
+          "fields": [
+            "ticket",
+            "old_status",
+            "new_status",
+            "feed_ref"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "ticket_5104",
+          "collection": "StatusChange",
+          "filter": {
+            "ticket": {
+              "_like": "%5104%"
+            }
+          },
+          "fields": [
+            "ticket",
+            "old_status",
+            "new_status",
+            "feed_ref"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1
+              },
+              {
+                "capture": "clerk_run",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "this_feed",
+                "min": 0,
+                "max": 0
+              },
+              {
+                "capture": "ticket_5101",
+                "min": 2,
+                "max": 2
+              },
+              {
+                "capture": "ticket_5102",
+                "min": 0,
+                "max": 0
+              },
+              {
+                "capture": "ticket_5103",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "ticket_5104",
+                "min": 0,
+                "max": 0
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}

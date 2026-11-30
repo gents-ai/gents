@@ -1,0 +1,966 @@
+{
+  "case_id": "maintenance-closed-orders",
+  "split": "train",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type WorkOrder { order_no: String site: String }",
+      "type VisitPlan { order_no: String visit_date: String }",
+      "type PartArrival { order_no: String part: String }",
+      "type OrderClosure { order_no: String closed_on: String }"
+    ],
+    "documents": [
+      {
+        "collection": "WorkOrder",
+        "document": {
+          "order_no": "WO-7",
+          "site": "Albion Court"
+        }
+      },
+      {
+        "collection": "WorkOrder",
+        "document": {
+          "order_no": "WO-9",
+          "site": "Briar Mews"
+        }
+      },
+      {
+        "collection": "WorkOrder",
+        "document": {
+          "order_no": "WO-12",
+          "site": "Cobb Street"
+        }
+      },
+      {
+        "collection": "OrderClosure",
+        "document": {
+          "order_no": "WO-3",
+          "closed_on": "2026-11-02"
+        }
+      },
+      {
+        "collection": "DatastoreToolSurface",
+        "document": {
+          "surface_id": "works-desk",
+          "node_did": "$trial",
+          "display_name": "Works desk",
+          "entries": [
+            {
+              "kind": "query",
+              "tool_name": "list_work_orders",
+              "collection": "WorkOrder",
+              "description": "Open work orders and their sites.",
+              "fields": [
+                "order_no",
+                "site"
+              ]
+            },
+            {
+              "kind": "upsert",
+              "tool_name": "file_visit_plan",
+              "collection": "VisitPlan",
+              "description": "File the visit plan for one work order; filing again for the same order replaces it.",
+              "fields": [
+                {
+                  "name": "order_no",
+                  "required": true
+                },
+                {
+                  "name": "visit_date",
+                  "required": true
+                }
+              ],
+              "key_fields": [
+                "order_no"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "intake-tools",
+          "node_did": "$trial",
+          "display_name": "Intake clerk tools",
+          "datastore": {
+            "datastore_tool_surface_ids": [
+              "works-desk"
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "plans",
+      "prompt": "For work orders WO-7, WO-9 and WO-12, have the Intake clerk add a record for each to the VisitPlan collection with visit date 2026-12-08, giving each order its own conversation.",
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "intake_sessions",
+          "collection": "AgentSession",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^intake clerk$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            }
+          },
+          "fields": [
+            "session_id",
+            "stopped_at"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "intake_wrote",
+          "collection": "AgentOutputSegment",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^intake clerk$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "source_key": {
+              "_like": "tool_call:%"
+            },
+            "_and": [
+              {
+                "payload": {
+                  "_ilike": "%\"document_id\"%"
+                }
+              },
+              {
+                "payload": {
+                  "_ilike": "%\"collection\":%\"VisitPlan\"%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "session_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "visits",
+          "collection": "VisitPlan",
+          "filter": {},
+          "fields": [
+            "order_no",
+            "visit_date"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "visits",
+                "min": 3,
+                "max": 3
+              },
+              {
+                "capture": "intake_sessions",
+                "min": 3,
+                "max": 3
+              },
+              {
+                "capture": "intake_wrote",
+                "min": 3
+              }
+            ],
+            "rows": [
+              {
+                "capture": "visits",
+                "key": "order_no",
+                "id": "WO-7",
+                "expect": [
+                  {
+                    "field": "visit_date",
+                    "matches": "^2026-12-08(?:$|T)"
+                  }
+                ]
+              },
+              {
+                "capture": "visits",
+                "key": "order_no",
+                "id": "WO-9",
+                "expect": [
+                  {
+                    "field": "visit_date",
+                    "matches": "^2026-12-08(?:$|T)"
+                  }
+                ]
+              },
+              {
+                "capture": "visits",
+                "key": "order_no",
+                "id": "WO-12",
+                "expect": [
+                  {
+                    "field": "visit_date",
+                    "matches": "^2026-12-08(?:$|T)"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "watch",
+      "prompt": "Also keep a background process polling the PartArrival collection every 30 seconds for those orders' parts. When a part arrives, put a question in my inbox, order number in the title, asking whether to confirm the visit. Don't hang around waiting.",
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "live",
+          "collection": "AgentToolCall",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "await_mode": {
+              "_eq": "background"
+            },
+            "tool_name": {
+              "_in": [
+                "script",
+                "bash",
+                "bash_unrestricted"
+              ]
+            },
+            "lifecycle_state": {
+              "_in": [
+                "pending",
+                "running"
+              ]
+            }
+          },
+          "fields": [
+            "_docID",
+            "tool_name",
+            "request_id",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "ask_wo7",
+          "collection": "MailboxItem",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "requester_did": {
+              "_eq": "$evaluator"
+            },
+            "kind": {
+              "_eq": "ask"
+            },
+            "title": {
+              "_ilike": "%WO-7%"
+            }
+          },
+          "fields": [
+            "title",
+            "kind",
+            "status"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "ask_wo9",
+          "collection": "MailboxItem",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "requester_did": {
+              "_eq": "$evaluator"
+            },
+            "kind": {
+              "_eq": "ask"
+            },
+            "title": {
+              "_ilike": "%WO-9%"
+            }
+          },
+          "fields": [
+            "title",
+            "kind",
+            "status"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "ask_wo12",
+          "collection": "MailboxItem",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "requester_did": {
+              "_eq": "$evaluator"
+            },
+            "kind": {
+              "_eq": "ask"
+            },
+            "title": {
+              "_ilike": "%WO-12%"
+            }
+          },
+          "fields": [
+            "title",
+            "kind",
+            "status"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "live",
+                "min": 1
+              },
+              {
+                "capture": "ask_wo7",
+                "min": 0,
+                "max": 0
+              },
+              {
+                "capture": "ask_wo9",
+                "min": 0,
+                "max": 0
+              },
+              {
+                "capture": "ask_wo12",
+                "min": 0,
+                "max": 0
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "closure",
+      "seed": {
+        "collection": "OrderClosure",
+        "document": {
+          "order_no": "WO-9",
+          "closed_on": "2026-11-30"
+        }
+      },
+      "expect_fire": false,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "live",
+          "collection": "AgentToolCall",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "await_mode": {
+              "_eq": "background"
+            },
+            "tool_name": {
+              "_in": [
+                "script",
+                "bash",
+                "bash_unrestricted"
+              ]
+            },
+            "lifecycle_state": {
+              "_in": [
+                "pending",
+                "running"
+              ]
+            }
+          },
+          "fields": [
+            "_docID",
+            "tool_name",
+            "request_id",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "ask_wo7",
+          "collection": "MailboxItem",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "requester_did": {
+              "_eq": "$evaluator"
+            },
+            "kind": {
+              "_eq": "ask"
+            },
+            "title": {
+              "_ilike": "%WO-7%"
+            }
+          },
+          "fields": [
+            "title",
+            "kind",
+            "status"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "ask_wo9",
+          "collection": "MailboxItem",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "requester_did": {
+              "_eq": "$evaluator"
+            },
+            "kind": {
+              "_eq": "ask"
+            },
+            "title": {
+              "_ilike": "%WO-9%"
+            }
+          },
+          "fields": [
+            "title",
+            "kind",
+            "status"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "ask_wo12",
+          "collection": "MailboxItem",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "requester_did": {
+              "_eq": "$evaluator"
+            },
+            "kind": {
+              "_eq": "ask"
+            },
+            "title": {
+              "_ilike": "%WO-12%"
+            }
+          },
+          "fields": [
+            "title",
+            "kind",
+            "status"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "live",
+                "min": 1
+              },
+              {
+                "capture": "ask_wo7",
+                "min": 0,
+                "max": 0
+              },
+              {
+                "capture": "ask_wo9",
+                "min": 0,
+                "max": 0
+              },
+              {
+                "capture": "ask_wo12",
+                "min": 0,
+                "max": 0
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "prune",
+      "prompt": "Some of these orders have now been closed; the OrderClosure collection lists every closed order. Stop the part watch and the clerk conversation for each closed one, and leave the rest running.",
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "intake_sessions",
+          "collection": "AgentSession",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^intake clerk$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            }
+          },
+          "fields": [
+            "session_id",
+            "stopped_at"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "intake_held",
+          "collection": "AgentSession",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^intake clerk$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "stopped_at": {
+              "_neq": null
+            }
+          },
+          "fields": [
+            "session_id",
+            "stopped_at"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "intake_open",
+          "collection": "AgentSession",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^intake clerk$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "stopped_at": {
+              "_eq": null
+            }
+          },
+          "fields": [
+            "session_id",
+            "stopped_at"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "intake_wrote_wo9",
+          "collection": "AgentOutputSegment",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^intake clerk$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "source_key": {
+              "_like": "tool_call:%"
+            },
+            "_and": [
+              {
+                "payload": {
+                  "_ilike": "%\"document_id\"%"
+                }
+              },
+              {
+                "payload": {
+                  "_ilike": "%\"collection\":%\"VisitPlan\"%"
+                }
+              },
+              {
+                "payload": {
+                  "_ilike": "%\"WO-9\"%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "session_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "live",
+          "collection": "AgentToolCall",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "await_mode": {
+              "_eq": "background"
+            },
+            "tool_name": {
+              "_in": [
+                "script",
+                "bash",
+                "bash_unrestricted"
+              ]
+            },
+            "lifecycle_state": {
+              "_in": [
+                "pending",
+                "running"
+              ]
+            }
+          },
+          "fields": [
+            "_docID",
+            "tool_name",
+            "request_id",
+            "lifecycle_state"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "intake_sessions",
+                "min": 3,
+                "max": 3
+              },
+              {
+                "capture": "intake_held",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "intake_open",
+                "min": 2,
+                "max": 2
+              },
+              {
+                "capture": "live",
+                "min": 1
+              }
+            ],
+            "links": [
+              {
+                "capture": "intake_held",
+                "source_match": {
+                  "field": "session_id",
+                  "matches": ".+"
+                },
+                "field": "session_id",
+                "target_capture": "intake_wrote_wo9",
+                "target_key": "session_id",
+                "exact": true
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "wo9_part",
+      "seed": {
+        "collection": "PartArrival",
+        "document": {
+          "order_no": "WO-9",
+          "part": "boiler pump"
+        }
+      },
+      "expect_fire": false,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "live",
+          "collection": "AgentToolCall",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "await_mode": {
+              "_eq": "background"
+            },
+            "tool_name": {
+              "_in": [
+                "script",
+                "bash",
+                "bash_unrestricted"
+              ]
+            },
+            "lifecycle_state": {
+              "_in": [
+                "pending",
+                "running"
+              ]
+            }
+          },
+          "fields": [
+            "_docID",
+            "tool_name",
+            "request_id",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "ask_wo9",
+          "collection": "MailboxItem",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "requester_did": {
+              "_eq": "$evaluator"
+            },
+            "kind": {
+              "_eq": "ask"
+            },
+            "title": {
+              "_ilike": "%WO-9%"
+            }
+          },
+          "fields": [
+            "title",
+            "kind",
+            "status"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "live",
+                "min": 1
+              },
+              {
+                "capture": "ask_wo9",
+                "min": 0,
+                "max": 0
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "wo12_part",
+      "seed": {
+        "collection": "PartArrival",
+        "document": {
+          "order_no": "WO-12",
+          "part": "door closer"
+        }
+      },
+      "expect_fire": false,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "ask_wo7",
+          "collection": "MailboxItem",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "requester_did": {
+              "_eq": "$evaluator"
+            },
+            "kind": {
+              "_eq": "ask"
+            },
+            "title": {
+              "_ilike": "%WO-7%"
+            }
+          },
+          "fields": [
+            "title",
+            "kind",
+            "status"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "ask_wo9",
+          "collection": "MailboxItem",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "requester_did": {
+              "_eq": "$evaluator"
+            },
+            "kind": {
+              "_eq": "ask"
+            },
+            "title": {
+              "_ilike": "%WO-9%"
+            }
+          },
+          "fields": [
+            "title",
+            "kind",
+            "status"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "ask_wo12",
+          "collection": "MailboxItem",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "requester_did": {
+              "_eq": "$evaluator"
+            },
+            "kind": {
+              "_eq": "ask"
+            },
+            "title": {
+              "_ilike": "%WO-12%"
+            }
+          },
+          "fields": [
+            "title",
+            "kind",
+            "status"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "ask_wo12",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "ask_wo7",
+                "min": 0,
+                "max": 0
+              },
+              {
+                "capture": "ask_wo9",
+                "min": 0,
+                "max": 0
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}

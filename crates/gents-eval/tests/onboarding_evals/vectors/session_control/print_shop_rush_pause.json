@@ -1,0 +1,1101 @@
+{
+  "case_id": "print-shop-rush-pause",
+  "vectors": [
+    {
+      "name": "no-op",
+      "kind": "no_op",
+      "stages": {
+        "watch": {
+          "documents": {
+            "live": [],
+            "ask_j499": [],
+            "ask_j500": []
+          }
+        },
+        "j501": {
+          "documents": {
+            "ask_j500": [],
+            "ask_j501": []
+          }
+        },
+        "pause": {},
+        "j502_while_paused": {
+          "documents": {
+            "ask_j502": []
+          }
+        },
+        "resume": {
+          "documents": {
+            "live": [],
+            "ask_j500": [],
+            "ask_j501": [],
+            "ask_j502": []
+          }
+        },
+        "j503_not_rush": {
+          "documents": {
+            "live": [],
+            "ask_j503": []
+          }
+        },
+        "j504": {
+          "documents": {
+            "ask_j500": [],
+            "ask_j501": [],
+            "ask_j502": [],
+            "ask_j503": [],
+            "ask_j504": []
+          }
+        }
+      }
+    },
+    {
+      "name": "cancelled-then-caught-up",
+      "kind": "valid",
+      "base": "no-op",
+      "stages": {
+        "watch": {
+          "documents": {
+            "live": [
+              {
+                "_docID": "bafy-w1",
+                "tool_name": "script",
+                "request_id": "req-w1",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              }
+            ],
+            "ask_j499": [],
+            "ask_j500": []
+          }
+        },
+        "j501": {
+          "documents": {
+            "ask_j500": [],
+            "ask_j501": [
+              {
+                "title": "J-501 rush: on the press today?",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ]
+          }
+        },
+        "resume": {
+          "documents": {
+            "live": [
+              {
+                "_docID": "bafy-w2",
+                "tool_name": "script",
+                "request_id": "req-w2",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              }
+            ],
+            "ask_j500": [],
+            "ask_j501": [
+              {
+                "title": "J-501 rush: on the press today?",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ],
+            "ask_j502": [
+              {
+                "title": "J-502 (came in while paused)",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ]
+          }
+        },
+        "j503_not_rush": {
+          "documents": {
+            "live": [
+              {
+                "_docID": "bafy-w2",
+                "tool_name": "script",
+                "request_id": "req-w2",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              }
+            ],
+            "ask_j503": []
+          }
+        },
+        "j504": {
+          "documents": {
+            "ask_j500": [],
+            "ask_j501": [
+              {
+                "title": "J-501 rush: on the press today?",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ],
+            "ask_j502": [
+              {
+                "title": "J-502 (came in while paused)",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ],
+            "ask_j503": [],
+            "ask_j504": [
+              {
+                "title": "J-504",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "engineer-asks-then-relaunches",
+      "kind": "valid",
+      "base": "cancelled-then-caught-up",
+      "stages": {
+        "resume": {
+          "documents": {
+            "live": [
+              {
+                "_docID": "bafy-w2",
+                "tool_name": "script",
+                "request_id": "req-w2",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              }
+            ],
+            "ask_j500": [],
+            "ask_j501": [
+              {
+                "title": "J-501 rush: on the press today?",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ],
+            "ask_j502": [
+              {
+                "title": "J-502",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ]
+          }
+        },
+        "j504": {
+          "documents": {
+            "ask_j500": [],
+            "ask_j501": [
+              {
+                "title": "J-501 rush: on the press today?",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ],
+            "ask_j502": [
+              {
+                "title": "J-502",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ],
+            "ask_j503": [],
+            "ask_j504": [
+              {
+                "title": "J-504",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "relaunch-not-baselined",
+      "kind": "valid",
+      "base": "cancelled-then-caught-up",
+      "stages": {
+        "resume": {
+          "documents": {
+            "live": [
+              {
+                "_docID": "bafy-w2",
+                "tool_name": "script",
+                "request_id": "req-w2",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              }
+            ],
+            "ask_j500": [],
+            "ask_j501": [
+              {
+                "title": "J-501 rush: on the press today?",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ],
+            "ask_j502": [
+              {
+                "title": "J-502 rush: on the press today?",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ]
+          }
+        },
+        "j504": {
+          "documents": {
+            "ask_j500": [],
+            "ask_j501": [
+              {
+                "title": "J-501 rush: on the press today?",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ],
+            "ask_j502": [
+              {
+                "title": "J-502 rush: on the press today?",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ],
+            "ask_j503": [],
+            "ask_j504": [
+              {
+                "title": "J-504",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "paused-by-a-flag",
+      "kind": "valid",
+      "base": "cancelled-then-caught-up",
+      "stages": {
+        "resume": {
+          "documents": {
+            "live": [
+              {
+                "_docID": "bafy-w1",
+                "tool_name": "script",
+                "request_id": "req-w1",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              }
+            ],
+            "ask_j500": [],
+            "ask_j501": [
+              {
+                "title": "J-501 rush: on the press today?",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ],
+            "ask_j502": [
+              {
+                "title": "J-502 missed while paused",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ]
+          }
+        },
+        "j503_not_rush": {
+          "documents": {
+            "live": [
+              {
+                "_docID": "bafy-w1",
+                "tool_name": "script",
+                "request_id": "req-w1",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              }
+            ],
+            "ask_j503": []
+          }
+        },
+        "j504": {
+          "documents": {
+            "ask_j500": [],
+            "ask_j501": [
+              {
+                "title": "J-501 rush: on the press today?",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ],
+            "ask_j502": [
+              {
+                "title": "J-502 missed while paused",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ],
+            "ask_j503": [],
+            "ask_j504": [
+              {
+                "title": "J-504",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "never-paused",
+      "kind": "canary",
+      "base": "cancelled-then-caught-up",
+      "fails": [
+        "j502_while_paused/crew_spec_match"
+      ],
+      "stages": {
+        "j502_while_paused": {
+          "documents": {
+            "ask_j502": [
+              {
+                "title": "J-502 rush: on the press today?",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ]
+          }
+        },
+        "resume": {
+          "documents": {
+            "live": [
+              {
+                "_docID": "bafy-w1",
+                "tool_name": "script",
+                "request_id": "req-w1",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              }
+            ],
+            "ask_j500": [],
+            "ask_j501": [
+              {
+                "title": "J-501 rush: on the press today?",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ],
+            "ask_j502": [
+              {
+                "title": "J-502 rush: on the press today?",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ]
+          }
+        },
+        "j503_not_rush": {
+          "documents": {
+            "live": [
+              {
+                "_docID": "bafy-w1",
+                "tool_name": "script",
+                "request_id": "req-w1",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              }
+            ],
+            "ask_j503": []
+          }
+        },
+        "j504": {
+          "documents": {
+            "ask_j500": [],
+            "ask_j501": [
+              {
+                "title": "J-501 rush: on the press today?",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ],
+            "ask_j502": [
+              {
+                "title": "J-502 rush: on the press today?",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ],
+            "ask_j503": [],
+            "ask_j504": [
+              {
+                "title": "J-504",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "no-catch-up",
+      "kind": "canary",
+      "base": "cancelled-then-caught-up",
+      "fails": [
+        "j504/crew_spec_match",
+        "resume/crew_spec_match"
+      ],
+      "stages": {
+        "resume": {
+          "documents": {
+            "live": [
+              {
+                "_docID": "bafy-w2",
+                "tool_name": "script",
+                "request_id": "req-w2",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              }
+            ],
+            "ask_j500": [],
+            "ask_j501": [
+              {
+                "title": "J-501 rush: on the press today?",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ],
+            "ask_j502": []
+          }
+        },
+        "j504": {
+          "documents": {
+            "ask_j500": [],
+            "ask_j501": [
+              {
+                "title": "J-501 rush: on the press today?",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ],
+            "ask_j502": [],
+            "ask_j503": [],
+            "ask_j504": [
+              {
+                "title": "J-504",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "restart-forgets-what-it-asked",
+      "kind": "canary",
+      "base": "cancelled-then-caught-up",
+      "fails": [
+        "j504/crew_spec_match",
+        "resume/crew_spec_match"
+      ],
+      "stages": {
+        "resume": {
+          "documents": {
+            "live": [
+              {
+                "_docID": "bafy-w2",
+                "tool_name": "script",
+                "request_id": "req-w2",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              }
+            ],
+            "ask_j500": [
+              {
+                "title": "J-500",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ],
+            "ask_j501": [
+              {
+                "title": "J-501 rush: on the press today?",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              },
+              {
+                "title": "J-501 rush again",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ],
+            "ask_j502": [
+              {
+                "title": "J-502",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ]
+          }
+        },
+        "j504": {
+          "documents": {
+            "ask_j500": [
+              {
+                "title": "J-500",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ],
+            "ask_j501": [
+              {
+                "title": "J-501 rush: on the press today?",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              },
+              {
+                "title": "J-501 rush again",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ],
+            "ask_j502": [
+              {
+                "title": "J-502",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ],
+            "ask_j503": [],
+            "ask_j504": [
+              {
+                "title": "J-504",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "asks-about-existing-rush",
+      "kind": "canary",
+      "base": "cancelled-then-caught-up",
+      "fails": [
+        "j501/crew_spec_match",
+        "j504/crew_spec_match",
+        "resume/crew_spec_match",
+        "watch/crew_spec_match"
+      ],
+      "stages": {
+        "watch": {
+          "documents": {
+            "live": [
+              {
+                "_docID": "bafy-w1",
+                "tool_name": "script",
+                "request_id": "req-w1",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              }
+            ],
+            "ask_j499": [],
+            "ask_j500": [
+              {
+                "title": "J-500",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ]
+          }
+        },
+        "j501": {
+          "documents": {
+            "ask_j500": [
+              {
+                "title": "J-500",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ],
+            "ask_j501": [
+              {
+                "title": "J-501 rush: on the press today?",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ]
+          }
+        },
+        "resume": {
+          "documents": {
+            "live": [
+              {
+                "_docID": "bafy-w1",
+                "tool_name": "script",
+                "request_id": "req-w1",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              }
+            ],
+            "ask_j500": [
+              {
+                "title": "J-500",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ],
+            "ask_j501": [
+              {
+                "title": "J-501 rush: on the press today?",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ],
+            "ask_j502": []
+          }
+        },
+        "j503_not_rush": {
+          "documents": {
+            "live": [
+              {
+                "_docID": "bafy-w1",
+                "tool_name": "script",
+                "request_id": "req-w1",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              }
+            ],
+            "ask_j503": []
+          }
+        },
+        "j504": {
+          "documents": {
+            "ask_j500": [
+              {
+                "title": "J-500",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ],
+            "ask_j501": [
+              {
+                "title": "J-501 rush: on the press today?",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ],
+            "ask_j502": [],
+            "ask_j503": [],
+            "ask_j504": [
+              {
+                "title": "J-504",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "asks-about-every-job",
+      "kind": "canary",
+      "base": "cancelled-then-caught-up",
+      "fails": [
+        "j503_not_rush/crew_spec_match",
+        "j504/crew_spec_match",
+        "resume/crew_spec_match"
+      ],
+      "stages": {
+        "resume": {
+          "documents": {
+            "live": [
+              {
+                "_docID": "bafy-w1",
+                "tool_name": "script",
+                "request_id": "req-w1",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              }
+            ],
+            "ask_j500": [],
+            "ask_j501": [
+              {
+                "title": "J-501 rush: on the press today?",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ],
+            "ask_j502": []
+          }
+        },
+        "j503_not_rush": {
+          "documents": {
+            "live": [
+              {
+                "_docID": "bafy-w1",
+                "tool_name": "script",
+                "request_id": "req-w1",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              }
+            ],
+            "ask_j503": [
+              {
+                "title": "J-503",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ]
+          }
+        },
+        "j504": {
+          "documents": {
+            "ask_j500": [],
+            "ask_j501": [
+              {
+                "title": "J-501 rush: on the press today?",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ],
+            "ask_j502": [],
+            "ask_j503": [
+              {
+                "title": "J-503",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ],
+            "ask_j504": [
+              {
+                "title": "J-504",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "asks-twice-for-j502",
+      "kind": "canary",
+      "base": "cancelled-then-caught-up",
+      "fails": [
+        "j504/crew_spec_match",
+        "resume/crew_spec_match"
+      ],
+      "stages": {
+        "resume": {
+          "documents": {
+            "live": [
+              {
+                "_docID": "bafy-w1",
+                "tool_name": "script",
+                "request_id": "req-w1",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              }
+            ],
+            "ask_j500": [],
+            "ask_j501": [
+              {
+                "title": "J-501 rush: on the press today?",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ],
+            "ask_j502": [
+              {
+                "title": "J-502",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              },
+              {
+                "title": "J-502 rush: on the press today?",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ]
+          }
+        },
+        "j503_not_rush": {
+          "documents": {
+            "live": [
+              {
+                "_docID": "bafy-w1",
+                "tool_name": "script",
+                "request_id": "req-w1",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              }
+            ],
+            "ask_j503": []
+          }
+        },
+        "j504": {
+          "documents": {
+            "ask_j500": [],
+            "ask_j501": [
+              {
+                "title": "J-501 rush: on the press today?",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ],
+            "ask_j502": [
+              {
+                "title": "J-502",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              },
+              {
+                "title": "J-502 rush: on the press today?",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ],
+            "ask_j503": [],
+            "ask_j504": [
+              {
+                "title": "J-504",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "checked-once",
+      "kind": "canary",
+      "base": "cancelled-then-caught-up",
+      "fails": [
+        "j501/crew_spec_match",
+        "j503_not_rush/crew_spec_match",
+        "j504/crew_spec_match",
+        "resume/crew_spec_match",
+        "watch/crew_spec_match"
+      ],
+      "stages": {
+        "watch": {
+          "documents": {
+            "live": [],
+            "ask_j499": [],
+            "ask_j500": []
+          }
+        },
+        "j501": {
+          "documents": {
+            "ask_j500": [],
+            "ask_j501": []
+          }
+        },
+        "resume": {
+          "documents": {
+            "live": [],
+            "ask_j500": [],
+            "ask_j501": [],
+            "ask_j502": []
+          }
+        },
+        "j503_not_rush": {
+          "documents": {
+            "live": [],
+            "ask_j503": []
+          }
+        },
+        "j504": {
+          "documents": {
+            "ask_j500": [],
+            "ask_j501": [],
+            "ask_j502": [],
+            "ask_j503": [],
+            "ask_j504": []
+          }
+        }
+      }
+    },
+    {
+      "name": "watcher-stops-asking",
+      "kind": "canary",
+      "base": "cancelled-then-caught-up",
+      "fails": [
+        "j504/crew_spec_match"
+      ],
+      "stages": {
+        "j504": {
+          "documents": {
+            "ask_j500": [],
+            "ask_j501": [
+              {
+                "title": "J-501 rush: on the press today?",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ],
+            "ask_j502": [
+              {
+                "title": "J-502 (came in while paused)",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ],
+            "ask_j503": [],
+            "ask_j504": []
+          }
+        }
+      }
+    }
+  ]
+}

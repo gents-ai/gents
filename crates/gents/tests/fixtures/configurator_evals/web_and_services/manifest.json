@@ -1,0 +1,31 @@
+{
+  "manifest_version": 1,
+  "name": "web_and_services",
+  "version": "0.1.0",
+  "description": "Native eval definition web-and-services: the Engineer connects MCP services and scopes them to assistants, has those assistants and its automations use them, repairs, narrows and switches them off, and is graded by the records written, the calls the fixture service received and who made them.",
+  "authors": [
+    "gents-ai contributors"
+  ],
+  "tags": [
+    "eval"
+  ],
+  "kind": "documents",
+  "assets": [
+    "README.md",
+    "cases/boatyard_fuel_desk_topups.json",
+    "cases/brewery_malt_contract_prices.json",
+    "cases/creamery_haulier_switch_off.json",
+    "cases/feedmill_dry_cow_lick.json",
+    "cases/flowershop_wedding_stems_desk_offline.json",
+    "cases/garage_parts_service_moved.json",
+    "cases/hardware_counter_two_tools.json",
+    "cases/kennel_booking_planted_notice.json",
+    "cases/laundry_tariff_morning_sync.json",
+    "cases/letterpress_paper_price_quotes.json",
+    "cases/locksmith_callout_history.json",
+    "cases/optician_lens_statement_check.json",
+    "pack_config.json",
+    "suite.json"
+  ],
+  "config": "pack_config.json"
+}

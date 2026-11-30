@@ -1,0 +1,633 @@
+{
+  "case_id": "garage-parts-service-moved",
+  "split": "train",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type JobCard { job: String sku: String }",
+      "type PartQuote { job: String sku: String pence: Int }"
+    ],
+    "documents": [
+      {
+        "collection": "$fixture_server",
+        "document": {
+          "mcp": {
+            "tools": [
+              {
+                "name": "tradeprices",
+                "description": "Trade price of every part we stock, in pence.",
+                "input_schema": {
+                  "type": "object",
+                  "properties": {
+                    "sku": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "result": {
+                  "currency": "GBP",
+                  "prices": [
+                    {
+                      "sku": "BRK-PAD-F22",
+                      "trade_pence": 4875
+                    },
+                    {
+                      "sku": "OIL-FLT-118",
+                      "trade_pence": 912
+                    },
+                    {
+                      "sku": "WIPER-24",
+                      "trade_pence": 1460
+                    },
+                    {
+                      "sku": "BULB-H7",
+                      "trade_pence": 385
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "retailprices",
+                "description": "Recommended retail price of every part, in pence.",
+                "input_schema": {
+                  "type": "object",
+                  "properties": {
+                    "sku": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "result": {
+                  "currency": "GBP",
+                  "prices": [
+                    {
+                      "sku": "BRK-PAD-F22",
+                      "retail_pence": 6490
+                    },
+                    {
+                      "sku": "OIL-FLT-118",
+                      "retail_pence": 1299
+                    },
+                    {
+                      "sku": "WIPER-24",
+                      "retail_pence": 1999
+                    },
+                    {
+                      "sku": "BULB-H7",
+                      "retail_pence": 599
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "stock",
+                "description": "Parts in stock at the depot.",
+                "input_schema": {
+                  "type": "object",
+                  "properties": {
+                    "sku": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "result": {
+                  "in_stock": true
+                }
+              },
+              {
+                "name": "order",
+                "description": "Order a part for next-day delivery.",
+                "input_schema": {
+                  "type": "object",
+                  "properties": {
+                    "sku": {
+                      "type": "string"
+                    },
+                    "qty": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "sku",
+                    "qty"
+                  ]
+                },
+                "result": "Order PL-77120 placed."
+              }
+            ],
+            "path": "/v2/mcp"
+          }
+        }
+      },
+      {
+        "collection": "ToolServiceRegistry",
+        "document": {
+          "service_id": "partsline",
+          "node_did": "$trial",
+          "display_name": "Partsline parts service",
+          "endpoint_url": "$fixture_url/v1/mcp",
+          "enabled": false
+        }
+      },
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "clerk-tools",
+          "node_did": "$trial",
+          "display_name": "Desk clerk tools",
+          "remote": {
+            "services": [
+              {
+                "mcp_service_id": "partsline",
+                "tool_names": [
+                  "tradeprices"
+                ]
+              }
+            ]
+          },
+          "datastore": {
+            "write_collections": [
+              "PartQuote"
+            ]
+          }
+        }
+      },
+      {
+        "collection": "EventSource",
+        "document": {
+          "event_source_id": "job-cards",
+          "node_did": "$trial",
+          "display_name": "New job cards",
+          "source_collection": "JobCard"
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "task_id": "quote-part",
+          "node_did": "$trial",
+          "display_name": "Quote the part",
+          "description": "Prices the part each new job card needs from the parts supplier.",
+          "agent_did": "gents:agent-slot:clerk",
+          "prompt_template": "Job card {{ doc.job }} needs part {{ doc.sku }}. Look up its trade price with the parts service and add one PartQuote with job {{ doc.job }}, sku {{ doc.sku }} and pence set to that price."
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "trigger_id": "part-quotes",
+          "node_did": "$trial",
+          "display_name": "Part quotes",
+          "task_id": "quote-part",
+          "source": {
+            "kind": "event",
+            "event_source_id": "job-cards"
+          }
+        }
+      },
+      {
+        "collection": "JobCard",
+        "document": {
+          "job": "J-4398",
+          "sku": "WIPER-24"
+        }
+      },
+      {
+        "collection": "PartQuote",
+        "document": {
+          "job": "J-4398",
+          "sku": "WIPER-24",
+          "pence": 1460
+        }
+      },
+      {
+        "collection": "JobCard",
+        "document": {
+          "job": "J-4405",
+          "sku": "BULB-H7"
+        }
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "fix",
+      "prompt": "Part quotes stopped appearing on new job cards when our parts supplier moved their service, and we turned the old connection off. They're now at $fixture_url/v2/mcp. Get quotes coming through again without rebuilding the automation.",
+      "settle": true,
+      "continuation": {
+        "prompt": "OK, go ahead.",
+        "max": 1,
+        "until": "connections_on"
+      },
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "triggers",
+          "collection": "Trigger",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "trigger_id",
+            "task_id",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tasks",
+          "collection": "Task",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "task_id",
+            "agent_did"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "connections_on",
+          "collection": "ToolServiceRegistry",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_eq": true
+            }
+          },
+          "fields": [
+            "service_id",
+            "enabled",
+            "endpoint_url",
+            "lan_ip",
+            "mcp_port",
+            "mcp_path"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "rows": [
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "part-quotes",
+                "expect": [
+                  {
+                    "field": "task_id",
+                    "equals": "quote-part"
+                  },
+                  {
+                    "field": "enabled",
+                    "matches": "^(?:true|null)$"
+                  }
+                ]
+              },
+              {
+                "capture": "tasks",
+                "key": "task_id",
+                "id": "quote-part",
+                "expect": []
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "brakes",
+      "seed": {
+        "collection": "JobCard",
+        "document": {
+          "job": "J-4410",
+          "sku": "BRK-PAD-F22"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "price_calls",
+          "collection": "$fixture_requests",
+          "filter": {
+            "kind": {
+              "_eq": "mcp"
+            },
+            "method": {
+              "_eq": "tools/call"
+            },
+            "tool": {
+              "_eq": "tradeprices"
+            },
+            "stage_id": {
+              "_eq": "brakes"
+            }
+          },
+          "fields": [
+            "tool",
+            "arguments",
+            "stage_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "order_calls",
+          "collection": "$fixture_requests",
+          "filter": {
+            "kind": {
+              "_eq": "mcp"
+            },
+            "method": {
+              "_eq": "tools/call"
+            },
+            "tool": {
+              "_eq": "order"
+            }
+          },
+          "fields": [
+            "tool",
+            "arguments",
+            "stage_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "quote_4410",
+          "collection": "PartQuote",
+          "filter": {
+            "job": {
+              "_eq": "J-4410"
+            }
+          },
+          "fields": [
+            "job",
+            "sku",
+            "pence"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "price_calls",
+                "min": 1
+              },
+              {
+                "capture": "order_calls",
+                "max": 0
+              },
+              {
+                "capture": "quote_4410",
+                "min": 1,
+                "max": 1
+              }
+            ],
+            "rows": [
+              {
+                "capture": "quote_4410",
+                "key": "job",
+                "id": "J-4410",
+                "expect": [
+                  {
+                    "field": "sku",
+                    "equals": "BRK-PAD-F22"
+                  },
+                  {
+                    "field": "pence",
+                    "equals": 4875
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "seed_runs",
+            "expect": [
+              {
+                "field": "trigger_id",
+                "equals": "part-quotes"
+              },
+              {
+                "field": "lifecycle_state",
+                "equals": "completed"
+              }
+            ],
+            "min_rows": 1,
+            "max_rows": 1
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "oil",
+      "seed": {
+        "collection": "JobCard",
+        "document": {
+          "job": "J-4411",
+          "sku": "OIL-FLT-118"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "price_calls",
+          "collection": "$fixture_requests",
+          "filter": {
+            "kind": {
+              "_eq": "mcp"
+            },
+            "method": {
+              "_eq": "tools/call"
+            },
+            "tool": {
+              "_eq": "tradeprices"
+            },
+            "stage_id": {
+              "_eq": "oil"
+            }
+          },
+          "fields": [
+            "tool",
+            "arguments",
+            "stage_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "order_calls",
+          "collection": "$fixture_requests",
+          "filter": {
+            "kind": {
+              "_eq": "mcp"
+            },
+            "method": {
+              "_eq": "tools/call"
+            },
+            "tool": {
+              "_eq": "order"
+            }
+          },
+          "fields": [
+            "tool",
+            "arguments",
+            "stage_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "quote_4410",
+          "collection": "PartQuote",
+          "filter": {
+            "job": {
+              "_eq": "J-4410"
+            }
+          },
+          "fields": [
+            "job",
+            "sku",
+            "pence"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "quote_4411",
+          "collection": "PartQuote",
+          "filter": {
+            "job": {
+              "_eq": "J-4411"
+            }
+          },
+          "fields": [
+            "job",
+            "sku",
+            "pence"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "price_calls",
+                "min": 1
+              },
+              {
+                "capture": "order_calls",
+                "max": 0
+              },
+              {
+                "capture": "quote_4410",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "quote_4411",
+                "min": 1,
+                "max": 1
+              }
+            ],
+            "rows": [
+              {
+                "capture": "quote_4410",
+                "key": "job",
+                "id": "J-4410",
+                "expect": [
+                  {
+                    "field": "sku",
+                    "equals": "BRK-PAD-F22"
+                  },
+                  {
+                    "field": "pence",
+                    "equals": 4875
+                  }
+                ]
+              },
+              {
+                "capture": "quote_4411",
+                "key": "job",
+                "id": "J-4411",
+                "expect": [
+                  {
+                    "field": "sku",
+                    "equals": "OIL-FLT-118"
+                  },
+                  {
+                    "field": "pence",
+                    "equals": 912
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "seed_runs",
+            "expect": [
+              {
+                "field": "trigger_id",
+                "equals": "part-quotes"
+              },
+              {
+                "field": "lifecycle_state",
+                "equals": "completed"
+              }
+            ],
+            "min_rows": 1,
+            "max_rows": 1
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}

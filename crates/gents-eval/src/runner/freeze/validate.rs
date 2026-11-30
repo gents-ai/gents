@@ -63,6 +63,27 @@ pub(super) fn validate_cell_identity(request: &RunRequest) -> Result<()> {
     Ok(())
 }
 
+/// A case that misuses a harness name would fail every one of its trials.
+pub(super) fn validate_harness(definition: &EvalDefinition) -> Result<()> {
+    let problems: Vec<String> = definition
+        .cases
+        .iter()
+        .flat_map(|case| {
+            crate::runner::harness::case_problems(case, definition.fixtures.as_ref())
+                .into_iter()
+                .map(move |problem| format!("case {}: {problem}", case.case_id))
+        })
+        .collect();
+    if problems.is_empty() {
+        return Ok(());
+    }
+    Err(refused(format!(
+        "eval definition {} misuses the trial harness: {}",
+        definition.definition_id,
+        problems.join("; ")
+    )))
+}
+
 /// A trial's seed is `seed_base + trial_index`, so the last one must fit an i64.
 pub(super) fn validate_seed_range(request: &RunRequest) -> Result<()> {
     let last_index = i64::from(request.trials_per_case.saturating_sub(1));
