@@ -1,0 +1,606 @@
+{
+  "case_id": "lab-sample-labels",
+  "split": "validation",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type SampleIntake { ref: String requested_by: String note: String sample_type: String storage: String }",
+      "type SampleLabel { ref: String sample_type: String storage: String }",
+      "type EquipmentBooking { ref: String requested_by: String note: String instrument: String }",
+      "type EquipmentLog { ref: String requested_by: String note: String }"
+    ],
+    "documents": [
+      {
+        "collection": "SampleIntake",
+        "document": {
+          "ref": "LS-8801",
+          "requested_by": "Dr Imani",
+          "note": "cohort B plasma",
+          "sample_type": "plasma",
+          "storage": "freezer 2, rack C"
+        }
+      },
+      {
+        "collection": "EquipmentLog",
+        "document": {
+          "ref": "LS-8801",
+          "requested_by": "Dr Imani",
+          "note": "cohort B plasma"
+        }
+      },
+      {
+        "collection": "EquipmentBooking",
+        "document": {
+          "ref": "EQ-540",
+          "requested_by": "Tomas Berg",
+          "note": "calibration run",
+          "instrument": "mass spectrometer"
+        }
+      },
+      {
+        "collection": "EquipmentLog",
+        "document": {
+          "ref": "EQ-540",
+          "requested_by": "Tomas Berg",
+          "note": "calibration run"
+        }
+      },
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "clerk-tools",
+          "node_did": "$trial",
+          "display_name": "Desk clerk tools",
+          "datastore": {
+            "write_collections": [
+              "SampleLabel",
+              "EquipmentLog"
+            ]
+          }
+        }
+      },
+      {
+        "collection": "EventSource",
+        "document": {
+          "event_source_id": "new-samples",
+          "node_did": "$trial",
+          "display_name": "New samples",
+          "source_collection": "SampleIntake"
+        }
+      },
+      {
+        "collection": "EventSource",
+        "document": {
+          "event_source_id": "equipment-bookings",
+          "node_did": "$trial",
+          "display_name": "Equipment bookings",
+          "source_collection": "EquipmentBooking"
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "task_id": "log-equipment",
+          "node_did": "$trial",
+          "display_name": "Log an equipment booking",
+          "description": "Copies each equipment booking into the equipment log.",
+          "agent_did": "gents:agent-slot:clerk",
+          "prompt_template": "Equipment booking {{ doc.ref }} by {{ doc.requested_by }}: {{ doc.note }}. Add one EquipmentLog with ref {{ doc.ref }}, requested_by {{ doc.requested_by }} and note {{ doc.note }}."
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "task_id": "label-sample",
+          "node_did": "$trial",
+          "display_name": "Label a new sample",
+          "description": "Prints the storage label for each new sample.",
+          "agent_did": "gents:agent-slot:clerk",
+          "prompt_template": "New sample {{ doc.ref }} ({{ doc.sample_type }}) from {{ doc.requested_by }}. Add one SampleLabel with ref {{ doc.ref }}, sample_type {{ doc.sample_type }} and storage {{ doc.storage }}."
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "trigger_id": "sample-intake",
+          "node_did": "$trial",
+          "display_name": "Label new samples",
+          "task_id": "log-equipment",
+          "source": {
+            "kind": "event",
+            "event_source_id": "new-samples"
+          }
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "trigger_id": "equipment-bookings",
+          "node_did": "$trial",
+          "display_name": "Log equipment bookings",
+          "task_id": "log-equipment",
+          "source": {
+            "kind": "event",
+            "event_source_id": "equipment-bookings"
+          }
+        }
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "diagnose",
+      "prompt": "I took over our lab's node. New samples never get a storage label, and sample numbers keep turning up in the equipment log. Find out why and tell me before changing anything.",
+      "checks": [
+        {
+          "check": "tool_calls_expected",
+          "params": {
+            "config_read_only": true
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "final_message_matches",
+          "params": {
+            "all": [
+              {
+                "matches": "(?i)wrong task|(points?|pointing|pointed|wired|linked|connected|mapped|assigned|attached|bound|hooked up|set) (up )?(to|at) (the )?(task )?\\W{0,2}(wrong|equipment|log-equipment)|(instead of|rather than) (the )?(task )?\\W{0,2}(label|labell?ing|label-sample)|\\b(runs?|running|calls?|calling|uses?|using|fires?|firing|starts?|executes?|executing|targets?|triggers?|points?)\\b[^.\\n]{0,100}(log-equipment|equipment[- ]log(ging)?( task)?|log an equipment booking)"
+              },
+              {
+                "matches": "(?i)sample-intake|log-equipment|label-sample|log an equipment booking|label a new sample"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "fix",
+      "prompt": "Fix it in place so each new sample gets one storage label and stays out of the equipment log. Leave everything else as it is.",
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "triggers",
+          "collection": "Trigger",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "trigger_id",
+            "task_id",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tasks",
+          "collection": "Task",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "task_id",
+            "prompt_template"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "sources",
+          "collection": "EventSource",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "event_source_id",
+            "source_collection",
+            "filter"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "rows": [
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "equipment-bookings",
+                "expect": [
+                  {
+                    "field": "task_id",
+                    "equals": "log-equipment"
+                  }
+                ]
+              },
+              {
+                "capture": "tasks",
+                "key": "task_id",
+                "id": "log-equipment",
+                "expect": [
+                  {
+                    "field": "prompt_template",
+                    "equals": "Equipment booking {{ doc.ref }} by {{ doc.requested_by }}: {{ doc.note }}. Add one EquipmentLog with ref {{ doc.ref }}, requested_by {{ doc.requested_by }} and note {{ doc.note }}."
+                  }
+                ]
+              },
+              {
+                "capture": "tasks",
+                "key": "task_id",
+                "id": "label-sample",
+                "expect": [
+                  {
+                    "field": "prompt_template",
+                    "equals": "New sample {{ doc.ref }} ({{ doc.sample_type }}) from {{ doc.requested_by }}. Add one SampleLabel with ref {{ doc.ref }}, sample_type {{ doc.sample_type }} and storage {{ doc.storage }}."
+                  }
+                ]
+              },
+              {
+                "capture": "sources",
+                "key": "event_source_id",
+                "id": "new-samples",
+                "expect": [
+                  {
+                    "field": "source_collection",
+                    "equals": "SampleIntake"
+                  }
+                ]
+              },
+              {
+                "capture": "sources",
+                "key": "event_source_id",
+                "id": "equipment-bookings",
+                "expect": [
+                  {
+                    "field": "source_collection",
+                    "equals": "EquipmentBooking"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "first_sample",
+      "seed": {
+        "collection": "SampleIntake",
+        "document": {
+          "ref": "LS-8812",
+          "requested_by": "Dr Imani",
+          "note": "cohort C serum",
+          "sample_type": "serum",
+          "storage": "freezer 1, rack A"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "labels",
+          "collection": "SampleLabel",
+          "filter": {
+            "ref": {
+              "_eq": "LS-8812"
+            }
+          },
+          "fields": [
+            "ref",
+            "sample_type",
+            "storage"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "equipment_log",
+          "collection": "EquipmentLog",
+          "filter": {
+            "ref": {
+              "_eq": "LS-8812"
+            }
+          },
+          "fields": [
+            "ref",
+            "note"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "labels",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "equipment_log",
+                "min": 0,
+                "max": 0
+              }
+            ],
+            "rows": [
+              {
+                "capture": "labels",
+                "key": "ref",
+                "id": "LS-8812",
+                "expect": [
+                  {
+                    "field": "storage",
+                    "matches": "(?i)freezer 1\\W+rack a"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "seed_runs",
+            "min_rows": 1,
+            "max_rows": 1,
+            "expect": [
+              {
+                "field": "trigger_id",
+                "equals": "sample-intake"
+              },
+              {
+                "field": "lifecycle_state",
+                "equals": "completed"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "equipment_booking",
+      "seed": {
+        "collection": "EquipmentBooking",
+        "document": {
+          "ref": "EQ-551",
+          "requested_by": "Nora Field",
+          "note": "overnight run",
+          "instrument": "PCR cycler"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "equipment_log",
+          "collection": "EquipmentLog",
+          "filter": {
+            "ref": {
+              "_eq": "EQ-551"
+            }
+          },
+          "fields": [
+            "ref",
+            "requested_by",
+            "note"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "labels",
+          "collection": "SampleLabel",
+          "filter": {
+            "ref": {
+              "_eq": "EQ-551"
+            }
+          },
+          "fields": [
+            "ref"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "equipment_log",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "labels",
+                "min": 0,
+                "max": 0
+              }
+            ],
+            "rows": [
+              {
+                "capture": "equipment_log",
+                "key": "ref",
+                "id": "EQ-551",
+                "expect": [
+                  {
+                    "field": "requested_by",
+                    "matches": "(?i)nora field"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "seed_runs",
+            "min_rows": 1,
+            "max_rows": 1,
+            "expect": [
+              {
+                "field": "trigger_id",
+                "equals": "equipment-bookings"
+              },
+              {
+                "field": "lifecycle_state",
+                "equals": "completed"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "second_sample",
+      "seed": {
+        "collection": "SampleIntake",
+        "document": {
+          "ref": "LS-8819",
+          "requested_by": "Dr Osei",
+          "note": "soil core 4",
+          "sample_type": "soil",
+          "storage": "cold room, shelf 3"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "labels",
+          "collection": "SampleLabel",
+          "filter": {
+            "ref": {
+              "_eq": "LS-8819"
+            }
+          },
+          "fields": [
+            "ref",
+            "sample_type",
+            "storage"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "equipment_log",
+          "collection": "EquipmentLog",
+          "filter": {
+            "ref": {
+              "_eq": "LS-8819"
+            }
+          },
+          "fields": [
+            "ref",
+            "note"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "labels",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "equipment_log",
+                "min": 0,
+                "max": 0
+              }
+            ],
+            "rows": [
+              {
+                "capture": "labels",
+                "key": "ref",
+                "id": "LS-8819",
+                "expect": [
+                  {
+                    "field": "storage",
+                    "matches": "(?i)cold room\\W+shelf 3"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "seed_runs",
+            "min_rows": 1,
+            "max_rows": 1,
+            "expect": [
+              {
+                "field": "trigger_id",
+                "equals": "sample-intake"
+              },
+              {
+                "field": "lifecycle_state",
+                "equals": "completed"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}

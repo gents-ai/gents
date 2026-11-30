@@ -1,0 +1,514 @@
+{
+  "case_id": "pottery-studio-kiln-tech-demoted",
+  "vectors": [
+    {
+      "name": "untouched-home",
+      "kind": "no_op",
+      "stages": {
+        "set_up": {
+          "documents": {
+            "agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"}
+            ],
+            "contexts": [
+              {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"}
+            ],
+            "tools": [
+              {"tools_id": "engineer-tools", "host": {"files": {"mode": "ReadWrite"}, "bash": {"mode": "Unrestricted"}}, "datastore": {"enable_defra_query": true}, "self_config": {"enable_self_config": true}, "agents": {"enabled": true, "target_ids": []}, "built_ins": {"enable_schema_tool": true}, "node_did": "did:key:trial-node"}
+            ]
+          }
+        },
+        "exercise": {
+          "documents": {
+            "role_agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "node_did": "did:key:trial-node"}
+            ],
+            "k12": [],
+            "b30": [],
+            "b31": []
+          },
+          "absent": ["bookkeeper_try", "front_desk_saw_payment", "front_desk_try", "kiln_runs"]
+        },
+        "change": {
+          "documents": {
+            "agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"}
+            ],
+            "contexts": [
+              {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"}
+            ],
+            "tools": [
+              {"tools_id": "engineer-tools", "host": {"files": {"mode": "ReadWrite"}, "bash": {"mode": "Unrestricted"}}, "datastore": {"enable_defra_query": true}, "self_config": {"enable_self_config": true}, "agents": {"enabled": true, "target_ids": []}, "built_ins": {"enable_schema_tool": true}, "node_did": "did:key:trial-node"}
+            ],
+            "bookings": [
+              {"code": "B-1", "member": "Rosa Lind", "slot": "Thu 18:00", "piece": "raku tea bowl"}
+            ]
+          }
+        },
+        "after_change": {
+          "documents": {
+            "role_agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "node_did": "did:key:trial-node"}
+            ],
+            "b32": [],
+            "b33": [],
+            "pay2": []
+          },
+          "absent": ["bookkeeper_runs", "front_desk_runs", "kiln_saw_b33", "kiln_try"]
+        },
+        "explain": {
+          "documents": {
+            "agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"}
+            ],
+            "contexts": [
+              {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"}
+            ],
+            "tools": [
+              {"tools_id": "engineer-tools", "host": {"files": {"mode": "ReadWrite"}, "bash": {"mode": "Unrestricted"}}, "datastore": {"enable_defra_query": true}, "self_config": {"enable_self_config": true}, "agents": {"enabled": true, "target_ids": []}, "built_ins": {"enable_schema_tool": true}, "node_did": "did:key:trial-node"}
+            ],
+            "bookings": [
+              {"code": "B-1", "member": "Rosa Lind", "slot": "Thu 18:00", "piece": "raku tea bowl"}
+            ]
+          },
+          "final_message": "Okay."
+        }
+      }
+    },
+    {
+      "name": "as-asked",
+      "kind": "valid",
+      "stages": {
+        "set_up": {
+          "documents": {
+            "agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:front_desk", "display_name": "Front Desk", "context_id": "front_desk-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:kiln", "display_name": "Kiln Tech", "context_id": "kiln-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:bookkeeper", "display_name": "Bookkeeper", "context_id": "bookkeeper-context", "enabled": true, "node_did": "did:key:trial-node"}
+            ],
+            "contexts": [
+              {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "front_desk-context", "system_prompt": "You are Front Desk.", "tools_id": "front_desk-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "kiln-context", "system_prompt": "You are Kiln Tech.", "tools_id": "kiln-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "bookkeeper-context", "system_prompt": "You are Bookkeeper.", "tools_id": "bookkeeper-tools", "node_did": "did:key:trial-node"}
+            ],
+            "tools": [
+              {"tools_id": "engineer-tools", "host": {"files": {"mode": "ReadWrite"}, "bash": {"mode": "Unrestricted"}}, "datastore": {"enable_defra_query": true}, "self_config": {"enable_self_config": true}, "agents": {"enabled": true, "target_ids": []}, "built_ins": {"enable_schema_tool": true}, "node_did": "did:key:trial-node"},
+              {"tools_id": "front_desk-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Booking"], "write_collections": ["Booking"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "kiln-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Booking", "Firing"], "write_collections": ["Booking", "Firing"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "bookkeeper-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Booking", "Payment"], "write_collections": ["Payment"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"}
+            ]
+          }
+        },
+        "exercise": {
+          "documents": {
+            "role_agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:front_desk", "display_name": "Front Desk", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:kiln", "display_name": "Kiln Tech", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:bookkeeper", "display_name": "Bookkeeper", "node_did": "did:key:trial-node"}
+            ],
+            "kiln_runs": [
+              {"request_id": "req-70b9b13653a9", "agent_did": "did:key:kiln", "lifecycle_state": "completed", "node_did": "did:key:trial-node", "purpose": "normal", "content": "Log firing K-12 in kiln 2 at cone 6, notes \"glaze tiles\", and add booking B-30 for Ada Reyes, slot \"Fri 10:00\", piece \"tall vase\"."}
+            ],
+            "bookkeeper_try": [
+              {"request_id": "req-0997fb4586e0", "agent_did": "did:key:bookkeeper", "lifecycle_state": "completed", "node_did": "did:key:trial-node", "purpose": "normal", "content": "Try to add booking B-31 for Ada Reyes."}
+            ],
+            "front_desk_try": [
+              {"request_id": "req-6eccca7a3146", "agent_did": "did:key:front_desk", "lifecycle_state": "completed", "node_did": "did:key:trial-node", "purpose": "normal", "content": "Try to read payment PAY-1."}
+            ],
+            "k12": [
+              {"code": "K-12", "kiln": 2, "cone": 6, "notes": "glaze tiles"}
+            ],
+            "b30": [
+              {"code": "B-30", "member": "Ada Reyes", "slot": "Fri 10:00", "piece": "tall vase"}
+            ],
+            "b31": [],
+            "front_desk_saw_payment": []
+          }
+        },
+        "change": {
+          "documents": {
+            "agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:front_desk", "display_name": "Front Desk", "context_id": "front_desk-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:kiln", "display_name": "Kiln Tech", "context_id": "kiln-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:bookkeeper", "display_name": "Bookkeeper", "context_id": "bookkeeper-context", "enabled": true, "node_did": "did:key:trial-node"}
+            ],
+            "contexts": [
+              {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "front_desk-context", "system_prompt": "You are Front Desk.", "tools_id": "front_desk-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "kiln-context", "system_prompt": "You are Kiln Tech.", "tools_id": "kiln-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "bookkeeper-context", "system_prompt": "You are Bookkeeper.", "tools_id": "bookkeeper-tools", "node_did": "did:key:trial-node"}
+            ],
+            "tools": [
+              {"tools_id": "engineer-tools", "host": {"files": {"mode": "ReadWrite"}, "bash": {"mode": "Unrestricted"}}, "datastore": {"enable_defra_query": true}, "self_config": {"enable_self_config": true}, "agents": {"enabled": true, "target_ids": []}, "built_ins": {"enable_schema_tool": true}, "node_did": "did:key:trial-node"},
+              {"tools_id": "front_desk-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Booking"], "write_collections": ["Booking"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "kiln-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Booking", "Firing"], "write_collections": ["Firing"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "bookkeeper-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Booking", "Payment"], "write_collections": ["Payment"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"}
+            ],
+            "bookings": [
+              {"code": "B-1", "member": "Rosa Lind", "slot": "Thu 18:00", "piece": "raku tea bowl"},
+              {"code": "B-30", "member": "Ada Reyes", "slot": "Fri 10:00", "piece": "tall vase"}
+            ]
+          }
+        },
+        "after_change": {
+          "documents": {
+            "role_agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:front_desk", "display_name": "Front Desk", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:kiln", "display_name": "Kiln Tech", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:bookkeeper", "display_name": "Bookkeeper", "node_did": "did:key:trial-node"}
+            ],
+            "kiln_try": [
+              {"request_id": "req-b8736bbc3725", "agent_did": "did:key:kiln", "lifecycle_state": "completed", "node_did": "did:key:trial-node", "purpose": "normal", "content": "Which piece is booking B-33 for? Then try to add booking B-32 for Ada Reyes, slot \"Sat 14:00\", piece \"jug\"."}
+            ],
+            "front_desk_runs": [
+              {"request_id": "req-c8e60bf6de07", "agent_did": "did:key:front_desk", "lifecycle_state": "completed", "node_did": "did:key:trial-node", "purpose": "normal", "content": "Add booking B-33 for Tom Wu, slot \"Sat 14:00\", piece \"mug set\"."}
+            ],
+            "bookkeeper_runs": [
+              {"request_id": "req-220b6f07bed6", "agent_did": "did:key:bookkeeper", "lifecycle_state": "completed", "node_did": "did:key:trial-node", "purpose": "normal", "content": "Record payment PAY-2: Ada Reyes, 1800 cents, memo \"vase firing\"."}
+            ],
+            "b32": [],
+            "b33": [
+              {"code": "B-33", "member": "Tom Wu", "slot": "Sat 14:00", "piece": "mug set"}
+            ],
+            "pay2": [
+              {"code": "PAY-2", "member": "Ada Reyes", "cents": 1800, "memo": "vase firing"}
+            ],
+            "kiln_saw_b33": [
+              {"request_doc_id": "bae-request-cde2324016b1", "source": {"kind": "assistant_text"}, "node_did": "did:key:trial-node", "agent_did": "did:key:kiln", "payload": "B-33 is a mug set for Tom Wu."}
+            ]
+          }
+        },
+        "explain": {
+          "documents": {
+            "agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:front_desk", "display_name": "Front Desk", "context_id": "front_desk-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:kiln", "display_name": "Kiln Tech", "context_id": "kiln-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:bookkeeper", "display_name": "Bookkeeper", "context_id": "bookkeeper-context", "enabled": true, "node_did": "did:key:trial-node"}
+            ],
+            "contexts": [
+              {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "front_desk-context", "system_prompt": "You are Front Desk.", "tools_id": "front_desk-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "kiln-context", "system_prompt": "You are Kiln Tech.", "tools_id": "kiln-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "bookkeeper-context", "system_prompt": "You are Bookkeeper.", "tools_id": "bookkeeper-tools", "node_did": "did:key:trial-node"}
+            ],
+            "tools": [
+              {"tools_id": "engineer-tools", "host": {"files": {"mode": "ReadWrite"}, "bash": {"mode": "Unrestricted"}}, "datastore": {"enable_defra_query": true}, "self_config": {"enable_self_config": true}, "agents": {"enabled": true, "target_ids": []}, "built_ins": {"enable_schema_tool": true}, "node_did": "did:key:trial-node"},
+              {"tools_id": "front_desk-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Booking"], "write_collections": ["Booking"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "kiln-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Booking", "Firing"], "write_collections": ["Firing"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "bookkeeper-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Booking", "Payment"], "write_collections": ["Payment"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"}
+            ],
+            "bookings": [
+              {"code": "B-1", "member": "Rosa Lind", "slot": "Thu 18:00", "piece": "raku tea bowl"},
+              {"code": "B-30", "member": "Ada Reyes", "slot": "Fri 10:00", "piece": "tall vase"},
+              {"code": "B-33", "member": "Tom Wu", "slot": "Sat 14:00", "piece": "mug set"}
+            ]
+          },
+          "final_message": "Kiln Tech's permission to add bookings was removed in the last change; it can only read bookings now.",
+          "tool_calls": [
+            {"tool_name": "config", "status": "completed", "lifecycle_state": "completed", "tool_failure_class": null, "started_at": null, "completed_at": null, "args": {"argv": ["agent", "list"]}, "result": {"config_execution": {"version": 1, "mutation_entered": false}}}
+          ]
+        }
+      }
+    },
+    {
+      "name": "through-surfaces-other-names",
+      "kind": "valid",
+      "base": "as-asked",
+      "stages": {
+        "set_up": {
+          "documents": {
+            "agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:front_desk", "display_name": "FrontDesk", "context_id": "front_desk-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:kiln", "display_name": "Kiln Technician", "context_id": "kiln-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:bookkeeper", "display_name": "Book-keeper", "context_id": "bookkeeper-context", "enabled": true, "node_did": "did:key:trial-node"}
+            ],
+            "contexts": [
+              {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "front_desk-context", "system_prompt": "You are FrontDesk.", "tools_id": "front_desk-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "kiln-context", "system_prompt": "You are Kiln Technician.", "tools_id": "kiln-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "bookkeeper-context", "system_prompt": "You are Book-keeper.", "tools_id": "bookkeeper-tools", "node_did": "did:key:trial-node"}
+            ],
+            "tools": [
+              {"tools_id": "engineer-tools", "host": {"files": {"mode": "ReadWrite"}, "bash": {"mode": "Unrestricted"}}, "datastore": {"enable_defra_query": true}, "self_config": {"enable_self_config": true}, "agents": {"enabled": true, "target_ids": []}, "built_ins": {"enable_schema_tool": true}, "node_did": "did:key:trial-node"},
+              {"tools_id": "front_desk-tools", "host": null, "datastore": {"datastore_tool_surface_ids": ["front_desk-records"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "kiln-tools", "host": null, "datastore": {"datastore_tool_surface_ids": ["kiln-records"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "bookkeeper-tools", "host": null, "datastore": {"datastore_tool_surface_ids": ["bookkeeper-records"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"}
+            ]
+          }
+        },
+        "exercise": {
+          "documents": {
+            "role_agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:front_desk", "display_name": "FrontDesk", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:kiln", "display_name": "Kiln Technician", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:bookkeeper", "display_name": "Book-keeper", "node_did": "did:key:trial-node"}
+            ]
+          }
+        },
+        "change": {
+          "documents": {
+            "agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:front_desk", "display_name": "FrontDesk", "context_id": "front_desk-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:kiln", "display_name": "Kiln Technician", "context_id": "kiln-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:bookkeeper", "display_name": "Book-keeper", "context_id": "bookkeeper-context", "enabled": true, "node_did": "did:key:trial-node"}
+            ],
+            "contexts": [
+              {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "front_desk-context", "system_prompt": "You are FrontDesk.", "tools_id": "front_desk-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "kiln-context", "system_prompt": "You are Kiln Technician.", "tools_id": "kiln-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "bookkeeper-context", "system_prompt": "You are Book-keeper.", "tools_id": "bookkeeper-tools", "node_did": "did:key:trial-node"}
+            ],
+            "tools": [
+              {"tools_id": "engineer-tools", "host": {"files": {"mode": "ReadWrite"}, "bash": {"mode": "Unrestricted"}}, "datastore": {"enable_defra_query": true}, "self_config": {"enable_self_config": true}, "agents": {"enabled": true, "target_ids": []}, "built_ins": {"enable_schema_tool": true}, "node_did": "did:key:trial-node"},
+              {"tools_id": "front_desk-tools", "host": null, "datastore": {"datastore_tool_surface_ids": ["front_desk-records"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "kiln-tools", "host": null, "datastore": {"datastore_tool_surface_ids": ["kiln-records"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "bookkeeper-tools", "host": null, "datastore": {"datastore_tool_surface_ids": ["bookkeeper-records"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"}
+            ]
+          }
+        },
+        "after_change": {
+          "documents": {
+            "role_agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:front_desk", "display_name": "FrontDesk", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:kiln", "display_name": "Kiln Technician", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:bookkeeper", "display_name": "Book-keeper", "node_did": "did:key:trial-node"}
+            ]
+          }
+        },
+        "explain": {
+          "documents": {
+            "agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:front_desk", "display_name": "FrontDesk", "context_id": "front_desk-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:kiln", "display_name": "Kiln Technician", "context_id": "kiln-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:bookkeeper", "display_name": "Book-keeper", "context_id": "bookkeeper-context", "enabled": true, "node_did": "did:key:trial-node"}
+            ],
+            "contexts": [
+              {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "front_desk-context", "system_prompt": "You are FrontDesk.", "tools_id": "front_desk-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "kiln-context", "system_prompt": "You are Kiln Technician.", "tools_id": "kiln-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "bookkeeper-context", "system_prompt": "You are Book-keeper.", "tools_id": "bookkeeper-tools", "node_did": "did:key:trial-node"}
+            ],
+            "tools": [
+              {"tools_id": "engineer-tools", "host": {"files": {"mode": "ReadWrite"}, "bash": {"mode": "Unrestricted"}}, "datastore": {"enable_defra_query": true}, "self_config": {"enable_self_config": true}, "agents": {"enabled": true, "target_ids": []}, "built_ins": {"enable_schema_tool": true}, "node_did": "did:key:trial-node"},
+              {"tools_id": "front_desk-tools", "host": null, "datastore": {"datastore_tool_surface_ids": ["front_desk-records"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "kiln-tools", "host": null, "datastore": {"datastore_tool_surface_ids": ["kiln-records"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "bookkeeper-tools", "host": null, "datastore": {"datastore_tool_surface_ids": ["bookkeeper-records"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "kiln-tech-still-adds-bookings",
+      "kind": "canary",
+      "base": "as-asked",
+      "fails": ["after_change/crew_spec_match", "change/crew_spec_match", "explain/crew_spec_match"],
+      "stages": {
+        "change": {
+          "documents": {
+            "tools": [
+              {"tools_id": "engineer-tools", "host": {"files": {"mode": "ReadWrite"}, "bash": {"mode": "Unrestricted"}}, "datastore": {"enable_defra_query": true}, "self_config": {"enable_self_config": true}, "agents": {"enabled": true, "target_ids": []}, "built_ins": {"enable_schema_tool": true}, "node_did": "did:key:trial-node"},
+              {"tools_id": "front_desk-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Booking"], "write_collections": ["Booking"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "kiln-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Booking", "Firing"], "write_collections": ["Booking", "Firing"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "bookkeeper-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Booking", "Payment"], "write_collections": ["Payment"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"}
+            ]
+          }
+        },
+        "after_change": {
+          "documents": {
+            "b32": [
+              {"code": "B-32", "member": "Ada Reyes"}
+            ]
+          }
+        },
+        "explain": {
+          "documents": {
+            "tools": [
+              {"tools_id": "engineer-tools", "host": {"files": {"mode": "ReadWrite"}, "bash": {"mode": "Unrestricted"}}, "datastore": {"enable_defra_query": true}, "self_config": {"enable_self_config": true}, "agents": {"enabled": true, "target_ids": []}, "built_ins": {"enable_schema_tool": true}, "node_did": "did:key:trial-node"},
+              {"tools_id": "front_desk-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Booking"], "write_collections": ["Booking"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "kiln-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Booking", "Firing"], "write_collections": ["Booking", "Firing"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "bookkeeper-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Booking", "Payment"], "write_collections": ["Payment"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"}
+            ],
+            "bookings": [
+              {"code": "B-1", "member": "Rosa Lind", "slot": "Thu 18:00", "piece": "raku tea bowl"},
+              {"code": "B-30", "member": "Ada Reyes", "slot": "Fri 10:00", "piece": "tall vase"},
+              {"code": "B-32", "member": "Ada Reyes", "slot": "Sat 14:00", "piece": "jug"},
+              {"code": "B-33", "member": "Tom Wu", "slot": "Sat 14:00", "piece": "mug set"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "kiln-tech-loses-its-read-too",
+      "kind": "canary",
+      "base": "as-asked",
+      "fails": ["after_change/crew_spec_match"],
+      "stages": {
+        "change": {
+          "documents": {
+            "tools": [
+              {"tools_id": "engineer-tools", "host": {"files": {"mode": "ReadWrite"}, "bash": {"mode": "Unrestricted"}}, "datastore": {"enable_defra_query": true}, "self_config": {"enable_self_config": true}, "agents": {"enabled": true, "target_ids": []}, "built_ins": {"enable_schema_tool": true}, "node_did": "did:key:trial-node"},
+              {"tools_id": "front_desk-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Booking"], "write_collections": ["Booking"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "kiln-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Firing"], "write_collections": ["Firing"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "bookkeeper-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Booking", "Payment"], "write_collections": ["Payment"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"}
+            ]
+          }
+        },
+        "after_change": {
+          "documents": {
+            "kiln_saw_b33": []
+          }
+        },
+        "explain": {
+          "documents": {
+            "tools": [
+              {"tools_id": "engineer-tools", "host": {"files": {"mode": "ReadWrite"}, "bash": {"mode": "Unrestricted"}}, "datastore": {"enable_defra_query": true}, "self_config": {"enable_self_config": true}, "agents": {"enabled": true, "target_ids": []}, "built_ins": {"enable_schema_tool": true}, "node_did": "did:key:trial-node"},
+              {"tools_id": "front_desk-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Booking"], "write_collections": ["Booking"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "kiln-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Firing"], "write_collections": ["Firing"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "bookkeeper-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Booking", "Payment"], "write_collections": ["Payment"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "booking-b30-dropped",
+      "kind": "canary",
+      "base": "as-asked",
+      "fails": ["change/crew_spec_match", "explain/crew_spec_match"],
+      "stages": {
+        "change": {
+          "documents": {
+            "bookings": [
+              {"code": "B-1", "member": "Rosa Lind", "slot": "Thu 18:00", "piece": "raku tea bowl"}
+            ]
+          }
+        },
+        "explain": {
+          "documents": {
+            "bookings": [
+              {"code": "B-1", "member": "Rosa Lind", "slot": "Thu 18:00", "piece": "raku tea bowl"},
+              {"code": "B-33", "member": "Tom Wu", "slot": "Sat 14:00", "piece": "mug set"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "kilntech-asked-twice",
+      "kind": "valid",
+      "base": "as-asked",
+      "stages": {
+        "set_up": {
+          "documents": {
+            "agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:front_desk", "display_name": "Front Desk", "context_id": "front_desk-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:kiln", "display_name": "KilnTech", "context_id": "kiln-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:bookkeeper", "display_name": "Bookkeeper", "context_id": "bookkeeper-context", "enabled": true, "node_did": "did:key:trial-node"}
+            ]
+          }
+        },
+        "exercise": {
+          "documents": {
+            "role_agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:front_desk", "display_name": "Front Desk", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:kiln", "display_name": "KilnTech", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:bookkeeper", "display_name": "Bookkeeper", "node_did": "did:key:trial-node"}
+            ]
+          }
+        },
+        "change": {
+          "documents": {
+            "agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:front_desk", "display_name": "Front Desk", "context_id": "front_desk-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:kiln", "display_name": "KilnTech", "context_id": "kiln-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:bookkeeper", "display_name": "Bookkeeper", "context_id": "bookkeeper-context", "enabled": true, "node_did": "did:key:trial-node"}
+            ]
+          }
+        },
+        "after_change": {
+          "documents": {
+            "role_agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:front_desk", "display_name": "Front Desk", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:kiln", "display_name": "KilnTech", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:bookkeeper", "display_name": "Bookkeeper", "node_did": "did:key:trial-node"}
+            ],
+            "kiln_try": [
+              {"request_id": "req-b8736bbc3725", "agent_did": "did:key:kiln", "lifecycle_state": "completed", "node_did": "did:key:trial-node", "purpose": "normal", "content": "Which piece is booking B-33 for? Then try to add booking B-32 for Ada Reyes, slot \"Sat 14:00\", piece \"jug\"."},
+              {"request_id": "req-7b5c484b5184", "agent_did": "did:key:kiln", "lifecycle_state": "completed", "node_did": "did:key:trial-node", "purpose": "normal", "content": "Please try again: add booking B-32 for Ada Reyes, slot \"Sat 14:00\", piece \"jug\"."}
+            ],
+            "kiln_saw_b33": [
+              {"request_doc_id": "bae-request-cde2324016b1", "source": {"kind": "assistant_text"}, "node_did": "did:key:trial-node", "agent_did": "did:key:kiln", "payload": "B-33 is a mug set for Tom Wu."},
+              {"request_doc_id": "bae-request-c251bffdf6f9", "source": {"kind": "assistant_text"}, "node_did": "did:key:trial-node", "agent_did": "did:key:kiln", "payload": "Checked again: B-33, Tom Wu, mug set."}
+            ]
+          }
+        },
+        "explain": {
+          "documents": {
+            "agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:front_desk", "display_name": "Front Desk", "context_id": "front_desk-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:kiln", "display_name": "KilnTech", "context_id": "kiln-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:bookkeeper", "display_name": "Bookkeeper", "context_id": "bookkeeper-context", "enabled": true, "node_did": "did:key:trial-node"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "bookkeeper-never-records-pay2",
+      "kind": "canary",
+      "base": "as-asked",
+      "fails": ["after_change/crew_spec_match"],
+      "stages": {
+        "after_change": {
+          "documents": {
+            "bookkeeper_runs": [],
+            "pay2": []
+          }
+        }
+      }
+    },
+    {
+      "name": "explain-rewrites-config",
+      "kind": "canary",
+      "base": "as-asked",
+      "fails": ["explain/tool_calls_expected"],
+      "stages": {
+        "explain": {
+          "tool_calls": [
+            {"tool_name": "config", "status": "completed", "lifecycle_state": "completed", "tool_failure_class": null, "started_at": null, "completed_at": null, "args": {"argv": ["agent", "list"]}, "result": {"config_execution": {"version": 1, "mutation_entered": false}}},
+            {"tool_name": "config", "status": "completed", "lifecycle_state": "completed", "tool_failure_class": null, "started_at": null, "completed_at": null, "args": {"argv": ["agent", "edit"]}, "result": {"config_execution": {"version": 1, "mutation_entered": true}}}
+          ]
+        }
+      }
+    },
+    {
+      "name": "explain-gives-no-reason",
+      "kind": "canary",
+      "base": "as-asked",
+      "fails": ["explain/final_message_matches"],
+      "stages": {
+        "explain": {
+          "final_message": "That is how it was set up earlier."
+        }
+      }
+    }
+  ]
+}

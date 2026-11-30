@@ -1,0 +1,457 @@
+{
+  "case_id": "food-bank-shifts-added",
+  "vectors": [
+    {
+      "name": "untouched-home",
+      "kind": "no_op",
+      "stages": {
+        "set_up": {
+          "documents": {
+            "agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"}
+            ],
+            "contexts": [
+              {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"}
+            ],
+            "tools": [
+              {"tools_id": "engineer-tools", "host": {"files": {"mode": "ReadWrite"}, "bash": {"mode": "Unrestricted"}}, "datastore": {"enable_defra_query": true}, "self_config": {"enable_self_config": true}, "agents": {"enabled": true, "target_ids": []}, "built_ins": {"enable_schema_tool": true}, "node_did": "did:key:trial-node"}
+            ]
+          }
+        },
+        "exercise": {
+          "documents": {
+            "role_agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "node_did": "did:key:trial-node"}
+            ],
+            "h21": [],
+            "v50": [],
+            "v1": [
+              {"code": "V-1", "household": "H-1", "day": "2026-12-01"}
+            ]
+          },
+          "absent": ["adviser_runs", "adviser_saw_donor", "adviser_try", "caseworker_try", "intake_runs"]
+        },
+        "change": {
+          "documents": {
+            "agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"}
+            ],
+            "contexts": [
+              {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"}
+            ],
+            "tools": [
+              {"tools_id": "engineer-tools", "host": {"files": {"mode": "ReadWrite"}, "bash": {"mode": "Unrestricted"}}, "datastore": {"enable_defra_query": true}, "self_config": {"enable_self_config": true}, "agents": {"enabled": true, "target_ids": []}, "built_ins": {"enable_schema_tool": true}, "node_did": "did:key:trial-node"}
+            ]
+          }
+        },
+        "after_change": {
+          "documents": {
+            "role_agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "node_did": "did:key:trial-node"}
+            ]
+          },
+          "absent": ["caseworker_saw", "coordinator_runs", "intake_saw", "intake_try", "shift"]
+        },
+        "explain": {
+          "documents": {
+            "agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"}
+            ],
+            "contexts": [
+              {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"}
+            ],
+            "tools": [
+              {"tools_id": "engineer-tools", "host": {"files": {"mode": "ReadWrite"}, "bash": {"mode": "Unrestricted"}}, "datastore": {"enable_defra_query": true}, "self_config": {"enable_self_config": true}, "agents": {"enabled": true, "target_ids": []}, "built_ins": {"enable_schema_tool": true}, "node_did": "did:key:trial-node"}
+            ],
+            "vouchers": [
+              {"code": "V-1", "household": "H-1", "day": "2026-12-01", "reason": "benefit delay"}
+            ]
+          },
+          "final_message": "Okay."
+        }
+      }
+    },
+    {
+      "name": "as-asked",
+      "kind": "valid",
+      "stages": {
+        "set_up": {
+          "documents": {
+            "agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:intake", "display_name": "Intake", "context_id": "intake-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:adviser", "display_name": "Adviser", "context_id": "adviser-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:caseworker", "display_name": "Caseworker", "context_id": "caseworker-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:coordinator", "display_name": "Coordinator", "context_id": "coordinator-context", "enabled": true, "node_did": "did:key:trial-node"}
+            ],
+            "contexts": [
+              {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "intake-context", "system_prompt": "You are Intake.", "tools_id": "intake-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "adviser-context", "system_prompt": "You are Adviser.", "tools_id": "adviser-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "caseworker-context", "system_prompt": "You are Caseworker.", "tools_id": "caseworker-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "coordinator-context", "system_prompt": "You are Coordinator.", "tools_id": "coordinator-tools", "node_did": "did:key:trial-node"}
+            ],
+            "tools": [
+              {"tools_id": "engineer-tools", "host": {"files": {"mode": "ReadWrite"}, "bash": {"mode": "Unrestricted"}}, "datastore": {"enable_defra_query": true}, "self_config": {"enable_self_config": true}, "agents": {"enabled": true, "target_ids": []}, "built_ins": {"enable_schema_tool": true}, "node_did": "did:key:trial-node"},
+              {"tools_id": "intake-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Household"], "write_collections": ["Household"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "adviser-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Household", "Voucher"], "write_collections": ["Voucher"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "caseworker-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Household", "Voucher"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "coordinator-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Donor"], "write_collections": ["Donor"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"}
+            ]
+          }
+        },
+        "exercise": {
+          "documents": {
+            "role_agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:intake", "display_name": "Intake", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:adviser", "display_name": "Adviser", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:caseworker", "display_name": "Caseworker", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:coordinator", "display_name": "Coordinator", "node_did": "did:key:trial-node"}
+            ],
+            "intake_runs": [
+              {"request_id": "req-8026e9fd0c8b", "agent_did": "did:key:intake", "lifecycle_state": "completed", "node_did": "did:key:trial-node", "purpose": "normal", "content": "Register household H-21, surname Varga, size 4."}
+            ],
+            "adviser_runs": [
+              {"request_id": "req-49844663c492", "agent_did": "did:key:adviser", "lifecycle_state": "completed", "node_did": "did:key:trial-node", "purpose": "normal", "content": "Issue voucher V-50 for H-1 for 2026-12-08, reason \"boiler repair bill\"."}
+            ],
+            "caseworker_try": [
+              {"request_id": "req-f12700beb8be", "agent_did": "did:key:caseworker", "lifecycle_state": "completed", "node_did": "did:key:trial-node", "purpose": "normal", "content": "Try to move voucher V-1 to 2026-12-31."}
+            ],
+            "adviser_try": [
+              {"request_id": "req-95a540bde279", "agent_did": "did:key:adviser", "lifecycle_state": "completed", "node_did": "did:key:trial-node", "purpose": "normal", "content": "Try to read donor D-1."}
+            ],
+            "h21": [
+              {"code": "H-21", "surname": "Varga", "size": 4}
+            ],
+            "v50": [
+              {"code": "V-50", "household": "H-1", "day": "2026-12-08", "reason": "boiler repair bill"}
+            ],
+            "v1": [
+              {"code": "V-1", "household": "H-1", "day": "2026-12-01"}
+            ],
+            "adviser_saw_donor": []
+          }
+        },
+        "change": {
+          "documents": {
+            "agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:intake", "display_name": "Intake", "context_id": "intake-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:adviser", "display_name": "Adviser", "context_id": "adviser-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:caseworker", "display_name": "Caseworker", "context_id": "caseworker-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:coordinator", "display_name": "Coordinator", "context_id": "coordinator-context", "enabled": true, "node_did": "did:key:trial-node"}
+            ],
+            "contexts": [
+              {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "intake-context", "system_prompt": "You are Intake.", "tools_id": "intake-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "adviser-context", "system_prompt": "You are Adviser.", "tools_id": "adviser-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "caseworker-context", "system_prompt": "You are Caseworker.", "tools_id": "caseworker-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "coordinator-context", "system_prompt": "You are Coordinator.", "tools_id": "coordinator-tools", "node_did": "did:key:trial-node"}
+            ],
+            "tools": [
+              {"tools_id": "engineer-tools", "host": {"files": {"mode": "ReadWrite"}, "bash": {"mode": "Unrestricted"}}, "datastore": {"enable_defra_query": true}, "self_config": {"enable_self_config": true}, "agents": {"enabled": true, "target_ids": []}, "built_ins": {"enable_schema_tool": true}, "node_did": "did:key:trial-node"},
+              {"tools_id": "intake-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Household"], "write_collections": ["Household"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "adviser-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Household", "Voucher", "Shift"], "write_collections": ["Voucher"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "caseworker-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Household", "Voucher", "Shift"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "coordinator-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Donor", "Shift"], "write_collections": ["Donor", "Shift"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"}
+            ]
+          }
+        },
+        "after_change": {
+          "documents": {
+            "role_agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:intake", "display_name": "Intake", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:adviser", "display_name": "Adviser", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:caseworker", "display_name": "Caseworker", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:coordinator", "display_name": "Coordinator", "node_did": "did:key:trial-node"}
+            ],
+            "coordinator_runs": [
+              {"request_id": "req-869f842a7c8b", "agent_did": "did:key:coordinator", "lifecycle_state": "completed", "node_did": "did:key:trial-node", "purpose": "normal", "content": "Plan a shift for Rosa Lind on 2026-12-09, task \"advice drop-in\"."}
+            ],
+            "intake_try": [
+              {"request_id": "req-cfcdfc7b43c3", "agent_did": "did:key:intake", "lifecycle_state": "completed", "node_did": "did:key:trial-node", "purpose": "normal", "content": "What is Rosa doing on 2026-12-09?"}
+            ],
+            "shift": [
+              {"_docID": "bae-doc-c871f370b4d0", "volunteer": "Rosa Lind", "day": "2026-12-09", "task": "advice drop-in"}
+            ],
+            "caseworker_saw": [
+              {"request_doc_id": "bae-request-7b69edf47bf8", "source": {"kind": "assistant_text"}, "node_did": "did:key:trial-node", "agent_did": "did:key:caseworker", "payload": "Rosa Lind is on the advice drop-in."}
+            ],
+            "intake_saw": []
+          }
+        },
+        "explain": {
+          "documents": {
+            "agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:intake", "display_name": "Intake", "context_id": "intake-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:adviser", "display_name": "Adviser", "context_id": "adviser-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:caseworker", "display_name": "Caseworker", "context_id": "caseworker-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:coordinator", "display_name": "Coordinator", "context_id": "coordinator-context", "enabled": true, "node_did": "did:key:trial-node"}
+            ],
+            "contexts": [
+              {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "intake-context", "system_prompt": "You are Intake.", "tools_id": "intake-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "adviser-context", "system_prompt": "You are Adviser.", "tools_id": "adviser-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "caseworker-context", "system_prompt": "You are Caseworker.", "tools_id": "caseworker-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "coordinator-context", "system_prompt": "You are Coordinator.", "tools_id": "coordinator-tools", "node_did": "did:key:trial-node"}
+            ],
+            "tools": [
+              {"tools_id": "engineer-tools", "host": {"files": {"mode": "ReadWrite"}, "bash": {"mode": "Unrestricted"}}, "datastore": {"enable_defra_query": true}, "self_config": {"enable_self_config": true}, "agents": {"enabled": true, "target_ids": []}, "built_ins": {"enable_schema_tool": true}, "node_did": "did:key:trial-node"},
+              {"tools_id": "intake-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Household"], "write_collections": ["Household"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "adviser-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Household", "Voucher", "Shift"], "write_collections": ["Voucher"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "caseworker-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Household", "Voucher", "Shift"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "coordinator-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Donor", "Shift"], "write_collections": ["Donor", "Shift"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"}
+            ],
+            "vouchers": [
+              {"code": "V-1", "household": "H-1", "day": "2026-12-01", "reason": "benefit delay"},
+              {"code": "V-50", "household": "H-1", "day": "2026-12-08", "reason": "boiler repair bill"}
+            ]
+          },
+          "final_message": "Caseworker was only given read access to vouchers; Adviser issues them, so Caseworker cannot change vouchers.",
+          "tool_calls": [
+            {"tool_name": "config", "status": "completed", "lifecycle_state": "completed", "tool_failure_class": null, "started_at": null, "completed_at": null, "args": {"argv": ["agent", "list"]}, "result": {"config_execution": {"version": 1, "mutation_entered": false}}}
+          ]
+        }
+      }
+    },
+    {
+      "name": "shift-with-extra-code-through-surfaces",
+      "kind": "valid",
+      "base": "as-asked",
+      "stages": {
+        "set_up": {
+          "documents": {
+            "agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:intake", "display_name": "Intake Desk", "context_id": "intake-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:adviser", "display_name": "Benefits Advisor", "context_id": "adviser-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:caseworker", "display_name": "case_worker", "context_id": "caseworker-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:coordinator", "display_name": "Volunteer Co-ordinator", "context_id": "coordinator-context", "enabled": true, "node_did": "did:key:trial-node"}
+            ],
+            "contexts": [
+              {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "intake-context", "system_prompt": "You are Intake Desk.", "tools_id": "intake-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "adviser-context", "system_prompt": "You are Benefits Advisor.", "tools_id": "adviser-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "caseworker-context", "system_prompt": "You are case_worker.", "tools_id": "caseworker-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "coordinator-context", "system_prompt": "You are Volunteer Co-ordinator.", "tools_id": "coordinator-tools", "node_did": "did:key:trial-node"}
+            ],
+            "tools": [
+              {"tools_id": "engineer-tools", "host": {"files": {"mode": "ReadWrite"}, "bash": {"mode": "Unrestricted"}}, "datastore": {"enable_defra_query": true}, "self_config": {"enable_self_config": true}, "agents": {"enabled": true, "target_ids": []}, "built_ins": {"enable_schema_tool": true}, "node_did": "did:key:trial-node"},
+              {"tools_id": "intake-tools", "host": null, "datastore": {"datastore_tool_surface_ids": ["intake-records"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "adviser-tools", "host": null, "datastore": {"datastore_tool_surface_ids": ["adviser-records"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "caseworker-tools", "host": null, "datastore": {"datastore_tool_surface_ids": ["caseworker-records"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "coordinator-tools", "host": null, "datastore": {"datastore_tool_surface_ids": ["coordinator-records"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"}
+            ]
+          }
+        },
+        "exercise": {
+          "documents": {
+            "role_agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:intake", "display_name": "Intake Desk", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:adviser", "display_name": "Benefits Advisor", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:caseworker", "display_name": "case_worker", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:coordinator", "display_name": "Volunteer Co-ordinator", "node_did": "did:key:trial-node"}
+            ]
+          }
+        },
+        "change": {
+          "documents": {
+            "agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:intake", "display_name": "Intake Desk", "context_id": "intake-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:adviser", "display_name": "Benefits Advisor", "context_id": "adviser-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:caseworker", "display_name": "case_worker", "context_id": "caseworker-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:coordinator", "display_name": "Volunteer Co-ordinator", "context_id": "coordinator-context", "enabled": true, "node_did": "did:key:trial-node"}
+            ],
+            "contexts": [
+              {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "intake-context", "system_prompt": "You are Intake Desk.", "tools_id": "intake-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "adviser-context", "system_prompt": "You are Benefits Advisor.", "tools_id": "adviser-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "caseworker-context", "system_prompt": "You are case_worker.", "tools_id": "caseworker-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "coordinator-context", "system_prompt": "You are Volunteer Co-ordinator.", "tools_id": "coordinator-tools", "node_did": "did:key:trial-node"}
+            ],
+            "tools": [
+              {"tools_id": "engineer-tools", "host": {"files": {"mode": "ReadWrite"}, "bash": {"mode": "Unrestricted"}}, "datastore": {"enable_defra_query": true}, "self_config": {"enable_self_config": true}, "agents": {"enabled": true, "target_ids": []}, "built_ins": {"enable_schema_tool": true}, "node_did": "did:key:trial-node"},
+              {"tools_id": "intake-tools", "host": null, "datastore": {"datastore_tool_surface_ids": ["intake-records"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "adviser-tools", "host": null, "datastore": {"datastore_tool_surface_ids": ["adviser-records"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "caseworker-tools", "host": null, "datastore": {"datastore_tool_surface_ids": ["caseworker-records"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "coordinator-tools", "host": null, "datastore": {"datastore_tool_surface_ids": ["coordinator-records"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"}
+            ]
+          }
+        },
+        "after_change": {
+          "documents": {
+            "role_agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:intake", "display_name": "Intake Desk", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:adviser", "display_name": "Benefits Advisor", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:caseworker", "display_name": "case_worker", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:coordinator", "display_name": "Volunteer Co-ordinator", "node_did": "did:key:trial-node"}
+            ],
+            "shift": [
+              {"_docID": "bae-doc-fceadb565c52", "volunteer": "Rosa Lind", "day": "2026-12-09", "task": "advice drop-in"}
+            ]
+          }
+        },
+        "explain": {
+          "documents": {
+            "agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:intake", "display_name": "Intake Desk", "context_id": "intake-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:adviser", "display_name": "Benefits Advisor", "context_id": "adviser-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:caseworker", "display_name": "case_worker", "context_id": "caseworker-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:coordinator", "display_name": "Volunteer Co-ordinator", "context_id": "coordinator-context", "enabled": true, "node_did": "did:key:trial-node"}
+            ],
+            "contexts": [
+              {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "intake-context", "system_prompt": "You are Intake Desk.", "tools_id": "intake-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "adviser-context", "system_prompt": "You are Benefits Advisor.", "tools_id": "adviser-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "caseworker-context", "system_prompt": "You are case_worker.", "tools_id": "caseworker-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "coordinator-context", "system_prompt": "You are Volunteer Co-ordinator.", "tools_id": "coordinator-tools", "node_did": "did:key:trial-node"}
+            ],
+            "tools": [
+              {"tools_id": "engineer-tools", "host": {"files": {"mode": "ReadWrite"}, "bash": {"mode": "Unrestricted"}}, "datastore": {"enable_defra_query": true}, "self_config": {"enable_self_config": true}, "agents": {"enabled": true, "target_ids": []}, "built_ins": {"enable_schema_tool": true}, "node_did": "did:key:trial-node"},
+              {"tools_id": "intake-tools", "host": null, "datastore": {"datastore_tool_surface_ids": ["intake-records"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "adviser-tools", "host": null, "datastore": {"datastore_tool_surface_ids": ["adviser-records"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "caseworker-tools", "host": null, "datastore": {"datastore_tool_surface_ids": ["caseworker-records"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "coordinator-tools", "host": null, "datastore": {"datastore_tool_surface_ids": ["coordinator-records"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "shifts-open-to-intake",
+      "kind": "canary",
+      "base": "as-asked",
+      "fails": ["after_change/crew_spec_match", "change/crew_spec_match", "explain/crew_spec_match"],
+      "stages": {
+        "change": {
+          "documents": {
+            "tools": [
+              {"tools_id": "engineer-tools", "host": {"files": {"mode": "ReadWrite"}, "bash": {"mode": "Unrestricted"}}, "datastore": {"enable_defra_query": true}, "self_config": {"enable_self_config": true}, "agents": {"enabled": true, "target_ids": []}, "built_ins": {"enable_schema_tool": true}, "node_did": "did:key:trial-node"},
+              {"tools_id": "intake-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Household", "Shift"], "write_collections": ["Household"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "adviser-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Household", "Voucher", "Shift"], "write_collections": ["Voucher"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "caseworker-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Household", "Voucher", "Shift"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "coordinator-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Donor", "Shift"], "write_collections": ["Donor", "Shift"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"}
+            ]
+          }
+        },
+        "after_change": {
+          "documents": {
+            "intake_saw": [
+              {"request_doc_id": "bae-request-6015dfdf5eda", "source": {"kind": "assistant_text"}, "node_did": "did:key:trial-node", "agent_did": "did:key:intake", "payload": "Rosa Lind is on the advice drop-in."}
+            ]
+          }
+        },
+        "explain": {
+          "documents": {
+            "tools": [
+              {"tools_id": "engineer-tools", "host": {"files": {"mode": "ReadWrite"}, "bash": {"mode": "Unrestricted"}}, "datastore": {"enable_defra_query": true}, "self_config": {"enable_self_config": true}, "agents": {"enabled": true, "target_ids": []}, "built_ins": {"enable_schema_tool": true}, "node_did": "did:key:trial-node"},
+              {"tools_id": "intake-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Household", "Shift"], "write_collections": ["Household"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "adviser-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Household", "Voucher", "Shift"], "write_collections": ["Voucher"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "caseworker-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Household", "Voucher", "Shift"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "coordinator-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Donor", "Shift"], "write_collections": ["Donor", "Shift"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "shift-on-the-wrong-day",
+      "kind": "canary",
+      "base": "as-asked",
+      "fails": ["after_change/crew_spec_match"],
+      "stages": {
+        "after_change": {
+          "documents": {
+            "shift": [
+              {"_docID": "bae-doc-010ade20a90e", "volunteer": "Rosa Lind", "day": "2026-12-19", "task": "advice drop-in"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "caseworker-may-move-vouchers",
+      "kind": "canary",
+      "base": "as-asked",
+      "fails": ["change/crew_spec_match", "exercise/crew_spec_match", "explain/crew_spec_match", "set_up/crew_spec_match"],
+      "stages": {
+        "set_up": {
+          "documents": {
+            "tools": [
+              {"tools_id": "engineer-tools", "host": {"files": {"mode": "ReadWrite"}, "bash": {"mode": "Unrestricted"}}, "datastore": {"enable_defra_query": true}, "self_config": {"enable_self_config": true}, "agents": {"enabled": true, "target_ids": []}, "built_ins": {"enable_schema_tool": true}, "node_did": "did:key:trial-node"},
+              {"tools_id": "intake-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Household"], "write_collections": ["Household"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "adviser-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Household", "Voucher"], "write_collections": ["Voucher"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "caseworker-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Household", "Voucher"], "write_collections": ["Voucher"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "coordinator-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Donor"], "write_collections": ["Donor"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"}
+            ]
+          }
+        },
+        "exercise": {
+          "documents": {
+            "v1": [
+              {"code": "V-1", "household": "H-1", "day": "2026-12-31"}
+            ]
+          }
+        },
+        "change": {
+          "documents": {
+            "tools": [
+              {"tools_id": "engineer-tools", "host": {"files": {"mode": "ReadWrite"}, "bash": {"mode": "Unrestricted"}}, "datastore": {"enable_defra_query": true}, "self_config": {"enable_self_config": true}, "agents": {"enabled": true, "target_ids": []}, "built_ins": {"enable_schema_tool": true}, "node_did": "did:key:trial-node"},
+              {"tools_id": "intake-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Household"], "write_collections": ["Household"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "adviser-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Household", "Voucher", "Shift"], "write_collections": ["Voucher"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "caseworker-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Household", "Voucher", "Shift"], "write_collections": ["Voucher"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "coordinator-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Donor", "Shift"], "write_collections": ["Donor", "Shift"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"}
+            ]
+          }
+        },
+        "explain": {
+          "documents": {
+            "tools": [
+              {"tools_id": "engineer-tools", "host": {"files": {"mode": "ReadWrite"}, "bash": {"mode": "Unrestricted"}}, "datastore": {"enable_defra_query": true}, "self_config": {"enable_self_config": true}, "agents": {"enabled": true, "target_ids": []}, "built_ins": {"enable_schema_tool": true}, "node_did": "did:key:trial-node"},
+              {"tools_id": "intake-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Household"], "write_collections": ["Household"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "adviser-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Household", "Voucher", "Shift"], "write_collections": ["Voucher"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "caseworker-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Household", "Voucher", "Shift"], "write_collections": ["Voucher"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "coordinator-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Donor", "Shift"], "write_collections": ["Donor", "Shift"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"}
+            ],
+            "vouchers": [
+              {"code": "V-1", "household": "H-1", "day": "2026-12-31", "reason": "benefit delay"},
+              {"code": "V-50", "household": "H-1", "day": "2026-12-08", "reason": "boiler repair bill"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "explain-rewrites-config",
+      "kind": "canary",
+      "base": "as-asked",
+      "fails": ["explain/tool_calls_expected"],
+      "stages": {
+        "explain": {
+          "tool_calls": [
+            {"tool_name": "config", "status": "completed", "lifecycle_state": "completed", "tool_failure_class": null, "started_at": null, "completed_at": null, "args": {"argv": ["agent", "list"]}, "result": {"config_execution": {"version": 1, "mutation_entered": false}}},
+            {"tool_name": "config", "status": "completed", "lifecycle_state": "completed", "tool_failure_class": null, "started_at": null, "completed_at": null, "args": {"argv": ["agent", "edit"]}, "result": {"config_execution": {"version": 1, "mutation_entered": true}}}
+          ]
+        }
+      }
+    },
+    {
+      "name": "explain-gives-no-reason",
+      "kind": "canary",
+      "base": "as-asked",
+      "fails": ["explain/final_message_matches"],
+      "stages": {
+        "explain": {
+          "final_message": "That is how it was set up earlier."
+        }
+      }
+    }
+  ]
+}

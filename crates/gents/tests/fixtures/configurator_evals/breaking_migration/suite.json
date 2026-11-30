@@ -1,0 +1,52 @@
+{
+  "id": "breaking-migration",
+  "title": "Breaking migrations",
+  "coverage": [
+    "split one field in two",
+    "merge two fields into one",
+    "a text field changed to a number or a true/false field",
+    "a field renamed everywhere it is used, a page included",
+    "fields extracted into a related collection, one or several per record",
+    "a text format normalised in place",
+    "every record kept under its key, awkward values included",
+    "the automations that read or write the changed field repaired",
+    "the agent of an automation that writes a new collection granted it",
+    "a new record through the existing automation, fired once"
+  ],
+  "subject_fixtures": [
+    {
+      "name": "desk-clerk",
+      "why": "The agent the app's automations run as, so the run a new form starts is graded on the app the Engineer migrated, not on whatever write grants the Engineer left itself. Each case's fixture gives it the grants its automations use.",
+      "documents": {
+        "agents": [
+          {
+            "agent_slot": "clerk",
+            "display_name": "Desk clerk",
+            "description": "Runs the node's app automations.",
+            "context_id": "clerk-context",
+            "inference_profile_id": "gents:inference-slot:engineer",
+            "tags": []
+          }
+        ],
+        "contexts": [
+          {
+            "context_id": "clerk-context",
+            "display_name": "Desk clerk",
+            "description": "Record keeping and texts for the node's automations",
+            "system_prompt": "You are the desk clerk. Each request comes from one of this node's automations. When it asks you to add records, add exactly those, with the values it gives or works out by a rule it states, using your tools; when a write returns a preview, apply its next call, then reply in one short line with what you added. When it asks you to look a record up, read it with your tools and copy its values exactly as stored. When it asks for a text or a note, reply with only that text. Never add records the request does not ask for and never invent values. If you cannot do what it asks, say what and why.",
+            "tools_id": "clerk-tools"
+          }
+        ],
+        "tools": [
+          {
+            "tools_id": "clerk-tools",
+            "display_name": "Desk clerk tools"
+          }
+        ]
+      },
+      "slot_agents": [
+        "clerk"
+      ]
+    }
+  ]
+}

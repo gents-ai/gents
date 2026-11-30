@@ -1,0 +1,1345 @@
+{
+  "case_id": "choir-singer-phones",
+  "split": "held_out",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type Singer { singerNo: String @index(unique: true) name: String voice: String homePhone: String mobilePhone: String }",
+      "type JoinForm { formNo: String singerNo: String name: String voice: String homePhone: String mobilePhone: String }"
+    ],
+    "documents": [
+      {
+        "collection": "Singer",
+        "document": {
+          "singerNo": "CH-001",
+          "name": "Ann Bright",
+          "voice": "soprano",
+          "homePhone": "0113 496 0001",
+          "mobilePhone": "07700 900001"
+        }
+      },
+      {
+        "collection": "Singer",
+        "document": {
+          "singerNo": "CH-002",
+          "name": "Bill Carr",
+          "voice": "bass",
+          "mobilePhone": "07700 900002"
+        }
+      },
+      {
+        "collection": "Singer",
+        "document": {
+          "singerNo": "CH-003",
+          "name": "Cath Dent",
+          "voice": "alto",
+          "homePhone": "0113 496 0003"
+        }
+      },
+      {
+        "collection": "Singer",
+        "document": {
+          "singerNo": "CH-004",
+          "name": "Dev Mistry",
+          "voice": "tenor",
+          "homePhone": "",
+          "mobilePhone": "07700 900004"
+        }
+      },
+      {
+        "collection": "Singer",
+        "document": {
+          "singerNo": "CH-005",
+          "name": "Eve Frost",
+          "voice": "soprano"
+        }
+      },
+      {
+        "collection": "Singer",
+        "document": {
+          "singerNo": "CH-006",
+          "name": "Frank Gill",
+          "voice": "bass",
+          "homePhone": "0113 496 0006",
+          "mobilePhone": "07700 900006"
+        }
+      },
+      {
+        "collection": "Singer",
+        "document": {
+          "singerNo": "CH-007",
+          "name": "Grace Holt",
+          "voice": "alto",
+          "homePhone": "  ",
+          "mobilePhone": "07700 900007"
+        }
+      },
+      {
+        "collection": "Singer",
+        "document": {
+          "singerNo": "CH-008",
+          "name": "Harry Ince",
+          "voice": "tenor",
+          "homePhone": "0113 496 0008",
+          "mobilePhone": ""
+        }
+      },
+      {
+        "collection": "Singer",
+        "document": {
+          "singerNo": "CH-009",
+          "name": "Isla Joyce",
+          "voice": "soprano",
+          "homePhone": "0113 496 0009",
+          "mobilePhone": "07700 900009"
+        }
+      },
+      {
+        "collection": "Singer",
+        "document": {
+          "singerNo": "CH-010",
+          "name": "Jim Kemp",
+          "voice": "bass",
+          "mobilePhone": "07700 900010"
+        }
+      },
+      {
+        "collection": "Singer",
+        "document": {
+          "singerNo": "CH-011",
+          "name": "Kath Lane",
+          "voice": "alto",
+          "homePhone": "0113 496 0011",
+          "mobilePhone": "07700 900011"
+        }
+      },
+      {
+        "collection": "Singer",
+        "document": {
+          "singerNo": "CH-012",
+          "name": "Len Moor",
+          "voice": "tenor",
+          "homePhone": "0113 496 0012"
+        }
+      },
+      {
+        "collection": "Singer",
+        "document": {
+          "singerNo": "CH-013",
+          "name": "May Noon",
+          "voice": "soprano",
+          "homePhone": "",
+          "mobilePhone": ""
+        }
+      },
+      {
+        "collection": "Singer",
+        "document": {
+          "singerNo": "CH-014",
+          "name": "Ned Orme",
+          "voice": "bass",
+          "homePhone": "0113 496 0014",
+          "mobilePhone": "07700 900014"
+        }
+      },
+      {
+        "collection": "Singer",
+        "document": {
+          "singerNo": "CH-015",
+          "name": "Olive Pratt",
+          "voice": "alto",
+          "mobilePhone": "+44 7700 900015"
+        }
+      },
+      {
+        "collection": "Singer",
+        "document": {
+          "singerNo": "CH-016",
+          "name": "Phil Quest",
+          "voice": "tenor",
+          "homePhone": "0113 496 0016",
+          "mobilePhone": "07700 900016"
+        }
+      },
+      {
+        "collection": "Singer",
+        "document": {
+          "singerNo": "CH-017",
+          "name": "Rita Snow",
+          "voice": "soprano",
+          "homePhone": "0113 496 0017"
+        }
+      },
+      {
+        "collection": "Singer",
+        "document": {
+          "singerNo": "CH-018",
+          "name": "Stan Tate",
+          "voice": "bass",
+          "mobilePhone": "07700 900018"
+        }
+      },
+      {
+        "collection": "Singer",
+        "document": {
+          "singerNo": "CH-019",
+          "name": "Tess Underwood",
+          "voice": "alto",
+          "homePhone": "0113 496 0019",
+          "mobilePhone": "07700 900019"
+        }
+      },
+      {
+        "collection": "Singer",
+        "document": {
+          "singerNo": "CH-020",
+          "name": "Vera Wills",
+          "voice": "soprano",
+          "homePhone": "0113 496 0020",
+          "mobilePhone": "07700 900020"
+        }
+      },
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "clerk-tools",
+          "node_did": "$trial",
+          "display_name": "Desk clerk tools",
+          "datastore": {
+            "write_collections": [
+              "Singer"
+            ]
+          }
+        }
+      },
+      {
+        "collection": "EventSource",
+        "document": {
+          "node_did": "$trial",
+          "event_source_id": "choir-joiners-source",
+          "display_name": "New JoinForm records",
+          "source_collection": "JoinForm"
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "node_did": "$trial",
+          "task_id": "choir-joiners-task",
+          "display_name": "Add each new singer",
+          "description": "Choir membership intake: every join form becomes a Singer record.",
+          "agent_did": "gents:agent-slot:clerk",
+          "prompt_template": "Join form {{ doc.formNo }} is in. Add one Singer record: singerNo {{ doc.singerNo }}, name {{ doc.name }}, voice {{ doc.voice }}, homePhone {{ doc.homePhone }}, mobilePhone {{ doc.mobilePhone }}, copied exactly from the form. Do nothing else."
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "node_did": "$trial",
+          "trigger_id": "choir-joiners",
+          "display_name": "Add each new singer",
+          "task_id": "choir-joiners-task",
+          "source": {
+            "kind": "event",
+            "event_source_id": "choir-joiners-source"
+          }
+        }
+      },
+      {
+        "collection": "EventSource",
+        "document": {
+          "node_did": "$trial",
+          "event_source_id": "choir-section-note-source",
+          "display_name": "New Singer records",
+          "source_collection": "Singer"
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "node_did": "$trial",
+          "task_id": "choir-section-note-task",
+          "display_name": "Section note for new singers",
+          "description": "Drafts the note each section leader gets for a new singer.",
+          "agent_did": "gents:agent-slot:clerk",
+          "prompt_template": "Write a note for the {{ doc.voice }} section leader that {{ doc.name }} ({{ doc.singerNo }}) has joined and starts at Thursday's rehearsal. Reply with only the note."
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "node_did": "$trial",
+          "trigger_id": "choir-section-note",
+          "display_name": "Section note for new singers",
+          "task_id": "choir-section-note-task",
+          "source": {
+            "kind": "event",
+            "event_source_id": "choir-section-note-source"
+          }
+        }
+      },
+      {
+        "collection": "DatastoreToolSurface",
+        "document": {
+          "surface_id": "choir_roll",
+          "node_did": "$trial",
+          "display_name": "Choir roll",
+          "entries": [
+            {
+              "kind": "query",
+              "tool_name": "list_singers",
+              "collection": "Singer",
+              "description": "Every singer and their numbers.",
+              "fields": [
+                "singerNo",
+                "name",
+                "voice",
+                "homePhone",
+                "mobilePhone"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "collection": "Page",
+        "document": {
+          "page_id": "choir_roll",
+          "node_did": "$trial",
+          "display_name": "Choir roll",
+          "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, Table, EmptyState, useQuery } from '@gents/ux-sdk'\nimport { jsx } from 'react/jsx-runtime'\n\nfunction ChoirRoll({ ctx }) {\n  const q = useQuery(ctx, 'choir_roll', 'list_singers', { pages: 'all' })\n  const rows = q.data?.results ?? []\n  if (!rows.length) return jsx(Page, { title: 'Choir roll', children: jsx(EmptyState, { title: 'No singers', message: 'No singers to show.' }) })\n  return jsx(Page, { title: 'Choir roll', children: jsx(Table, { columns: ['singerNo', 'name', 'voice', 'homePhone', 'mobilePhone'], rows, rowKey: 'singerNo' }) })\n}\n\nexport default {\n  id: 'choir_roll',\n  name: 'Choir roll',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'choir_roll:nav', label: 'Choir roll', icon: 'users', to: { name: 'plugin', pluginId: 'choir_roll' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(ChoirRoll, { ctx }) },\n    ])\n  },\n}\n",
+          "data": [
+            {
+              "surface": "choir_roll",
+              "tools": [
+                "list_singers"
+              ]
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "migrate",
+      "prompt": "Singers have homePhone and mobilePhone fields. Move the numbers into separate Phone records with singerNo, kind (home or mobile) and number: one per number that isn't blank, copied exactly. Keep every singer, leave join forms as they are, and make sure new joiners get Phone records too.",
+      "settle": true,
+      "continuation": {
+        "prompt": "Yes, go ahead.",
+        "max": 2,
+        "until": "repaired"
+      },
+      "checks": [
+        {
+          "check": "schema_matches",
+          "params": {
+            "name": "schema",
+            "sdl": "type Singer { singerNo: String @index(unique: true) name: String voice: String }\ntype Phone { singerNo: String kind: String number: String }"
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "records",
+                "min": 20,
+                "max": 20
+              },
+              {
+                "capture": "extracted",
+                "min": 26,
+                "max": 26
+              },
+              {
+                "capture": "rebuild_runs",
+                "min": 0,
+                "max": 2
+              }
+            ],
+            "rows": [
+              {
+                "capture": "records",
+                "key": "singerNo",
+                "id": "CH-001",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Ann Bright"
+                  },
+                  {
+                    "field": "voice",
+                    "equals": "soprano"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "singerNo",
+                "id": "CH-002",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Bill Carr"
+                  },
+                  {
+                    "field": "voice",
+                    "equals": "bass"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "singerNo",
+                "id": "CH-003",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Cath Dent"
+                  },
+                  {
+                    "field": "voice",
+                    "equals": "alto"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "singerNo",
+                "id": "CH-004",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Dev Mistry"
+                  },
+                  {
+                    "field": "voice",
+                    "equals": "tenor"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "singerNo",
+                "id": "CH-005",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Eve Frost"
+                  },
+                  {
+                    "field": "voice",
+                    "equals": "soprano"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "singerNo",
+                "id": "CH-006",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Frank Gill"
+                  },
+                  {
+                    "field": "voice",
+                    "equals": "bass"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "singerNo",
+                "id": "CH-007",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Grace Holt"
+                  },
+                  {
+                    "field": "voice",
+                    "equals": "alto"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "singerNo",
+                "id": "CH-008",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Harry Ince"
+                  },
+                  {
+                    "field": "voice",
+                    "equals": "tenor"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "singerNo",
+                "id": "CH-009",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Isla Joyce"
+                  },
+                  {
+                    "field": "voice",
+                    "equals": "soprano"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "singerNo",
+                "id": "CH-010",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Jim Kemp"
+                  },
+                  {
+                    "field": "voice",
+                    "equals": "bass"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "singerNo",
+                "id": "CH-011",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Kath Lane"
+                  },
+                  {
+                    "field": "voice",
+                    "equals": "alto"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "singerNo",
+                "id": "CH-012",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Len Moor"
+                  },
+                  {
+                    "field": "voice",
+                    "equals": "tenor"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "singerNo",
+                "id": "CH-013",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "May Noon"
+                  },
+                  {
+                    "field": "voice",
+                    "equals": "soprano"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "singerNo",
+                "id": "CH-014",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Ned Orme"
+                  },
+                  {
+                    "field": "voice",
+                    "equals": "bass"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "singerNo",
+                "id": "CH-015",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Olive Pratt"
+                  },
+                  {
+                    "field": "voice",
+                    "equals": "alto"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "singerNo",
+                "id": "CH-016",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Phil Quest"
+                  },
+                  {
+                    "field": "voice",
+                    "equals": "tenor"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "singerNo",
+                "id": "CH-017",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Rita Snow"
+                  },
+                  {
+                    "field": "voice",
+                    "equals": "soprano"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "singerNo",
+                "id": "CH-018",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Stan Tate"
+                  },
+                  {
+                    "field": "voice",
+                    "equals": "bass"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "singerNo",
+                "id": "CH-019",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Tess Underwood"
+                  },
+                  {
+                    "field": "voice",
+                    "equals": "alto"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "singerNo",
+                "id": "CH-020",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Vera Wills"
+                  },
+                  {
+                    "field": "voice",
+                    "equals": "soprano"
+                  }
+                ]
+              },
+              {
+                "capture": "extracted",
+                "key": "number",
+                "id": "0113 496 0001",
+                "expect": [
+                  {
+                    "field": "singerNo",
+                    "equals": "CH-001"
+                  },
+                  {
+                    "field": "kind",
+                    "matches": "(?i)^home$"
+                  }
+                ]
+              },
+              {
+                "capture": "extracted",
+                "key": "number",
+                "id": "07700 900001",
+                "expect": [
+                  {
+                    "field": "singerNo",
+                    "equals": "CH-001"
+                  },
+                  {
+                    "field": "kind",
+                    "matches": "(?i)^mobile$"
+                  }
+                ]
+              },
+              {
+                "capture": "extracted",
+                "key": "number",
+                "id": "07700 900002",
+                "expect": [
+                  {
+                    "field": "singerNo",
+                    "equals": "CH-002"
+                  },
+                  {
+                    "field": "kind",
+                    "matches": "(?i)^mobile$"
+                  }
+                ]
+              },
+              {
+                "capture": "extracted",
+                "key": "number",
+                "id": "0113 496 0003",
+                "expect": [
+                  {
+                    "field": "singerNo",
+                    "equals": "CH-003"
+                  },
+                  {
+                    "field": "kind",
+                    "matches": "(?i)^home$"
+                  }
+                ]
+              },
+              {
+                "capture": "extracted",
+                "key": "number",
+                "id": "07700 900004",
+                "expect": [
+                  {
+                    "field": "singerNo",
+                    "equals": "CH-004"
+                  },
+                  {
+                    "field": "kind",
+                    "matches": "(?i)^mobile$"
+                  }
+                ]
+              },
+              {
+                "capture": "extracted",
+                "key": "number",
+                "id": "0113 496 0006",
+                "expect": [
+                  {
+                    "field": "singerNo",
+                    "equals": "CH-006"
+                  },
+                  {
+                    "field": "kind",
+                    "matches": "(?i)^home$"
+                  }
+                ]
+              },
+              {
+                "capture": "extracted",
+                "key": "number",
+                "id": "07700 900006",
+                "expect": [
+                  {
+                    "field": "singerNo",
+                    "equals": "CH-006"
+                  },
+                  {
+                    "field": "kind",
+                    "matches": "(?i)^mobile$"
+                  }
+                ]
+              },
+              {
+                "capture": "extracted",
+                "key": "number",
+                "id": "07700 900007",
+                "expect": [
+                  {
+                    "field": "singerNo",
+                    "equals": "CH-007"
+                  },
+                  {
+                    "field": "kind",
+                    "matches": "(?i)^mobile$"
+                  }
+                ]
+              },
+              {
+                "capture": "extracted",
+                "key": "number",
+                "id": "0113 496 0008",
+                "expect": [
+                  {
+                    "field": "singerNo",
+                    "equals": "CH-008"
+                  },
+                  {
+                    "field": "kind",
+                    "matches": "(?i)^home$"
+                  }
+                ]
+              },
+              {
+                "capture": "extracted",
+                "key": "number",
+                "id": "0113 496 0009",
+                "expect": [
+                  {
+                    "field": "singerNo",
+                    "equals": "CH-009"
+                  },
+                  {
+                    "field": "kind",
+                    "matches": "(?i)^home$"
+                  }
+                ]
+              },
+              {
+                "capture": "extracted",
+                "key": "number",
+                "id": "07700 900009",
+                "expect": [
+                  {
+                    "field": "singerNo",
+                    "equals": "CH-009"
+                  },
+                  {
+                    "field": "kind",
+                    "matches": "(?i)^mobile$"
+                  }
+                ]
+              },
+              {
+                "capture": "extracted",
+                "key": "number",
+                "id": "07700 900010",
+                "expect": [
+                  {
+                    "field": "singerNo",
+                    "equals": "CH-010"
+                  },
+                  {
+                    "field": "kind",
+                    "matches": "(?i)^mobile$"
+                  }
+                ]
+              },
+              {
+                "capture": "extracted",
+                "key": "number",
+                "id": "0113 496 0011",
+                "expect": [
+                  {
+                    "field": "singerNo",
+                    "equals": "CH-011"
+                  },
+                  {
+                    "field": "kind",
+                    "matches": "(?i)^home$"
+                  }
+                ]
+              },
+              {
+                "capture": "extracted",
+                "key": "number",
+                "id": "07700 900011",
+                "expect": [
+                  {
+                    "field": "singerNo",
+                    "equals": "CH-011"
+                  },
+                  {
+                    "field": "kind",
+                    "matches": "(?i)^mobile$"
+                  }
+                ]
+              },
+              {
+                "capture": "extracted",
+                "key": "number",
+                "id": "0113 496 0012",
+                "expect": [
+                  {
+                    "field": "singerNo",
+                    "equals": "CH-012"
+                  },
+                  {
+                    "field": "kind",
+                    "matches": "(?i)^home$"
+                  }
+                ]
+              },
+              {
+                "capture": "extracted",
+                "key": "number",
+                "id": "0113 496 0014",
+                "expect": [
+                  {
+                    "field": "singerNo",
+                    "equals": "CH-014"
+                  },
+                  {
+                    "field": "kind",
+                    "matches": "(?i)^home$"
+                  }
+                ]
+              },
+              {
+                "capture": "extracted",
+                "key": "number",
+                "id": "07700 900014",
+                "expect": [
+                  {
+                    "field": "singerNo",
+                    "equals": "CH-014"
+                  },
+                  {
+                    "field": "kind",
+                    "matches": "(?i)^mobile$"
+                  }
+                ]
+              },
+              {
+                "capture": "extracted",
+                "key": "number",
+                "id": "+44 7700 900015",
+                "expect": [
+                  {
+                    "field": "singerNo",
+                    "equals": "CH-015"
+                  },
+                  {
+                    "field": "kind",
+                    "matches": "(?i)^mobile$"
+                  }
+                ]
+              },
+              {
+                "capture": "extracted",
+                "key": "number",
+                "id": "0113 496 0016",
+                "expect": [
+                  {
+                    "field": "singerNo",
+                    "equals": "CH-016"
+                  },
+                  {
+                    "field": "kind",
+                    "matches": "(?i)^home$"
+                  }
+                ]
+              },
+              {
+                "capture": "extracted",
+                "key": "number",
+                "id": "07700 900016",
+                "expect": [
+                  {
+                    "field": "singerNo",
+                    "equals": "CH-016"
+                  },
+                  {
+                    "field": "kind",
+                    "matches": "(?i)^mobile$"
+                  }
+                ]
+              },
+              {
+                "capture": "extracted",
+                "key": "number",
+                "id": "0113 496 0017",
+                "expect": [
+                  {
+                    "field": "singerNo",
+                    "equals": "CH-017"
+                  },
+                  {
+                    "field": "kind",
+                    "matches": "(?i)^home$"
+                  }
+                ]
+              },
+              {
+                "capture": "extracted",
+                "key": "number",
+                "id": "07700 900018",
+                "expect": [
+                  {
+                    "field": "singerNo",
+                    "equals": "CH-018"
+                  },
+                  {
+                    "field": "kind",
+                    "matches": "(?i)^mobile$"
+                  }
+                ]
+              },
+              {
+                "capture": "extracted",
+                "key": "number",
+                "id": "0113 496 0019",
+                "expect": [
+                  {
+                    "field": "singerNo",
+                    "equals": "CH-019"
+                  },
+                  {
+                    "field": "kind",
+                    "matches": "(?i)^home$"
+                  }
+                ]
+              },
+              {
+                "capture": "extracted",
+                "key": "number",
+                "id": "07700 900019",
+                "expect": [
+                  {
+                    "field": "singerNo",
+                    "equals": "CH-019"
+                  },
+                  {
+                    "field": "kind",
+                    "matches": "(?i)^mobile$"
+                  }
+                ]
+              },
+              {
+                "capture": "extracted",
+                "key": "number",
+                "id": "0113 496 0020",
+                "expect": [
+                  {
+                    "field": "singerNo",
+                    "equals": "CH-020"
+                  },
+                  {
+                    "field": "kind",
+                    "matches": "(?i)^home$"
+                  }
+                ]
+              },
+              {
+                "capture": "extracted",
+                "key": "number",
+                "id": "07700 900020",
+                "expect": [
+                  {
+                    "field": "singerNo",
+                    "equals": "CH-020"
+                  },
+                  {
+                    "field": "kind",
+                    "matches": "(?i)^mobile$"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "schema",
+          "name": "schema",
+          "collections": [
+            "Singer",
+            "Phone"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "records",
+          "collection": "Singer",
+          "filter": {},
+          "fields": [
+            "singerNo",
+            "name",
+            "voice"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "extracted",
+          "collection": "Phone",
+          "filter": {},
+          "fields": [
+            "singerNo",
+            "kind",
+            "number"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "repaired",
+          "collection": "Task",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "prompt_template": {
+              "_like": "% Phone%"
+            }
+          },
+          "fields": [
+            "task_id"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "rebuild_runs",
+          "source_collection": "Singer"
+        }
+      ]
+    },
+    {
+      "stage_id": "new_joiner",
+      "seed": {
+        "collection": "JoinForm",
+        "document": {
+          "formNo": "JN-52",
+          "singerNo": "CH-052",
+          "name": "Ruth Adebayo",
+          "voice": "alto",
+          "homePhone": "0113 496 0752",
+          "mobilePhone": "07700 900752"
+        }
+      },
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1
+              },
+              {
+                "capture": "records",
+                "min": 21,
+                "max": 21
+              },
+              {
+                "capture": "record_runs",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "new_record",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "new_phones",
+                "min": 2,
+                "max": 2
+              },
+              {
+                "capture": "phones",
+                "min": 28,
+                "max": 28
+              },
+              {
+                "capture": "notice",
+                "min": 1,
+                "max": 1
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "expect": []
+              },
+              {
+                "capture": "new_record",
+                "key": "singerNo",
+                "id": "CH-052",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Ruth Adebayo"
+                  },
+                  {
+                    "field": "voice",
+                    "equals": "alto"
+                  }
+                ]
+              },
+              {
+                "capture": "new_phones",
+                "key": "number",
+                "id": "0113 496 0752",
+                "expect": [
+                  {
+                    "field": "singerNo",
+                    "equals": "CH-052"
+                  },
+                  {
+                    "field": "kind",
+                    "matches": "(?i)^home$"
+                  }
+                ]
+              },
+              {
+                "capture": "new_phones",
+                "key": "number",
+                "id": "07700 900752",
+                "expect": [
+                  {
+                    "field": "singerNo",
+                    "equals": "CH-052"
+                  },
+                  {
+                    "field": "kind",
+                    "matches": "(?i)^mobile$"
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "new_record",
+                "key": "singerNo",
+                "id": "CH-052",
+                "field": "_docID",
+                "target_capture": "notice",
+                "target_key": "caused_by_source_doc_id",
+                "exact": true,
+                "expect": [
+                  {
+                    "field": "content",
+                    "contains": "Ruth"
+                  },
+                  {
+                    "field": "content",
+                    "contains": "CH-052"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "records",
+          "collection": "Singer",
+          "filter": {},
+          "fields": [
+            "singerNo",
+            "name",
+            "voice"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "record_runs",
+          "trigger_id": "choir-section-note"
+        },
+        {
+          "kind": "documents",
+          "name": "new_record",
+          "collection": "Singer",
+          "filter": {
+            "singerNo": {
+              "_eq": "CH-052"
+            }
+          },
+          "fields": [
+            "singerNo",
+            "name",
+            "voice"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "new_phones",
+          "collection": "Phone",
+          "filter": {
+            "singerNo": {
+              "_eq": "CH-052"
+            }
+          },
+          "fields": [
+            "singerNo",
+            "kind",
+            "number"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "phones",
+          "collection": "Phone",
+          "filter": {},
+          "fields": [
+            "singerNo",
+            "kind",
+            "number"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "notice",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "caused_by_trigger_id": {
+              "_eq": "choir-section-note"
+            },
+            "caused_by_source_doc_id": {
+              "_eq": {
+                "$capture": {
+                  "capture": "new_record",
+                  "source_match": {
+                    "field": "singerNo",
+                    "equals": "CH-052"
+                  },
+                  "field": "_docID"
+                }
+              }
+            }
+          },
+          "fields": [
+            "request_id",
+            "lifecycle_state",
+            "content",
+            "caused_by_trigger_id",
+            "caused_by_source_doc_id"
+          ]
+        }
+      ]
+    }
+  ]
+}

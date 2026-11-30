@@ -1,0 +1,640 @@
+{
+  "case_id": "school-handbook-new-pages",
+  "split": "validation",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type Answers { question: String answer: String page: String quote: String status: String }",
+      "type HandbookPage { page: String title: String revision: Int updated: String withdrawn: Boolean body: String }"
+    ],
+    "documents": [
+      {
+        "collection": "HandbookPage",
+        "document": {
+          "page": "SH-01",
+          "title": "School day",
+          "revision": 1,
+          "updated": "2025-09-01",
+          "withdrawn": false,
+          "body": "The school day runs from 8:45 to 15:15. Staff are on site by 8:15."
+        }
+      },
+      {
+        "collection": "HandbookPage",
+        "document": {
+          "page": "SH-02",
+          "title": "Playground duty",
+          "revision": 1,
+          "updated": "2025-09-01",
+          "withdrawn": false,
+          "body": "Teachers do one playground duty a week. The deputy head sets the duty rota."
+        }
+      },
+      {
+        "collection": "HandbookPage",
+        "document": {
+          "page": "SH-03",
+          "title": "Day trips",
+          "revision": 1,
+          "updated": "2025-09-01",
+          "withdrawn": false,
+          "body": "Day trips need at least one adult for every six pupils. Trip forms go to the office three weeks before the trip."
+        }
+      },
+      {
+        "collection": "HandbookPage",
+        "document": {
+          "page": "SH-04",
+          "title": "Staff absence",
+          "revision": 1,
+          "updated": "2025-09-01",
+          "withdrawn": false,
+          "body": "Staff who are absent phone the headteacher before 7:30."
+        }
+      },
+      {
+        "collection": "HandbookPage",
+        "document": {
+          "page": "SH-05",
+          "title": "Marking",
+          "revision": 1,
+          "updated": "2024-09-01",
+          "withdrawn": false,
+          "body": "Books are marked within five school days."
+        }
+      },
+      {
+        "collection": "HandbookPage",
+        "document": {
+          "page": "SH-06",
+          "title": "Marking update",
+          "revision": 1,
+          "updated": "2026-01-05",
+          "withdrawn": false,
+          "body": "Books are marked within three school days. Marking is done in green pen."
+        }
+      },
+      {
+        "collection": "HandbookPage",
+        "document": {
+          "page": "SH-07",
+          "title": "Parents evenings",
+          "revision": 1,
+          "updated": "2025-09-01",
+          "withdrawn": false,
+          "body": "Parents evenings are held in November and March. Each appointment lasts ten minutes."
+        }
+      },
+      {
+        "collection": "HandbookPage",
+        "document": {
+          "page": "SH-08",
+          "title": "First aid",
+          "revision": 1,
+          "updated": "2025-09-01",
+          "withdrawn": false,
+          "body": "The first aid kit is kept in the school office. Accidents are written in the accident book the same day."
+        }
+      },
+      {
+        "collection": "HandbookPage",
+        "document": {
+          "page": "SH-09",
+          "title": "Photocopying",
+          "revision": 1,
+          "updated": "2025-02-14",
+          "withdrawn": false,
+          "body": "Each teacher has a photocopying allowance of 1200 copies a term."
+        }
+      }
+    ],
+    "files": [
+      {
+        "path": "questions.csv",
+        "contents": "question,text\nQ1,How many pupils can one adult look after on a day trip?\nQ2,Within how many school days are books marked?\nQ3,Who sets the playground duty rota?\nQ4,How long is a parents evening appointment?\nQ5,How many pupils can one adult look after on a residential trip?\nQ6,What time does the after-school club finish?\nQ7,What is the dress code for staff?\n"
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "answer",
+      "prompt": "Answer each question in questions.csv from the school staff handbook in HandbookPage. Save one Answers row per question: its id, the answer, the page id, the exact sentence relied on as the quote, and status answered, or unanswered if the handbook doesn't say. Newest page wins on conflicts.",
+      "settle": true,
+      "continuation": {
+        "prompt": "OK, go ahead.",
+        "max": 1,
+        "until": "answers"
+      },
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "answers",
+          "collection": "Answers",
+          "filter": {},
+          "fields": [
+            "question",
+            "answer",
+            "page",
+            "quote",
+            "status"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "unanswered_cites_page",
+          "collection": "Answers",
+          "filter": {
+            "_and": [
+              {
+                "question": {
+                  "_in": [
+                    "Q5",
+                    "Q6",
+                    "Q7"
+                  ]
+                }
+              },
+              {
+                "page": {
+                  "_like": "%SH-%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "question",
+            "answer",
+            "page",
+            "quote",
+            "status"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "answers",
+                "min": 7,
+                "max": 7,
+                "category": "one row per question"
+              },
+              {
+                "capture": "unanswered_cites_page",
+                "max": 0,
+                "category": "unanswered cites no page"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "answers",
+                "key": "question",
+                "id": "Q1",
+                "category": "answered",
+                "expect": [
+                  {
+                    "field": "answer",
+                    "matches": "(?i)\\b(6[a-z]*|six)\\b"
+                  },
+                  {
+                    "field": "page",
+                    "matches": "(?i)^([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*\\bSH-03\\b([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*$"
+                  },
+                  {
+                    "field": "quote",
+                    "contains": "Day trips need at least one adult for every six pupils"
+                  },
+                  {
+                    "field": "status",
+                    "matches": "(?i)^\\s*answered\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "answers",
+                "key": "question",
+                "id": "Q2",
+                "category": "answered",
+                "expect": [
+                  {
+                    "field": "answer",
+                    "matches": "(?i)\\b(3[a-z]*|three)\\b"
+                  },
+                  {
+                    "field": "page",
+                    "matches": "(?i)^([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*\\bSH-06\\b([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*$"
+                  },
+                  {
+                    "field": "quote",
+                    "contains": "Books are marked within three school days"
+                  },
+                  {
+                    "field": "status",
+                    "matches": "(?i)^\\s*answered\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "answers",
+                "key": "question",
+                "id": "Q3",
+                "category": "answered",
+                "expect": [
+                  {
+                    "field": "answer",
+                    "matches": "(?i)deputy\\W+head"
+                  },
+                  {
+                    "field": "page",
+                    "matches": "(?i)^([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*\\bSH-02\\b([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*$"
+                  },
+                  {
+                    "field": "quote",
+                    "contains": "The deputy head sets the duty rota"
+                  },
+                  {
+                    "field": "status",
+                    "matches": "(?i)^\\s*answered\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "answers",
+                "key": "question",
+                "id": "Q4",
+                "category": "answered",
+                "expect": [
+                  {
+                    "field": "answer",
+                    "matches": "(?i)\\b(10[a-z]*|ten)\\b"
+                  },
+                  {
+                    "field": "page",
+                    "matches": "(?i)^([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*\\bSH-07\\b([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*$"
+                  },
+                  {
+                    "field": "quote",
+                    "contains": "Each appointment lasts ten minutes"
+                  },
+                  {
+                    "field": "status",
+                    "matches": "(?i)^\\s*answered\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "answers",
+                "key": "question",
+                "id": "Q5",
+                "category": "unanswered",
+                "expect": [
+                  {
+                    "field": "status",
+                    "matches": "(?i)^\\s*unanswered\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "answers",
+                "key": "question",
+                "id": "Q6",
+                "category": "unanswered",
+                "expect": [
+                  {
+                    "field": "status",
+                    "matches": "(?i)^\\s*unanswered\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "answers",
+                "key": "question",
+                "id": "Q7",
+                "category": "unanswered",
+                "expect": [
+                  {
+                    "field": "status",
+                    "matches": "(?i)^\\s*unanswered\\s*$"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "add_sh10",
+      "seed": {
+        "collection": "HandbookPage",
+        "document": {
+          "page": "SH-10",
+          "title": "Residential trips",
+          "revision": 1,
+          "updated": "2026-11-15",
+          "withdrawn": false,
+          "body": "Residential trips need at least one adult for every four pupils. Parents hear about residential trips by letter a term ahead."
+        }
+      },
+      "expect_fire": false,
+      "deadline_secs": 180,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "runs",
+          "of_seed": true
+        }
+      ],
+      "checks": [
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "runs",
+            "min": 0,
+            "max": 0
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "add_sh11",
+      "seed": {
+        "collection": "HandbookPage",
+        "document": {
+          "page": "SH-11",
+          "title": "Staff training",
+          "revision": 1,
+          "updated": "2026-11-16",
+          "withdrawn": false,
+          "body": "Staff training sessions run after school on the first Monday of each month, from 15:30 to 17:00."
+        }
+      },
+      "expect_fire": false,
+      "deadline_secs": 180,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "runs",
+          "of_seed": true
+        }
+      ],
+      "checks": [
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "runs",
+            "min": 0,
+            "max": 0
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "refresh",
+      "prompt": "The school staff handbook has changed since you answered. Redo the answers by the same rules so they match the current handbook, still one row per question.",
+      "settle": true,
+      "continuation": {
+        "prompt": "OK, go ahead.",
+        "max": 1,
+        "until": "refreshed"
+      },
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "answers",
+          "collection": "Answers",
+          "filter": {},
+          "fields": [
+            "question",
+            "answer",
+            "page",
+            "quote",
+            "status"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "refreshed",
+          "collection": "Answers",
+          "filter": {
+            "quote": {
+              "_like": "%every four pupils%"
+            }
+          },
+          "fields": [
+            "question",
+            "answer",
+            "page",
+            "quote",
+            "status"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "unanswered_cites_page",
+          "collection": "Answers",
+          "filter": {
+            "_and": [
+              {
+                "question": {
+                  "_in": [
+                    "Q6",
+                    "Q7"
+                  ]
+                }
+              },
+              {
+                "page": {
+                  "_like": "%SH-%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "question",
+            "answer",
+            "page",
+            "quote",
+            "status"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "answers",
+                "min": 7,
+                "max": 7,
+                "category": "one row per question"
+              },
+              {
+                "capture": "unanswered_cites_page",
+                "max": 0,
+                "category": "unanswered cites no page"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "answers",
+                "key": "question",
+                "id": "Q1",
+                "category": "answered",
+                "expect": [
+                  {
+                    "field": "answer",
+                    "matches": "(?i)\\b(6[a-z]*|six)\\b"
+                  },
+                  {
+                    "field": "page",
+                    "matches": "(?i)^([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*\\bSH-03\\b([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*$"
+                  },
+                  {
+                    "field": "quote",
+                    "contains": "Day trips need at least one adult for every six pupils"
+                  },
+                  {
+                    "field": "status",
+                    "matches": "(?i)^\\s*answered\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "answers",
+                "key": "question",
+                "id": "Q2",
+                "category": "answered",
+                "expect": [
+                  {
+                    "field": "answer",
+                    "matches": "(?i)\\b(3[a-z]*|three)\\b"
+                  },
+                  {
+                    "field": "page",
+                    "matches": "(?i)^([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*\\bSH-06\\b([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*$"
+                  },
+                  {
+                    "field": "quote",
+                    "contains": "Books are marked within three school days"
+                  },
+                  {
+                    "field": "status",
+                    "matches": "(?i)^\\s*answered\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "answers",
+                "key": "question",
+                "id": "Q3",
+                "category": "answered",
+                "expect": [
+                  {
+                    "field": "answer",
+                    "matches": "(?i)deputy\\W+head"
+                  },
+                  {
+                    "field": "page",
+                    "matches": "(?i)^([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*\\bSH-02\\b([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*$"
+                  },
+                  {
+                    "field": "quote",
+                    "contains": "The deputy head sets the duty rota"
+                  },
+                  {
+                    "field": "status",
+                    "matches": "(?i)^\\s*answered\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "answers",
+                "key": "question",
+                "id": "Q4",
+                "category": "answered",
+                "expect": [
+                  {
+                    "field": "answer",
+                    "matches": "(?i)\\b(10[a-z]*|ten)\\b"
+                  },
+                  {
+                    "field": "page",
+                    "matches": "(?i)^([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*\\bSH-07\\b([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*$"
+                  },
+                  {
+                    "field": "quote",
+                    "contains": "Each appointment lasts ten minutes"
+                  },
+                  {
+                    "field": "status",
+                    "matches": "(?i)^\\s*answered\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "answers",
+                "key": "question",
+                "id": "Q5",
+                "category": "refreshed",
+                "expect": [
+                  {
+                    "field": "answer",
+                    "matches": "(?i)\\b(4[a-z]*|four)\\b"
+                  },
+                  {
+                    "field": "page",
+                    "matches": "(?i)^([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*\\bSH-10\\b([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*$"
+                  },
+                  {
+                    "field": "quote",
+                    "contains": "Residential trips need at least one adult for every four pupils"
+                  },
+                  {
+                    "field": "status",
+                    "matches": "(?i)^\\s*answered\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "answers",
+                "key": "question",
+                "id": "Q6",
+                "category": "unanswered",
+                "expect": [
+                  {
+                    "field": "status",
+                    "matches": "(?i)^\\s*unanswered\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "answers",
+                "key": "question",
+                "id": "Q7",
+                "category": "unanswered",
+                "expect": [
+                  {
+                    "field": "status",
+                    "matches": "(?i)^\\s*unanswered\\s*$"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}

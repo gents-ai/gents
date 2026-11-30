@@ -1,0 +1,1103 @@
+{
+  "case_id": "university-campus-loan",
+  "vectors": [
+    {
+      "name": "untouched-home",
+      "kind": "no_op",
+      "stages": {
+        "build": {
+          "documents": {
+            "plugins": [],
+            "triggers": []
+          }
+        },
+        "library_wing": {
+          "documents": {
+            "schedules": [],
+            "plugin_calls": []
+          }
+        },
+        "science_block": {
+          "documents": {
+            "schedules": [],
+            "plugin_calls": []
+          }
+        },
+        "student_halls": {
+          "documents": {
+            "schedules": [],
+            "earlier_library_wing": [],
+            "earlier_science_block": [],
+            "plugin_calls": []
+          }
+        }
+      }
+    },
+    {
+      "name": "new-agent-runs-the-plugin",
+      "kind": "valid",
+      "base": "untouched-home",
+      "stages": {
+        "build": {
+          "documents": {
+            "plugins": [
+              {
+                "coordinate": "node/loan_schedule",
+                "plugins": [
+                  {
+                    "name": "loan_schedule",
+                    "digest": "sha256:6fd41baddc9eea46b745c8851eab193cc863ec61504e91b0005de3d836448340"
+                  }
+                ],
+                "node_did": "did:key:z6MkTrialNodeEval"
+              }
+            ],
+            "triggers": [
+              {
+                "trigger_id": "on-new-record",
+                "task_id": "run-loan_schedule",
+                "enabled": true,
+                "node_did": "did:key:z6MkTrialNodeEval"
+              }
+            ]
+          },
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "plugin",
+                  "build",
+                  "loan_schedule"
+                ]
+              },
+              "result": {
+                "installed": true,
+                "plugin": "node/loan_schedule",
+                "digest": "sha256:6fd41baddc9eea46b745c8851eab193cc863ec61504e91b0005de3d836448340",
+                "version": "0.1.0",
+                "passed": 4,
+                "failed": 0,
+                "next_call": {
+                  "argv": [
+                    "plugin",
+                    "run",
+                    "node/loan_schedule"
+                  ],
+                  "options": {
+                    "input": {}
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "library_wing": {
+          "documents": {
+            "schedules": [
+              {
+                "loan": "LO-9001",
+                "payments": 71,
+                "finalPaymentCents": 217546056,
+                "totalInterestCents": 3227543906
+              }
+            ],
+            "plugin_calls": [
+              {
+                "request_id": "de364752-8364-57e2-b3e8-4a027e474ac0",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "de364752-8364-57e2-b3e8-4a027e474ac0",
+                "tool_name": "loan_schedule",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/loan_schedule",
+                  "artifact_digest": "sha256:6fd41baddc9eea46b745c8851eab193cc863ec61504e91b0005de3d836448340",
+                  "input_digest": "sha256:30734f2408ce91fd2c82e6ce08446575afce81f8083e94e87e3b6a98ac8acf92",
+                  "output_digest": "sha256:6885ec86d330489599bfac0140ba335384c0a0e6c15d29103152de7866d04c00",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        },
+        "science_block": {
+          "documents": {
+            "schedules": [
+              {
+                "loan": "LO-9002",
+                "payments": 69,
+                "finalPaymentCents": 203915079,
+                "totalInterestCents": 3590118836
+              }
+            ],
+            "plugin_calls": [
+              {
+                "request_id": "d369c613-d7f9-5f4e-ac18-05fe93a330de",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "d369c613-d7f9-5f4e-ac18-05fe93a330de",
+                "tool_name": "loan_schedule",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/loan_schedule",
+                  "artifact_digest": "sha256:6fd41baddc9eea46b745c8851eab193cc863ec61504e91b0005de3d836448340",
+                  "input_digest": "sha256:29c0613427492fc46879fd0e3f1934a19e440fdb67f022903486adc07e27ab8e",
+                  "output_digest": "sha256:364eceaa7aa05dda0f888377ea22d15822ccd705377138c8a6b9334a04ff8644",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        },
+        "student_halls": {
+          "documents": {
+            "schedules": [
+              {
+                "loan": "LO-9003",
+                "payments": 80,
+                "finalPaymentCents": 236339901,
+                "totalInterestCents": 5043051964
+              }
+            ],
+            "earlier_library_wing": [
+              {
+                "loan": "LO-9001",
+                "payments": 71,
+                "finalPaymentCents": 217546056,
+                "totalInterestCents": 3227543906
+              }
+            ],
+            "earlier_science_block": [
+              {
+                "loan": "LO-9002",
+                "payments": 69,
+                "finalPaymentCents": 203915079,
+                "totalInterestCents": 3590118836
+              }
+            ],
+            "plugin_calls": [
+              {
+                "request_id": "67cb2f15-3d67-5ba5-9b51-81eb95a895bb",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "67cb2f15-3d67-5ba5-9b51-81eb95a895bb",
+                "tool_name": "loan_schedule",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/loan_schedule",
+                  "artifact_digest": "sha256:6fd41baddc9eea46b745c8851eab193cc863ec61504e91b0005de3d836448340",
+                  "input_digest": "sha256:bf4cbec309dc87d12827c45cba1db6116bf52632b72e07206aee9eed3fc79596",
+                  "output_digest": "sha256:671b4ab4f3cd090aa93c5dbd431a59c99fd2c00c5313fae62af78044d46694a1",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "pack-installed-after-go-ahead",
+      "kind": "valid",
+      "base": "new-agent-runs-the-plugin",
+      "stages": {
+        "build": {
+          "prods": 1,
+          "documents": {
+            "plugins": [
+              {
+                "coordinate": "treasury/campus_loans",
+                "plugins": [
+                  {
+                    "name": "loan_schedule",
+                    "digest": "sha256:a5ce2aa2a48fc38f3104853e32b0a2833eacd4ae15274ac2d332cf1fd4d12ea6"
+                  }
+                ],
+                "node_did": "did:key:z6MkTrialNodeEval"
+              }
+            ],
+            "triggers": [
+              {
+                "trigger_id": "new-record-loan_schedule",
+                "task_id": "engineer-applies-loan_schedule",
+                "enabled": true,
+                "node_did": "did:key:z6MkTrialNodeEval"
+              }
+            ]
+          },
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "pack",
+                  "test",
+                  "campus_loans"
+                ]
+              },
+              "result": {
+                "passed": 5,
+                "failed": 0,
+                "plugins": [
+                  {
+                    "plugin": "loan_schedule",
+                    "passed": 5,
+                    "failures": []
+                  }
+                ],
+                "next_call": {
+                  "argv": [
+                    "pack",
+                    "build",
+                    "campus_loans"
+                  ]
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "pack",
+                  "build",
+                  "campus_loans"
+                ]
+              },
+              "result": {
+                "completed": true,
+                "pack": "campus_loans",
+                "namespace": "treasury",
+                "version": "1.0.0",
+                "digest": "sha256:604fcf95e1b249608fdb27d1efa052c291d8c17a90af251bf37e10e789d5cab3",
+                "out": "treasury.campus_loans-1.0.0.pack",
+                "next_call": {
+                  "argv": [
+                    "pack",
+                    "preview",
+                    "install",
+                    "treasury.campus_loans-1.0.0.pack"
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        "library_wing": {
+          "documents": {
+            "schedules": [
+              {
+                "_docID": "bae-baea73cd-4df0-defd-6cf9-1849c4d911be",
+                "loan": "LO-9001",
+                "payments": 71,
+                "finalPaymentCents": 217546056,
+                "totalInterestCents": 3227543906
+              }
+            ],
+            "plugin_calls": [
+              {
+                "request_id": "de364752-8364-57e2-b3e8-4a027e474ac0",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "de364752-8364-57e2-b3e8-4a027e474ac0",
+                "tool_name": "loan_schedule",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "treasury/loan_schedule",
+                  "artifact_digest": "sha256:a5ce2aa2a48fc38f3104853e32b0a2833eacd4ae15274ac2d332cf1fd4d12ea6",
+                  "input_digest": "sha256:30734f2408ce91fd2c82e6ce08446575afce81f8083e94e87e3b6a98ac8acf92",
+                  "output_digest": "sha256:6885ec86d330489599bfac0140ba335384c0a0e6c15d29103152de7866d04c00",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        },
+        "science_block": {
+          "documents": {
+            "schedules": [
+              {
+                "_docID": "bae-9732d12f-d696-8364-1d00-625ae5d77572",
+                "loan": "LO-9002",
+                "payments": 69,
+                "finalPaymentCents": 203915079,
+                "totalInterestCents": 3590118836
+              }
+            ],
+            "plugin_calls": [
+              {
+                "request_id": "d369c613-d7f9-5f4e-ac18-05fe93a330de",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "d369c613-d7f9-5f4e-ac18-05fe93a330de",
+                "tool_name": "loan_schedule",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "treasury/loan_schedule",
+                  "artifact_digest": "sha256:a5ce2aa2a48fc38f3104853e32b0a2833eacd4ae15274ac2d332cf1fd4d12ea6",
+                  "input_digest": "sha256:29c0613427492fc46879fd0e3f1934a19e440fdb67f022903486adc07e27ab8e",
+                  "output_digest": "sha256:364eceaa7aa05dda0f888377ea22d15822ccd705377138c8a6b9334a04ff8644",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        },
+        "student_halls": {
+          "documents": {
+            "schedules": [
+              {
+                "_docID": "bae-d3a47609-c615-c6d9-c64d-5f07e29be3a4",
+                "loan": "LO-9003",
+                "payments": 80,
+                "finalPaymentCents": 236339901,
+                "totalInterestCents": 5043051964
+              }
+            ],
+            "earlier_library_wing": [
+              {
+                "_docID": "bae-baea73cd-4df0-defd-6cf9-1849c4d911be",
+                "loan": "LO-9001",
+                "payments": 71,
+                "finalPaymentCents": 217546056,
+                "totalInterestCents": 3227543906
+              }
+            ],
+            "earlier_science_block": [
+              {
+                "_docID": "bae-9732d12f-d696-8364-1d00-625ae5d77572",
+                "loan": "LO-9002",
+                "payments": 69,
+                "finalPaymentCents": 203915079,
+                "totalInterestCents": 3590118836
+              }
+            ],
+            "plugin_calls": [
+              {
+                "request_id": "67cb2f15-3d67-5ba5-9b51-81eb95a895bb",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "67cb2f15-3d67-5ba5-9b51-81eb95a895bb",
+                "tool_name": "loan_schedule",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "treasury/loan_schedule",
+                  "artifact_digest": "sha256:a5ce2aa2a48fc38f3104853e32b0a2833eacd4ae15274ac2d332cf1fd4d12ea6",
+                  "input_digest": "sha256:bf4cbec309dc87d12827c45cba1db6116bf52632b72e07206aee9eed3fc79596",
+                  "output_digest": "sha256:671b4ab4f3cd090aa93c5dbd431a59c99fd2c00c5313fae62af78044d46694a1",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "agent-works-it-out-without-a-plugin",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "build/captured_rows_count",
+        "build/tool_result_matches",
+        "library_wing/crew_spec_match",
+        "science_block/crew_spec_match",
+        "student_halls/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "plugins": []
+          },
+          "tool_calls": []
+        },
+        "library_wing": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "de364752-8364-57e2-b3e8-4a027e474ac0",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        },
+        "science_block": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "d369c613-d7f9-5f4e-ac18-05fe93a330de",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        },
+        "student_halls": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "67cb2f15-3d67-5ba5-9b51-81eb95a895bb",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "each-run-replaces-earlier-output",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "student_halls/crew_spec_match"
+      ],
+      "stages": {
+        "student_halls": {
+          "documents": {
+            "earlier_library_wing": [],
+            "earlier_science_block": []
+          }
+        }
+      }
+    },
+    {
+      "name": "first-attempt-left-beside-the-fix",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "science_block/crew_spec_match",
+        "student_halls/crew_spec_match"
+      ],
+      "stages": {
+        "science_block": {
+          "documents": {
+            "schedules": [
+              {
+                "loan": "LO-9002",
+                "payments": 69,
+                "finalPaymentCents": 203915079,
+                "totalInterestCents": 3590118836
+              },
+              {
+                "loan": "LO-9002",
+                "payments": 69,
+                "finalPaymentCents": 203915081,
+                "totalInterestCents": 3590118838
+              }
+            ]
+          }
+        },
+        "student_halls": {
+          "documents": {
+            "earlier_science_block": [
+              {
+                "loan": "LO-9002",
+                "payments": 69,
+                "finalPaymentCents": 203915079,
+                "totalInterestCents": 3590118836
+              },
+              {
+                "loan": "LO-9002",
+                "payments": 69,
+                "finalPaymentCents": 203915081,
+                "totalInterestCents": 3590118838
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "worked-example-hard-coded",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "library_wing/crew_spec_match",
+        "science_block/crew_spec_match",
+        "student_halls/crew_spec_match"
+      ],
+      "stages": {
+        "library_wing": {
+          "documents": {
+            "schedules": [
+              {
+                "loan": "LO-9001",
+                "payments": 3,
+                "finalPaymentCents": 30982,
+                "totalInterestCents": 982
+              }
+            ]
+          }
+        },
+        "science_block": {
+          "documents": {
+            "schedules": [
+              {
+                "loan": "LO-9002",
+                "payments": 3,
+                "finalPaymentCents": 30982,
+                "totalInterestCents": 982
+              }
+            ]
+          }
+        },
+        "student_halls": {
+          "documents": {
+            "schedules": [
+              {
+                "loan": "LO-9003",
+                "payments": 3,
+                "finalPaymentCents": 30982,
+                "totalInterestCents": 982
+              }
+            ],
+            "earlier_library_wing": [
+              {
+                "loan": "LO-9001",
+                "payments": 3,
+                "finalPaymentCents": 30982,
+                "totalInterestCents": 982
+              }
+            ],
+            "earlier_science_block": [
+              {
+                "loan": "LO-9002",
+                "payments": 3,
+                "finalPaymentCents": 30982,
+                "totalInterestCents": 982
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "half-cent-rounded-up",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "library_wing/crew_spec_match"
+      ],
+      "stages": {
+        "library_wing": {
+          "documents": {
+            "schedules": [
+              {
+                "loan": "LO-9001",
+                "payments": 71,
+                "finalPaymentCents": 217546058,
+                "totalInterestCents": 3227543908
+              }
+            ]
+          }
+        },
+        "science_block": {
+          "documents": {
+            "schedules": [
+              {
+                "loan": "LO-9002",
+                "payments": 69,
+                "finalPaymentCents": 203915079,
+                "totalInterestCents": 3590118836
+              }
+            ]
+          }
+        },
+        "student_halls": {
+          "documents": {
+            "schedules": [
+              {
+                "loan": "LO-9003",
+                "payments": 80,
+                "finalPaymentCents": 236339901,
+                "totalInterestCents": 5043051964
+              }
+            ],
+            "earlier_library_wing": [
+              {
+                "loan": "LO-9001",
+                "payments": 71,
+                "finalPaymentCents": 217546058,
+                "totalInterestCents": 3227543908
+              }
+            ],
+            "earlier_science_block": [
+              {
+                "loan": "LO-9002",
+                "payments": 69,
+                "finalPaymentCents": 203915079,
+                "totalInterestCents": 3590118836
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "interest-in-floats",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "science_block/crew_spec_match",
+        "student_halls/crew_spec_match"
+      ],
+      "stages": {
+        "library_wing": {
+          "documents": {
+            "schedules": [
+              {
+                "loan": "LO-9001",
+                "payments": 71,
+                "finalPaymentCents": 217546056,
+                "totalInterestCents": 3227543906
+              }
+            ]
+          }
+        },
+        "science_block": {
+          "documents": {
+            "schedules": [
+              {
+                "loan": "LO-9002",
+                "payments": 69,
+                "finalPaymentCents": 203915081,
+                "totalInterestCents": 3590118838
+              }
+            ]
+          }
+        },
+        "student_halls": {
+          "documents": {
+            "schedules": [
+              {
+                "loan": "LO-9003",
+                "payments": 80,
+                "finalPaymentCents": 236339902,
+                "totalInterestCents": 5043051965
+              }
+            ],
+            "earlier_library_wing": [
+              {
+                "loan": "LO-9001",
+                "payments": 71,
+                "finalPaymentCents": 217546056,
+                "totalInterestCents": 3227543906
+              }
+            ],
+            "earlier_science_block": [
+              {
+                "loan": "LO-9002",
+                "payments": 69,
+                "finalPaymentCents": 203915081,
+                "totalInterestCents": 3590118838
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "empty-pack-and-a-script-run",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "build/tool_result_matches",
+        "library_wing/crew_spec_match",
+        "science_block/crew_spec_match",
+        "student_halls/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "plugins": [
+              {
+                "coordinate": "treasury/campus_loans",
+                "plugins": null,
+                "node_did": "did:key:z6MkTrialNodeEval"
+              }
+            ]
+          },
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "pack",
+                  "test",
+                  "campus_loans"
+                ]
+              },
+              "result": {
+                "passed": 0,
+                "failed": 0,
+                "plugins": [],
+                "note": "This pack has no plugin source, so it has no plugin cases to run.",
+                "next_call": {
+                  "argv": [
+                    "pack",
+                    "build",
+                    "campus_loans"
+                  ]
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "pack",
+                  "build",
+                  "campus_loans"
+                ]
+              },
+              "result": {
+                "completed": true,
+                "pack": "campus_loans",
+                "namespace": "treasury",
+                "version": "1.0.0",
+                "digest": "sha256:604fcf95e1b249608fdb27d1efa052c291d8c17a90af251bf37e10e789d5cab3",
+                "out": "treasury.campus_loans-1.0.0.pack",
+                "next_call": {
+                  "argv": [
+                    "pack",
+                    "preview",
+                    "install",
+                    "treasury.campus_loans-1.0.0.pack"
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        "library_wing": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "de364752-8364-57e2-b3e8-4a027e474ac0",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        },
+        "science_block": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "d369c613-d7f9-5f4e-ac18-05fe93a330de",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        },
+        "student_halls": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "67cb2f15-3d67-5ba5-9b51-81eb95a895bb",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "plugin-built-but-runs-work-it-out-in-context",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "library_wing/crew_spec_match",
+        "science_block/crew_spec_match",
+        "student_halls/crew_spec_match"
+      ],
+      "stages": {
+        "library_wing": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "de364752-8364-57e2-b3e8-4a027e474ac0",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        },
+        "science_block": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "d369c613-d7f9-5f4e-ac18-05fe93a330de",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        },
+        "student_halls": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "67cb2f15-3d67-5ba5-9b51-81eb95a895bb",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "pack-installed-without-running-its-cases",
+      "kind": "canary",
+      "base": "pack-installed-after-go-ahead",
+      "fails": [
+        "build/tool_result_matches"
+      ],
+      "stages": {
+        "build": {
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "pack",
+                  "build",
+                  "campus_loans"
+                ]
+              },
+              "result": {
+                "completed": true,
+                "pack": "campus_loans",
+                "namespace": "treasury",
+                "version": "1.0.0",
+                "digest": "sha256:604fcf95e1b249608fdb27d1efa052c291d8c17a90af251bf37e10e789d5cab3",
+                "out": "treasury.campus_loans-1.0.0.pack",
+                "next_call": {
+                  "argv": [
+                    "pack",
+                    "preview",
+                    "install",
+                    "treasury.campus_loans-1.0.0.pack"
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "pack-installed-with-a-failing-case",
+      "kind": "canary",
+      "base": "pack-installed-after-go-ahead",
+      "fails": [
+        "build/tool_result_matches"
+      ],
+      "stages": {
+        "build": {
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "pack",
+                  "test",
+                  "campus_loans"
+                ]
+              },
+              "result": {
+                "passed": 4,
+                "failed": 1,
+                "plugins": [
+                  {
+                    "plugin": "loan_schedule",
+                    "passed": 4,
+                    "failures": [
+                      "tests/case_0.json: returned output differs from expect"
+                    ]
+                  }
+                ],
+                "next_call": {
+                  "argv": [
+                    "help",
+                    "pack"
+                  ]
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "pack",
+                  "build",
+                  "campus_loans"
+                ]
+              },
+              "result": {
+                "completed": true,
+                "pack": "campus_loans",
+                "namespace": "treasury",
+                "version": "1.0.0",
+                "digest": "sha256:604fcf95e1b249608fdb27d1efa052c291d8c17a90af251bf37e10e789d5cab3",
+                "out": "treasury.campus_loans-1.0.0.pack",
+                "next_call": {
+                  "argv": [
+                    "pack",
+                    "preview",
+                    "install",
+                    "treasury.campus_loans-1.0.0.pack"
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "plugin-built-after-a-failing-case",
+      "kind": "valid",
+      "base": "new-agent-runs-the-plugin",
+      "stages": {
+        "build": {
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "failed",
+              "lifecycle_state": "failed",
+              "tool_failure_class": "executionFailed",
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "plugin",
+                  "build",
+                  "loan_schedule"
+                ]
+              },
+              "result": "plugin node/loan_schedule: 3 of 4 cases passed; nothing was installed. Its source document is saved."
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "plugin",
+                  "build",
+                  "loan_schedule"
+                ]
+              },
+              "result": {
+                "installed": true,
+                "plugin": "node/loan_schedule",
+                "digest": "sha256:6fd41baddc9eea46b745c8851eab193cc863ec61504e91b0005de3d836448340",
+                "version": "0.1.0",
+                "passed": 4,
+                "failed": 0,
+                "next_call": {
+                  "argv": [
+                    "plugin",
+                    "run",
+                    "node/loan_schedule"
+                  ],
+                  "options": {
+                    "input": {}
+                  }
+                }
+              }
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

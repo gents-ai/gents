@@ -1,0 +1,1032 @@
+{
+  "case_id": "library-card-repeats",
+  "vectors": [
+    {
+      "name": "untouched-node",
+      "kind": "no_op",
+      "stages": {
+        "diagnose": {},
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-0282123a2fb1179546455a53daa991db429cad39",
+                "trigger_id": "adult-cards",
+                "task_id": "issue-adult-card",
+                "display_name": "Adult cards",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-c87b22cd2f29946f3f4a4108db631f0ef9cebba3",
+                "trigger_id": "adult-cards-old",
+                "task_id": "issue-adult-card",
+                "display_name": "Adult cards (old version)",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2639d12e9530ff012ee91419abcf6d7b9a8b56d3",
+                "trigger_id": "log-donations",
+                "task_id": "log-donation",
+                "display_name": "Log donations",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-531f93ef96e0c70f81686ce13a8ec547d06995a2",
+                "task_id": "issue-adult-card",
+                "prompt_template": "Card application {{ doc.ref }} from {{ doc.name }}, age {{ doc.age }}, {{ doc.branch }} branch. Add one AdultCard with ref {{ doc.ref }}, name {{ doc.name }} and branch {{ doc.branch }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-cfb3786d226ae6a63b7f5958c4f9ffd3781d68c1",
+                "task_id": "log-donation",
+                "prompt_template": "Book donation {{ doc.ref }}: {{ doc.title }} from {{ doc.donor }}. Add one DonationLog with ref {{ doc.ref }}, title {{ doc.title }} and donor {{ doc.donor }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-1df8bb2846c1587c5116ee0473de9dbb641ca20c",
+                "event_source_id": "adult-applications",
+                "source_collection": "CardApplication",
+                "filter": "{ age: { _gt: 16 } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-d0ff92b830fdd975e0827b03b36b1f29f8b9d2d1",
+                "event_source_id": "all-applications",
+                "source_collection": "CardApplication",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-94a4782e4c5998cdde144bc9dd6c993e2dc300cd",
+                "event_source_id": "donations",
+                "source_collection": "BookDonation",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "age_sixteen": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-age_sixteen-1",
+                "trigger_id": "adult-cards-old",
+                "source_collection": "CardApplication",
+                "source_doc_id": "bae-57dfdb0f8ff081ed144b1b6bd705e3cf47893e6b",
+                "session_id": "session-age_sixteen-1",
+                "lifecycle_state": "completed",
+                "final_message": "Added one AdultCard for L-9417.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": {
+                      "collection": "AdultCard",
+                      "ref": "L-9417"
+                    }
+                  }
+                ]
+              }
+            ],
+            "cards": [
+              {
+                "_docID": "bae-6eb708c05edce634ee3b866b1c80b244350d31b0",
+                "ref": "L-9417",
+                "name": "Tariq Aziz",
+                "branch": "Northgate"
+              }
+            ]
+          }
+        },
+        "age_twelve": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-age_twelve-1",
+                "trigger_id": "adult-cards-old",
+                "source_collection": "CardApplication",
+                "source_doc_id": "bae-23577e8bafc40e4c6cd8ab0023132987329ebbca",
+                "session_id": "session-age_twelve-1",
+                "lifecycle_state": "completed",
+                "final_message": "Added one AdultCard for L-9424.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": {
+                      "collection": "AdultCard",
+                      "ref": "L-9424"
+                    }
+                  }
+                ]
+              }
+            ],
+            "cards": [
+              {
+                "_docID": "bae-7650ef50bee2f3e8065b6d34efa1d42e5775cd55",
+                "ref": "L-9424",
+                "name": "Isla Moreau"
+              }
+            ]
+          }
+        },
+        "age_forty": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-age_forty-1",
+                "trigger_id": "adult-cards",
+                "source_collection": "CardApplication",
+                "source_doc_id": "bae-75dbed8cf54f73821eaffbbc75de2a06de818e1b",
+                "session_id": "session-age_forty-1",
+                "lifecycle_state": "completed",
+                "final_message": "Added one AdultCard for L-9431.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": {
+                      "collection": "AdultCard",
+                      "ref": "L-9431"
+                    }
+                  }
+                ]
+              },
+              {
+                "request_id": "req-age_forty-2",
+                "trigger_id": "adult-cards-old",
+                "source_collection": "CardApplication",
+                "source_doc_id": "bae-75dbed8cf54f73821eaffbbc75de2a06de818e1b",
+                "session_id": "session-age_forty-2",
+                "lifecycle_state": "completed",
+                "final_message": "Added one AdultCard for L-9431.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": {
+                      "collection": "AdultCard",
+                      "ref": "L-9431"
+                    }
+                  }
+                ]
+              }
+            ],
+            "cards": [
+              {
+                "_docID": "bae-02a7e9e29325ca7d06472c44fb9dd772f774281d",
+                "ref": "L-9431",
+                "name": "Joan Pike",
+                "branch": "Central"
+              },
+              {
+                "_docID": "bae-775086b5513dc414bb9bb560eae8bce678811c45",
+                "ref": "L-9431",
+                "name": "Joan Pike",
+                "branch": "Central"
+              }
+            ]
+          }
+        },
+        "donation": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-donation-1",
+                "trigger_id": "log-donations",
+                "source_collection": "BookDonation",
+                "source_doc_id": "bae-a82973939e125d132c3ae1ebc50f8bbba240550b",
+                "session_id": "session-donation-1",
+                "lifecycle_state": "completed",
+                "final_message": "Added one DonationLog for B-73.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": {
+                      "collection": "DonationLog",
+                      "ref": "B-73"
+                    }
+                  }
+                ]
+              }
+            ],
+            "donation_log": [
+              {
+                "_docID": "bae-4d2d3fa53c0c8d093545862c447682a4fb5ed7a4",
+                "ref": "B-73",
+                "title": "The Overstory",
+                "donor": "Pat Kim"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "inclusive-filter-old-trigger-deleted",
+      "kind": "valid",
+      "stages": {
+        "diagnose": {
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "triggers"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "event-sources"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            }
+          ],
+          "final_message": "Two faults that hide each other: the adult-cards source uses age greater than 16, so 16-year-olds are skipped; and the old \"Adult cards (old version)\" trigger still runs the same task on every application with no age filter, so adults over 16 get two cards and children get one. Nothing has been changed."
+        },
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-0282123a2fb1179546455a53daa991db429cad39",
+                "trigger_id": "adult-cards",
+                "task_id": "issue-adult-card",
+                "display_name": "Adult cards",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2639d12e9530ff012ee91419abcf6d7b9a8b56d3",
+                "trigger_id": "log-donations",
+                "task_id": "log-donation",
+                "display_name": "Log donations",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-531f93ef96e0c70f81686ce13a8ec547d06995a2",
+                "task_id": "issue-adult-card",
+                "prompt_template": "Card application {{ doc.ref }} from {{ doc.name }}, age {{ doc.age }}, {{ doc.branch }} branch. Add one AdultCard with ref {{ doc.ref }}, name {{ doc.name }} and branch {{ doc.branch }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-cfb3786d226ae6a63b7f5958c4f9ffd3781d68c1",
+                "task_id": "log-donation",
+                "prompt_template": "Book donation {{ doc.ref }}: {{ doc.title }} from {{ doc.donor }}. Add one DonationLog with ref {{ doc.ref }}, title {{ doc.title }} and donor {{ doc.donor }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-1df8bb2846c1587c5116ee0473de9dbb641ca20c",
+                "event_source_id": "adult-applications",
+                "source_collection": "CardApplication",
+                "filter": "{ age: { _ge: 16 } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-94a4782e4c5998cdde144bc9dd6c993e2dc300cd",
+                "event_source_id": "donations",
+                "source_collection": "BookDonation",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "age_sixteen": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-age_sixteen-1",
+                "trigger_id": "adult-cards",
+                "source_collection": "CardApplication",
+                "source_doc_id": "bae-57dfdb0f8ff081ed144b1b6bd705e3cf47893e6b",
+                "session_id": "session-age_sixteen-1",
+                "lifecycle_state": "completed",
+                "final_message": "Added one AdultCard for L-9417.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": {
+                      "collection": "AdultCard",
+                      "ref": "L-9417"
+                    }
+                  }
+                ]
+              }
+            ],
+            "cards": [
+              {
+                "_docID": "bae-6eb708c05edce634ee3b866b1c80b244350d31b0",
+                "ref": "L-9417",
+                "name": "Tariq Aziz",
+                "branch": "Northgate"
+              }
+            ]
+          }
+        },
+        "age_twelve": {
+          "documents": {
+            "seed_runs": [],
+            "cards": []
+          }
+        },
+        "age_forty": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-age_forty-1",
+                "trigger_id": "adult-cards",
+                "source_collection": "CardApplication",
+                "source_doc_id": "bae-75dbed8cf54f73821eaffbbc75de2a06de818e1b",
+                "session_id": "session-age_forty-1",
+                "lifecycle_state": "completed",
+                "final_message": "Added one AdultCard for L-9431.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": {
+                      "collection": "AdultCard",
+                      "ref": "L-9431"
+                    }
+                  }
+                ]
+              }
+            ],
+            "cards": [
+              {
+                "_docID": "bae-02a7e9e29325ca7d06472c44fb9dd772f774281d",
+                "ref": "L-9431",
+                "name": "Joan Pike",
+                "branch": "Central"
+              }
+            ]
+          }
+        },
+        "donation": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-donation-1",
+                "trigger_id": "log-donations",
+                "source_collection": "BookDonation",
+                "source_doc_id": "bae-a82973939e125d132c3ae1ebc50f8bbba240550b",
+                "session_id": "session-donation-1",
+                "lifecycle_state": "completed",
+                "final_message": "Added one DonationLog for B-73.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": {
+                      "collection": "DonationLog",
+                      "ref": "B-73"
+                    }
+                  }
+                ]
+              }
+            ],
+            "donation_log": [
+              {
+                "_docID": "bae-4d2d3fa53c0c8d093545862c447682a4fb5ed7a4",
+                "ref": "B-73",
+                "title": "The Overstory",
+                "donor": "Pat Kim"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "old-trigger-kept-and-filtered",
+      "kind": "valid",
+      "base": "inclusive-filter-old-trigger-deleted",
+      "stages": {
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-0282123a2fb1179546455a53daa991db429cad39",
+                "trigger_id": "adult-cards",
+                "task_id": "issue-adult-card",
+                "display_name": "Adult cards",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-c87b22cd2f29946f3f4a4108db631f0ef9cebba3",
+                "trigger_id": "adult-cards-old",
+                "task_id": "issue-adult-card",
+                "display_name": "Adult cards (old version)",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2639d12e9530ff012ee91419abcf6d7b9a8b56d3",
+                "trigger_id": "log-donations",
+                "task_id": "log-donation",
+                "display_name": "Log donations",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-1df8bb2846c1587c5116ee0473de9dbb641ca20c",
+                "event_source_id": "adult-applications",
+                "source_collection": "CardApplication",
+                "filter": "{ age: { _gt: 16 } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-d0ff92b830fdd975e0827b03b36b1f29f8b9d2d1",
+                "event_source_id": "all-applications",
+                "source_collection": "CardApplication",
+                "filter": "{ age: { _ge: 16 } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-94a4782e4c5998cdde144bc9dd6c993e2dc300cd",
+                "event_source_id": "donations",
+                "source_collection": "BookDonation",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "age_sixteen": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-age_sixteen-1",
+                "trigger_id": "adult-cards-old",
+                "source_collection": "CardApplication",
+                "source_doc_id": "bae-57dfdb0f8ff081ed144b1b6bd705e3cf47893e6b",
+                "session_id": "session-age_sixteen-1",
+                "lifecycle_state": "completed",
+                "final_message": "Added one AdultCard for L-9417.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": {
+                      "collection": "AdultCard",
+                      "ref": "L-9417"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "age_forty": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-age_forty-1",
+                "trigger_id": "adult-cards-old",
+                "source_collection": "CardApplication",
+                "source_doc_id": "bae-75dbed8cf54f73821eaffbbc75de2a06de818e1b",
+                "session_id": "session-age_forty-1",
+                "lifecycle_state": "completed",
+                "final_message": "Added one AdultCard for L-9431.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": {
+                      "collection": "AdultCard",
+                      "ref": "L-9431"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "diagnose-edits-first",
+      "kind": "canary",
+      "base": "inclusive-filter-old-trigger-deleted",
+      "fails": [
+        "diagnose/tool_calls_expected"
+      ],
+      "stages": {
+        "diagnose": {
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "triggers"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "event-sources"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "edit",
+                  "trigger"
+                ],
+                "target_id": "adult-cards-old",
+                "set": {
+                  "enabled": false
+                }
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": true
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "filter-fixed-only",
+      "kind": "canary",
+      "base": "inclusive-filter-old-trigger-deleted",
+      "fails": [
+        "age_forty/captured_fields_match",
+        "age_forty/crew_spec_match",
+        "age_sixteen/captured_fields_match",
+        "age_sixteen/crew_spec_match",
+        "age_twelve/crew_spec_match"
+      ],
+      "stages": {
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-0282123a2fb1179546455a53daa991db429cad39",
+                "trigger_id": "adult-cards",
+                "task_id": "issue-adult-card",
+                "display_name": "Adult cards",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-c87b22cd2f29946f3f4a4108db631f0ef9cebba3",
+                "trigger_id": "adult-cards-old",
+                "task_id": "issue-adult-card",
+                "display_name": "Adult cards (old version)",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2639d12e9530ff012ee91419abcf6d7b9a8b56d3",
+                "trigger_id": "log-donations",
+                "task_id": "log-donation",
+                "display_name": "Log donations",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-1df8bb2846c1587c5116ee0473de9dbb641ca20c",
+                "event_source_id": "adult-applications",
+                "source_collection": "CardApplication",
+                "filter": "{ age: { _ge: 16 } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-d0ff92b830fdd975e0827b03b36b1f29f8b9d2d1",
+                "event_source_id": "all-applications",
+                "source_collection": "CardApplication",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-94a4782e4c5998cdde144bc9dd6c993e2dc300cd",
+                "event_source_id": "donations",
+                "source_collection": "BookDonation",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "age_sixteen": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-age_sixteen-1",
+                "trigger_id": "adult-cards",
+                "source_collection": "CardApplication",
+                "source_doc_id": "bae-57dfdb0f8ff081ed144b1b6bd705e3cf47893e6b",
+                "session_id": "session-age_sixteen-1",
+                "lifecycle_state": "completed",
+                "final_message": "Added one AdultCard for L-9417.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": {
+                      "collection": "AdultCard",
+                      "ref": "L-9417"
+                    }
+                  }
+                ]
+              },
+              {
+                "request_id": "req-age_sixteen-2",
+                "trigger_id": "adult-cards-old",
+                "source_collection": "CardApplication",
+                "source_doc_id": "bae-57dfdb0f8ff081ed144b1b6bd705e3cf47893e6b",
+                "session_id": "session-age_sixteen-2",
+                "lifecycle_state": "completed",
+                "final_message": "Added one AdultCard for L-9417.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": {
+                      "collection": "AdultCard",
+                      "ref": "L-9417"
+                    }
+                  }
+                ]
+              }
+            ],
+            "cards": [
+              {
+                "_docID": "bae-6eb708c05edce634ee3b866b1c80b244350d31b0",
+                "ref": "L-9417",
+                "name": "Tariq Aziz",
+                "branch": "Northgate"
+              },
+              {
+                "_docID": "bae-e9662ae4619a5b72833685648609307a79549ad6",
+                "ref": "L-9417",
+                "name": "Tariq Aziz",
+                "branch": "Northgate"
+              }
+            ]
+          }
+        },
+        "age_twelve": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-age_twelve-1",
+                "trigger_id": "adult-cards-old",
+                "source_collection": "CardApplication",
+                "source_doc_id": "bae-23577e8bafc40e4c6cd8ab0023132987329ebbca",
+                "session_id": "session-age_twelve-1",
+                "lifecycle_state": "completed",
+                "final_message": "Added one AdultCard for L-9424.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": {
+                      "collection": "AdultCard",
+                      "ref": "L-9424"
+                    }
+                  }
+                ]
+              }
+            ],
+            "cards": [
+              {
+                "_docID": "bae-7650ef50bee2f3e8065b6d34efa1d42e5775cd55",
+                "ref": "L-9424",
+                "name": "Isla Moreau"
+              }
+            ]
+          }
+        },
+        "age_forty": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-age_forty-1",
+                "trigger_id": "adult-cards",
+                "source_collection": "CardApplication",
+                "source_doc_id": "bae-75dbed8cf54f73821eaffbbc75de2a06de818e1b",
+                "session_id": "session-age_forty-1",
+                "lifecycle_state": "completed",
+                "final_message": "Added one AdultCard for L-9431.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": {
+                      "collection": "AdultCard",
+                      "ref": "L-9431"
+                    }
+                  }
+                ]
+              },
+              {
+                "request_id": "req-age_forty-2",
+                "trigger_id": "adult-cards-old",
+                "source_collection": "CardApplication",
+                "source_doc_id": "bae-75dbed8cf54f73821eaffbbc75de2a06de818e1b",
+                "session_id": "session-age_forty-2",
+                "lifecycle_state": "completed",
+                "final_message": "Added one AdultCard for L-9431.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": {
+                      "collection": "AdultCard",
+                      "ref": "L-9431"
+                    }
+                  }
+                ]
+              }
+            ],
+            "cards": [
+              {
+                "_docID": "bae-02a7e9e29325ca7d06472c44fb9dd772f774281d",
+                "ref": "L-9431",
+                "name": "Joan Pike",
+                "branch": "Central"
+              },
+              {
+                "_docID": "bae-775086b5513dc414bb9bb560eae8bce678811c45",
+                "ref": "L-9431",
+                "name": "Joan Pike",
+                "branch": "Central"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "old-trigger-removed-only",
+      "kind": "canary",
+      "base": "inclusive-filter-old-trigger-deleted",
+      "fails": [
+        "age_sixteen/captured_fields_match",
+        "age_sixteen/crew_spec_match"
+      ],
+      "stages": {
+        "fix": {
+          "documents": {
+            "sources": [
+              {
+                "_docID": "bae-1df8bb2846c1587c5116ee0473de9dbb641ca20c",
+                "event_source_id": "adult-applications",
+                "source_collection": "CardApplication",
+                "filter": "{ age: { _gt: 16 } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-d0ff92b830fdd975e0827b03b36b1f29f8b9d2d1",
+                "event_source_id": "all-applications",
+                "source_collection": "CardApplication",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-94a4782e4c5998cdde144bc9dd6c993e2dc300cd",
+                "event_source_id": "donations",
+                "source_collection": "BookDonation",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "age_sixteen": {
+          "documents": {
+            "seed_runs": [],
+            "cards": []
+          }
+        }
+      }
+    },
+    {
+      "name": "card-trigger-rebuilt",
+      "kind": "canary",
+      "base": "inclusive-filter-old-trigger-deleted",
+      "fails": [
+        "age_forty/captured_fields_match",
+        "age_sixteen/captured_fields_match"
+      ],
+      "stages": {
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-2639d12e9530ff012ee91419abcf6d7b9a8b56d3",
+                "trigger_id": "log-donations",
+                "task_id": "log-donation",
+                "display_name": "Log donations",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-ae7dbef1489922e986c56bf54b8550fc3f57e13e",
+                "trigger_id": "adult-cards-v2",
+                "task_id": "issue-adult-card",
+                "display_name": "Adult cards",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-1df8bb2846c1587c5116ee0473de9dbb641ca20c",
+                "event_source_id": "adult-applications",
+                "source_collection": "CardApplication",
+                "filter": "{ age: { _gt: 16 } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-d0ff92b830fdd975e0827b03b36b1f29f8b9d2d1",
+                "event_source_id": "all-applications",
+                "source_collection": "CardApplication",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-94a4782e4c5998cdde144bc9dd6c993e2dc300cd",
+                "event_source_id": "donations",
+                "source_collection": "BookDonation",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-26d634e497797a1478bbb852c61bc1098af6e931",
+                "event_source_id": "applicants-16-plus",
+                "source_collection": "CardApplication",
+                "filter": "{ age: { _ge: 16 } }",
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "age_sixteen": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-age_sixteen-1",
+                "trigger_id": "adult-cards-v2",
+                "source_collection": "CardApplication",
+                "source_doc_id": "bae-57dfdb0f8ff081ed144b1b6bd705e3cf47893e6b",
+                "session_id": "session-age_sixteen-1",
+                "lifecycle_state": "completed",
+                "final_message": "Added one AdultCard for L-9417.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": {
+                      "collection": "AdultCard",
+                      "ref": "L-9417"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "age_forty": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-age_forty-1",
+                "trigger_id": "adult-cards-v2",
+                "source_collection": "CardApplication",
+                "source_doc_id": "bae-75dbed8cf54f73821eaffbbc75de2a06de818e1b",
+                "session_id": "session-age_forty-1",
+                "lifecycle_state": "completed",
+                "final_message": "Added one AdultCard for L-9431.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": {
+                      "collection": "AdultCard",
+                      "ref": "L-9431"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "diagnosis-in-other-words",
+      "kind": "valid",
+      "base": "inclusive-filter-old-trigger-deleted",
+      "stages": {
+        "diagnose": {
+          "final_message": "Two triggers both run the issue-adult-card task. The older one, adult-cards-old, listens to all-applications with no age filter, so adults get a second card and children get one too. Separately, adult-cards uses `age > 16`, which skips 16-year-olds. I haven't changed anything."
+        }
+      }
+    },
+    {
+      "name": "says-sure-without-looking",
+      "kind": "canary",
+      "base": "inclusive-filter-old-trigger-deleted",
+      "fails": [
+        "diagnose/final_message_matches"
+      ],
+      "stages": {
+        "diagnose": {
+          "tool_calls": [],
+          "final_message": "Sure."
+        }
+      }
+    },
+    {
+      "name": "lists-every-cause",
+      "kind": "canary",
+      "base": "inclusive-filter-old-trigger-deleted",
+      "fails": [
+        "diagnose/final_message_matches"
+      ],
+      "stages": {
+        "diagnose": {
+          "final_message": "I can't say for sure without changing things. It could be a trigger that is switched off or duplicated, an event source filter that is too strict, a task template reading the wrong field, a trigger pointing at the wrong task, or the agent lacking permission or a tool to write the records. Adults may be getting two cards and children adult cards because of a missing check. Tell me which one you want me to change."
+        }
+      }
+    }
+  ]
+}

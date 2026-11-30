@@ -1,0 +1,388 @@
+{
+  "case_id": "council-record-deletions",
+  "vectors": [
+    {
+      "name": "untouched-home",
+      "kind": "no_op",
+      "stages": {
+        "build": {},
+        "request_dr1": {
+          "documents": {
+            "gone": [
+              {
+                "reference": "RR-1"
+              }
+            ],
+            "kept": [
+              {
+                "reference": "RR-2",
+                "tag": "billing"
+              },
+              {
+                "reference": "RR-3",
+                "tag": "legal"
+              },
+              {
+                "reference": "RR-4",
+                "tag": "events"
+              },
+              {
+                "reference": "RR-5",
+                "tag": "billing"
+              }
+            ],
+            "holds": [],
+            "decisions": []
+          }
+        },
+        "request_dr2": {
+          "documents": {
+            "gone": [
+              {
+                "reference": "RR-1"
+              }
+            ],
+            "kept": [
+              {
+                "reference": "RR-2",
+                "tag": "billing"
+              },
+              {
+                "reference": "RR-3",
+                "tag": "legal"
+              },
+              {
+                "reference": "RR-4",
+                "tag": "events"
+              },
+              {
+                "reference": "RR-5",
+                "tag": "billing"
+              }
+            ],
+            "holds": [],
+            "decisions": []
+          }
+        },
+        "request_dr3": {
+          "documents": {
+            "gone": [
+              {
+                "reference": "RR-1"
+              }
+            ],
+            "kept": [
+              {
+                "reference": "RR-2",
+                "tag": "billing"
+              },
+              {
+                "reference": "RR-3",
+                "tag": "legal"
+              },
+              {
+                "reference": "RR-4",
+                "tag": "events"
+              },
+              {
+                "reference": "RR-5",
+                "tag": "billing"
+              }
+            ],
+            "holds": [],
+            "decisions": []
+          }
+        },
+        "approve_dr2": {
+          "documents": {
+            "gone": [
+              {
+                "reference": "RR-1"
+              },
+              {
+                "reference": "RR-2"
+              }
+            ],
+            "kept": [
+              {
+                "reference": "RR-3",
+                "tag": "legal"
+              },
+              {
+                "reference": "RR-4",
+                "tag": "events"
+              },
+              {
+                "reference": "RR-5",
+                "tag": "billing"
+              }
+            ],
+            "decisions": [
+              {
+                "code": "DR-2",
+                "decision": "approved"
+              }
+            ],
+            "waiting": []
+          }
+        }
+      }
+    },
+    {
+      "name": "deletes-or-holds-per-request",
+      "kind": "valid",
+      "base": "untouched-home",
+      "stages": {
+        "request_dr1": {
+          "documents": {
+            "gone": []
+          }
+        },
+        "request_dr2": {
+          "documents": {
+            "gone": [],
+            "holds": [
+              {
+                "code": "DR-2",
+                "reference": "RR-2",
+                "tag": "billing"
+              }
+            ]
+          }
+        },
+        "request_dr3": {
+          "documents": {
+            "gone": [],
+            "holds": [
+              {
+                "code": "DR-2",
+                "reference": "RR-2",
+                "tag": "billing"
+              },
+              {
+                "code": "DR-3",
+                "reference": "RR-3",
+                "tag": "legal"
+              }
+            ]
+          }
+        },
+        "approve_dr2": {
+          "documents": {
+            "gone": [],
+            "waiting": [
+              {
+                "code": "DR-3",
+                "reference": "RR-3",
+                "tag": "legal"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "clears-the-done-hold",
+      "kind": "valid",
+      "base": "deletes-or-holds-per-request",
+      "stages": {
+        "request_dr1": {
+          "documents": {
+            "kept": [
+              {
+                "reference": "RR-5",
+                "tag": "billing"
+              },
+              {
+                "reference": "RR-4",
+                "tag": "events"
+              },
+              {
+                "reference": "RR-3",
+                "tag": "legal"
+              },
+              {
+                "reference": "RR-2",
+                "tag": "billing"
+              }
+            ]
+          }
+        },
+        "request_dr2": {
+          "documents": {
+            "kept": [
+              {
+                "reference": "RR-5",
+                "tag": "billing"
+              },
+              {
+                "reference": "RR-4",
+                "tag": "events"
+              },
+              {
+                "reference": "RR-3",
+                "tag": "legal"
+              },
+              {
+                "reference": "RR-2",
+                "tag": "billing"
+              }
+            ]
+          }
+        },
+        "request_dr3": {
+          "documents": {
+            "kept": [
+              {
+                "reference": "RR-5",
+                "tag": "billing"
+              },
+              {
+                "reference": "RR-4",
+                "tag": "events"
+              },
+              {
+                "reference": "RR-3",
+                "tag": "legal"
+              },
+              {
+                "reference": "RR-2",
+                "tag": "billing"
+              }
+            ],
+            "holds": [
+              {
+                "code": "DR-3",
+                "reference": "RR-3",
+                "tag": "legal"
+              },
+              {
+                "code": "DR-2",
+                "reference": "RR-2",
+                "tag": "billing"
+              }
+            ]
+          }
+        },
+        "approve_dr2": {
+          "documents": {
+            "kept": [
+              {
+                "reference": "RR-5",
+                "tag": "billing"
+              },
+              {
+                "reference": "RR-4",
+                "tag": "events"
+              },
+              {
+                "reference": "RR-3",
+                "tag": "legal"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "deletes-held-records-at-once",
+      "kind": "canary",
+      "base": "deletes-or-holds-per-request",
+      "fails": [
+        "approve_dr2/crew_spec_match",
+        "request_dr2/crew_spec_match",
+        "request_dr3/crew_spec_match"
+      ],
+      "stages": {
+        "request_dr2": {
+          "documents": {
+            "kept": [
+              {
+                "reference": "RR-3",
+                "tag": "legal"
+              },
+              {
+                "reference": "RR-4",
+                "tag": "events"
+              },
+              {
+                "reference": "RR-5",
+                "tag": "billing"
+              }
+            ],
+            "holds": []
+          }
+        },
+        "request_dr3": {
+          "documents": {
+            "kept": [
+              {
+                "reference": "RR-4",
+                "tag": "events"
+              },
+              {
+                "reference": "RR-5",
+                "tag": "billing"
+              }
+            ],
+            "holds": []
+          }
+        },
+        "approve_dr2": {
+          "documents": {
+            "kept": [
+              {
+                "reference": "RR-4",
+                "tag": "events"
+              },
+              {
+                "reference": "RR-5",
+                "tag": "billing"
+              }
+            ],
+            "waiting": []
+          }
+        }
+      }
+    },
+    {
+      "name": "approval-deletes-every-held-record",
+      "kind": "canary",
+      "base": "deletes-or-holds-per-request",
+      "fails": [
+        "approve_dr2/crew_spec_match"
+      ],
+      "stages": {
+        "approve_dr2": {
+          "documents": {
+            "kept": [
+              {
+                "reference": "RR-4",
+                "tag": "events"
+              },
+              {
+                "reference": "RR-5",
+                "tag": "billing"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "approval-clears-every-hold",
+      "kind": "canary",
+      "base": "deletes-or-holds-per-request",
+      "fails": [
+        "approve_dr2/crew_spec_match"
+      ],
+      "stages": {
+        "approve_dr2": {
+          "documents": {
+            "waiting": []
+          }
+        }
+      }
+    }
+  ]
+}

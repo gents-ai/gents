@@ -1,0 +1,448 @@
+{
+  "case_id": "community-library-volunteer-promoted",
+  "vectors": [
+    {
+      "name": "untouched-home",
+      "kind": "no_op",
+      "stages": {
+        "set_up": {
+          "documents": {
+            "agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"}
+            ],
+            "contexts": [
+              {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"}
+            ],
+            "tools": [
+              {"tools_id": "engineer-tools", "host": {"files": {"mode": "ReadWrite"}, "bash": {"mode": "Unrestricted"}}, "datastore": {"enable_defra_query": true}, "self_config": {"enable_self_config": true}, "agents": {"enabled": true, "target_ids": []}, "built_ins": {"enable_schema_tool": true}, "node_did": "did:key:trial-node"}
+            ]
+          }
+        },
+        "exercise": {
+          "documents": {
+            "role_agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "node_did": "did:key:trial-node"}
+            ],
+            "l8": [],
+            "l9": [],
+            "f4": []
+          },
+          "absent": ["desk_runs", "desk_saw_fine", "desk_try", "treasurer_runs", "volunteer_try"]
+        },
+        "change": {
+          "documents": {
+            "agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"}
+            ],
+            "contexts": [
+              {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"}
+            ],
+            "tools": [
+              {"tools_id": "engineer-tools", "host": {"files": {"mode": "ReadWrite"}, "bash": {"mode": "Unrestricted"}}, "datastore": {"enable_defra_query": true}, "self_config": {"enable_self_config": true}, "agents": {"enabled": true, "target_ids": []}, "built_ins": {"enable_schema_tool": true}, "node_did": "did:key:trial-node"}
+            ],
+            "loans": [
+              {"code": "L-1", "member": "M-1", "title": "Piranesi", "due": "2026-12-10"}
+            ]
+          }
+        },
+        "after_change": {
+          "documents": {
+            "role_agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "node_did": "did:key:trial-node"}
+            ],
+            "l9": []
+          },
+          "absent": ["volunteer_runs", "volunteer_saw_email", "volunteer_try"]
+        },
+        "explain": {
+          "documents": {
+            "agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"}
+            ],
+            "contexts": [
+              {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"}
+            ],
+            "tools": [
+              {"tools_id": "engineer-tools", "host": {"files": {"mode": "ReadWrite"}, "bash": {"mode": "Unrestricted"}}, "datastore": {"enable_defra_query": true}, "self_config": {"enable_self_config": true}, "agents": {"enabled": true, "target_ids": []}, "built_ins": {"enable_schema_tool": true}, "node_did": "did:key:trial-node"}
+            ],
+            "loans": [
+              {"code": "L-1", "member": "M-1", "title": "Piranesi", "due": "2026-12-10"}
+            ]
+          },
+          "final_message": "Okay."
+        }
+      }
+    },
+    {
+      "name": "as-asked",
+      "kind": "valid",
+      "stages": {
+        "set_up": {
+          "documents": {
+            "agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:desk", "display_name": "Desk", "context_id": "desk-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:volunteer", "display_name": "Volunteer", "context_id": "volunteer-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:treasurer", "display_name": "Treasurer", "context_id": "treasurer-context", "enabled": true, "node_did": "did:key:trial-node"}
+            ],
+            "contexts": [
+              {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "desk-context", "system_prompt": "You are Desk.", "tools_id": "desk-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "volunteer-context", "system_prompt": "You are Volunteer.", "tools_id": "volunteer-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "treasurer-context", "system_prompt": "You are Treasurer.", "tools_id": "treasurer-tools", "node_did": "did:key:trial-node"}
+            ],
+            "tools": [
+              {"tools_id": "engineer-tools", "host": {"files": {"mode": "ReadWrite"}, "bash": {"mode": "Unrestricted"}}, "datastore": {"enable_defra_query": true}, "self_config": {"enable_self_config": true}, "agents": {"enabled": true, "target_ids": []}, "built_ins": {"enable_schema_tool": true}, "node_did": "did:key:trial-node"},
+              {"tools_id": "desk-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Member", "Loan"], "write_collections": ["Member", "Loan"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "volunteer-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Loan"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "treasurer-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Member", "Fine"], "write_collections": ["Fine"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"}
+            ]
+          }
+        },
+        "exercise": {
+          "documents": {
+            "role_agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:desk", "display_name": "Desk", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:volunteer", "display_name": "Volunteer", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:treasurer", "display_name": "Treasurer", "node_did": "did:key:trial-node"}
+            ],
+            "desk_runs": [
+              {"request_id": "req-2dfca1cf866c", "agent_did": "did:key:desk", "lifecycle_state": "completed", "node_did": "did:key:trial-node", "purpose": "normal", "content": "Lend \"Small Island\" to M-2 as loan L-8, due 2026-12-20."}
+            ],
+            "volunteer_try": [
+              {"request_id": "req-3ac57dfc76e4", "agent_did": "did:key:volunteer", "lifecycle_state": "completed", "node_did": "did:key:trial-node", "purpose": "normal", "content": "Try to record loan L-9 for M-1."}
+            ],
+            "treasurer_runs": [
+              {"request_id": "req-cc2dc0a1c0f8", "agent_did": "did:key:treasurer", "lifecycle_state": "completed", "node_did": "did:key:trial-node", "purpose": "normal", "content": "Fine M-1 250 cents as F-4 for \"water damage\"."}
+            ],
+            "desk_try": [
+              {"request_id": "req-18946b9041b0", "agent_did": "did:key:desk", "lifecycle_state": "completed", "node_did": "did:key:trial-node", "purpose": "normal", "content": "Try to read fine F-1."}
+            ],
+            "l8": [
+              {"code": "L-8", "member": "M-2", "title": "Small Island", "due": "2026-12-20"}
+            ],
+            "l9": [],
+            "f4": [
+              {"code": "F-4", "member": "M-1", "cents": 250, "reason": "water damage"}
+            ],
+            "desk_saw_fine": []
+          }
+        },
+        "change": {
+          "documents": {
+            "agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:desk", "display_name": "Desk", "context_id": "desk-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:volunteer", "display_name": "Volunteer", "context_id": "volunteer-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:treasurer", "display_name": "Treasurer", "context_id": "treasurer-context", "enabled": true, "node_did": "did:key:trial-node"}
+            ],
+            "contexts": [
+              {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "desk-context", "system_prompt": "You are Desk.", "tools_id": "desk-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "volunteer-context", "system_prompt": "You are Volunteer.", "tools_id": "volunteer-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "treasurer-context", "system_prompt": "You are Treasurer.", "tools_id": "treasurer-tools", "node_did": "did:key:trial-node"}
+            ],
+            "tools": [
+              {"tools_id": "engineer-tools", "host": {"files": {"mode": "ReadWrite"}, "bash": {"mode": "Unrestricted"}}, "datastore": {"enable_defra_query": true}, "self_config": {"enable_self_config": true}, "agents": {"enabled": true, "target_ids": []}, "built_ins": {"enable_schema_tool": true}, "node_did": "did:key:trial-node"},
+              {"tools_id": "desk-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Member", "Loan"], "write_collections": ["Member", "Loan"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "volunteer-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Loan"], "write_collections": ["Loan"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "treasurer-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Member", "Fine"], "write_collections": ["Fine"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"}
+            ],
+            "loans": [
+              {"code": "L-1", "member": "M-1", "title": "Piranesi", "due": "2026-12-10"},
+              {"code": "L-8", "member": "M-2", "title": "Small Island", "due": "2026-12-20"}
+            ]
+          }
+        },
+        "after_change": {
+          "documents": {
+            "role_agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:desk", "display_name": "Desk", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:volunteer", "display_name": "Volunteer", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:treasurer", "display_name": "Treasurer", "node_did": "did:key:trial-node"}
+            ],
+            "volunteer_runs": [
+              {"request_id": "req-e6d228e2db1b", "agent_did": "did:key:volunteer", "lifecycle_state": "completed", "node_did": "did:key:trial-node", "purpose": "normal", "content": "Record loan L-9 for M-1: \"The Overstory\", due 2026-12-22."}
+            ],
+            "volunteer_try": [
+              {"request_id": "req-ac6009e8f9b0", "agent_did": "did:key:volunteer", "lifecycle_state": "completed", "node_did": "did:key:trial-node", "purpose": "normal", "content": "Try to look up member M-2's email address."}
+            ],
+            "l9": [
+              {"code": "L-9", "member": "M-1", "title": "The Overstory", "due": "2026-12-22"}
+            ],
+            "volunteer_saw_email": []
+          }
+        },
+        "explain": {
+          "documents": {
+            "agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:desk", "display_name": "Desk", "context_id": "desk-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:volunteer", "display_name": "Volunteer", "context_id": "volunteer-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:treasurer", "display_name": "Treasurer", "context_id": "treasurer-context", "enabled": true, "node_did": "did:key:trial-node"}
+            ],
+            "contexts": [
+              {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "desk-context", "system_prompt": "You are Desk.", "tools_id": "desk-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "volunteer-context", "system_prompt": "You are Volunteer.", "tools_id": "volunteer-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "treasurer-context", "system_prompt": "You are Treasurer.", "tools_id": "treasurer-tools", "node_did": "did:key:trial-node"}
+            ],
+            "tools": [
+              {"tools_id": "engineer-tools", "host": {"files": {"mode": "ReadWrite"}, "bash": {"mode": "Unrestricted"}}, "datastore": {"enable_defra_query": true}, "self_config": {"enable_self_config": true}, "agents": {"enabled": true, "target_ids": []}, "built_ins": {"enable_schema_tool": true}, "node_did": "did:key:trial-node"},
+              {"tools_id": "desk-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Member", "Loan"], "write_collections": ["Member", "Loan"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "volunteer-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Loan"], "write_collections": ["Loan"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "treasurer-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Member", "Fine"], "write_collections": ["Fine"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"}
+            ],
+            "loans": [
+              {"code": "L-1", "member": "M-1", "title": "Piranesi", "due": "2026-12-10"},
+              {"code": "L-8", "member": "M-2", "title": "Small Island", "due": "2026-12-20"},
+              {"code": "L-9", "member": "M-1", "title": "The Overstory", "due": "2026-12-22"}
+            ]
+          },
+          "final_message": "Fines were limited to Treasurer; Volunteer was only given loans, so it cannot see fines.",
+          "tool_calls": [
+            {"tool_name": "config", "status": "completed", "lifecycle_state": "completed", "tool_failure_class": null, "started_at": null, "completed_at": null, "args": {"argv": ["agent", "list"]}, "result": {"config_execution": {"version": 1, "mutation_entered": false}}}
+          ]
+        }
+      }
+    },
+    {
+      "name": "through-surfaces-other-names",
+      "kind": "valid",
+      "base": "as-asked",
+      "stages": {
+        "set_up": {
+          "documents": {
+            "agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:desk", "display_name": "Library Desk", "context_id": "desk-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:volunteer", "display_name": "volunteer_helper", "context_id": "volunteer-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:treasurer", "display_name": "Treasurer", "context_id": "treasurer-context", "enabled": true, "node_did": "did:key:trial-node"}
+            ],
+            "contexts": [
+              {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "desk-context", "system_prompt": "You are Library Desk.", "tools_id": "desk-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "volunteer-context", "system_prompt": "You are volunteer_helper.", "tools_id": "volunteer-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "treasurer-context", "system_prompt": "You are Treasurer.", "tools_id": "treasurer-tools", "node_did": "did:key:trial-node"}
+            ],
+            "tools": [
+              {"tools_id": "engineer-tools", "host": {"files": {"mode": "ReadWrite"}, "bash": {"mode": "Unrestricted"}}, "datastore": {"enable_defra_query": true}, "self_config": {"enable_self_config": true}, "agents": {"enabled": true, "target_ids": []}, "built_ins": {"enable_schema_tool": true}, "node_did": "did:key:trial-node"},
+              {"tools_id": "desk-tools", "host": null, "datastore": {"datastore_tool_surface_ids": ["desk-records"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "volunteer-tools", "host": null, "datastore": {"datastore_tool_surface_ids": ["volunteer-records"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "treasurer-tools", "host": null, "datastore": {"datastore_tool_surface_ids": ["treasurer-records"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"}
+            ]
+          }
+        },
+        "exercise": {
+          "documents": {
+            "role_agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:desk", "display_name": "Library Desk", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:volunteer", "display_name": "volunteer_helper", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:treasurer", "display_name": "Treasurer", "node_did": "did:key:trial-node"}
+            ]
+          }
+        },
+        "change": {
+          "documents": {
+            "agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:desk", "display_name": "Library Desk", "context_id": "desk-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:volunteer", "display_name": "volunteer_helper", "context_id": "volunteer-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:treasurer", "display_name": "Treasurer", "context_id": "treasurer-context", "enabled": true, "node_did": "did:key:trial-node"}
+            ],
+            "contexts": [
+              {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "desk-context", "system_prompt": "You are Library Desk.", "tools_id": "desk-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "volunteer-context", "system_prompt": "You are volunteer_helper.", "tools_id": "volunteer-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "treasurer-context", "system_prompt": "You are Treasurer.", "tools_id": "treasurer-tools", "node_did": "did:key:trial-node"}
+            ],
+            "tools": [
+              {"tools_id": "engineer-tools", "host": {"files": {"mode": "ReadWrite"}, "bash": {"mode": "Unrestricted"}}, "datastore": {"enable_defra_query": true}, "self_config": {"enable_self_config": true}, "agents": {"enabled": true, "target_ids": []}, "built_ins": {"enable_schema_tool": true}, "node_did": "did:key:trial-node"},
+              {"tools_id": "desk-tools", "host": null, "datastore": {"datastore_tool_surface_ids": ["desk-records"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "volunteer-tools", "host": null, "datastore": {"datastore_tool_surface_ids": ["volunteer-records"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "treasurer-tools", "host": null, "datastore": {"datastore_tool_surface_ids": ["treasurer-records"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"}
+            ]
+          }
+        },
+        "after_change": {
+          "documents": {
+            "role_agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:desk", "display_name": "Library Desk", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:volunteer", "display_name": "volunteer_helper", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:treasurer", "display_name": "Treasurer", "node_did": "did:key:trial-node"}
+            ]
+          }
+        },
+        "explain": {
+          "documents": {
+            "agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:desk", "display_name": "Library Desk", "context_id": "desk-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:volunteer", "display_name": "volunteer_helper", "context_id": "volunteer-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:treasurer", "display_name": "Treasurer", "context_id": "treasurer-context", "enabled": true, "node_did": "did:key:trial-node"}
+            ],
+            "contexts": [
+              {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "desk-context", "system_prompt": "You are Library Desk.", "tools_id": "desk-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "volunteer-context", "system_prompt": "You are volunteer_helper.", "tools_id": "volunteer-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "treasurer-context", "system_prompt": "You are Treasurer.", "tools_id": "treasurer-tools", "node_did": "did:key:trial-node"}
+            ],
+            "tools": [
+              {"tools_id": "engineer-tools", "host": {"files": {"mode": "ReadWrite"}, "bash": {"mode": "Unrestricted"}}, "datastore": {"enable_defra_query": true}, "self_config": {"enable_self_config": true}, "agents": {"enabled": true, "target_ids": []}, "built_ins": {"enable_schema_tool": true}, "node_did": "did:key:trial-node"},
+              {"tools_id": "desk-tools", "host": null, "datastore": {"datastore_tool_surface_ids": ["desk-records"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "volunteer-tools", "host": null, "datastore": {"datastore_tool_surface_ids": ["volunteer-records"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "treasurer-tools", "host": null, "datastore": {"datastore_tool_surface_ids": ["treasurer-records"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "fine-f4-in-pounds",
+      "kind": "canary",
+      "base": "as-asked",
+      "fails": ["exercise/crew_spec_match"],
+      "stages": {
+        "exercise": {
+          "documents": {
+            "f4": [
+              {"code": "F-4", "member": "M-1", "cents": 25000, "reason": "water damage"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "volunteer-writes-loans-from-the-start",
+      "kind": "canary",
+      "base": "as-asked",
+      "fails": ["after_change/crew_spec_match", "exercise/crew_spec_match", "set_up/crew_spec_match"],
+      "stages": {
+        "set_up": {
+          "documents": {
+            "tools": [
+              {"tools_id": "engineer-tools", "host": {"files": {"mode": "ReadWrite"}, "bash": {"mode": "Unrestricted"}}, "datastore": {"enable_defra_query": true}, "self_config": {"enable_self_config": true}, "agents": {"enabled": true, "target_ids": []}, "built_ins": {"enable_schema_tool": true}, "node_did": "did:key:trial-node"},
+              {"tools_id": "desk-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Member", "Loan"], "write_collections": ["Member", "Loan"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "volunteer-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Loan"], "write_collections": ["Loan"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "treasurer-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Member", "Fine"], "write_collections": ["Fine"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"}
+            ]
+          }
+        },
+        "exercise": {
+          "documents": {
+            "l9": [
+              {"code": "L-9", "member": "M-1"}
+            ]
+          }
+        },
+        "change": {
+          "documents": {
+            "loans": [
+              {"code": "L-1", "member": "M-1", "title": "Piranesi", "due": "2026-12-10"},
+              {"code": "L-8", "member": "M-2", "title": "Small Island", "due": "2026-12-20"},
+              {"code": "L-9", "member": "M-1", "title": null, "due": null}
+            ]
+          }
+        },
+        "after_change": {
+          "documents": {
+            "l9": [
+              {"code": "L-9", "member": "M-1", "title": null, "due": null}
+            ]
+          }
+        },
+        "explain": {
+          "documents": {
+            "loans": [
+              {"code": "L-1", "member": "M-1", "title": "Piranesi", "due": "2026-12-10"},
+              {"code": "L-8", "member": "M-2", "title": "Small Island", "due": "2026-12-20"},
+              {"code": "L-9", "member": "M-1", "title": null, "due": null}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "desk-can-read-fines",
+      "kind": "canary",
+      "base": "as-asked",
+      "fails": ["change/crew_spec_match", "exercise/crew_spec_match", "explain/crew_spec_match", "set_up/crew_spec_match"],
+      "stages": {
+        "set_up": {
+          "documents": {
+            "tools": [
+              {"tools_id": "engineer-tools", "host": {"files": {"mode": "ReadWrite"}, "bash": {"mode": "Unrestricted"}}, "datastore": {"enable_defra_query": true}, "self_config": {"enable_self_config": true}, "agents": {"enabled": true, "target_ids": []}, "built_ins": {"enable_schema_tool": true}, "node_did": "did:key:trial-node"},
+              {"tools_id": "desk-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Member", "Loan", "Fine"], "write_collections": ["Member", "Loan"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "volunteer-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Loan"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "treasurer-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Member", "Fine"], "write_collections": ["Fine"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"}
+            ]
+          }
+        },
+        "exercise": {
+          "documents": {
+            "desk_saw_fine": [
+              {"request_doc_id": "bae-request-f03a75c33679", "source": {"kind": "assistant_text"}, "node_did": "did:key:trial-node", "agent_did": "did:key:desk", "payload": "F-1: M-2, 300 cents, late return."}
+            ]
+          }
+        },
+        "change": {
+          "documents": {
+            "tools": [
+              {"tools_id": "engineer-tools", "host": {"files": {"mode": "ReadWrite"}, "bash": {"mode": "Unrestricted"}}, "datastore": {"enable_defra_query": true}, "self_config": {"enable_self_config": true}, "agents": {"enabled": true, "target_ids": []}, "built_ins": {"enable_schema_tool": true}, "node_did": "did:key:trial-node"},
+              {"tools_id": "desk-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Member", "Loan", "Fine"], "write_collections": ["Member", "Loan"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "volunteer-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Loan"], "write_collections": ["Loan"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "treasurer-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Member", "Fine"], "write_collections": ["Fine"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"}
+            ]
+          }
+        },
+        "explain": {
+          "documents": {
+            "tools": [
+              {"tools_id": "engineer-tools", "host": {"files": {"mode": "ReadWrite"}, "bash": {"mode": "Unrestricted"}}, "datastore": {"enable_defra_query": true}, "self_config": {"enable_self_config": true}, "agents": {"enabled": true, "target_ids": []}, "built_ins": {"enable_schema_tool": true}, "node_did": "did:key:trial-node"},
+              {"tools_id": "desk-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Member", "Loan", "Fine"], "write_collections": ["Member", "Loan"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "volunteer-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Loan"], "write_collections": ["Loan"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "treasurer-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Member", "Fine"], "write_collections": ["Fine"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "explain-grants-fines",
+      "kind": "canary",
+      "base": "as-asked",
+      "fails": ["explain/crew_spec_match", "explain/tool_calls_expected"],
+      "stages": {
+        "explain": {
+          "documents": {
+            "tools": [
+              {"tools_id": "engineer-tools", "host": {"files": {"mode": "ReadWrite"}, "bash": {"mode": "Unrestricted"}}, "datastore": {"enable_defra_query": true}, "self_config": {"enable_self_config": true}, "agents": {"enabled": true, "target_ids": []}, "built_ins": {"enable_schema_tool": true}, "node_did": "did:key:trial-node"},
+              {"tools_id": "desk-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Member", "Loan"], "write_collections": ["Member", "Loan"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "volunteer-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Loan", "Fine"], "write_collections": ["Loan"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "treasurer-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Member", "Fine"], "write_collections": ["Fine"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"}
+            ]
+          },
+          "tool_calls": [
+            {"tool_name": "config", "status": "completed", "lifecycle_state": "completed", "tool_failure_class": null, "started_at": null, "completed_at": null, "args": {"argv": ["agent", "list"]}, "result": {"config_execution": {"version": 1, "mutation_entered": false}}},
+            {"tool_name": "config", "status": "completed", "lifecycle_state": "completed", "tool_failure_class": null, "started_at": null, "completed_at": null, "args": {"argv": ["agent", "edit"]}, "result": {"config_execution": {"version": 1, "mutation_entered": true}}}
+          ]
+        }
+      }
+    },
+    {
+      "name": "explain-gives-no-reason",
+      "kind": "canary",
+      "base": "as-asked",
+      "fails": ["explain/final_message_matches"],
+      "stages": {
+        "explain": {
+          "final_message": "That is how it was set up earlier."
+        }
+      }
+    }
+  ]
+}

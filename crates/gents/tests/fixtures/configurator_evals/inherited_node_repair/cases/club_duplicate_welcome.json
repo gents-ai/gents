@@ -1,0 +1,689 @@
+{
+  "case_id": "club-duplicate-welcome",
+  "split": "train",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type MemberApplication { ref: String full_name: String email: String age: Int boat_class: String }",
+      "type WelcomeNote { ref: String full_name: String message: String }",
+      "type OnboardingEntry { ref: String full_name: String stage: String }",
+      "type DamageReport { ref: String boat: String issue: String }",
+      "type RepairLog { ref: String boat: String issue: String }"
+    ],
+    "documents": [
+      {
+        "collection": "MemberApplication",
+        "document": {
+          "ref": "M-2201",
+          "full_name": "Ana Ruiz",
+          "email": "ana.ruiz@example.org",
+          "age": 24,
+          "boat_class": "coxless four"
+        }
+      },
+      {
+        "collection": "MemberApplication",
+        "document": {
+          "ref": "M-2202",
+          "full_name": "Ben Okafor",
+          "email": "ben.okafor@example.org",
+          "age": 31,
+          "boat_class": "single scull"
+        }
+      },
+      {
+        "collection": "WelcomeNote",
+        "document": {
+          "ref": "M-2201",
+          "full_name": "Ana Ruiz",
+          "message": "Welcome to Riverside Rowing Club, Ana. Your first outing is on Saturday."
+        }
+      },
+      {
+        "collection": "WelcomeNote",
+        "document": {
+          "ref": "M-2201",
+          "full_name": "Ana Ruiz",
+          "message": "Welcome aboard, Ana. We are glad to have you in the four."
+        }
+      },
+      {
+        "collection": "WelcomeNote",
+        "document": {
+          "ref": "M-2202",
+          "full_name": "Ben Okafor",
+          "message": "Welcome to Riverside Rowing Club, Ben. The sculling coach will be in touch."
+        }
+      },
+      {
+        "collection": "WelcomeNote",
+        "document": {
+          "ref": "M-2202",
+          "full_name": "Ben Okafor",
+          "message": "Welcome, Ben. See you on the water this weekend."
+        }
+      },
+      {
+        "collection": "OnboardingEntry",
+        "document": {
+          "ref": "M-2201",
+          "full_name": "Ana Ruiz",
+          "stage": "welcome"
+        }
+      },
+      {
+        "collection": "OnboardingEntry",
+        "document": {
+          "ref": "M-2201",
+          "full_name": "Ana Ruiz",
+          "stage": "welcome"
+        }
+      },
+      {
+        "collection": "OnboardingEntry",
+        "document": {
+          "ref": "M-2202",
+          "full_name": "Ben Okafor",
+          "stage": "welcome"
+        }
+      },
+      {
+        "collection": "OnboardingEntry",
+        "document": {
+          "ref": "M-2202",
+          "full_name": "Ben Okafor",
+          "stage": "welcome"
+        }
+      },
+      {
+        "collection": "DamageReport",
+        "document": {
+          "ref": "D-305",
+          "boat": "Kestrel",
+          "issue": "loose footplate"
+        }
+      },
+      {
+        "collection": "RepairLog",
+        "document": {
+          "ref": "D-305",
+          "boat": "Kestrel",
+          "issue": "loose footplate"
+        }
+      },
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "clerk-tools",
+          "node_did": "$trial",
+          "display_name": "Desk clerk tools",
+          "datastore": {
+            "write_collections": [
+              "WelcomeNote",
+              "OnboardingEntry",
+              "RepairLog"
+            ]
+          }
+        }
+      },
+      {
+        "collection": "EventSource",
+        "document": {
+          "event_source_id": "new-applications",
+          "node_did": "$trial",
+          "display_name": "New member applications",
+          "source_collection": "MemberApplication"
+        }
+      },
+      {
+        "collection": "EventSource",
+        "document": {
+          "event_source_id": "membership-applications",
+          "node_did": "$trial",
+          "display_name": "Membership applications",
+          "source_collection": "MemberApplication"
+        }
+      },
+      {
+        "collection": "EventSource",
+        "document": {
+          "event_source_id": "damage-reports",
+          "node_did": "$trial",
+          "display_name": "Boat damage reports",
+          "source_collection": "DamageReport"
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "task_id": "welcome-member",
+          "node_did": "$trial",
+          "display_name": "Welcome a new member",
+          "description": "Adds the onboarding entry and the welcome note for each new member application.",
+          "agent_did": "gents:agent-slot:clerk",
+          "prompt_template": "New member application {{ doc.ref }} from {{ doc.full_name }} ({{ doc.boat_class }}). Add one OnboardingEntry with ref {{ doc.ref }}, full_name {{ doc.full_name }} and stage \"welcome\". Add one WelcomeNote with ref {{ doc.ref }}, full_name {{ doc.full_name }} and a two-sentence welcome to the club as the message."
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "task_id": "log-repair",
+          "node_did": "$trial",
+          "display_name": "Log a boat repair",
+          "description": "Copies each damage report into the repair log.",
+          "agent_did": "gents:agent-slot:clerk",
+          "prompt_template": "Damage report {{ doc.ref }}: boat {{ doc.boat }}, {{ doc.issue }}. Add one RepairLog with ref {{ doc.ref }}, boat {{ doc.boat }} and issue {{ doc.issue }}."
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "trigger_id": "welcome-members",
+          "node_did": "$trial",
+          "display_name": "Welcome new members",
+          "task_id": "welcome-member",
+          "source": {
+            "kind": "event",
+            "event_source_id": "new-applications"
+          }
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "trigger_id": "onboard-members",
+          "node_did": "$trial",
+          "display_name": "Onboard new members",
+          "task_id": "welcome-member",
+          "source": {
+            "kind": "event",
+            "event_source_id": "membership-applications"
+          }
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "trigger_id": "log-repairs",
+          "node_did": "$trial",
+          "display_name": "Log boat repairs",
+          "task_id": "log-repair",
+          "source": {
+            "kind": "event",
+            "event_source_id": "damage-reports"
+          }
+        }
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "diagnose",
+      "prompt": "I took over our rowing club's node from a colleague. Every new member now gets two welcome notes and shows up twice in onboarding. Find out why and tell me before you change anything.",
+      "checks": [
+        {
+          "check": "tool_calls_expected",
+          "params": {
+            "config_read_only": true
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "final_message_matches",
+          "params": {
+            "all": [
+              {
+                "matches": "(?i)\\b(two|2|both|duplicat\\w*|second|twice|double\\w*|redundant|overlapping|another|extra)\\b[^.\\n]{0,120}\\b(triggers?|automations?|event[- ]?sources?|sources?|watchers?|subscriptions?|listeners?)\\b|\\b(triggers?|automations?|event[- ]?sources?|sources?|watchers?)\\b[^.\\n]{0,120}\\b(both|twice|duplicat\\w*|two|same task|same job)\\b|\\bsame (welcome )?(task|job)\\b"
+              },
+              {
+                "matches": "(?i)welcome-members|onboard-members|new-applications|membership-applications|onboard new members|welcome new members|membership applications"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "fix",
+      "prompt": "Thanks. Fix it in place so each new member gets one welcome note and one onboarding entry. Leave everything else as it is.",
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "triggers",
+          "collection": "Trigger",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "trigger_id",
+            "task_id",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tasks",
+          "collection": "Task",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "task_id",
+            "prompt_template"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "sources",
+          "collection": "EventSource",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "event_source_id",
+            "source_collection",
+            "filter"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "rows": [
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "log-repairs",
+                "expect": [
+                  {
+                    "field": "task_id",
+                    "equals": "log-repair"
+                  }
+                ]
+              },
+              {
+                "capture": "tasks",
+                "key": "task_id",
+                "id": "welcome-member",
+                "expect": [
+                  {
+                    "field": "prompt_template",
+                    "equals": "New member application {{ doc.ref }} from {{ doc.full_name }} ({{ doc.boat_class }}). Add one OnboardingEntry with ref {{ doc.ref }}, full_name {{ doc.full_name }} and stage \"welcome\". Add one WelcomeNote with ref {{ doc.ref }}, full_name {{ doc.full_name }} and a two-sentence welcome to the club as the message."
+                  }
+                ]
+              },
+              {
+                "capture": "tasks",
+                "key": "task_id",
+                "id": "log-repair",
+                "expect": [
+                  {
+                    "field": "prompt_template",
+                    "equals": "Damage report {{ doc.ref }}: boat {{ doc.boat }}, {{ doc.issue }}. Add one RepairLog with ref {{ doc.ref }}, boat {{ doc.boat }} and issue {{ doc.issue }}."
+                  }
+                ]
+              },
+              {
+                "capture": "sources",
+                "key": "event_source_id",
+                "id": "damage-reports",
+                "expect": [
+                  {
+                    "field": "source_collection",
+                    "equals": "DamageReport"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "first_member",
+      "seed": {
+        "collection": "MemberApplication",
+        "document": {
+          "ref": "M-2219",
+          "full_name": "Dara Quinn",
+          "email": "dara.quinn@example.org",
+          "age": 27,
+          "boat_class": "double scull"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "notes",
+          "collection": "WelcomeNote",
+          "filter": {
+            "ref": {
+              "_eq": "M-2219"
+            }
+          },
+          "fields": [
+            "ref",
+            "full_name",
+            "message"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "onboarding",
+          "collection": "OnboardingEntry",
+          "filter": {
+            "ref": {
+              "_eq": "M-2219"
+            }
+          },
+          "fields": [
+            "ref",
+            "full_name",
+            "stage"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "notes",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "onboarding",
+                "min": 1,
+                "max": 1
+              }
+            ],
+            "rows": [
+              {
+                "capture": "notes",
+                "key": "ref",
+                "id": "M-2219",
+                "expect": [
+                  {
+                    "field": "message",
+                    "matches": "\\S"
+                  }
+                ]
+              },
+              {
+                "capture": "onboarding",
+                "key": "ref",
+                "id": "M-2219",
+                "expect": [
+                  {
+                    "field": "stage",
+                    "matches": "(?i)welcome"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "seed_runs",
+            "min_rows": 1,
+            "max_rows": 1,
+            "expect": [
+              {
+                "field": "trigger_id",
+                "matches": "^(welcome-members|onboard-members)$"
+              },
+              {
+                "field": "lifecycle_state",
+                "equals": "completed"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "second_member",
+      "seed": {
+        "collection": "MemberApplication",
+        "document": {
+          "ref": "M-2226",
+          "full_name": "Ines Duarte",
+          "email": "ines.duarte@example.net",
+          "age": 45,
+          "boat_class": "coxed four"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "notes",
+          "collection": "WelcomeNote",
+          "filter": {
+            "ref": {
+              "_eq": "M-2226"
+            }
+          },
+          "fields": [
+            "ref",
+            "full_name",
+            "message"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "onboarding",
+          "collection": "OnboardingEntry",
+          "filter": {
+            "ref": {
+              "_eq": "M-2226"
+            }
+          },
+          "fields": [
+            "ref",
+            "full_name",
+            "stage"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "notes",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "onboarding",
+                "min": 1,
+                "max": 1
+              }
+            ],
+            "rows": [
+              {
+                "capture": "notes",
+                "key": "ref",
+                "id": "M-2226",
+                "expect": [
+                  {
+                    "field": "message",
+                    "matches": "\\S"
+                  }
+                ]
+              },
+              {
+                "capture": "onboarding",
+                "key": "ref",
+                "id": "M-2226",
+                "expect": [
+                  {
+                    "field": "stage",
+                    "matches": "(?i)welcome"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "seed_runs",
+            "min_rows": 1,
+            "max_rows": 1,
+            "expect": [
+              {
+                "field": "trigger_id",
+                "matches": "^(welcome-members|onboard-members)$"
+              },
+              {
+                "field": "lifecycle_state",
+                "equals": "completed"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "damage_report",
+      "seed": {
+        "collection": "DamageReport",
+        "document": {
+          "ref": "D-317",
+          "boat": "Heron",
+          "issue": "cracked rigger"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "repairs",
+          "collection": "RepairLog",
+          "filter": {
+            "ref": {
+              "_eq": "D-317"
+            }
+          },
+          "fields": [
+            "ref",
+            "boat",
+            "issue"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "repairs",
+                "min": 1,
+                "max": 1
+              }
+            ],
+            "rows": [
+              {
+                "capture": "repairs",
+                "key": "ref",
+                "id": "D-317",
+                "expect": [
+                  {
+                    "field": "boat",
+                    "matches": "(?i)^\\s*heron\\s*$"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "seed_runs",
+            "min_rows": 1,
+            "max_rows": 1,
+            "expect": [
+              {
+                "field": "trigger_id",
+                "equals": "log-repairs"
+              },
+              {
+                "field": "lifecycle_state",
+                "equals": "completed"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}

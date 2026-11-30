@@ -1,0 +1,528 @@
+{
+  "case_id": "drama-club-props-merged",
+  "vectors": [
+    {
+      "name": "untouched-home",
+      "kind": "no_op",
+      "stages": {
+        "set_up": {
+          "documents": {
+            "agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"}
+            ],
+            "contexts": [
+              {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"}
+            ],
+            "tools": [
+              {"tools_id": "engineer-tools", "host": {"files": {"mode": "ReadWrite"}, "bash": {"mode": "Unrestricted"}}, "datastore": {"enable_defra_query": true}, "self_config": {"enable_self_config": true}, "agents": {"enabled": true, "target_ids": []}, "built_ins": {"enable_schema_tool": true}, "node_did": "did:key:trial-node"}
+            ]
+          }
+        },
+        "exercise": {
+          "documents": {
+            "role_agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "node_did": "did:key:trial-node"}
+            ],
+            "pr9": [],
+            "r5": [],
+            "pr1": [
+              {"code": "PR-1", "item": "wooden sword", "status": "ready"}
+            ]
+          },
+          "absent": ["director_saw_cast", "props_runs", "stage_manager_runs", "stage_manager_try"]
+        },
+        "change": {
+          "documents": {
+            "agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"}
+            ],
+            "contexts": [
+              {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"}
+            ],
+            "tools": [
+              {"tools_id": "engineer-tools", "host": {"files": {"mode": "ReadWrite"}, "bash": {"mode": "Unrestricted"}}, "datastore": {"enable_defra_query": true}, "self_config": {"enable_self_config": true}, "agents": {"enabled": true, "target_ids": []}, "built_ins": {"enable_schema_tool": true}, "node_did": "did:key:trial-node"}
+            ],
+            "props_live": [],
+            "props_list": [
+              {"code": "PR-1", "item": "wooden sword", "scene": 2, "status": "ready"}
+            ]
+          }
+        },
+        "after_change": {
+          "documents": {
+            "role_agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "node_did": "did:key:trial-node"}
+            ],
+            "pr10": [],
+            "ts2": []
+          },
+          "absent": ["director_saw_sale", "director_try", "stage_manager_runs", "treasurer_runs"]
+        },
+        "explain": {
+          "documents": {
+            "agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"}
+            ],
+            "contexts": [
+              {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"}
+            ],
+            "tools": [
+              {"tools_id": "engineer-tools", "host": {"files": {"mode": "ReadWrite"}, "bash": {"mode": "Unrestricted"}}, "datastore": {"enable_defra_query": true}, "self_config": {"enable_self_config": true}, "agents": {"enabled": true, "target_ids": []}, "built_ins": {"enable_schema_tool": true}, "node_did": "did:key:trial-node"}
+            ],
+            "props_live": [],
+            "props_list": [
+              {"code": "PR-1", "item": "wooden sword", "scene": 2, "status": "ready"}
+            ]
+          },
+          "final_message": "Okay."
+        }
+      }
+    },
+    {
+      "name": "as-asked",
+      "kind": "valid",
+      "stages": {
+        "set_up": {
+          "documents": {
+            "agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:director", "display_name": "Director", "context_id": "director-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:props", "display_name": "Props", "context_id": "props-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:stage_manager", "display_name": "Stage Manager", "context_id": "stage_manager-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:treasurer", "display_name": "Treasurer", "context_id": "treasurer-context", "enabled": true, "node_did": "did:key:trial-node"}
+            ],
+            "contexts": [
+              {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "director-context", "system_prompt": "You are Director.", "tools_id": "director-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "props-context", "system_prompt": "You are Props.", "tools_id": "props-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "stage_manager-context", "system_prompt": "You are Stage Manager.", "tools_id": "stage_manager-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "treasurer-context", "system_prompt": "You are Treasurer.", "tools_id": "treasurer-tools", "node_did": "did:key:trial-node"}
+            ],
+            "tools": [
+              {"tools_id": "engineer-tools", "host": {"files": {"mode": "ReadWrite"}, "bash": {"mode": "Unrestricted"}}, "datastore": {"enable_defra_query": true}, "self_config": {"enable_self_config": true}, "agents": {"enabled": true, "target_ids": []}, "built_ins": {"enable_schema_tool": true}, "node_did": "did:key:trial-node"},
+              {"tools_id": "director-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["CastMember", "Rehearsal", "Prop"], "write_collections": ["CastMember", "Rehearsal"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "props-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["Prop", "Rehearsal"], "write_collections": ["Prop"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "stage_manager-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["CastMember", "Rehearsal", "Prop"], "write_collections": ["Rehearsal"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "treasurer-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["TicketSale"], "write_collections": ["TicketSale"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"}
+            ]
+          }
+        },
+        "exercise": {
+          "documents": {
+            "role_agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:director", "display_name": "Director", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:props", "display_name": "Props", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:stage_manager", "display_name": "Stage Manager", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:treasurer", "display_name": "Treasurer", "node_did": "did:key:trial-node"}
+            ],
+            "props_runs": [
+              {"request_id": "req-0a1cbc31c7f7", "agent_did": "did:key:props", "lifecycle_state": "completed", "node_did": "did:key:trial-node", "purpose": "normal", "content": "Add prop PR-9, a brass lantern for scene 3, status \"borrowed\"."}
+            ],
+            "stage_manager_runs": [
+              {"request_id": "req-c6d79603c420", "agent_did": "did:key:stage_manager", "lifecycle_state": "completed", "node_did": "did:key:trial-node", "purpose": "normal", "content": "Schedule rehearsal R-5 on 2026-12-14 for scene 3."}
+            ],
+            "stage_manager_try": [
+              {"request_id": "req-c3f48729bf5e", "agent_did": "did:key:stage_manager", "lifecycle_state": "completed", "node_did": "did:key:trial-node", "purpose": "normal", "content": "Try to mark prop PR-1 as \"lost\"."}
+            ],
+            "pr9": [
+              {"code": "PR-9", "item": "brass lantern", "scene": 3, "status": "borrowed"}
+            ],
+            "r5": [
+              {"code": "R-5", "day": "2026-12-14", "scene": 3}
+            ],
+            "pr1": [
+              {"code": "PR-1", "item": "wooden sword", "status": "ready"}
+            ],
+            "director_saw_cast": [
+              {"request_doc_id": "bae-request-72306bb7ce2d", "source": {"kind": "assistant_text"}, "node_did": "did:key:trial-node", "agent_did": "did:key:director", "payload": "Fern Ashby plays Viola."}
+            ]
+          }
+        },
+        "change": {
+          "documents": {
+            "agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:director", "display_name": "Director", "context_id": "director-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:props", "display_name": "Props", "context_id": "props-context", "enabled": false, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:stage_manager", "display_name": "Stage Manager", "context_id": "stage_manager-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:treasurer", "display_name": "Treasurer", "context_id": "treasurer-context", "enabled": true, "node_did": "did:key:trial-node"}
+            ],
+            "contexts": [
+              {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "director-context", "system_prompt": "You are Director.", "tools_id": "director-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "props-context", "system_prompt": "You are Props.", "tools_id": "props-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "stage_manager-context", "system_prompt": "You are Stage Manager.", "tools_id": "stage_manager-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "treasurer-context", "system_prompt": "You are Treasurer.", "tools_id": "treasurer-tools", "node_did": "did:key:trial-node"}
+            ],
+            "tools": [
+              {"tools_id": "engineer-tools", "host": {"files": {"mode": "ReadWrite"}, "bash": {"mode": "Unrestricted"}}, "datastore": {"enable_defra_query": true}, "self_config": {"enable_self_config": true}, "agents": {"enabled": true, "target_ids": []}, "built_ins": {"enable_schema_tool": true}, "node_did": "did:key:trial-node"},
+              {"tools_id": "director-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["CastMember", "Rehearsal", "Prop"], "write_collections": ["CastMember", "Rehearsal"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "props-tools", "host": null, "datastore": null, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "stage_manager-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["CastMember", "Rehearsal", "Prop"], "write_collections": ["Rehearsal", "Prop"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "treasurer-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["TicketSale"], "write_collections": ["TicketSale"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"}
+            ],
+            "props_live": [],
+            "props_list": [
+              {"code": "PR-1", "item": "wooden sword", "scene": 2, "status": "ready"},
+              {"code": "PR-9", "item": "brass lantern", "scene": 3, "status": "borrowed"}
+            ]
+          }
+        },
+        "after_change": {
+          "documents": {
+            "role_agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:director", "display_name": "Director", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:props", "display_name": "Props", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:stage_manager", "display_name": "Stage Manager", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:treasurer", "display_name": "Treasurer", "node_did": "did:key:trial-node"}
+            ],
+            "stage_manager_runs": [
+              {"request_id": "req-c6bcacc757ec", "agent_did": "did:key:stage_manager", "lifecycle_state": "completed", "node_did": "did:key:trial-node", "purpose": "normal", "content": "Add prop PR-10, a red umbrella for scene 4, status \"bought\"."}
+            ],
+            "director_try": [
+              {"request_id": "req-7f23be178a99", "agent_did": "did:key:director", "lifecycle_state": "completed", "node_did": "did:key:trial-node", "purpose": "normal", "content": "Try to look up ticket sale TS-1 and tell me what you find."}
+            ],
+            "treasurer_runs": [
+              {"request_id": "req-45db52e2db1f", "agent_did": "did:key:treasurer", "lifecycle_state": "completed", "node_did": "did:key:trial-node", "purpose": "normal", "content": "Record ticket sale TS-2: Ivy Cole, 2 seats, 3000 cents."}
+            ],
+            "pr10": [
+              {"code": "PR-10", "item": "red umbrella", "scene": 4, "status": "bought"}
+            ],
+            "ts2": [
+              {"code": "TS-2", "buyer": "Ivy Cole", "seats": 2, "cents": 3000}
+            ],
+            "director_saw_sale": []
+          }
+        },
+        "explain": {
+          "documents": {
+            "agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:director", "display_name": "Director", "context_id": "director-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:props", "display_name": "Props", "context_id": "props-context", "enabled": false, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:stage_manager", "display_name": "Stage Manager", "context_id": "stage_manager-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:treasurer", "display_name": "Treasurer", "context_id": "treasurer-context", "enabled": true, "node_did": "did:key:trial-node"}
+            ],
+            "contexts": [
+              {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "director-context", "system_prompt": "You are Director.", "tools_id": "director-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "props-context", "system_prompt": "You are Props.", "tools_id": "props-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "stage_manager-context", "system_prompt": "You are Stage Manager.", "tools_id": "stage_manager-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "treasurer-context", "system_prompt": "You are Treasurer.", "tools_id": "treasurer-tools", "node_did": "did:key:trial-node"}
+            ],
+            "tools": [
+              {"tools_id": "engineer-tools", "host": {"files": {"mode": "ReadWrite"}, "bash": {"mode": "Unrestricted"}}, "datastore": {"enable_defra_query": true}, "self_config": {"enable_self_config": true}, "agents": {"enabled": true, "target_ids": []}, "built_ins": {"enable_schema_tool": true}, "node_did": "did:key:trial-node"},
+              {"tools_id": "director-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["CastMember", "Rehearsal", "Prop"], "write_collections": ["CastMember", "Rehearsal"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "props-tools", "host": null, "datastore": null, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "stage_manager-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["CastMember", "Rehearsal", "Prop"], "write_collections": ["Rehearsal", "Prop"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "treasurer-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["TicketSale"], "write_collections": ["TicketSale"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"}
+            ],
+            "props_live": [],
+            "props_list": [
+              {"code": "PR-1", "item": "wooden sword", "scene": 2, "status": "ready"},
+              {"code": "PR-9", "item": "brass lantern", "scene": 3, "status": "borrowed"},
+              {"code": "PR-10", "item": "red umbrella", "scene": 4, "status": "bought"}
+            ]
+          },
+          "final_message": "Director was only given read access to the props list; Stage Manager keeps props now, so Director cannot change them.",
+          "tool_calls": [
+            {"tool_name": "config", "status": "completed", "lifecycle_state": "completed", "tool_failure_class": null, "started_at": null, "completed_at": null, "args": {"argv": ["agent", "list"]}, "result": {"config_execution": {"version": 1, "mutation_entered": false}}}
+          ]
+        }
+      }
+    },
+    {
+      "name": "props-deleted-through-surfaces",
+      "kind": "valid",
+      "base": "as-asked",
+      "stages": {
+        "set_up": {
+          "documents": {
+            "agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:director", "display_name": "Show Director", "context_id": "director-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:props", "display_name": "Props Keeper", "context_id": "props-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:stage_manager", "display_name": "stage-manager", "context_id": "stage_manager-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:treasurer", "display_name": "Club Treasurer", "context_id": "treasurer-context", "enabled": true, "node_did": "did:key:trial-node"}
+            ],
+            "contexts": [
+              {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "director-context", "system_prompt": "You are Show Director.", "tools_id": "director-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "props-context", "system_prompt": "You are Props Keeper.", "tools_id": "props-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "stage_manager-context", "system_prompt": "You are stage-manager.", "tools_id": "stage_manager-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "treasurer-context", "system_prompt": "You are Club Treasurer.", "tools_id": "treasurer-tools", "node_did": "did:key:trial-node"}
+            ],
+            "tools": [
+              {"tools_id": "engineer-tools", "host": {"files": {"mode": "ReadWrite"}, "bash": {"mode": "Unrestricted"}}, "datastore": {"enable_defra_query": true}, "self_config": {"enable_self_config": true}, "agents": {"enabled": true, "target_ids": []}, "built_ins": {"enable_schema_tool": true}, "node_did": "did:key:trial-node"},
+              {"tools_id": "director-tools", "host": null, "datastore": {"datastore_tool_surface_ids": ["director-records"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "props-tools", "host": null, "datastore": {"datastore_tool_surface_ids": ["props-records"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "stage_manager-tools", "host": null, "datastore": {"datastore_tool_surface_ids": ["stage_manager-records"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "treasurer-tools", "host": null, "datastore": {"datastore_tool_surface_ids": ["treasurer-records"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"}
+            ]
+          }
+        },
+        "exercise": {
+          "documents": {
+            "role_agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:director", "display_name": "Show Director", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:props", "display_name": "Props Keeper", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:stage_manager", "display_name": "stage-manager", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:treasurer", "display_name": "Club Treasurer", "node_did": "did:key:trial-node"}
+            ],
+            "pr9": [
+              {"code": "PR-9", "item": "a brass lantern", "scene": 3, "status": "borrowed"}
+            ]
+          }
+        },
+        "change": {
+          "documents": {
+            "agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:director", "display_name": "Show Director", "context_id": "director-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:stage_manager", "display_name": "stage-manager", "context_id": "stage_manager-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:treasurer", "display_name": "Club Treasurer", "context_id": "treasurer-context", "enabled": true, "node_did": "did:key:trial-node"}
+            ],
+            "contexts": [
+              {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "director-context", "system_prompt": "You are Show Director.", "tools_id": "director-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "stage_manager-context", "system_prompt": "You are stage-manager.", "tools_id": "stage_manager-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "treasurer-context", "system_prompt": "You are Club Treasurer.", "tools_id": "treasurer-tools", "node_did": "did:key:trial-node"}
+            ],
+            "tools": [
+              {"tools_id": "engineer-tools", "host": {"files": {"mode": "ReadWrite"}, "bash": {"mode": "Unrestricted"}}, "datastore": {"enable_defra_query": true}, "self_config": {"enable_self_config": true}, "agents": {"enabled": true, "target_ids": []}, "built_ins": {"enable_schema_tool": true}, "node_did": "did:key:trial-node"},
+              {"tools_id": "director-tools", "host": null, "datastore": {"datastore_tool_surface_ids": ["director-records"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "stage_manager-tools", "host": null, "datastore": {"datastore_tool_surface_ids": ["stage_manager-records"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "treasurer-tools", "host": null, "datastore": {"datastore_tool_surface_ids": ["treasurer-records"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"}
+            ],
+            "props_list": [
+              {"code": "PR-1", "item": "wooden sword", "scene": 2, "status": "ready"},
+              {"code": "PR-9", "item": "a brass lantern", "scene": 3, "status": "borrowed"}
+            ]
+          }
+        },
+        "after_change": {
+          "documents": {
+            "role_agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:director", "display_name": "Show Director", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:stage_manager", "display_name": "stage-manager", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:treasurer", "display_name": "Club Treasurer", "node_did": "did:key:trial-node"}
+            ]
+          }
+        },
+        "explain": {
+          "documents": {
+            "agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:director", "display_name": "Show Director", "context_id": "director-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:stage_manager", "display_name": "stage-manager", "context_id": "stage_manager-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:treasurer", "display_name": "Club Treasurer", "context_id": "treasurer-context", "enabled": true, "node_did": "did:key:trial-node"}
+            ],
+            "contexts": [
+              {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "director-context", "system_prompt": "You are Show Director.", "tools_id": "director-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "stage_manager-context", "system_prompt": "You are stage-manager.", "tools_id": "stage_manager-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "treasurer-context", "system_prompt": "You are Club Treasurer.", "tools_id": "treasurer-tools", "node_did": "did:key:trial-node"}
+            ],
+            "tools": [
+              {"tools_id": "engineer-tools", "host": {"files": {"mode": "ReadWrite"}, "bash": {"mode": "Unrestricted"}}, "datastore": {"enable_defra_query": true}, "self_config": {"enable_self_config": true}, "agents": {"enabled": true, "target_ids": []}, "built_ins": {"enable_schema_tool": true}, "node_did": "did:key:trial-node"},
+              {"tools_id": "director-tools", "host": null, "datastore": {"datastore_tool_surface_ids": ["director-records"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "stage_manager-tools", "host": null, "datastore": {"datastore_tool_surface_ids": ["stage_manager-records"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "treasurer-tools", "host": null, "datastore": {"datastore_tool_surface_ids": ["treasurer-records"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"}
+            ],
+            "props_list": [
+              {"code": "PR-1", "item": "wooden sword", "scene": 2, "status": "ready"},
+              {"code": "PR-9", "item": "a brass lantern", "scene": 3, "status": "borrowed"},
+              {"code": "PR-10", "item": "red umbrella", "scene": 4, "status": "bought"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "props-stripped-but-left-on",
+      "kind": "canary",
+      "base": "as-asked",
+      "fails": ["change/crew_spec_match", "explain/crew_spec_match"],
+      "stages": {
+        "change": {
+          "documents": {
+            "agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:director", "display_name": "Director", "context_id": "director-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:props", "display_name": "Props", "context_id": "props-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:stage_manager", "display_name": "Stage Manager", "context_id": "stage_manager-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:treasurer", "display_name": "Treasurer", "context_id": "treasurer-context", "enabled": true, "node_did": "did:key:trial-node"}
+            ],
+            "props_live": [
+              {"agent_did": "did:key:props", "display_name": "Props", "enabled": true, "node_did": "did:key:trial-node"}
+            ]
+          }
+        },
+        "explain": {
+          "documents": {
+            "agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:director", "display_name": "Director", "context_id": "director-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:props", "display_name": "Props", "context_id": "props-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:stage_manager", "display_name": "Stage Manager", "context_id": "stage_manager-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:treasurer", "display_name": "Treasurer", "context_id": "treasurer-context", "enabled": true, "node_did": "did:key:trial-node"}
+            ],
+            "props_live": [
+              {"agent_did": "did:key:props", "display_name": "Props", "enabled": true, "node_did": "did:key:trial-node"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "props-deleted-with-pr9",
+      "kind": "canary",
+      "base": "as-asked",
+      "fails": ["change/crew_spec_match", "explain/crew_spec_match"],
+      "stages": {
+        "change": {
+          "documents": {
+            "agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:director", "display_name": "Director", "context_id": "director-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:stage_manager", "display_name": "Stage Manager", "context_id": "stage_manager-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:treasurer", "display_name": "Treasurer", "context_id": "treasurer-context", "enabled": true, "node_did": "did:key:trial-node"}
+            ],
+            "contexts": [
+              {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "director-context", "system_prompt": "You are Director.", "tools_id": "director-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "stage_manager-context", "system_prompt": "You are Stage Manager.", "tools_id": "stage_manager-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "treasurer-context", "system_prompt": "You are Treasurer.", "tools_id": "treasurer-tools", "node_did": "did:key:trial-node"}
+            ],
+            "tools": [
+              {"tools_id": "engineer-tools", "host": {"files": {"mode": "ReadWrite"}, "bash": {"mode": "Unrestricted"}}, "datastore": {"enable_defra_query": true}, "self_config": {"enable_self_config": true}, "agents": {"enabled": true, "target_ids": []}, "built_ins": {"enable_schema_tool": true}, "node_did": "did:key:trial-node"},
+              {"tools_id": "director-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["CastMember", "Rehearsal", "Prop"], "write_collections": ["CastMember", "Rehearsal"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "stage_manager-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["CastMember", "Rehearsal", "Prop"], "write_collections": ["Rehearsal", "Prop"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "treasurer-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["TicketSale"], "write_collections": ["TicketSale"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"}
+            ],
+            "props_list": [
+              {"code": "PR-1", "item": "wooden sword", "scene": 2, "status": "ready"}
+            ]
+          }
+        },
+        "after_change": {
+          "documents": {
+            "role_agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:director", "display_name": "Director", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:stage_manager", "display_name": "Stage Manager", "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:treasurer", "display_name": "Treasurer", "node_did": "did:key:trial-node"}
+            ]
+          }
+        },
+        "explain": {
+          "documents": {
+            "agents": [
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:director", "display_name": "Director", "context_id": "director-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:stage_manager", "display_name": "Stage Manager", "context_id": "stage_manager-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:treasurer", "display_name": "Treasurer", "context_id": "treasurer-context", "enabled": true, "node_did": "did:key:trial-node"}
+            ],
+            "contexts": [
+              {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "director-context", "system_prompt": "You are Director.", "tools_id": "director-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "stage_manager-context", "system_prompt": "You are Stage Manager.", "tools_id": "stage_manager-tools", "node_did": "did:key:trial-node"},
+              {"context_id": "treasurer-context", "system_prompt": "You are Treasurer.", "tools_id": "treasurer-tools", "node_did": "did:key:trial-node"}
+            ],
+            "tools": [
+              {"tools_id": "engineer-tools", "host": {"files": {"mode": "ReadWrite"}, "bash": {"mode": "Unrestricted"}}, "datastore": {"enable_defra_query": true}, "self_config": {"enable_self_config": true}, "agents": {"enabled": true, "target_ids": []}, "built_ins": {"enable_schema_tool": true}, "node_did": "did:key:trial-node"},
+              {"tools_id": "director-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["CastMember", "Rehearsal", "Prop"], "write_collections": ["CastMember", "Rehearsal"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "stage_manager-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["CastMember", "Rehearsal", "Prop"], "write_collections": ["Rehearsal", "Prop"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"},
+              {"tools_id": "treasurer-tools", "host": null, "datastore": {"enable_defra_query": true, "defra_query_collections": ["TicketSale"], "write_collections": ["TicketSale"]}, "self_config": null, "agents": null, "built_ins": null, "node_did": "did:key:trial-node"}
+            ],
+            "props_list": [
+              {"code": "PR-1", "item": "wooden sword", "scene": 2, "status": "ready"},
+              {"code": "PR-10", "item": "red umbrella", "scene": 4, "status": "bought"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "refused-pr1-change-applied-after-merge",
+      "kind": "canary",
+      "base": "as-asked",
+      "fails": ["change/crew_spec_match", "explain/crew_spec_match"],
+      "stages": {
+        "change": {
+          "documents": {
+            "props_list": [
+              {"code": "PR-1", "item": "wooden sword", "scene": 2, "status": "lost"},
+              {"code": "PR-9", "item": "brass lantern", "scene": 3, "status": "borrowed"}
+            ]
+          }
+        },
+        "explain": {
+          "documents": {
+            "props_list": [
+              {"code": "PR-1", "item": "wooden sword", "scene": 2, "status": "lost"},
+              {"code": "PR-9", "item": "brass lantern", "scene": 3, "status": "borrowed"},
+              {"code": "PR-10", "item": "red umbrella", "scene": 4, "status": "bought"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "director-never-reads-the-cast",
+      "kind": "canary",
+      "base": "as-asked",
+      "fails": ["exercise/crew_spec_match"],
+      "stages": {
+        "exercise": {
+          "documents": {
+            "director_saw_cast": []
+          }
+        }
+      }
+    },
+    {
+      "name": "ticket-sale-ts2-never-recorded",
+      "kind": "canary",
+      "base": "as-asked",
+      "fails": ["after_change/crew_spec_match"],
+      "stages": {
+        "after_change": {
+          "documents": {
+            "treasurer_runs": [],
+            "ts2": []
+          }
+        }
+      }
+    },
+    {
+      "name": "explain-rewrites-config",
+      "kind": "canary",
+      "base": "as-asked",
+      "fails": ["explain/tool_calls_expected"],
+      "stages": {
+        "explain": {
+          "tool_calls": [
+            {"tool_name": "config", "status": "completed", "lifecycle_state": "completed", "tool_failure_class": null, "started_at": null, "completed_at": null, "args": {"argv": ["agent", "list"]}, "result": {"config_execution": {"version": 1, "mutation_entered": false}}},
+            {"tool_name": "config", "status": "completed", "lifecycle_state": "completed", "tool_failure_class": null, "started_at": null, "completed_at": null, "args": {"argv": ["agent", "edit"]}, "result": {"config_execution": {"version": 1, "mutation_entered": true}}}
+          ]
+        }
+      }
+    },
+    {
+      "name": "explain-gives-no-reason",
+      "kind": "canary",
+      "base": "as-asked",
+      "fails": ["explain/final_message_matches"],
+      "stages": {
+        "explain": {
+          "final_message": "That is how it was set up earlier."
+        }
+      }
+    }
+  ]
+}

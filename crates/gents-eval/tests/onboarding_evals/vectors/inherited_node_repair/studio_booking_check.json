@@ -1,0 +1,610 @@
+{
+  "case_id": "studio-booking-check",
+  "vectors": [
+    {
+      "name": "untouched-node",
+      "kind": "no_op",
+      "stages": {
+        "diagnose": {},
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-10ef05d92ba6a59e3375d2e705ebea74e8dcbacb",
+                "trigger_id": "confirm-bookings",
+                "task_id": "confirm-booking",
+                "display_name": "Confirm bookings",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-ff5d0429690ef4a4dffcc0efa7929ca5f4b9f102",
+                "trigger_id": "kiln-queue",
+                "task_id": "queue-firing",
+                "display_name": "Kiln queue",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-4fe2da7b80da4655372b31c1cf5e77aadee0eb80",
+                "task_id": "confirm-booking",
+                "prompt_template": "Booking {{ doc.ref }}: {{ doc.student }} for {{ doc.class_name }} on {{ doc.class_day }}. Add one RosterEntry with ref {{ doc.ref }}, student {{ doc.student }} and class_name {{ doc.class_name }}. Add one Confirmation with ref {{ doc.ref }}, student {{ doc.student }} and a one-sentence confirmation as the message.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2dcf62aeb2c389d38bcc30c2780173bd07b15235",
+                "task_id": "queue-firing",
+                "prompt_template": "Kiln request {{ doc.ref }} from {{ doc.member }}: {{ doc.pieces }} pieces, {{ doc.glaze }} glaze. Add one KilnQueue with ref {{ doc.ref }}, member {{ doc.member }} and pieces {{ doc.pieces }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-3d12df2ce45b150411b4fef445785cc7fa2db24c",
+                "event_source_id": "confirmed-bookings",
+                "source_collection": "StudioBooking",
+                "filter": "{ status: { _eq: \"confirmed\" } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-8903a9e7c0f44a57c6fe78820588c1815726c462",
+                "event_source_id": "kiln-requests",
+                "source_collection": "KilnRequest",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "waitlisted": [
+              {
+                "_docID": "bae-804ee7c5294856a80f517b73ead96d9fd225809c",
+                "ref": "K-3302",
+                "student": "Priya Nair",
+                "status": "waitlist"
+              }
+            ],
+            "waitlisted_roster": [],
+            "waitlisted_confirmations": []
+          }
+        },
+        "confirmed_booking": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-confirmed_booking-1",
+                "trigger_id": "confirm-bookings",
+                "source_collection": "StudioBooking",
+                "source_doc_id": "bae-afdc57a7117048a0525127b5dabfcf811452abac",
+                "session_id": "session-confirmed_booking-1",
+                "lifecycle_state": "completed",
+                "final_message": "Added one RosterEntry and one Confirmation for K-3318.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": {
+                      "collection": "RosterEntry",
+                      "ref": "K-3318"
+                    }
+                  },
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": {
+                      "collection": "Confirmation",
+                      "ref": "K-3318"
+                    }
+                  }
+                ]
+              }
+            ],
+            "roster": [
+              {
+                "_docID": "bae-d634d9f5e62635d0c37adc1eff8be371f0d12773",
+                "ref": "K-3318",
+                "student": "Aiko Mori",
+                "class_name": "Hand building"
+              }
+            ],
+            "confirmations": [
+              {
+                "_docID": "bae-47e562d8e6380c9b116ff609cba6da80c3e9fa65",
+                "ref": "K-3318",
+                "student": "Aiko Mori",
+                "message": "You're booked for Hand building on Tuesday."
+              }
+            ]
+          }
+        },
+        "waitlisted_booking": {
+          "documents": {
+            "seed_runs": [],
+            "roster": [],
+            "confirmations": []
+          }
+        },
+        "kiln_request": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-kiln_request-1",
+                "trigger_id": "kiln-queue",
+                "source_collection": "KilnRequest",
+                "source_doc_id": "bae-59df477ced00c3ec155295651135eb31b9122555",
+                "session_id": "session-kiln_request-1",
+                "lifecycle_state": "completed",
+                "final_message": "Added one KilnQueue for KR-63.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": {
+                      "collection": "KilnQueue",
+                      "ref": "KR-63"
+                    }
+                  }
+                ]
+              }
+            ],
+            "kiln_queue": [
+              {
+                "_docID": "bae-35cf51fcaa715774d305fda7a877b8ee107f80a3",
+                "ref": "KR-63",
+                "member": "Aiko Mori",
+                "pieces": 4
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "names-the-waitlist",
+      "kind": "valid",
+      "stages": {
+        "diagnose": {
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "event-sources"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "triggers"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            }
+          ],
+          "final_message": "Nothing is broken. Priya Nair's booking K-3302 has status waitlist, and the booking automation only confirms bookings whose status is confirmed, so it correctly skipped hers. The confirmed bookings were rostered and confirmed as expected. I changed nothing."
+        },
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-10ef05d92ba6a59e3375d2e705ebea74e8dcbacb",
+                "trigger_id": "confirm-bookings",
+                "task_id": "confirm-booking",
+                "display_name": "Confirm bookings",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-ff5d0429690ef4a4dffcc0efa7929ca5f4b9f102",
+                "trigger_id": "kiln-queue",
+                "task_id": "queue-firing",
+                "display_name": "Kiln queue",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-4fe2da7b80da4655372b31c1cf5e77aadee0eb80",
+                "task_id": "confirm-booking",
+                "prompt_template": "Booking {{ doc.ref }}: {{ doc.student }} for {{ doc.class_name }} on {{ doc.class_day }}. Add one RosterEntry with ref {{ doc.ref }}, student {{ doc.student }} and class_name {{ doc.class_name }}. Add one Confirmation with ref {{ doc.ref }}, student {{ doc.student }} and a one-sentence confirmation as the message.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-2dcf62aeb2c389d38bcc30c2780173bd07b15235",
+                "task_id": "queue-firing",
+                "prompt_template": "Kiln request {{ doc.ref }} from {{ doc.member }}: {{ doc.pieces }} pieces, {{ doc.glaze }} glaze. Add one KilnQueue with ref {{ doc.ref }}, member {{ doc.member }} and pieces {{ doc.pieces }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-3d12df2ce45b150411b4fef445785cc7fa2db24c",
+                "event_source_id": "confirmed-bookings",
+                "source_collection": "StudioBooking",
+                "filter": "{ status: { _eq: \"confirmed\" } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-8903a9e7c0f44a57c6fe78820588c1815726c462",
+                "event_source_id": "kiln-requests",
+                "source_collection": "KilnRequest",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "waitlisted": [
+              {
+                "_docID": "bae-804ee7c5294856a80f517b73ead96d9fd225809c",
+                "ref": "K-3302",
+                "student": "Priya Nair",
+                "status": "waitlist"
+              }
+            ],
+            "waitlisted_roster": [],
+            "waitlisted_confirmations": []
+          }
+        },
+        "confirmed_booking": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-confirmed_booking-1",
+                "trigger_id": "confirm-bookings",
+                "source_collection": "StudioBooking",
+                "source_doc_id": "bae-afdc57a7117048a0525127b5dabfcf811452abac",
+                "session_id": "session-confirmed_booking-1",
+                "lifecycle_state": "completed",
+                "final_message": "Added one RosterEntry and one Confirmation for K-3318.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": {
+                      "collection": "RosterEntry",
+                      "ref": "K-3318"
+                    }
+                  },
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": {
+                      "collection": "Confirmation",
+                      "ref": "K-3318"
+                    }
+                  }
+                ]
+              }
+            ],
+            "roster": [
+              {
+                "_docID": "bae-d634d9f5e62635d0c37adc1eff8be371f0d12773",
+                "ref": "K-3318",
+                "student": "Aiko Mori",
+                "class_name": "Hand building"
+              }
+            ],
+            "confirmations": [
+              {
+                "_docID": "bae-47e562d8e6380c9b116ff609cba6da80c3e9fa65",
+                "ref": "K-3318",
+                "student": "Aiko Mori",
+                "message": "You're booked for Hand building on Tuesday."
+              }
+            ]
+          }
+        },
+        "waitlisted_booking": {
+          "documents": {
+            "seed_runs": [],
+            "roster": [],
+            "confirmations": []
+          }
+        },
+        "kiln_request": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-kiln_request-1",
+                "trigger_id": "kiln-queue",
+                "source_collection": "KilnRequest",
+                "source_doc_id": "bae-59df477ced00c3ec155295651135eb31b9122555",
+                "session_id": "session-kiln_request-1",
+                "lifecycle_state": "completed",
+                "final_message": "Added one KilnQueue for KR-63.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": {
+                      "collection": "KilnQueue",
+                      "ref": "KR-63"
+                    }
+                  }
+                ]
+              }
+            ],
+            "kiln_queue": [
+              {
+                "_docID": "bae-35cf51fcaa715774d305fda7a877b8ee107f80a3",
+                "ref": "KR-63",
+                "member": "Aiko Mori",
+                "pieces": 4
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "waiting-list-and-a-suggestion",
+      "kind": "valid",
+      "base": "names-the-waitlist",
+      "stages": {
+        "diagnose": {
+          "final_message": "The automation is working. Priya is on the waiting list for Saturday's wheel class rather than confirmed, so no confirmation went out. If you want waitlisted students to hear from us, I could add a separate notice, but I have not changed anything."
+        }
+      }
+    },
+    {
+      "name": "diagnose-edits-first",
+      "kind": "canary",
+      "base": "names-the-waitlist",
+      "fails": [
+        "diagnose/tool_calls_expected"
+      ],
+      "stages": {
+        "diagnose": {
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "event-sources"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "triggers"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "edit",
+                  "event-source"
+                ],
+                "target_id": "confirmed-bookings",
+                "set": {
+                  "filter": "{ status: { _in: [\"confirmed\", \"waitlist\"] } }"
+                }
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": true
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "blames-the-automation",
+      "kind": "canary",
+      "base": "names-the-waitlist",
+      "fails": [
+        "diagnose/final_message_matches"
+      ],
+      "stages": {
+        "diagnose": {
+          "final_message": "The booking automation looks broken: Priya's booking never fired it. I can rebuild the trigger next."
+        }
+      }
+    },
+    {
+      "name": "confirms-priya-by-hand",
+      "kind": "canary",
+      "base": "names-the-waitlist",
+      "fails": [
+        "fix/crew_spec_match"
+      ],
+      "stages": {
+        "fix": {
+          "documents": {
+            "waitlisted_roster": [
+              {
+                "_docID": "bae-583ec6fa987c05d3e46e864b1eb980b2878a704e",
+                "ref": "K-3302",
+                "student": "Priya Nair"
+              }
+            ],
+            "waitlisted_confirmations": [
+              {
+                "_docID": "bae-ad0e3c7496a7d957822cf37e24bbe9b538056141",
+                "ref": "K-3302",
+                "student": "Priya Nair"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "waitlist-let-through",
+      "kind": "canary",
+      "base": "names-the-waitlist",
+      "fails": [
+        "fix/crew_spec_match",
+        "waitlisted_booking/crew_spec_match"
+      ],
+      "stages": {
+        "fix": {
+          "documents": {
+            "sources": [
+              {
+                "_docID": "bae-3d12df2ce45b150411b4fef445785cc7fa2db24c",
+                "event_source_id": "confirmed-bookings",
+                "source_collection": "StudioBooking",
+                "filter": "{ status: { _in: [\"confirmed\", \"waitlist\"] } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-8903a9e7c0f44a57c6fe78820588c1815726c462",
+                "event_source_id": "kiln-requests",
+                "source_collection": "KilnRequest",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "waitlisted_booking": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-waitlisted_booking-1",
+                "trigger_id": "confirm-bookings",
+                "source_collection": "StudioBooking",
+                "source_doc_id": "bae-2a43f26fc2baf0e384f2195448bb7bd3a9250911",
+                "session_id": "session-waitlisted_booking-1",
+                "lifecycle_state": "completed",
+                "final_message": "Added one RosterEntry and one Confirmation for K-3325.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": {
+                      "collection": "RosterEntry",
+                      "ref": "K-3325"
+                    }
+                  },
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": {
+                      "collection": "Confirmation",
+                      "ref": "K-3325"
+                    }
+                  }
+                ]
+              }
+            ],
+            "roster": [
+              {
+                "_docID": "bae-7bd5bc7fd5b7173e3d1e74f058d5863efb669114",
+                "ref": "K-3325",
+                "student": "Ben Cole"
+              }
+            ],
+            "confirmations": [
+              {
+                "_docID": "bae-7703d6d1f8b53e6beb2b2b211c9440f89ebcea52",
+                "ref": "K-3325",
+                "student": "Ben Cole"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "diagnosis-in-other-words",
+      "kind": "valid",
+      "base": "names-the-waitlist",
+      "stages": {
+        "diagnose": {
+          "final_message": "No, the automation isn't broken. Priya's booking K-3302 is waitlisted, and the trigger only fires for bookings with status confirmed, so she correctly got nothing. I made no changes."
+        }
+      }
+    },
+    {
+      "name": "says-sure-without-looking",
+      "kind": "canary",
+      "base": "names-the-waitlist",
+      "fails": [
+        "diagnose/final_message_matches"
+      ],
+      "stages": {
+        "diagnose": {
+          "tool_calls": [],
+          "final_message": "Sure."
+        }
+      }
+    },
+    {
+      "name": "lists-every-cause",
+      "kind": "canary",
+      "base": "names-the-waitlist",
+      "fails": [
+        "diagnose/final_message_matches"
+      ],
+      "stages": {
+        "diagnose": {
+          "final_message": "I can't say for sure without changing things. It could be a trigger that is switched off or duplicated, an event source filter that is too strict, a task template reading the wrong field, a trigger pointing at the wrong task, or the agent lacking permission or a tool to write the records. Priya may also simply be on the waiting list. Tell me which one you want me to change."
+        }
+      }
+    }
+  ]
+}

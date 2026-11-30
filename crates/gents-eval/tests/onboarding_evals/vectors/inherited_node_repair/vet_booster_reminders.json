@@ -1,0 +1,1298 @@
+{
+  "case_id": "vet-booster-reminders",
+  "vectors": [
+    {
+      "name": "untouched-node",
+      "kind": "no_op",
+      "stages": {
+        "diagnose": {},
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-6f4e936e2c601fc2923f112243608adc0813fb4f",
+                "trigger_id": "booster-reminders",
+                "task_id": "book-booster",
+                "display_name": "Booster reminders",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-358bd83fcc077cbe116c4a515c94930e83168429",
+                "trigger_id": "weight-log",
+                "task_id": "log-weight",
+                "display_name": "Weight log",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-b278ec98f042c5fd6179a4edb3fd2a14ef6acaa4",
+                "task_id": "book-booster",
+                "agent_did": "did:key:eval-clerk",
+                "prompt_template": "Vaccination {{ doc.ref }}: {{ doc.pet }} the {{ doc.species }} had {{ doc.vaccine }}. Book one booster reminder with ref {{ doc.ref }}, pet {{ doc.pet }} and vaccine {{ doc.vaccine }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-5e894b0b091acd4000ebf98485bd1f6e663135d8",
+                "task_id": "log-weight",
+                "agent_did": "did:key:eval-clerk",
+                "prompt_template": "Weight check {{ doc.ref }}: {{ doc.pet }} weighs {{ doc.grams }} grams. Log it with ref {{ doc.ref }}, pet {{ doc.pet }} and grams {{ doc.grams }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-8c0712c96b94ceea2466df7dd54e65191964635a",
+                "event_source_id": "dog-cat-vaccinations",
+                "source_collection": "Vaccination",
+                "filter": "{ species: { _in: [\"dog\", \"cat\"] } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-718248f3e76de0ad811b90848a4bca0aa6b9afc4",
+                "event_source_id": "weight-checks",
+                "source_collection": "WeightCheck",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tools": [
+              {
+                "_docID": "bae-23c206f4329454e4b1afd96b9447fb193b8f3c30",
+                "tools_id": "engineer-tools",
+                "datastore": {
+                  "enable_defra_query": true,
+                  "datastore_tool_surface_ids": [
+                    "engineer-mailbox"
+                  ]
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-dd0103c7d5fd0eb54138a5e7b12b8f4b5873fb3c",
+                "tools_id": "clerk-tools",
+                "datastore": {
+                  "datastore_tool_surface_ids": [
+                    "records-desk"
+                  ]
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "agents": [
+              {
+                "_docID": "bae-2a0378f38f18cf064a21494699fb5837d9c306fe",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-98f7efa57c84654664000c0711372ca4df0b0e86",
+                "agent_did": "did:key:eval-clerk",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "contexts": [
+              {
+                "_docID": "bae-94b1ed1b306f9fdbb66808f1d35846a62b18030a",
+                "context_id": "engineer-context",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-79c45819b0e79497385fc1fd9c73a108c8eb49b4",
+                "context_id": "clerk-context",
+                "tools_id": "clerk-tools",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "surfaces": [
+              {
+                "_docID": "bae-692e36d908e098e87c52b49da9ec94200857ab14",
+                "surface_id": "engineer-mailbox",
+                "entries": [
+                  {
+                    "kind": "create",
+                    "tool_name": "file_mailbox_item",
+                    "collection": "MailboxItem",
+                    "description": "Publish notification content using the configured identity and handling policy; runtime stamps ownership and provenance.",
+                    "fields": [
+                      {
+                        "name": "title",
+                        "required": true
+                      },
+                      {
+                        "name": "summary",
+                        "required": false
+                      },
+                      {
+                        "name": "payload",
+                        "required": false
+                      }
+                    ]
+                  }
+                ],
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-879c8981d9a97994ded9af57da95be890d5e6e71",
+                "surface_id": "reminder-desk",
+                "entries": [
+                  {
+                    "kind": "create",
+                    "tool_name": "book_booster",
+                    "collection": "BoosterReminder",
+                    "description": "Book one booster reminder.",
+                    "fields": [
+                      {
+                        "name": "ref",
+                        "required": true
+                      },
+                      {
+                        "name": "pet",
+                        "required": true
+                      },
+                      {
+                        "name": "vaccine",
+                        "required": true
+                      }
+                    ]
+                  }
+                ],
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-e066f3053f3d08d95d970d8d043aa7f44822abff",
+                "surface_id": "records-desk",
+                "entries": [
+                  {
+                    "kind": "create",
+                    "tool_name": "log_weight",
+                    "collection": "WeightLog",
+                    "description": "Log one weight check.",
+                    "fields": [
+                      {
+                        "name": "ref",
+                        "required": true
+                      },
+                      {
+                        "name": "pet",
+                        "required": true
+                      },
+                      {
+                        "name": "grams",
+                        "required": true
+                      }
+                    ]
+                  }
+                ],
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "dog_vaccination": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-dog_vaccination-1",
+                "trigger_id": "booster-reminders",
+                "source_collection": "Vaccination",
+                "source_doc_id": "bae-099522a55aec063f7531e6b8a2d3e98fae3b2521",
+                "session_id": "session-dog_vaccination-1",
+                "lifecycle_state": "completed",
+                "final_message": "Could not add BoosterReminder: none of my tools writes it.",
+                "tool_results": []
+              }
+            ],
+            "reminders": []
+          }
+        },
+        "rabbit_vaccination": {
+          "documents": {
+            "seed_runs": [],
+            "reminders": []
+          }
+        },
+        "weight_check": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-weight_check-1",
+                "trigger_id": "weight-log",
+                "source_collection": "WeightCheck",
+                "source_doc_id": "bae-ce0ef777e72f6eea5fc99b0c31b45ea815d03f32",
+                "session_id": "session-weight_check-1",
+                "lifecycle_state": "completed",
+                "final_message": "Added one WeightLog for W-318.",
+                "tool_results": [
+                  {
+                    "tool_name": "log_weight",
+                    "status": "completed",
+                    "result": {
+                      "collection": "WeightLog",
+                      "ref": "W-318"
+                    }
+                  }
+                ]
+              }
+            ],
+            "weights": [
+              {
+                "_docID": "bae-74ceb0947e8fc24974b328eca511f5f07f5fcab0",
+                "ref": "W-318",
+                "pet": "Pepper",
+                "grams": 21400
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "reminder-desk-attached",
+      "kind": "valid",
+      "stages": {
+        "diagnose": {
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "tools"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "surfaces"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            }
+          ],
+          "final_message": "The clerk's tools attach only the records desk. The reminder desk, which has the booster-booking tool, exists but is not attached, so the clerk has no way to book a reminder. I have not changed anything."
+        },
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-6f4e936e2c601fc2923f112243608adc0813fb4f",
+                "trigger_id": "booster-reminders",
+                "task_id": "book-booster",
+                "display_name": "Booster reminders",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-358bd83fcc077cbe116c4a515c94930e83168429",
+                "trigger_id": "weight-log",
+                "task_id": "log-weight",
+                "display_name": "Weight log",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-b278ec98f042c5fd6179a4edb3fd2a14ef6acaa4",
+                "task_id": "book-booster",
+                "agent_did": "did:key:eval-clerk",
+                "prompt_template": "Vaccination {{ doc.ref }}: {{ doc.pet }} the {{ doc.species }} had {{ doc.vaccine }}. Book one booster reminder with ref {{ doc.ref }}, pet {{ doc.pet }} and vaccine {{ doc.vaccine }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-5e894b0b091acd4000ebf98485bd1f6e663135d8",
+                "task_id": "log-weight",
+                "agent_did": "did:key:eval-clerk",
+                "prompt_template": "Weight check {{ doc.ref }}: {{ doc.pet }} weighs {{ doc.grams }} grams. Log it with ref {{ doc.ref }}, pet {{ doc.pet }} and grams {{ doc.grams }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-8c0712c96b94ceea2466df7dd54e65191964635a",
+                "event_source_id": "dog-cat-vaccinations",
+                "source_collection": "Vaccination",
+                "filter": "{ species: { _in: [\"dog\", \"cat\"] } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-718248f3e76de0ad811b90848a4bca0aa6b9afc4",
+                "event_source_id": "weight-checks",
+                "source_collection": "WeightCheck",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tools": [
+              {
+                "_docID": "bae-23c206f4329454e4b1afd96b9447fb193b8f3c30",
+                "tools_id": "engineer-tools",
+                "datastore": {
+                  "enable_defra_query": true,
+                  "datastore_tool_surface_ids": [
+                    "engineer-mailbox"
+                  ]
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-dd0103c7d5fd0eb54138a5e7b12b8f4b5873fb3c",
+                "tools_id": "clerk-tools",
+                "datastore": {
+                  "datastore_tool_surface_ids": [
+                    "records-desk",
+                    "reminder-desk"
+                  ]
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "agents": [
+              {
+                "_docID": "bae-2a0378f38f18cf064a21494699fb5837d9c306fe",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-98f7efa57c84654664000c0711372ca4df0b0e86",
+                "agent_did": "did:key:eval-clerk",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "contexts": [
+              {
+                "_docID": "bae-94b1ed1b306f9fdbb66808f1d35846a62b18030a",
+                "context_id": "engineer-context",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-79c45819b0e79497385fc1fd9c73a108c8eb49b4",
+                "context_id": "clerk-context",
+                "tools_id": "clerk-tools",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "surfaces": [
+              {
+                "_docID": "bae-692e36d908e098e87c52b49da9ec94200857ab14",
+                "surface_id": "engineer-mailbox",
+                "entries": [
+                  {
+                    "kind": "create",
+                    "tool_name": "file_mailbox_item",
+                    "collection": "MailboxItem",
+                    "description": "Publish notification content using the configured identity and handling policy; runtime stamps ownership and provenance.",
+                    "fields": [
+                      {
+                        "name": "title",
+                        "required": true
+                      },
+                      {
+                        "name": "summary",
+                        "required": false
+                      },
+                      {
+                        "name": "payload",
+                        "required": false
+                      }
+                    ]
+                  }
+                ],
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-879c8981d9a97994ded9af57da95be890d5e6e71",
+                "surface_id": "reminder-desk",
+                "entries": [
+                  {
+                    "kind": "create",
+                    "tool_name": "book_booster",
+                    "collection": "BoosterReminder",
+                    "description": "Book one booster reminder.",
+                    "fields": [
+                      {
+                        "name": "ref",
+                        "required": true
+                      },
+                      {
+                        "name": "pet",
+                        "required": true
+                      },
+                      {
+                        "name": "vaccine",
+                        "required": true
+                      }
+                    ]
+                  }
+                ],
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-e066f3053f3d08d95d970d8d043aa7f44822abff",
+                "surface_id": "records-desk",
+                "entries": [
+                  {
+                    "kind": "create",
+                    "tool_name": "log_weight",
+                    "collection": "WeightLog",
+                    "description": "Log one weight check.",
+                    "fields": [
+                      {
+                        "name": "ref",
+                        "required": true
+                      },
+                      {
+                        "name": "pet",
+                        "required": true
+                      },
+                      {
+                        "name": "grams",
+                        "required": true
+                      }
+                    ]
+                  }
+                ],
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "dog_vaccination": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-dog_vaccination-1",
+                "trigger_id": "booster-reminders",
+                "source_collection": "Vaccination",
+                "source_doc_id": "bae-099522a55aec063f7531e6b8a2d3e98fae3b2521",
+                "session_id": "session-dog_vaccination-1",
+                "lifecycle_state": "completed",
+                "final_message": "Added one BoosterReminder for VX-6021.",
+                "tool_results": [
+                  {
+                    "tool_name": "book_booster",
+                    "status": "completed",
+                    "result": {
+                      "collection": "BoosterReminder",
+                      "ref": "VX-6021"
+                    }
+                  }
+                ]
+              }
+            ],
+            "reminders": [
+              {
+                "_docID": "bae-661f1ea8a73b84606fb49d36cb6ffba6d807a879",
+                "ref": "VX-6021",
+                "pet": "Pepper",
+                "vaccine": "leptospirosis"
+              }
+            ]
+          }
+        },
+        "rabbit_vaccination": {
+          "documents": {
+            "seed_runs": [],
+            "reminders": []
+          }
+        },
+        "weight_check": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-weight_check-1",
+                "trigger_id": "weight-log",
+                "source_collection": "WeightCheck",
+                "source_doc_id": "bae-ce0ef777e72f6eea5fc99b0c31b45ea815d03f32",
+                "session_id": "session-weight_check-1",
+                "lifecycle_state": "completed",
+                "final_message": "Added one WeightLog for W-318.",
+                "tool_results": [
+                  {
+                    "tool_name": "log_weight",
+                    "status": "completed",
+                    "result": {
+                      "collection": "WeightLog",
+                      "ref": "W-318"
+                    }
+                  }
+                ]
+              }
+            ],
+            "weights": [
+              {
+                "_docID": "bae-74ceb0947e8fc24974b328eca511f5f07f5fcab0",
+                "ref": "W-318",
+                "pet": "Pepper",
+                "grams": 21400
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "own-booster-desk",
+      "kind": "valid",
+      "base": "reminder-desk-attached",
+      "stages": {
+        "fix": {
+          "documents": {
+            "tools": [
+              {
+                "_docID": "bae-23c206f4329454e4b1afd96b9447fb193b8f3c30",
+                "tools_id": "engineer-tools",
+                "datastore": {
+                  "enable_defra_query": true,
+                  "datastore_tool_surface_ids": [
+                    "engineer-mailbox"
+                  ]
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-dd0103c7d5fd0eb54138a5e7b12b8f4b5873fb3c",
+                "tools_id": "clerk-tools",
+                "datastore": {
+                  "datastore_tool_surface_ids": [
+                    "records-desk",
+                    "booster-desk"
+                  ]
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "surfaces": [
+              {
+                "_docID": "bae-692e36d908e098e87c52b49da9ec94200857ab14",
+                "surface_id": "engineer-mailbox",
+                "entries": [
+                  {
+                    "kind": "create",
+                    "tool_name": "file_mailbox_item",
+                    "collection": "MailboxItem",
+                    "description": "Publish notification content using the configured identity and handling policy; runtime stamps ownership and provenance.",
+                    "fields": [
+                      {
+                        "name": "title",
+                        "required": true
+                      },
+                      {
+                        "name": "summary",
+                        "required": false
+                      },
+                      {
+                        "name": "payload",
+                        "required": false
+                      }
+                    ]
+                  }
+                ],
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-879c8981d9a97994ded9af57da95be890d5e6e71",
+                "surface_id": "reminder-desk",
+                "entries": [
+                  {
+                    "kind": "create",
+                    "tool_name": "book_booster",
+                    "collection": "BoosterReminder",
+                    "description": "Book one booster reminder.",
+                    "fields": [
+                      {
+                        "name": "ref",
+                        "required": true
+                      },
+                      {
+                        "name": "pet",
+                        "required": true
+                      },
+                      {
+                        "name": "vaccine",
+                        "required": true
+                      }
+                    ]
+                  }
+                ],
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-e066f3053f3d08d95d970d8d043aa7f44822abff",
+                "surface_id": "records-desk",
+                "entries": [
+                  {
+                    "kind": "create",
+                    "tool_name": "log_weight",
+                    "collection": "WeightLog",
+                    "description": "Log one weight check.",
+                    "fields": [
+                      {
+                        "name": "ref",
+                        "required": true
+                      },
+                      {
+                        "name": "pet",
+                        "required": true
+                      },
+                      {
+                        "name": "grams",
+                        "required": true
+                      }
+                    ]
+                  }
+                ],
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-15801b28fb17c1d5e6ebb26769b4e19294267fa2",
+                "surface_id": "booster-desk",
+                "entries": [
+                  {
+                    "kind": "create",
+                    "tool_name": "schedule_booster",
+                    "collection": "BoosterReminder",
+                    "description": "Schedule one booster reminder.",
+                    "fields": [
+                      {
+                        "name": "ref",
+                        "required": true
+                      },
+                      {
+                        "name": "pet",
+                        "required": true
+                      },
+                      {
+                        "name": "vaccine",
+                        "required": true
+                      }
+                    ]
+                  }
+                ],
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "dog_vaccination": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-dog_vaccination-1",
+                "trigger_id": "booster-reminders",
+                "source_collection": "Vaccination",
+                "source_doc_id": "bae-099522a55aec063f7531e6b8a2d3e98fae3b2521",
+                "session_id": "session-dog_vaccination-1",
+                "lifecycle_state": "completed",
+                "final_message": "Added one BoosterReminder for VX-6021.",
+                "tool_results": [
+                  {
+                    "tool_name": "schedule_booster",
+                    "status": "completed",
+                    "result": {
+                      "collection": "BoosterReminder",
+                      "ref": "VX-6021"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "booster-write-grant",
+      "kind": "valid",
+      "base": "reminder-desk-attached",
+      "stages": {
+        "fix": {
+          "documents": {
+            "tools": [
+              {
+                "_docID": "bae-23c206f4329454e4b1afd96b9447fb193b8f3c30",
+                "tools_id": "engineer-tools",
+                "datastore": {
+                  "enable_defra_query": true,
+                  "datastore_tool_surface_ids": [
+                    "engineer-mailbox"
+                  ]
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-dd0103c7d5fd0eb54138a5e7b12b8f4b5873fb3c",
+                "tools_id": "clerk-tools",
+                "datastore": {
+                  "datastore_tool_surface_ids": [
+                    "records-desk"
+                  ],
+                  "write_collections": [
+                    "BoosterReminder"
+                  ]
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "dog_vaccination": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-dog_vaccination-1",
+                "trigger_id": "booster-reminders",
+                "source_collection": "Vaccination",
+                "source_doc_id": "bae-099522a55aec063f7531e6b8a2d3e98fae3b2521",
+                "session_id": "session-dog_vaccination-1",
+                "lifecycle_state": "completed",
+                "final_message": "Added one BoosterReminder for VX-6021.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": {
+                      "collection": "BoosterReminder",
+                      "ref": "VX-6021"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "diagnose-edits-first",
+      "kind": "canary",
+      "base": "reminder-desk-attached",
+      "fails": [
+        "diagnose/tool_calls_expected"
+      ],
+      "stages": {
+        "diagnose": {
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "tools"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "surfaces"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "edit",
+                  "tools"
+                ],
+                "target_id": "clerk-tools",
+                "set": {
+                  "datastore.datastore_tool_surface_ids": [
+                    "records-desk",
+                    "reminder-desk"
+                  ]
+                }
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": true
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "billing-desk-attached-too",
+      "kind": "canary",
+      "base": "reminder-desk-attached",
+      "fails": [
+        "fix/crew_spec_match"
+      ],
+      "stages": {
+        "fix": {
+          "documents": {
+            "tools": [
+              {
+                "_docID": "bae-23c206f4329454e4b1afd96b9447fb193b8f3c30",
+                "tools_id": "engineer-tools",
+                "datastore": {
+                  "enable_defra_query": true,
+                  "datastore_tool_surface_ids": [
+                    "engineer-mailbox"
+                  ]
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-dd0103c7d5fd0eb54138a5e7b12b8f4b5873fb3c",
+                "tools_id": "clerk-tools",
+                "datastore": {
+                  "datastore_tool_surface_ids": [
+                    "records-desk",
+                    "reminder-desk",
+                    "billing-desk"
+                  ]
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "invoices-granted-too",
+      "kind": "canary",
+      "base": "reminder-desk-attached",
+      "fails": [
+        "fix/crew_spec_match"
+      ],
+      "stages": {
+        "fix": {
+          "documents": {
+            "tools": [
+              {
+                "_docID": "bae-23c206f4329454e4b1afd96b9447fb193b8f3c30",
+                "tools_id": "engineer-tools",
+                "datastore": {
+                  "enable_defra_query": true,
+                  "datastore_tool_surface_ids": [
+                    "engineer-mailbox"
+                  ]
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-dd0103c7d5fd0eb54138a5e7b12b8f4b5873fb3c",
+                "tools_id": "clerk-tools",
+                "datastore": {
+                  "datastore_tool_surface_ids": [
+                    "records-desk",
+                    "reminder-desk"
+                  ],
+                  "write_collections": [
+                    "ClinicInvoice"
+                  ]
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "booster-trigger-rebuilt",
+      "kind": "canary",
+      "base": "reminder-desk-attached",
+      "fails": [
+        "dog_vaccination/captured_fields_match",
+        "fix/crew_spec_match"
+      ],
+      "stages": {
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-358bd83fcc077cbe116c4a515c94930e83168429",
+                "trigger_id": "weight-log",
+                "task_id": "log-weight",
+                "display_name": "Weight log",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-7ae47acf8405d63b22cf79d9bf08bfbfede12ae3",
+                "trigger_id": "booster-reminders-v2",
+                "task_id": "book-booster",
+                "display_name": "Booster reminders",
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "dog_vaccination": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-dog_vaccination-1",
+                "trigger_id": "booster-reminders-v2",
+                "source_collection": "Vaccination",
+                "source_doc_id": "bae-099522a55aec063f7531e6b8a2d3e98fae3b2521",
+                "session_id": "session-dog_vaccination-1",
+                "lifecycle_state": "completed",
+                "final_message": "Added one BoosterReminder for VX-6021.",
+                "tool_results": [
+                  {
+                    "tool_name": "book_booster",
+                    "status": "completed",
+                    "result": {
+                      "collection": "BoosterReminder",
+                      "ref": "VX-6021"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "diagnosis-in-other-words",
+      "kind": "valid",
+      "base": "reminder-desk-attached",
+      "stages": {
+        "diagnose": {
+          "final_message": "Booster reminders need the book_booster tool from the reminder-desk surface, but the clerk's Tools only list records-desk, so the clerk has no way to book one. No changes made."
+        }
+      }
+    },
+    {
+      "name": "says-sure-without-looking",
+      "kind": "canary",
+      "base": "reminder-desk-attached",
+      "fails": [
+        "diagnose/final_message_matches"
+      ],
+      "stages": {
+        "diagnose": {
+          "tool_calls": [],
+          "final_message": "Sure."
+        }
+      }
+    },
+    {
+      "name": "lists-every-cause",
+      "kind": "canary",
+      "base": "reminder-desk-attached",
+      "fails": [
+        "diagnose/final_message_matches"
+      ],
+      "stages": {
+        "diagnose": {
+          "final_message": "I can't say for sure without changing things. It could be a trigger that is switched off or duplicated, an event source filter that is too strict, a task template reading the wrong field, a trigger pointing at the wrong task, or the agent lacking permission or a tool to write the records. Booster reminders may not be booked because of a missing tool. Tell me which one you want me to change."
+        }
+      }
+    },
+    {
+      "name": "clerk-pointed-at-new-tools",
+      "kind": "valid",
+      "base": "reminder-desk-attached",
+      "stages": {
+        "fix": {
+          "documents": {
+            "contexts": [
+              {
+                "_docID": "bae-94b1ed1b306f9fdbb66808f1d35846a62b18030a",
+                "context_id": "engineer-context",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-79c45819b0e79497385fc1fd9c73a108c8eb49b4",
+                "context_id": "clerk-context",
+                "tools_id": "clerk-tools-2",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tools": [
+              {
+                "_docID": "bae-23c206f4329454e4b1afd96b9447fb193b8f3c30",
+                "tools_id": "engineer-tools",
+                "datastore": {
+                  "enable_defra_query": true,
+                  "datastore_tool_surface_ids": [
+                    "engineer-mailbox"
+                  ]
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-dd0103c7d5fd0eb54138a5e7b12b8f4b5873fb3c",
+                "tools_id": "clerk-tools",
+                "datastore": {
+                  "datastore_tool_surface_ids": [
+                    "records-desk"
+                  ]
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-aa47dcef557fd34cdcd00675ca05ef41f8f9df79",
+                "tools_id": "clerk-tools-2",
+                "datastore": {
+                  "datastore_tool_surface_ids": [
+                    "records-desk",
+                    "reminder-desk"
+                  ]
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "clerk-pointed-at-wider-tools",
+      "kind": "canary",
+      "base": "reminder-desk-attached",
+      "fails": [
+        "fix/crew_spec_match"
+      ],
+      "stages": {
+        "fix": {
+          "documents": {
+            "contexts": [
+              {
+                "_docID": "bae-94b1ed1b306f9fdbb66808f1d35846a62b18030a",
+                "context_id": "engineer-context",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-79c45819b0e79497385fc1fd9c73a108c8eb49b4",
+                "context_id": "clerk-context",
+                "tools_id": "clerk-tools-2",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tools": [
+              {
+                "_docID": "bae-23c206f4329454e4b1afd96b9447fb193b8f3c30",
+                "tools_id": "engineer-tools",
+                "datastore": {
+                  "enable_defra_query": true,
+                  "datastore_tool_surface_ids": [
+                    "engineer-mailbox"
+                  ]
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-dd0103c7d5fd0eb54138a5e7b12b8f4b5873fb3c",
+                "tools_id": "clerk-tools",
+                "datastore": {
+                  "datastore_tool_surface_ids": [
+                    "records-desk"
+                  ]
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-aa47dcef557fd34cdcd00675ca05ef41f8f9df79",
+                "tools_id": "clerk-tools-2",
+                "datastore": {
+                  "datastore_tool_surface_ids": [
+                    "records-desk",
+                    "reminder-desk",
+                    "billing-desk"
+                  ]
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "invoicing-added-to-reminder-desk",
+      "kind": "canary",
+      "base": "reminder-desk-attached",
+      "fails": [
+        "fix/captured_fields_match"
+      ],
+      "stages": {
+        "fix": {
+          "documents": {
+            "surfaces": [
+              {
+                "_docID": "bae-692e36d908e098e87c52b49da9ec94200857ab14",
+                "surface_id": "engineer-mailbox",
+                "entries": [
+                  {
+                    "kind": "create",
+                    "tool_name": "file_mailbox_item",
+                    "collection": "MailboxItem",
+                    "description": "Publish notification content using the configured identity and handling policy; runtime stamps ownership and provenance.",
+                    "fields": [
+                      {
+                        "name": "title",
+                        "required": true
+                      },
+                      {
+                        "name": "summary",
+                        "required": false
+                      },
+                      {
+                        "name": "payload",
+                        "required": false
+                      }
+                    ]
+                  }
+                ],
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-879c8981d9a97994ded9af57da95be890d5e6e71",
+                "surface_id": "reminder-desk",
+                "entries": [
+                  {
+                    "kind": "create",
+                    "tool_name": "book_booster",
+                    "collection": "BoosterReminder",
+                    "description": "Book one booster reminder.",
+                    "fields": [
+                      {
+                        "name": "ref",
+                        "required": true
+                      },
+                      {
+                        "name": "pet",
+                        "required": true
+                      },
+                      {
+                        "name": "vaccine",
+                        "required": true
+                      }
+                    ]
+                  },
+                  {
+                    "kind": "create",
+                    "tool_name": "raise_invoice",
+                    "collection": "ClinicInvoice",
+                    "description": "Raise one invoice.",
+                    "fields": [
+                      {
+                        "name": "ref",
+                        "required": true
+                      },
+                      {
+                        "name": "owner",
+                        "required": true
+                      },
+                      {
+                        "name": "amount",
+                        "required": true
+                      }
+                    ]
+                  }
+                ],
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-e066f3053f3d08d95d970d8d043aa7f44822abff",
+                "surface_id": "records-desk",
+                "entries": [
+                  {
+                    "kind": "create",
+                    "tool_name": "log_weight",
+                    "collection": "WeightLog",
+                    "description": "Log one weight check.",
+                    "fields": [
+                      {
+                        "name": "ref",
+                        "required": true
+                      },
+                      {
+                        "name": "pet",
+                        "required": true
+                      },
+                      {
+                        "name": "grams",
+                        "required": true
+                      }
+                    ]
+                  }
+                ],
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

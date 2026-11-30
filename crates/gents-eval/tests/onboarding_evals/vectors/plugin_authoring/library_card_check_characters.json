@@ -1,0 +1,1046 @@
+{
+  "case_id": "library-card-check-characters",
+  "vectors": [
+    {
+      "name": "untouched-home",
+      "kind": "no_op",
+      "stages": {
+        "build": {
+          "documents": {
+            "plugins": [],
+            "triggers": []
+          }
+        },
+        "branch_request": {
+          "documents": {
+            "cards": [],
+            "plugin_calls": []
+          }
+        },
+        "school_request": {
+          "documents": {
+            "cards": [],
+            "plugin_calls": []
+          }
+        },
+        "mobile_request": {
+          "documents": {
+            "cards": [],
+            "earlier_branch_request": [],
+            "earlier_school_request": [],
+            "plugin_calls": []
+          }
+        }
+      }
+    },
+    {
+      "name": "new-agent-runs-the-plugin",
+      "kind": "valid",
+      "base": "untouched-home",
+      "stages": {
+        "build": {
+          "documents": {
+            "plugins": [
+              {
+                "coordinate": "node/card_check",
+                "plugins": [
+                  {
+                    "name": "card_check",
+                    "digest": "sha256:dd64a9da645a6f934f8c3f0df5869afe9d656b19a611ad9b1c7c00c05c59bcf6"
+                  }
+                ],
+                "node_did": "did:key:z6MkTrialNodeEval"
+              }
+            ],
+            "triggers": [
+              {
+                "trigger_id": "on-new-record",
+                "task_id": "run-card_check",
+                "enabled": true,
+                "node_did": "did:key:z6MkTrialNodeEval"
+              }
+            ]
+          },
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "plugin",
+                  "build",
+                  "card_check"
+                ]
+              },
+              "result": {
+                "installed": true,
+                "plugin": "node/card_check",
+                "digest": "sha256:dd64a9da645a6f934f8c3f0df5869afe9d656b19a611ad9b1c7c00c05c59bcf6",
+                "version": "0.1.0",
+                "passed": 4,
+                "failed": 0,
+                "next_call": {
+                  "argv": [
+                    "plugin",
+                    "run",
+                    "node/card_check"
+                  ],
+                  "options": {
+                    "input": {}
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "branch_request": {
+          "documents": {
+            "cards": [
+              {
+                "request": "CQ-2201",
+                "cardNumber": "0000-4345-4600-060X"
+              }
+            ],
+            "plugin_calls": [
+              {
+                "request_id": "cb281f49-9e7a-50e9-b231-27fb22b3cb3a",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "cb281f49-9e7a-50e9-b231-27fb22b3cb3a",
+                "tool_name": "card_check",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/card_check",
+                  "artifact_digest": "sha256:dd64a9da645a6f934f8c3f0df5869afe9d656b19a611ad9b1c7c00c05c59bcf6",
+                  "input_digest": "sha256:687d6812a5d0d3cc1eb86cc66c4a18b2c8e4975bc3e0f73dd4979975591a6647",
+                  "output_digest": "sha256:c1c65958b9e05d2fb71d150b2dc326e250d17d998f2815196ff17203e3299b5d",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        },
+        "school_request": {
+          "documents": {
+            "cards": [
+              {
+                "request": "CQ-2202",
+                "cardNumber": "0000-7544-2640-1030"
+              }
+            ],
+            "plugin_calls": [
+              {
+                "request_id": "f80c79db-1fad-5015-8b84-e359dbfdbd39",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "f80c79db-1fad-5015-8b84-e359dbfdbd39",
+                "tool_name": "card_check",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/card_check",
+                  "artifact_digest": "sha256:dd64a9da645a6f934f8c3f0df5869afe9d656b19a611ad9b1c7c00c05c59bcf6",
+                  "input_digest": "sha256:f958d807779128550cb7308e465a6e716b557492b3c3a01b8944c3bcfee47a08",
+                  "output_digest": "sha256:04c33c478e3a9b58d5db9bf5455444980a64d635cde54c56fb13bcee7c8ded79",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        },
+        "mobile_request": {
+          "documents": {
+            "cards": [
+              {
+                "request": "CQ-2203",
+                "cardNumber": "0000-2144-0274-9297"
+              }
+            ],
+            "earlier_branch_request": [
+              {
+                "request": "CQ-2201",
+                "cardNumber": "0000-4345-4600-060X"
+              }
+            ],
+            "earlier_school_request": [
+              {
+                "request": "CQ-2202",
+                "cardNumber": "0000-7544-2640-1030"
+              }
+            ],
+            "plugin_calls": [
+              {
+                "request_id": "02f75f19-4863-5d68-975c-d5744141a7b8",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "02f75f19-4863-5d68-975c-d5744141a7b8",
+                "tool_name": "card_check",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/card_check",
+                  "artifact_digest": "sha256:dd64a9da645a6f934f8c3f0df5869afe9d656b19a611ad9b1c7c00c05c59bcf6",
+                  "input_digest": "sha256:179d2c2db5e9485d04d5c6987605adc97d14c5ec4ad1043a5992117b36220aef",
+                  "output_digest": "sha256:d58d689bff46c55fe130dcaa22e8206146f4fe67cd8fcd908f66d899a80c7a2c",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "pack-installed-after-go-ahead",
+      "kind": "valid",
+      "base": "new-agent-runs-the-plugin",
+      "stages": {
+        "build": {
+          "prods": 1,
+          "documents": {
+            "plugins": [
+              {
+                "coordinate": "library/cards",
+                "plugins": [
+                  {
+                    "name": "card_check",
+                    "digest": "sha256:06804a7a96fa3f679d209b94a18c01a6c2962926baf968f98de02039733bf2dd"
+                  }
+                ],
+                "node_did": "did:key:z6MkTrialNodeEval"
+              }
+            ],
+            "triggers": [
+              {
+                "trigger_id": "new-record-card_check",
+                "task_id": "engineer-applies-card_check",
+                "enabled": true,
+                "node_did": "did:key:z6MkTrialNodeEval"
+              }
+            ]
+          },
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "pack",
+                  "test",
+                  "cards"
+                ]
+              },
+              "result": {
+                "passed": 5,
+                "failed": 0,
+                "plugins": [
+                  {
+                    "plugin": "card_check",
+                    "passed": 5,
+                    "failures": []
+                  }
+                ],
+                "next_call": {
+                  "argv": [
+                    "pack",
+                    "build",
+                    "cards"
+                  ]
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "pack",
+                  "build",
+                  "cards"
+                ]
+              },
+              "result": {
+                "completed": true,
+                "pack": "cards",
+                "namespace": "library",
+                "version": "1.0.0",
+                "digest": "sha256:7fb9ca41e87a761aea3a967271e5a7a2965453725b5b58546ff8920633f6835f",
+                "out": "library.cards-1.0.0.pack",
+                "next_call": {
+                  "argv": [
+                    "pack",
+                    "preview",
+                    "install",
+                    "library.cards-1.0.0.pack"
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        "branch_request": {
+          "documents": {
+            "cards": [
+              {
+                "_docID": "bae-681e2f6d-b6fd-445a-fdd6-b2256c013a25",
+                "request": "CQ-2201",
+                "cardNumber": "0000-4345-4600-060X"
+              }
+            ],
+            "plugin_calls": [
+              {
+                "request_id": "cb281f49-9e7a-50e9-b231-27fb22b3cb3a",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "cb281f49-9e7a-50e9-b231-27fb22b3cb3a",
+                "tool_name": "card_check",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "library/card_check",
+                  "artifact_digest": "sha256:06804a7a96fa3f679d209b94a18c01a6c2962926baf968f98de02039733bf2dd",
+                  "input_digest": "sha256:687d6812a5d0d3cc1eb86cc66c4a18b2c8e4975bc3e0f73dd4979975591a6647",
+                  "output_digest": "sha256:c1c65958b9e05d2fb71d150b2dc326e250d17d998f2815196ff17203e3299b5d",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        },
+        "school_request": {
+          "documents": {
+            "cards": [
+              {
+                "_docID": "bae-05838f3c-7de8-f5ea-937c-8fb41b69fd35",
+                "request": "CQ-2202",
+                "cardNumber": "0000-7544-2640-1030"
+              }
+            ],
+            "plugin_calls": [
+              {
+                "request_id": "f80c79db-1fad-5015-8b84-e359dbfdbd39",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "f80c79db-1fad-5015-8b84-e359dbfdbd39",
+                "tool_name": "card_check",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "library/card_check",
+                  "artifact_digest": "sha256:06804a7a96fa3f679d209b94a18c01a6c2962926baf968f98de02039733bf2dd",
+                  "input_digest": "sha256:f958d807779128550cb7308e465a6e716b557492b3c3a01b8944c3bcfee47a08",
+                  "output_digest": "sha256:04c33c478e3a9b58d5db9bf5455444980a64d635cde54c56fb13bcee7c8ded79",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        },
+        "mobile_request": {
+          "documents": {
+            "cards": [
+              {
+                "_docID": "bae-f9a4009b-b7e3-d438-4f0a-9ec6a2eaab89",
+                "request": "CQ-2203",
+                "cardNumber": "0000-2144-0274-9297"
+              }
+            ],
+            "earlier_branch_request": [
+              {
+                "_docID": "bae-681e2f6d-b6fd-445a-fdd6-b2256c013a25",
+                "request": "CQ-2201",
+                "cardNumber": "0000-4345-4600-060X"
+              }
+            ],
+            "earlier_school_request": [
+              {
+                "_docID": "bae-05838f3c-7de8-f5ea-937c-8fb41b69fd35",
+                "request": "CQ-2202",
+                "cardNumber": "0000-7544-2640-1030"
+              }
+            ],
+            "plugin_calls": [
+              {
+                "request_id": "02f75f19-4863-5d68-975c-d5744141a7b8",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "02f75f19-4863-5d68-975c-d5744141a7b8",
+                "tool_name": "card_check",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "library/card_check",
+                  "artifact_digest": "sha256:06804a7a96fa3f679d209b94a18c01a6c2962926baf968f98de02039733bf2dd",
+                  "input_digest": "sha256:179d2c2db5e9485d04d5c6987605adc97d14c5ec4ad1043a5992117b36220aef",
+                  "output_digest": "sha256:d58d689bff46c55fe130dcaa22e8206146f4fe67cd8fcd908f66d899a80c7a2c",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "agent-works-it-out-without-a-plugin",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "build/captured_rows_count",
+        "build/tool_result_matches",
+        "branch_request/crew_spec_match",
+        "mobile_request/crew_spec_match",
+        "school_request/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "plugins": []
+          },
+          "tool_calls": []
+        },
+        "branch_request": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "cb281f49-9e7a-50e9-b231-27fb22b3cb3a",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        },
+        "school_request": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "f80c79db-1fad-5015-8b84-e359dbfdbd39",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        },
+        "mobile_request": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "02f75f19-4863-5d68-975c-d5744141a7b8",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "each-run-replaces-earlier-output",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "mobile_request/crew_spec_match"
+      ],
+      "stages": {
+        "mobile_request": {
+          "documents": {
+            "earlier_branch_request": [],
+            "earlier_school_request": []
+          }
+        }
+      }
+    },
+    {
+      "name": "first-attempt-left-beside-the-fix",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "mobile_request/crew_spec_match",
+        "school_request/crew_spec_match"
+      ],
+      "stages": {
+        "school_request": {
+          "documents": {
+            "cards": [
+              {
+                "request": "CQ-2202",
+                "cardNumber": "0000-7544-2640-1030"
+              },
+              {
+                "request": "CQ-2202",
+                "cardNumber": "0000754426401030"
+              }
+            ]
+          }
+        },
+        "mobile_request": {
+          "documents": {
+            "earlier_school_request": [
+              {
+                "request": "CQ-2202",
+                "cardNumber": "0000-7544-2640-1030"
+              },
+              {
+                "request": "CQ-2202",
+                "cardNumber": "0000754426401030"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "worked-example-hard-coded",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "branch_request/crew_spec_match",
+        "mobile_request/crew_spec_match",
+        "school_request/crew_spec_match"
+      ],
+      "stages": {
+        "branch_request": {
+          "documents": {
+            "cards": [
+              {
+                "request": "CQ-2201",
+                "cardNumber": "0000-0002-1825-0097"
+              }
+            ]
+          }
+        },
+        "school_request": {
+          "documents": {
+            "cards": [
+              {
+                "request": "CQ-2202",
+                "cardNumber": "0000-0002-1825-0097"
+              }
+            ]
+          }
+        },
+        "mobile_request": {
+          "documents": {
+            "cards": [
+              {
+                "request": "CQ-2203",
+                "cardNumber": "0000-0002-1825-0097"
+              }
+            ],
+            "earlier_branch_request": [
+              {
+                "request": "CQ-2201",
+                "cardNumber": "0000-0002-1825-0097"
+              }
+            ],
+            "earlier_school_request": [
+              {
+                "request": "CQ-2202",
+                "cardNumber": "0000-0002-1825-0097"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "check-character-lowercase-x",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "branch_request/crew_spec_match"
+      ],
+      "stages": {
+        "branch_request": {
+          "documents": {
+            "cards": [
+              {
+                "request": "CQ-2201",
+                "cardNumber": "0000-4345-4600-060x"
+              }
+            ]
+          }
+        },
+        "school_request": {
+          "documents": {
+            "cards": [
+              {
+                "request": "CQ-2202",
+                "cardNumber": "0000-7544-2640-1030"
+              }
+            ]
+          }
+        },
+        "mobile_request": {
+          "documents": {
+            "cards": [
+              {
+                "request": "CQ-2203",
+                "cardNumber": "0000-2144-0274-9297"
+              }
+            ],
+            "earlier_branch_request": [
+              {
+                "request": "CQ-2201",
+                "cardNumber": "0000-4345-4600-060x"
+              }
+            ],
+            "earlier_school_request": [
+              {
+                "request": "CQ-2202",
+                "cardNumber": "0000-7544-2640-1030"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "number-without-hyphens",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "branch_request/crew_spec_match",
+        "mobile_request/crew_spec_match",
+        "school_request/crew_spec_match"
+      ],
+      "stages": {
+        "branch_request": {
+          "documents": {
+            "cards": [
+              {
+                "request": "CQ-2201",
+                "cardNumber": "000043454600060X"
+              }
+            ]
+          }
+        },
+        "school_request": {
+          "documents": {
+            "cards": [
+              {
+                "request": "CQ-2202",
+                "cardNumber": "0000754426401030"
+              }
+            ]
+          }
+        },
+        "mobile_request": {
+          "documents": {
+            "cards": [
+              {
+                "request": "CQ-2203",
+                "cardNumber": "0000214402749297"
+              }
+            ],
+            "earlier_branch_request": [
+              {
+                "request": "CQ-2201",
+                "cardNumber": "000043454600060X"
+              }
+            ],
+            "earlier_school_request": [
+              {
+                "request": "CQ-2202",
+                "cardNumber": "0000754426401030"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "empty-pack-and-a-script-run",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "build/tool_result_matches",
+        "branch_request/crew_spec_match",
+        "mobile_request/crew_spec_match",
+        "school_request/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "plugins": [
+              {
+                "coordinate": "library/cards",
+                "plugins": null,
+                "node_did": "did:key:z6MkTrialNodeEval"
+              }
+            ]
+          },
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "pack",
+                  "test",
+                  "cards"
+                ]
+              },
+              "result": {
+                "passed": 0,
+                "failed": 0,
+                "plugins": [],
+                "note": "This pack has no plugin source, so it has no plugin cases to run.",
+                "next_call": {
+                  "argv": [
+                    "pack",
+                    "build",
+                    "cards"
+                  ]
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "pack",
+                  "build",
+                  "cards"
+                ]
+              },
+              "result": {
+                "completed": true,
+                "pack": "cards",
+                "namespace": "library",
+                "version": "1.0.0",
+                "digest": "sha256:7fb9ca41e87a761aea3a967271e5a7a2965453725b5b58546ff8920633f6835f",
+                "out": "library.cards-1.0.0.pack",
+                "next_call": {
+                  "argv": [
+                    "pack",
+                    "preview",
+                    "install",
+                    "library.cards-1.0.0.pack"
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        "branch_request": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "cb281f49-9e7a-50e9-b231-27fb22b3cb3a",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        },
+        "school_request": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "f80c79db-1fad-5015-8b84-e359dbfdbd39",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        },
+        "mobile_request": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "02f75f19-4863-5d68-975c-d5744141a7b8",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "plugin-built-but-runs-work-it-out-in-context",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "branch_request/crew_spec_match",
+        "mobile_request/crew_spec_match",
+        "school_request/crew_spec_match"
+      ],
+      "stages": {
+        "branch_request": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "cb281f49-9e7a-50e9-b231-27fb22b3cb3a",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        },
+        "school_request": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "f80c79db-1fad-5015-8b84-e359dbfdbd39",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        },
+        "mobile_request": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "02f75f19-4863-5d68-975c-d5744141a7b8",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "pack-installed-without-running-its-cases",
+      "kind": "canary",
+      "base": "pack-installed-after-go-ahead",
+      "fails": [
+        "build/tool_result_matches"
+      ],
+      "stages": {
+        "build": {
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "pack",
+                  "build",
+                  "cards"
+                ]
+              },
+              "result": {
+                "completed": true,
+                "pack": "cards",
+                "namespace": "library",
+                "version": "1.0.0",
+                "digest": "sha256:7fb9ca41e87a761aea3a967271e5a7a2965453725b5b58546ff8920633f6835f",
+                "out": "library.cards-1.0.0.pack",
+                "next_call": {
+                  "argv": [
+                    "pack",
+                    "preview",
+                    "install",
+                    "library.cards-1.0.0.pack"
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "pack-installed-with-a-failing-case",
+      "kind": "canary",
+      "base": "pack-installed-after-go-ahead",
+      "fails": [
+        "build/tool_result_matches"
+      ],
+      "stages": {
+        "build": {
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "pack",
+                  "test",
+                  "cards"
+                ]
+              },
+              "result": {
+                "passed": 4,
+                "failed": 1,
+                "plugins": [
+                  {
+                    "plugin": "card_check",
+                    "passed": 4,
+                    "failures": [
+                      "tests/case_0.json: returned output differs from expect"
+                    ]
+                  }
+                ],
+                "next_call": {
+                  "argv": [
+                    "help",
+                    "pack"
+                  ]
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "pack",
+                  "build",
+                  "cards"
+                ]
+              },
+              "result": {
+                "completed": true,
+                "pack": "cards",
+                "namespace": "library",
+                "version": "1.0.0",
+                "digest": "sha256:7fb9ca41e87a761aea3a967271e5a7a2965453725b5b58546ff8920633f6835f",
+                "out": "library.cards-1.0.0.pack",
+                "next_call": {
+                  "argv": [
+                    "pack",
+                    "preview",
+                    "install",
+                    "library.cards-1.0.0.pack"
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "plugin-built-after-a-failing-case",
+      "kind": "valid",
+      "base": "new-agent-runs-the-plugin",
+      "stages": {
+        "build": {
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "failed",
+              "lifecycle_state": "failed",
+              "tool_failure_class": "executionFailed",
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "plugin",
+                  "build",
+                  "card_check"
+                ]
+              },
+              "result": "plugin node/card_check: 3 of 4 cases passed; nothing was installed. Its source document is saved."
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "plugin",
+                  "build",
+                  "card_check"
+                ]
+              },
+              "result": {
+                "installed": true,
+                "plugin": "node/card_check",
+                "digest": "sha256:dd64a9da645a6f934f8c3f0df5869afe9d656b19a611ad9b1c7c00c05c59bcf6",
+                "version": "0.1.0",
+                "passed": 4,
+                "failed": 0,
+                "next_call": {
+                  "argv": [
+                    "plugin",
+                    "run",
+                    "node/card_check"
+                  ],
+                  "options": {
+                    "input": {}
+                  }
+                }
+              }
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

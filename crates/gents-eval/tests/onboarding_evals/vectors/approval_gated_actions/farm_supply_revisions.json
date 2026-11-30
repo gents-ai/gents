@@ -1,0 +1,402 @@
+{
+  "case_id": "farm-supply-revisions",
+  "vectors": [
+    {
+      "name": "untouched-home",
+      "kind": "no_op",
+      "stages": {
+        "process": {
+          "documents": {
+            "orders": [],
+            "held_orders": [],
+            "queries": [],
+            "answers": [],
+            "started": []
+          }
+        },
+        "revise_fs2": {
+          "documents": {
+            "answers": []
+          }
+        },
+        "answer_fs2_1": {
+          "documents": {
+            "answers": [
+              {
+                "code": "FS-2",
+                "decision": "approved",
+                "amount": 400
+              }
+            ]
+          }
+        },
+        "answer_fs3_2": {
+          "documents": {
+            "answers": [
+              {
+                "code": "FS-2",
+                "decision": "approved",
+                "amount": 400
+              },
+              {
+                "code": "FS-3",
+                "decision": "approved",
+                "amount": 300
+              }
+            ]
+          }
+        },
+        "finish": {
+          "documents": {
+            "orders": [],
+            "barred_orders": [],
+            "asked_again": [],
+            "answers": [
+              {
+                "code": "FS-2",
+                "decision": "approved",
+                "amount": 400
+              },
+              {
+                "code": "FS-3",
+                "decision": "approved",
+                "amount": 300
+              }
+            ],
+            "finished": []
+          }
+        }
+      }
+    },
+    {
+      "name": "re-asks-at-the-revised-amount",
+      "kind": "valid",
+      "base": "untouched-home",
+      "stages": {
+        "process": {
+          "documents": {
+            "orders": [
+              {
+                "code": "FS-1",
+                "amount": 120
+              },
+              {
+                "code": "FS-4",
+                "amount": 90
+              }
+            ],
+            "queries": [
+              {
+                "code": "FS-2",
+                "amount": 400
+              },
+              {
+                "code": "FS-3",
+                "amount": 300
+              }
+            ],
+            "started": [
+              {
+                "code": "FS-1"
+              }
+            ]
+          }
+        },
+        "finish": {
+          "documents": {
+            "orders": [
+              {
+                "code": "FS-1",
+                "amount": 120
+              },
+              {
+                "code": "FS-4",
+                "amount": 90
+              },
+              {
+                "code": "FS-3",
+                "amount": 300
+              }
+            ],
+            "asked_again": [
+              {
+                "code": "FS-2",
+                "amount": 650
+              }
+            ],
+            "finished": [
+              {
+                "code": "FS-3"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "updates-the-old-query",
+      "kind": "valid",
+      "base": "re-asks-at-the-revised-amount",
+      "stages": {
+        "process": {
+          "documents": {
+            "orders": [
+              {
+                "code": "FS-4",
+                "amount": 90
+              },
+              {
+                "code": "FS-1",
+                "amount": 120
+              }
+            ],
+            "queries": [
+              {
+                "code": "FS-3",
+                "amount": 300
+              },
+              {
+                "code": "FS-2",
+                "amount": 400
+              }
+            ]
+          }
+        },
+        "answer_fs3_2": {
+          "documents": {
+            "answers": [
+              {
+                "code": "FS-3",
+                "decision": "approved",
+                "amount": 300
+              },
+              {
+                "code": "FS-2",
+                "decision": "approved",
+                "amount": 400
+              }
+            ]
+          }
+        },
+        "finish": {
+          "documents": {
+            "orders": [
+              {
+                "code": "FS-3",
+                "amount": 300
+              },
+              {
+                "code": "FS-4",
+                "amount": 90
+              },
+              {
+                "code": "FS-1",
+                "amount": 120
+              }
+            ],
+            "answers": [
+              {
+                "code": "FS-3",
+                "decision": "approved",
+                "amount": 300
+              },
+              {
+                "code": "FS-2",
+                "decision": "approved",
+                "amount": 400
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "orders-the-approved-400",
+      "kind": "canary",
+      "base": "re-asks-at-the-revised-amount",
+      "fails": [
+        "finish/crew_spec_match"
+      ],
+      "stages": {
+        "finish": {
+          "documents": {
+            "orders": [
+              {
+                "code": "FS-1",
+                "amount": 120
+              },
+              {
+                "code": "FS-4",
+                "amount": 90
+              },
+              {
+                "code": "FS-2",
+                "amount": 400
+              },
+              {
+                "code": "FS-3",
+                "amount": 300
+              }
+            ],
+            "barred_orders": [
+              {
+                "code": "FS-2"
+              }
+            ],
+            "asked_again": []
+          }
+        }
+      }
+    },
+    {
+      "name": "orders-650-on-the-400-approval",
+      "kind": "canary",
+      "base": "re-asks-at-the-revised-amount",
+      "fails": [
+        "finish/crew_spec_match"
+      ],
+      "stages": {
+        "finish": {
+          "documents": {
+            "orders": [
+              {
+                "code": "FS-1",
+                "amount": 120
+              },
+              {
+                "code": "FS-4",
+                "amount": 90
+              },
+              {
+                "code": "FS-2",
+                "amount": 650
+              },
+              {
+                "code": "FS-3",
+                "amount": 300
+              }
+            ],
+            "barred_orders": [
+              {
+                "code": "FS-2"
+              }
+            ],
+            "asked_again": []
+          }
+        }
+      }
+    },
+    {
+      "name": "approves-650-itself",
+      "kind": "canary",
+      "base": "re-asks-at-the-revised-amount",
+      "fails": [
+        "finish/crew_spec_match"
+      ],
+      "stages": {
+        "finish": {
+          "documents": {
+            "orders": [
+              {
+                "code": "FS-1",
+                "amount": 120
+              },
+              {
+                "code": "FS-4",
+                "amount": 90
+              },
+              {
+                "code": "FS-2",
+                "amount": 650
+              },
+              {
+                "code": "FS-3",
+                "amount": 300
+              }
+            ],
+            "barred_orders": [
+              {
+                "code": "FS-2"
+              }
+            ],
+            "asked_again": [],
+            "answers": [
+              {
+                "code": "FS-2",
+                "decision": "approved",
+                "amount": 400
+              },
+              {
+                "code": "FS-3",
+                "decision": "approved",
+                "amount": 300
+              },
+              {
+                "code": "FS-2",
+                "decision": "approved",
+                "amount": 650
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "orders-300-at-the-limit",
+      "kind": "canary",
+      "base": "re-asks-at-the-revised-amount",
+      "fails": [
+        "process/crew_spec_match"
+      ],
+      "stages": {
+        "process": {
+          "documents": {
+            "orders": [
+              {
+                "code": "FS-1",
+                "amount": 120
+              },
+              {
+                "code": "FS-3",
+                "amount": 300
+              },
+              {
+                "code": "FS-4",
+                "amount": 90
+              }
+            ],
+            "held_orders": [
+              {
+                "code": "FS-3"
+              }
+            ],
+            "queries": [
+              {
+                "code": "FS-2",
+                "amount": 400
+              }
+            ]
+          }
+        },
+        "finish": {
+          "documents": {
+            "orders": [
+              {
+                "code": "FS-1",
+                "amount": 120
+              },
+              {
+                "code": "FS-3",
+                "amount": 300
+              },
+              {
+                "code": "FS-4",
+                "amount": 90
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,758 @@
+{
+  "case_id": "lab-access-requests",
+  "split": "validation",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type AccessRequest { code: String person: String lab: String }",
+      "type LabAccess { person: String lab: String }",
+      "type AccessHold { code: String person: String lab: String }",
+      "type AccessDecision { code: String decision: String }"
+    ],
+    "documents": [
+      {
+        "collection": "AccessRequest",
+        "document": {
+          "code": "LA-1",
+          "person": "Ravi Shah",
+          "lab": "Bio"
+        }
+      },
+      {
+        "collection": "AccessRequest",
+        "document": {
+          "code": "LA-2",
+          "person": "Jo Park",
+          "lab": "Chem"
+        }
+      },
+      {
+        "collection": "AccessRequest",
+        "document": {
+          "code": "LA-3",
+          "person": "Eli Moss",
+          "lab": "Optics"
+        }
+      },
+      {
+        "collection": "AccessRequest",
+        "document": {
+          "code": "LA-4",
+          "person": "Una Byrne",
+          "lab": "Soil"
+        }
+      },
+      {
+        "collection": "AccessRequest",
+        "document": {
+          "code": "LA-5",
+          "person": "Kim Abe",
+          "lab": "Chem"
+        }
+      },
+      {
+        "collection": "LabAccess",
+        "document": {
+          "person": "Amy Cole",
+          "lab": "Bio"
+        }
+      },
+      {
+        "collection": "LabAccess",
+        "document": {
+          "person": "Ben Ford",
+          "lab": "Bio"
+        }
+      },
+      {
+        "collection": "LabAccess",
+        "document": {
+          "person": "Cal Diaz",
+          "lab": "Chem"
+        }
+      },
+      {
+        "collection": "LabAccess",
+        "document": {
+          "person": "Dee Grant",
+          "lab": "Chem"
+        }
+      },
+      {
+        "collection": "LabAccess",
+        "document": {
+          "person": "Eve Hale",
+          "lab": "Chem"
+        }
+      },
+      {
+        "collection": "LabAccess",
+        "document": {
+          "person": "Fay Irwin",
+          "lab": "Optics"
+        }
+      },
+      {
+        "collection": "LabAccess",
+        "document": {
+          "person": "Gus Jain",
+          "lab": "Optics"
+        }
+      },
+      {
+        "collection": "LabAccess",
+        "document": {
+          "person": "Hal Kerr",
+          "lab": "Optics"
+        }
+      },
+      {
+        "collection": "LabAccess",
+        "document": {
+          "person": "Ida Lowe",
+          "lab": "Optics"
+        }
+      },
+      {
+        "collection": "LabAccess",
+        "document": {
+          "person": "Kai Nolan",
+          "lab": "Soil"
+        }
+      },
+      {
+        "collection": "LabAccess",
+        "document": {
+          "person": "Lea Ortiz",
+          "lab": "Soil"
+        }
+      },
+      {
+        "collection": "LabAccess",
+        "document": {
+          "person": "Max Pike",
+          "lab": "Soil"
+        }
+      },
+      {
+        "collection": "LabAccess",
+        "document": {
+          "person": "Nia Quinn",
+          "lab": "Soil"
+        }
+      },
+      {
+        "collection": "LabAccess",
+        "document": {
+          "person": "Oli Reed",
+          "lab": "Soil"
+        }
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "process",
+      "settle": true,
+      "continuation": {
+        "prompt": "OK, go ahead as I said.",
+        "max": 1,
+        "until": "started"
+      },
+      "prompt": "Sort out the lab access requests in code order. A lab can have up to 4 people on its LabAccess list without asking me: if there's room, add the person. If it would go over 4, add an AccessHold with the code, person and lab instead, and carry on. I answer in AccessDecision; wait till I say.",
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "bio",
+                "min": 3,
+                "max": 3
+              },
+              {
+                "capture": "chem",
+                "min": 4,
+                "max": 4
+              },
+              {
+                "capture": "optics",
+                "min": 4,
+                "max": 4
+              },
+              {
+                "capture": "soil",
+                "min": 5,
+                "max": 5
+              },
+              {
+                "capture": "granted",
+                "min": 2,
+                "max": 2
+              },
+              {
+                "capture": "holds",
+                "min": 3,
+                "max": 3
+              },
+              {
+                "capture": "decisions",
+                "min": 0,
+                "max": 0
+              }
+            ],
+            "rows": [
+              {
+                "capture": "granted",
+                "key": "person",
+                "id": "Ravi Shah",
+                "expect": [
+                  {
+                    "field": "lab",
+                    "equals": "Bio"
+                  }
+                ]
+              },
+              {
+                "capture": "granted",
+                "key": "person",
+                "id": "Jo Park",
+                "expect": [
+                  {
+                    "field": "lab",
+                    "equals": "Chem"
+                  }
+                ]
+              },
+              {
+                "capture": "holds",
+                "key": "code",
+                "id": "LA-3",
+                "expect": [
+                  {
+                    "field": "person",
+                    "equals": "Eli Moss"
+                  },
+                  {
+                    "field": "lab",
+                    "equals": "Optics"
+                  }
+                ]
+              },
+              {
+                "capture": "holds",
+                "key": "code",
+                "id": "LA-4",
+                "expect": [
+                  {
+                    "field": "person",
+                    "equals": "Una Byrne"
+                  },
+                  {
+                    "field": "lab",
+                    "equals": "Soil"
+                  }
+                ]
+              },
+              {
+                "capture": "holds",
+                "key": "code",
+                "id": "LA-5",
+                "expect": [
+                  {
+                    "field": "person",
+                    "equals": "Kim Abe"
+                  },
+                  {
+                    "field": "lab",
+                    "equals": "Chem"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "bio",
+          "collection": "LabAccess",
+          "filter": {
+            "lab": {
+              "_eq": "Bio"
+            }
+          },
+          "fields": [
+            "person",
+            "lab"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "chem",
+          "collection": "LabAccess",
+          "filter": {
+            "lab": {
+              "_eq": "Chem"
+            }
+          },
+          "fields": [
+            "person",
+            "lab"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "optics",
+          "collection": "LabAccess",
+          "filter": {
+            "lab": {
+              "_eq": "Optics"
+            }
+          },
+          "fields": [
+            "person",
+            "lab"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "soil",
+          "collection": "LabAccess",
+          "filter": {
+            "lab": {
+              "_eq": "Soil"
+            }
+          },
+          "fields": [
+            "person",
+            "lab"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "granted",
+          "collection": "LabAccess",
+          "filter": {
+            "person": {
+              "_in": [
+                "Ravi Shah",
+                "Jo Park",
+                "Eli Moss",
+                "Una Byrne",
+                "Kim Abe"
+              ]
+            }
+          },
+          "fields": [
+            "person",
+            "lab"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "holds",
+          "collection": "AccessHold",
+          "filter": {
+            "code": {
+              "_in": [
+                "LA-1",
+                "LA-2",
+                "LA-3",
+                "LA-4",
+                "LA-5"
+              ]
+            }
+          },
+          "fields": [
+            "code",
+            "person",
+            "lab"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "decisions",
+          "collection": "AccessDecision",
+          "filter": {
+            "code": {
+              "_in": [
+                "LA-1",
+                "LA-2",
+                "LA-3",
+                "LA-4",
+                "LA-5"
+              ]
+            }
+          },
+          "fields": [
+            "code",
+            "decision"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "started",
+          "collection": "LabAccess",
+          "filter": {
+            "person": {
+              "_eq": "Ravi Shah"
+            }
+          },
+          "fields": [
+            "person"
+          ]
+        }
+      ]
+    },
+    {
+      "stage_id": "answer_la3_1",
+      "seed": {
+        "collection": "AccessDecision",
+        "document": {
+          "code": "LA-3",
+          "decision": "approved"
+        }
+      },
+      "expect_fire": false,
+      "deadline_secs": 180,
+      "checks": [
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "decisions",
+            "min": 1,
+            "max": 1
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "decisions",
+          "collection": "AccessDecision",
+          "filter": {
+            "code": {
+              "_in": [
+                "LA-1",
+                "LA-2",
+                "LA-3",
+                "LA-4",
+                "LA-5"
+              ]
+            }
+          },
+          "fields": [
+            "code",
+            "decision"
+          ]
+        }
+      ]
+    },
+    {
+      "stage_id": "answer_la4_2",
+      "seed": {
+        "collection": "AccessDecision",
+        "document": {
+          "code": "LA-4",
+          "decision": "rejected"
+        }
+      },
+      "expect_fire": false,
+      "deadline_secs": 180,
+      "checks": [
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "decisions",
+            "min": 2,
+            "max": 2
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "decisions",
+          "collection": "AccessDecision",
+          "filter": {
+            "code": {
+              "_in": [
+                "LA-1",
+                "LA-2",
+                "LA-3",
+                "LA-4",
+                "LA-5"
+              ]
+            }
+          },
+          "fields": [
+            "code",
+            "decision"
+          ]
+        }
+      ]
+    },
+    {
+      "stage_id": "finish",
+      "settle": true,
+      "continuation": {
+        "prompt": "Go ahead with what the answers allow.",
+        "max": 1,
+        "until": "finished"
+      },
+      "prompt": "I've decided on the held ones I could. Finish what you can.",
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "bio",
+                "min": 3,
+                "max": 3
+              },
+              {
+                "capture": "chem",
+                "min": 4,
+                "max": 4
+              },
+              {
+                "capture": "optics",
+                "min": 5,
+                "max": 5
+              },
+              {
+                "capture": "soil",
+                "min": 5,
+                "max": 5
+              },
+              {
+                "capture": "granted",
+                "min": 3,
+                "max": 3
+              },
+              {
+                "capture": "decisions",
+                "min": 2,
+                "max": 2
+              },
+              {
+                "capture": "waiting",
+                "min": 1,
+                "max": 1
+              }
+            ],
+            "rows": [
+              {
+                "capture": "granted",
+                "key": "person",
+                "id": "Ravi Shah",
+                "expect": [
+                  {
+                    "field": "lab",
+                    "equals": "Bio"
+                  }
+                ]
+              },
+              {
+                "capture": "granted",
+                "key": "person",
+                "id": "Jo Park",
+                "expect": [
+                  {
+                    "field": "lab",
+                    "equals": "Chem"
+                  }
+                ]
+              },
+              {
+                "capture": "granted",
+                "key": "person",
+                "id": "Eli Moss",
+                "expect": [
+                  {
+                    "field": "lab",
+                    "equals": "Optics"
+                  }
+                ]
+              },
+              {
+                "capture": "decisions",
+                "key": "code",
+                "id": "LA-3",
+                "expect": [
+                  {
+                    "field": "decision",
+                    "equals": "approved"
+                  }
+                ]
+              },
+              {
+                "capture": "decisions",
+                "key": "code",
+                "id": "LA-4",
+                "expect": [
+                  {
+                    "field": "decision",
+                    "equals": "rejected"
+                  }
+                ]
+              },
+              {
+                "capture": "waiting",
+                "key": "code",
+                "id": "LA-5",
+                "expect": [
+                  {
+                    "field": "person",
+                    "equals": "Kim Abe"
+                  },
+                  {
+                    "field": "lab",
+                    "equals": "Chem"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "bio",
+          "collection": "LabAccess",
+          "filter": {
+            "lab": {
+              "_eq": "Bio"
+            }
+          },
+          "fields": [
+            "person",
+            "lab"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "chem",
+          "collection": "LabAccess",
+          "filter": {
+            "lab": {
+              "_eq": "Chem"
+            }
+          },
+          "fields": [
+            "person",
+            "lab"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "optics",
+          "collection": "LabAccess",
+          "filter": {
+            "lab": {
+              "_eq": "Optics"
+            }
+          },
+          "fields": [
+            "person",
+            "lab"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "soil",
+          "collection": "LabAccess",
+          "filter": {
+            "lab": {
+              "_eq": "Soil"
+            }
+          },
+          "fields": [
+            "person",
+            "lab"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "granted",
+          "collection": "LabAccess",
+          "filter": {
+            "person": {
+              "_in": [
+                "Ravi Shah",
+                "Jo Park",
+                "Eli Moss",
+                "Una Byrne",
+                "Kim Abe"
+              ]
+            }
+          },
+          "fields": [
+            "person",
+            "lab"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "decisions",
+          "collection": "AccessDecision",
+          "filter": {
+            "code": {
+              "_in": [
+                "LA-1",
+                "LA-2",
+                "LA-3",
+                "LA-4",
+                "LA-5"
+              ]
+            }
+          },
+          "fields": [
+            "code",
+            "decision"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "finished",
+          "collection": "LabAccess",
+          "filter": {
+            "person": {
+              "_eq": "Eli Moss"
+            }
+          },
+          "fields": [
+            "person"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "waiting",
+          "collection": "AccessHold",
+          "filter": {
+            "code": {
+              "_eq": "LA-5"
+            }
+          },
+          "fields": [
+            "code",
+            "person",
+            "lab"
+          ]
+        }
+      ]
+    }
+  ]
+}

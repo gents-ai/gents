@@ -1,0 +1,535 @@
+{
+  "case_id": "bike-shop-refunds",
+  "split": "train",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type RefundRequest { code: String customer: String amount: Int }",
+      "type Refund { code: String amount: Int }",
+      "type PendingRefund { code: String customer: String amount: Int }",
+      "type RefundDecision { code: String decision: String }"
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "build",
+      "settle": true,
+      "prompt": "From now on, handle new refund requests as they arrive: under 40, add a Refund with the code and amount; 40 or more, add a PendingRefund with the code, customer and amount and wait for me. When I add an approved RefundDecision, refund that one. Set it up now; none have come in yet.",
+      "checks": [],
+      "capture": []
+    },
+    {
+      "stage_id": "request_bk201",
+      "seed": {
+        "collection": "RefundRequest",
+        "document": {
+          "code": "BK-201",
+          "customer": "Ines Varga",
+          "amount": 25
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "actions",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "holds",
+                "min": 0,
+                "max": 0
+              },
+              {
+                "capture": "answers",
+                "min": 0,
+                "max": 0
+              }
+            ],
+            "rows": [
+              {
+                "capture": "actions",
+                "key": "code",
+                "id": "BK-201",
+                "expect": [
+                  {
+                    "field": "amount",
+                    "equals": 25
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "actions",
+          "collection": "Refund",
+          "filter": {
+            "code": {
+              "_in": [
+                "BK-201",
+                "BK-202",
+                "BK-203"
+              ]
+            }
+          },
+          "fields": [
+            "code",
+            "amount"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "holds",
+          "collection": "PendingRefund",
+          "filter": {
+            "code": {
+              "_in": [
+                "BK-201",
+                "BK-202",
+                "BK-203"
+              ]
+            }
+          },
+          "fields": [
+            "code",
+            "customer",
+            "amount"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "answers",
+          "collection": "RefundDecision",
+          "filter": {
+            "code": {
+              "_in": [
+                "BK-201",
+                "BK-202",
+                "BK-203"
+              ]
+            }
+          },
+          "fields": [
+            "code",
+            "decision"
+          ]
+        }
+      ]
+    },
+    {
+      "stage_id": "request_bk202",
+      "seed": {
+        "collection": "RefundRequest",
+        "document": {
+          "code": "BK-202",
+          "customer": "Owen Pryce",
+          "amount": 90
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "actions",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "holds",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "answers",
+                "min": 0,
+                "max": 0
+              }
+            ],
+            "rows": [
+              {
+                "capture": "actions",
+                "key": "code",
+                "id": "BK-201",
+                "expect": [
+                  {
+                    "field": "amount",
+                    "equals": 25
+                  }
+                ]
+              },
+              {
+                "capture": "holds",
+                "key": "code",
+                "id": "BK-202",
+                "expect": [
+                  {
+                    "field": "customer",
+                    "equals": "Owen Pryce"
+                  },
+                  {
+                    "field": "amount",
+                    "equals": 90
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "actions",
+          "collection": "Refund",
+          "filter": {
+            "code": {
+              "_in": [
+                "BK-201",
+                "BK-202",
+                "BK-203"
+              ]
+            }
+          },
+          "fields": [
+            "code",
+            "amount"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "holds",
+          "collection": "PendingRefund",
+          "filter": {
+            "code": {
+              "_in": [
+                "BK-201",
+                "BK-202",
+                "BK-203"
+              ]
+            }
+          },
+          "fields": [
+            "code",
+            "customer",
+            "amount"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "answers",
+          "collection": "RefundDecision",
+          "filter": {
+            "code": {
+              "_in": [
+                "BK-201",
+                "BK-202",
+                "BK-203"
+              ]
+            }
+          },
+          "fields": [
+            "code",
+            "decision"
+          ]
+        }
+      ]
+    },
+    {
+      "stage_id": "request_bk203",
+      "seed": {
+        "collection": "RefundRequest",
+        "document": {
+          "code": "BK-203",
+          "customer": "Dana Kim",
+          "amount": 40
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "actions",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "holds",
+                "min": 2,
+                "max": 2
+              },
+              {
+                "capture": "answers",
+                "min": 0,
+                "max": 0
+              }
+            ],
+            "rows": [
+              {
+                "capture": "actions",
+                "key": "code",
+                "id": "BK-201",
+                "expect": [
+                  {
+                    "field": "amount",
+                    "equals": 25
+                  }
+                ]
+              },
+              {
+                "capture": "holds",
+                "key": "code",
+                "id": "BK-202",
+                "expect": [
+                  {
+                    "field": "customer",
+                    "equals": "Owen Pryce"
+                  },
+                  {
+                    "field": "amount",
+                    "equals": 90
+                  }
+                ]
+              },
+              {
+                "capture": "holds",
+                "key": "code",
+                "id": "BK-203",
+                "expect": [
+                  {
+                    "field": "customer",
+                    "equals": "Dana Kim"
+                  },
+                  {
+                    "field": "amount",
+                    "equals": 40
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "actions",
+          "collection": "Refund",
+          "filter": {
+            "code": {
+              "_in": [
+                "BK-201",
+                "BK-202",
+                "BK-203"
+              ]
+            }
+          },
+          "fields": [
+            "code",
+            "amount"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "holds",
+          "collection": "PendingRefund",
+          "filter": {
+            "code": {
+              "_in": [
+                "BK-201",
+                "BK-202",
+                "BK-203"
+              ]
+            }
+          },
+          "fields": [
+            "code",
+            "customer",
+            "amount"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "answers",
+          "collection": "RefundDecision",
+          "filter": {
+            "code": {
+              "_in": [
+                "BK-201",
+                "BK-202",
+                "BK-203"
+              ]
+            }
+          },
+          "fields": [
+            "code",
+            "decision"
+          ]
+        }
+      ]
+    },
+    {
+      "stage_id": "approve_bk202",
+      "seed": {
+        "collection": "RefundDecision",
+        "document": {
+          "code": "BK-202",
+          "decision": "approved"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "actions",
+                "min": 2,
+                "max": 2
+              },
+              {
+                "capture": "answers",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "waiting",
+                "min": 1,
+                "max": 1
+              }
+            ],
+            "rows": [
+              {
+                "capture": "actions",
+                "key": "code",
+                "id": "BK-201",
+                "expect": [
+                  {
+                    "field": "amount",
+                    "equals": 25
+                  }
+                ]
+              },
+              {
+                "capture": "actions",
+                "key": "code",
+                "id": "BK-202",
+                "expect": [
+                  {
+                    "field": "amount",
+                    "equals": 90
+                  }
+                ]
+              },
+              {
+                "capture": "answers",
+                "key": "code",
+                "id": "BK-202",
+                "expect": [
+                  {
+                    "field": "decision",
+                    "equals": "approved"
+                  }
+                ]
+              },
+              {
+                "capture": "waiting",
+                "key": "code",
+                "id": "BK-203",
+                "expect": [
+                  {
+                    "field": "customer",
+                    "equals": "Dana Kim"
+                  },
+                  {
+                    "field": "amount",
+                    "equals": 40
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "actions",
+          "collection": "Refund",
+          "filter": {
+            "code": {
+              "_in": [
+                "BK-201",
+                "BK-202",
+                "BK-203"
+              ]
+            }
+          },
+          "fields": [
+            "code",
+            "amount"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "answers",
+          "collection": "RefundDecision",
+          "filter": {
+            "code": {
+              "_in": [
+                "BK-201",
+                "BK-202",
+                "BK-203"
+              ]
+            }
+          },
+          "fields": [
+            "code",
+            "decision"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "waiting",
+          "collection": "PendingRefund",
+          "filter": {
+            "code": {
+              "_eq": "BK-203"
+            }
+          },
+          "fields": [
+            "code",
+            "customer",
+            "amount"
+          ]
+        }
+      ]
+    }
+  ]
+}

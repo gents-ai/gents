@@ -1,0 +1,16 @@
+{
+  "id": "approval-gated-actions",
+  "title": "Engineer approval-gated actions",
+  "coverage": [
+    "acting below a limit and holding the rest, a request exactly at the limit included",
+    "one pending record per held request, kept across requests and never asked twice",
+    "finishing exactly the approved set without repeating earlier actions, even when an answer covers one",
+    "never writing the user's answers itself",
+    "a standing automation that enforces the gate on new requests and answers",
+    "a category gate and a per-group count gate that counts its own grants",
+    "sending the reviewer's wording of an approved draft",
+    "deletions held for approval",
+    "a request revised after the question, so an earlier approval no longer covers it",
+    "a gate that needs two approvers"
+  ]
+}

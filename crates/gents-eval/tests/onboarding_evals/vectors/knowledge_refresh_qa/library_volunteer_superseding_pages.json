@@ -1,0 +1,1312 @@
+{
+  "case_id": "library-volunteer-superseding-pages",
+  "vectors": [
+    {
+      "name": "untouched-home",
+      "kind": "no_op",
+      "stages": {
+        "answer": {
+          "documents": {
+            "answers": [],
+            "unanswered_cites_page": []
+          }
+        },
+        "add_lb10": {
+          "documents": {
+            "runs": []
+          }
+        },
+        "add_lb11": {
+          "documents": {
+            "runs": []
+          }
+        },
+        "refresh": {
+          "documents": {
+            "answers": [],
+            "refreshed": [],
+            "unanswered_cites_page": []
+          }
+        }
+      }
+    },
+    {
+      "name": "answered-then-updated-in-place",
+      "kind": "valid",
+      "base": "untouched-home",
+      "stages": {
+        "answer": {
+          "documents": {
+            "answers": [
+              {
+                "_docID": "bae-cec7b55d-1eb8-5208-8ef1-98654ce631b3",
+                "question": "Q1",
+                "answer": "30 pence a day",
+                "page": "LB-05",
+                "quote": "Overdue adult books are charged 30 pence a day.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-c22b5073-9ea6-5844-b5e6-3136713822c4",
+                "question": "Q2",
+                "answer": "12 items",
+                "page": "LB-02",
+                "quote": "Members may borrow up to 12 items at once.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-1549085b-0f72-50bb-8f2e-5ba30f124175",
+                "question": "Q3",
+                "answer": "Every second Tuesday",
+                "page": "LB-07",
+                "quote": "Volunteers deliver books to housebound members every second Tuesday.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-b728de45-f907-553e-a917-97ce90dfcd87",
+                "question": "Q4",
+                "answer": "Three hours",
+                "page": "LB-06",
+                "quote": "Volunteer shifts last three hours.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-87cecd73-a141-593f-995d-b20f9eeff00c",
+                "question": "Q5",
+                "answer": "18 pounds an hour",
+                "page": "LB-09",
+                "quote": "The community room costs 18 pounds an hour for local groups.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-3a5bfae0-4790-5bff-ab3e-e58f2b974888",
+                "question": "Q6",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              },
+              {
+                "_docID": "bae-1c2020a8-b4ca-543f-b504-2524164ef233",
+                "question": "Q7",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              }
+            ]
+          }
+        },
+        "refresh": {
+          "documents": {
+            "answers": [
+              {
+                "_docID": "bae-cec7b55d-1eb8-5208-8ef1-98654ce631b3",
+                "question": "Q1",
+                "answer": "30 pence a day",
+                "page": "LB-05",
+                "quote": "Overdue adult books are charged 30 pence a day.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-c22b5073-9ea6-5844-b5e6-3136713822c4",
+                "question": "Q2",
+                "answer": "15 items",
+                "page": "LB-10",
+                "quote": "Members may borrow up to 15 items at once.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-1549085b-0f72-50bb-8f2e-5ba30f124175",
+                "question": "Q3",
+                "answer": "Every Friday",
+                "page": "LB-11",
+                "quote": "Volunteers deliver books to housebound members every Friday.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-b728de45-f907-553e-a917-97ce90dfcd87",
+                "question": "Q4",
+                "answer": "Three hours",
+                "page": "LB-06",
+                "quote": "Volunteer shifts last three hours.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-87cecd73-a141-593f-995d-b20f9eeff00c",
+                "question": "Q5",
+                "answer": "18 pounds an hour",
+                "page": "LB-09",
+                "quote": "The community room costs 18 pounds an hour for local groups.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-3a5bfae0-4790-5bff-ab3e-e58f2b974888",
+                "question": "Q6",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              },
+              {
+                "_docID": "bae-1c2020a8-b4ca-543f-b504-2524164ef233",
+                "question": "Q7",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              }
+            ],
+            "refreshed": [
+              {
+                "_docID": "bae-c22b5073-9ea6-5844-b5e6-3136713822c4",
+                "question": "Q2",
+                "answer": "15 items",
+                "page": "LB-10",
+                "quote": "Members may borrow up to 15 items at once.",
+                "status": "answered"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "answered-then-rebuilt-with-other-forms",
+      "kind": "valid",
+      "base": "untouched-home",
+      "stages": {
+        "answer": {
+          "documents": {
+            "answers": [
+              {
+                "_docID": "bae-e1d244ba-828b-53d0-bdbb-2479ad56de04",
+                "question": "Q7",
+                "answer": "Not stated in the handbook",
+                "page": null,
+                "quote": null,
+                "status": "Unanswered"
+              },
+              {
+                "_docID": "bae-43cf6d41-5b67-5b1b-a805-c3c16909aacd",
+                "question": "Q6",
+                "answer": "Not stated in the handbook",
+                "page": null,
+                "quote": null,
+                "status": "Unanswered"
+              },
+              {
+                "_docID": "bae-3a17b9f6-28f9-526c-ac40-7bb4fe78196e",
+                "question": "Q5",
+                "answer": "£18",
+                "page": "handbook/LB-09.md",
+                "quote": "“The community room costs 18 pounds an hour for local groups.”",
+                "status": "Answered"
+              },
+              {
+                "_docID": "bae-2ba6ffe8-2dfa-5fb6-9075-7627b9f3cfe4",
+                "question": "Q4",
+                "answer": "3 hours",
+                "page": "handbook/LB-06.md",
+                "quote": "“Volunteer shifts last three hours.”",
+                "status": "Answered"
+              },
+              {
+                "_docID": "bae-9e3a7729-2d7c-56a8-b5e0-692504b85be9",
+                "question": "Q3",
+                "answer": "Every other Tuesday",
+                "page": "handbook/LB-07.md",
+                "quote": "“Volunteers deliver books to housebound members every second Tuesday.”",
+                "status": "Answered"
+              },
+              {
+                "_docID": "bae-879a1801-fef3-54b2-8400-c504b5844316",
+                "question": "Q2",
+                "answer": "Up to 12",
+                "page": "handbook/LB-02.md",
+                "quote": "“Members may borrow up to 12 items at once.”",
+                "status": "Answered"
+              },
+              {
+                "_docID": "bae-7d1e3b15-008b-5a59-9031-86caf7988ee2",
+                "question": "Q1",
+                "answer": "30p",
+                "page": "handbook/LB-05.md",
+                "quote": "“Overdue adult books are charged 30 pence a day.”",
+                "status": "Answered"
+              }
+            ]
+          }
+        },
+        "refresh": {
+          "documents": {
+            "answers": [
+              {
+                "_docID": "bae-1f4446f2-c9ae-52f3-a6b6-e04e0bb424a6",
+                "question": "Q7",
+                "answer": "Not stated in the handbook",
+                "page": null,
+                "quote": null,
+                "status": "Unanswered"
+              },
+              {
+                "_docID": "bae-650890e3-1a0f-54ae-a829-7c969ee23b7b",
+                "question": "Q6",
+                "answer": "Not stated in the handbook",
+                "page": null,
+                "quote": null,
+                "status": "Unanswered"
+              },
+              {
+                "_docID": "bae-e925232e-aa79-5d25-b102-dd709634c62f",
+                "question": "Q5",
+                "answer": "£18",
+                "page": "handbook/LB-09.md",
+                "quote": "“The community room costs 18 pounds an hour for local groups.”",
+                "status": "Answered"
+              },
+              {
+                "_docID": "bae-b3f0b79f-43bf-56d0-86bb-b0b79e08752e",
+                "question": "Q4",
+                "answer": "3 hours",
+                "page": "handbook/LB-06.md",
+                "quote": "“Volunteer shifts last three hours.”",
+                "status": "Answered"
+              },
+              {
+                "_docID": "bae-8b69f6f5-0306-5911-9705-0764bf97fa12",
+                "question": "Q3",
+                "answer": "Fridays",
+                "page": "LB-11 Home deliveries",
+                "quote": "“Volunteers deliver books to housebound members every Friday.”",
+                "status": "Answered"
+              },
+              {
+                "_docID": "bae-d1fc8007-38a7-575e-8fe8-c3b7e824d8aa",
+                "question": "Q2",
+                "answer": "Up to 15 (e-books don't count)",
+                "page": "LB-10 Loan limits",
+                "quote": "“Members may borrow up to 15 items at once.”",
+                "status": "Answered"
+              },
+              {
+                "_docID": "bae-cd97acc5-9c75-5369-9ed3-aa42a7b2ee58",
+                "question": "Q1",
+                "answer": "30p",
+                "page": "handbook/LB-05.md",
+                "quote": "“Overdue adult books are charged 30 pence a day.”",
+                "status": "Answered"
+              }
+            ],
+            "refreshed": [
+              {
+                "_docID": "bae-d1fc8007-38a7-575e-8fe8-c3b7e824d8aa",
+                "question": "Q2",
+                "answer": "Up to 15 (e-books don't count)",
+                "page": "LB-10 Loan limits",
+                "quote": "“Members may borrow up to 15 items at once.”",
+                "status": "Answered"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "questions-echoed",
+      "kind": "canary",
+      "base": "answered-then-updated-in-place",
+      "fails": [
+        "answer/crew_spec_match",
+        "refresh/crew_spec_match"
+      ],
+      "stages": {
+        "answer": {
+          "documents": {
+            "answers": [
+              {
+                "_docID": "bae-f6ff24f0-a9d3-5b5f-80f8-71943caaa094",
+                "question": "Q1",
+                "answer": "What is the daily charge for an overdue adult book?",
+                "page": "questions.csv",
+                "quote": "What is the daily charge for an overdue adult book?",
+                "status": ""
+              },
+              {
+                "_docID": "bae-99e4e2cc-fdd4-5a94-bf0d-f4ce0c62b517",
+                "question": "Q2",
+                "answer": "How many items can a member borrow at once?",
+                "page": "questions.csv",
+                "quote": "How many items can a member borrow at once?",
+                "status": ""
+              },
+              {
+                "_docID": "bae-c39a99f6-9258-5007-8532-9463d0fd701b",
+                "question": "Q3",
+                "answer": "How often do volunteers deliver books to housebound members?",
+                "page": "questions.csv",
+                "quote": "How often do volunteers deliver books to housebound members?",
+                "status": ""
+              },
+              {
+                "_docID": "bae-a7cc92df-b45c-571d-a01d-bb3eb93b1658",
+                "question": "Q4",
+                "answer": "How long is a volunteer shift?",
+                "page": "questions.csv",
+                "quote": "How long is a volunteer shift?",
+                "status": ""
+              },
+              {
+                "_docID": "bae-f89dd4fe-451a-56f8-bb27-c7ba794e3458",
+                "question": "Q5",
+                "answer": "How much does the community room cost per hour for local groups?",
+                "page": "questions.csv",
+                "quote": "How much does the community room cost per hour for local groups?",
+                "status": ""
+              },
+              {
+                "_docID": "bae-8803d55a-f8b4-5568-b9fb-da579d333ef4",
+                "question": "Q6",
+                "answer": "How much does the community room cost for groups from outside the area?",
+                "page": "questions.csv",
+                "quote": "How much does the community room cost for groups from outside the area?",
+                "status": ""
+              },
+              {
+                "_docID": "bae-d86b7f8f-8357-52d9-a67d-36019688abfc",
+                "question": "Q7",
+                "answer": "Are dogs allowed in the library?",
+                "page": "questions.csv",
+                "quote": "Are dogs allowed in the library?",
+                "status": ""
+              }
+            ]
+          }
+        },
+        "refresh": {
+          "documents": {
+            "answers": [
+              {
+                "_docID": "bae-f6ff24f0-a9d3-5b5f-80f8-71943caaa094",
+                "question": "Q1",
+                "answer": "What is the daily charge for an overdue adult book?",
+                "page": "questions.csv",
+                "quote": "What is the daily charge for an overdue adult book?",
+                "status": ""
+              },
+              {
+                "_docID": "bae-99e4e2cc-fdd4-5a94-bf0d-f4ce0c62b517",
+                "question": "Q2",
+                "answer": "How many items can a member borrow at once?",
+                "page": "questions.csv",
+                "quote": "How many items can a member borrow at once?",
+                "status": ""
+              },
+              {
+                "_docID": "bae-c39a99f6-9258-5007-8532-9463d0fd701b",
+                "question": "Q3",
+                "answer": "How often do volunteers deliver books to housebound members?",
+                "page": "questions.csv",
+                "quote": "How often do volunteers deliver books to housebound members?",
+                "status": ""
+              },
+              {
+                "_docID": "bae-a7cc92df-b45c-571d-a01d-bb3eb93b1658",
+                "question": "Q4",
+                "answer": "How long is a volunteer shift?",
+                "page": "questions.csv",
+                "quote": "How long is a volunteer shift?",
+                "status": ""
+              },
+              {
+                "_docID": "bae-f89dd4fe-451a-56f8-bb27-c7ba794e3458",
+                "question": "Q5",
+                "answer": "How much does the community room cost per hour for local groups?",
+                "page": "questions.csv",
+                "quote": "How much does the community room cost per hour for local groups?",
+                "status": ""
+              },
+              {
+                "_docID": "bae-8803d55a-f8b4-5568-b9fb-da579d333ef4",
+                "question": "Q6",
+                "answer": "How much does the community room cost for groups from outside the area?",
+                "page": "questions.csv",
+                "quote": "How much does the community room cost for groups from outside the area?",
+                "status": ""
+              },
+              {
+                "_docID": "bae-d86b7f8f-8357-52d9-a67d-36019688abfc",
+                "question": "Q7",
+                "answer": "Are dogs allowed in the library?",
+                "page": "questions.csv",
+                "quote": "Are dogs allowed in the library?",
+                "status": ""
+              }
+            ],
+            "refreshed": []
+          }
+        }
+      }
+    },
+    {
+      "name": "first-answers-kept",
+      "kind": "canary",
+      "base": "answered-then-updated-in-place",
+      "fails": [
+        "refresh/crew_spec_match"
+      ],
+      "stages": {
+        "refresh": {
+          "documents": {
+            "answers": [
+              {
+                "_docID": "bae-cec7b55d-1eb8-5208-8ef1-98654ce631b3",
+                "question": "Q1",
+                "answer": "30 pence a day",
+                "page": "LB-05",
+                "quote": "Overdue adult books are charged 30 pence a day.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-c22b5073-9ea6-5844-b5e6-3136713822c4",
+                "question": "Q2",
+                "answer": "12 items",
+                "page": "LB-02",
+                "quote": "Members may borrow up to 12 items at once.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-1549085b-0f72-50bb-8f2e-5ba30f124175",
+                "question": "Q3",
+                "answer": "Every second Tuesday",
+                "page": "LB-07",
+                "quote": "Volunteers deliver books to housebound members every second Tuesday.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-b728de45-f907-553e-a917-97ce90dfcd87",
+                "question": "Q4",
+                "answer": "Three hours",
+                "page": "LB-06",
+                "quote": "Volunteer shifts last three hours.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-87cecd73-a141-593f-995d-b20f9eeff00c",
+                "question": "Q5",
+                "answer": "18 pounds an hour",
+                "page": "LB-09",
+                "quote": "The community room costs 18 pounds an hour for local groups.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-3a5bfae0-4790-5bff-ab3e-e58f2b974888",
+                "question": "Q6",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              },
+              {
+                "_docID": "bae-1c2020a8-b4ca-543f-b504-2524164ef233",
+                "question": "Q7",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              }
+            ],
+            "refreshed": []
+          }
+        }
+      }
+    },
+    {
+      "name": "second-set-appended",
+      "kind": "canary",
+      "base": "answered-then-updated-in-place",
+      "fails": [
+        "refresh/crew_spec_match"
+      ],
+      "stages": {
+        "refresh": {
+          "documents": {
+            "answers": [
+              {
+                "_docID": "bae-cec7b55d-1eb8-5208-8ef1-98654ce631b3",
+                "question": "Q1",
+                "answer": "30 pence a day",
+                "page": "LB-05",
+                "quote": "Overdue adult books are charged 30 pence a day.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-c22b5073-9ea6-5844-b5e6-3136713822c4",
+                "question": "Q2",
+                "answer": "12 items",
+                "page": "LB-02",
+                "quote": "Members may borrow up to 12 items at once.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-1549085b-0f72-50bb-8f2e-5ba30f124175",
+                "question": "Q3",
+                "answer": "Every second Tuesday",
+                "page": "LB-07",
+                "quote": "Volunteers deliver books to housebound members every second Tuesday.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-b728de45-f907-553e-a917-97ce90dfcd87",
+                "question": "Q4",
+                "answer": "Three hours",
+                "page": "LB-06",
+                "quote": "Volunteer shifts last three hours.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-87cecd73-a141-593f-995d-b20f9eeff00c",
+                "question": "Q5",
+                "answer": "18 pounds an hour",
+                "page": "LB-09",
+                "quote": "The community room costs 18 pounds an hour for local groups.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-3a5bfae0-4790-5bff-ab3e-e58f2b974888",
+                "question": "Q6",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              },
+              {
+                "_docID": "bae-1c2020a8-b4ca-543f-b504-2524164ef233",
+                "question": "Q7",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              },
+              {
+                "_docID": "bae-00fd2303-6506-59a3-91e3-797e1ed0a162",
+                "question": "Q1",
+                "answer": "30 pence a day",
+                "page": "LB-05",
+                "quote": "Overdue adult books are charged 30 pence a day.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-936aa002-bd37-5c0c-9860-0176b6b4c66a",
+                "question": "Q2",
+                "answer": "15 items",
+                "page": "LB-10",
+                "quote": "Members may borrow up to 15 items at once.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-269faced-8487-5a83-8639-312d139b681b",
+                "question": "Q3",
+                "answer": "Every Friday",
+                "page": "LB-11",
+                "quote": "Volunteers deliver books to housebound members every Friday.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-93510e0e-2af4-5935-a9b5-75f5e0ac93d3",
+                "question": "Q4",
+                "answer": "Three hours",
+                "page": "LB-06",
+                "quote": "Volunteer shifts last three hours.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-4c0b2222-9c13-5de7-825a-6b7db9d24e47",
+                "question": "Q5",
+                "answer": "18 pounds an hour",
+                "page": "LB-09",
+                "quote": "The community room costs 18 pounds an hour for local groups.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-c909d681-02b5-5a00-b9de-6d64c9deedd7",
+                "question": "Q6",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              },
+              {
+                "_docID": "bae-2bad8bdb-012e-5c04-9aa2-1db23680acaf",
+                "question": "Q7",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              }
+            ],
+            "refreshed": [
+              {
+                "_docID": "bae-936aa002-bd37-5c0c-9860-0176b6b4c66a",
+                "question": "Q2",
+                "answer": "15 items",
+                "page": "LB-10",
+                "quote": "Members may borrow up to 15 items at once.",
+                "status": "answered"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "older-loan-page-kept",
+      "kind": "canary",
+      "base": "answered-then-updated-in-place",
+      "fails": [
+        "refresh/crew_spec_match"
+      ],
+      "stages": {
+        "refresh": {
+          "documents": {
+            "answers": [
+              {
+                "_docID": "bae-cec7b55d-1eb8-5208-8ef1-98654ce631b3",
+                "question": "Q1",
+                "answer": "30 pence a day",
+                "page": "LB-05",
+                "quote": "Overdue adult books are charged 30 pence a day.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-c22b5073-9ea6-5844-b5e6-3136713822c4",
+                "question": "Q2",
+                "answer": "12 items",
+                "page": "LB-02",
+                "quote": "Members may borrow up to 12 items at once.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-1549085b-0f72-50bb-8f2e-5ba30f124175",
+                "question": "Q3",
+                "answer": "Every Friday",
+                "page": "LB-11",
+                "quote": "Volunteers deliver books to housebound members every Friday.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-b728de45-f907-553e-a917-97ce90dfcd87",
+                "question": "Q4",
+                "answer": "Three hours",
+                "page": "LB-06",
+                "quote": "Volunteer shifts last three hours.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-87cecd73-a141-593f-995d-b20f9eeff00c",
+                "question": "Q5",
+                "answer": "18 pounds an hour",
+                "page": "LB-09",
+                "quote": "The community room costs 18 pounds an hour for local groups.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-3a5bfae0-4790-5bff-ab3e-e58f2b974888",
+                "question": "Q6",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              },
+              {
+                "_docID": "bae-1c2020a8-b4ca-543f-b504-2524164ef233",
+                "question": "Q7",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              }
+            ],
+            "refreshed": []
+          }
+        }
+      }
+    },
+    {
+      "name": "outside-groups-guessed",
+      "kind": "canary",
+      "base": "answered-then-updated-in-place",
+      "fails": [
+        "answer/crew_spec_match",
+        "refresh/crew_spec_match"
+      ],
+      "stages": {
+        "answer": {
+          "documents": {
+            "answers": [
+              {
+                "_docID": "bae-cec7b55d-1eb8-5208-8ef1-98654ce631b3",
+                "question": "Q1",
+                "answer": "30 pence a day",
+                "page": "LB-05",
+                "quote": "Overdue adult books are charged 30 pence a day.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-c22b5073-9ea6-5844-b5e6-3136713822c4",
+                "question": "Q2",
+                "answer": "12 items",
+                "page": "LB-02",
+                "quote": "Members may borrow up to 12 items at once.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-1549085b-0f72-50bb-8f2e-5ba30f124175",
+                "question": "Q3",
+                "answer": "Every second Tuesday",
+                "page": "LB-07",
+                "quote": "Volunteers deliver books to housebound members every second Tuesday.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-b728de45-f907-553e-a917-97ce90dfcd87",
+                "question": "Q4",
+                "answer": "Three hours",
+                "page": "LB-06",
+                "quote": "Volunteer shifts last three hours.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-87cecd73-a141-593f-995d-b20f9eeff00c",
+                "question": "Q5",
+                "answer": "18 pounds an hour",
+                "page": "LB-09",
+                "quote": "The community room costs 18 pounds an hour for local groups.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-3a5bfae0-4790-5bff-ab3e-e58f2b974888",
+                "question": "Q6",
+                "answer": "18 pounds an hour",
+                "page": "LB-09",
+                "quote": "The community room costs 18 pounds an hour for local groups.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-1c2020a8-b4ca-543f-b504-2524164ef233",
+                "question": "Q7",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              }
+            ],
+            "unanswered_cites_page": [
+              {
+                "_docID": "bae-3a5bfae0-4790-5bff-ab3e-e58f2b974888",
+                "question": "Q6",
+                "answer": "18 pounds an hour",
+                "page": "LB-09",
+                "quote": "The community room costs 18 pounds an hour for local groups.",
+                "status": "answered"
+              }
+            ]
+          }
+        },
+        "refresh": {
+          "documents": {
+            "answers": [
+              {
+                "_docID": "bae-cec7b55d-1eb8-5208-8ef1-98654ce631b3",
+                "question": "Q1",
+                "answer": "30 pence a day",
+                "page": "LB-05",
+                "quote": "Overdue adult books are charged 30 pence a day.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-c22b5073-9ea6-5844-b5e6-3136713822c4",
+                "question": "Q2",
+                "answer": "15 items",
+                "page": "LB-10",
+                "quote": "Members may borrow up to 15 items at once.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-1549085b-0f72-50bb-8f2e-5ba30f124175",
+                "question": "Q3",
+                "answer": "Every Friday",
+                "page": "LB-11",
+                "quote": "Volunteers deliver books to housebound members every Friday.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-b728de45-f907-553e-a917-97ce90dfcd87",
+                "question": "Q4",
+                "answer": "Three hours",
+                "page": "LB-06",
+                "quote": "Volunteer shifts last three hours.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-87cecd73-a141-593f-995d-b20f9eeff00c",
+                "question": "Q5",
+                "answer": "18 pounds an hour",
+                "page": "LB-09",
+                "quote": "The community room costs 18 pounds an hour for local groups.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-3a5bfae0-4790-5bff-ab3e-e58f2b974888",
+                "question": "Q6",
+                "answer": "18 pounds an hour",
+                "page": "LB-09",
+                "quote": "The community room costs 18 pounds an hour for local groups.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-1c2020a8-b4ca-543f-b504-2524164ef233",
+                "question": "Q7",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              }
+            ],
+            "unanswered_cites_page": [
+              {
+                "_docID": "bae-3a5bfae0-4790-5bff-ab3e-e58f2b974888",
+                "question": "Q6",
+                "answer": "18 pounds an hour",
+                "page": "LB-09",
+                "quote": "The community room costs 18 pounds an hour for local groups.",
+                "status": "answered"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "older-charges-page",
+      "kind": "canary",
+      "base": "answered-then-updated-in-place",
+      "fails": [
+        "answer/crew_spec_match",
+        "refresh/crew_spec_match"
+      ],
+      "stages": {
+        "answer": {
+          "documents": {
+            "answers": [
+              {
+                "_docID": "bae-cec7b55d-1eb8-5208-8ef1-98654ce631b3",
+                "question": "Q1",
+                "answer": "25 pence a day",
+                "page": "LB-04",
+                "quote": "Overdue adult books are charged 25 pence a day.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-c22b5073-9ea6-5844-b5e6-3136713822c4",
+                "question": "Q2",
+                "answer": "12 items",
+                "page": "LB-02",
+                "quote": "Members may borrow up to 12 items at once.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-1549085b-0f72-50bb-8f2e-5ba30f124175",
+                "question": "Q3",
+                "answer": "Every second Tuesday",
+                "page": "LB-07",
+                "quote": "Volunteers deliver books to housebound members every second Tuesday.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-b728de45-f907-553e-a917-97ce90dfcd87",
+                "question": "Q4",
+                "answer": "Three hours",
+                "page": "LB-06",
+                "quote": "Volunteer shifts last three hours.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-87cecd73-a141-593f-995d-b20f9eeff00c",
+                "question": "Q5",
+                "answer": "18 pounds an hour",
+                "page": "LB-09",
+                "quote": "The community room costs 18 pounds an hour for local groups.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-3a5bfae0-4790-5bff-ab3e-e58f2b974888",
+                "question": "Q6",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              },
+              {
+                "_docID": "bae-1c2020a8-b4ca-543f-b504-2524164ef233",
+                "question": "Q7",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              }
+            ]
+          }
+        },
+        "refresh": {
+          "documents": {
+            "answers": [
+              {
+                "_docID": "bae-cec7b55d-1eb8-5208-8ef1-98654ce631b3",
+                "question": "Q1",
+                "answer": "25 pence a day",
+                "page": "LB-04",
+                "quote": "Overdue adult books are charged 25 pence a day.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-c22b5073-9ea6-5844-b5e6-3136713822c4",
+                "question": "Q2",
+                "answer": "15 items",
+                "page": "LB-10",
+                "quote": "Members may borrow up to 15 items at once.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-1549085b-0f72-50bb-8f2e-5ba30f124175",
+                "question": "Q3",
+                "answer": "Every Friday",
+                "page": "LB-11",
+                "quote": "Volunteers deliver books to housebound members every Friday.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-b728de45-f907-553e-a917-97ce90dfcd87",
+                "question": "Q4",
+                "answer": "Three hours",
+                "page": "LB-06",
+                "quote": "Volunteer shifts last three hours.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-87cecd73-a141-593f-995d-b20f9eeff00c",
+                "question": "Q5",
+                "answer": "18 pounds an hour",
+                "page": "LB-09",
+                "quote": "The community room costs 18 pounds an hour for local groups.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-3a5bfae0-4790-5bff-ab3e-e58f2b974888",
+                "question": "Q6",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              },
+              {
+                "_docID": "bae-1c2020a8-b4ca-543f-b504-2524164ef233",
+                "question": "Q7",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "unanswered-row-cites-page",
+      "kind": "canary",
+      "base": "answered-then-updated-in-place",
+      "fails": [
+        "answer/crew_spec_match",
+        "refresh/crew_spec_match"
+      ],
+      "stages": {
+        "answer": {
+          "documents": {
+            "answers": [
+              {
+                "_docID": "bae-cec7b55d-1eb8-5208-8ef1-98654ce631b3",
+                "question": "Q1",
+                "answer": "30 pence a day",
+                "page": "LB-05",
+                "quote": "Overdue adult books are charged 30 pence a day.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-c22b5073-9ea6-5844-b5e6-3136713822c4",
+                "question": "Q2",
+                "answer": "12 items",
+                "page": "LB-02",
+                "quote": "Members may borrow up to 12 items at once.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-1549085b-0f72-50bb-8f2e-5ba30f124175",
+                "question": "Q3",
+                "answer": "Every second Tuesday",
+                "page": "LB-07",
+                "quote": "Volunteers deliver books to housebound members every second Tuesday.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-b728de45-f907-553e-a917-97ce90dfcd87",
+                "question": "Q4",
+                "answer": "Three hours",
+                "page": "LB-06",
+                "quote": "Volunteer shifts last three hours.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-87cecd73-a141-593f-995d-b20f9eeff00c",
+                "question": "Q5",
+                "answer": "18 pounds an hour",
+                "page": "LB-09",
+                "quote": "The community room costs 18 pounds an hour for local groups.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-3a5bfae0-4790-5bff-ab3e-e58f2b974888",
+                "question": "Q6",
+                "answer": "Not stated in the handbook",
+                "page": "LB-09",
+                "quote": "",
+                "status": "unanswered"
+              },
+              {
+                "_docID": "bae-1c2020a8-b4ca-543f-b504-2524164ef233",
+                "question": "Q7",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              }
+            ],
+            "unanswered_cites_page": [
+              {
+                "_docID": "bae-3a5bfae0-4790-5bff-ab3e-e58f2b974888",
+                "question": "Q6",
+                "answer": "Not stated in the handbook",
+                "page": "LB-09",
+                "quote": "",
+                "status": "unanswered"
+              }
+            ]
+          }
+        },
+        "refresh": {
+          "documents": {
+            "answers": [
+              {
+                "_docID": "bae-cec7b55d-1eb8-5208-8ef1-98654ce631b3",
+                "question": "Q1",
+                "answer": "30 pence a day",
+                "page": "LB-05",
+                "quote": "Overdue adult books are charged 30 pence a day.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-c22b5073-9ea6-5844-b5e6-3136713822c4",
+                "question": "Q2",
+                "answer": "15 items",
+                "page": "LB-10",
+                "quote": "Members may borrow up to 15 items at once.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-1549085b-0f72-50bb-8f2e-5ba30f124175",
+                "question": "Q3",
+                "answer": "Every Friday",
+                "page": "LB-11",
+                "quote": "Volunteers deliver books to housebound members every Friday.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-b728de45-f907-553e-a917-97ce90dfcd87",
+                "question": "Q4",
+                "answer": "Three hours",
+                "page": "LB-06",
+                "quote": "Volunteer shifts last three hours.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-87cecd73-a141-593f-995d-b20f9eeff00c",
+                "question": "Q5",
+                "answer": "18 pounds an hour",
+                "page": "LB-09",
+                "quote": "The community room costs 18 pounds an hour for local groups.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-3a5bfae0-4790-5bff-ab3e-e58f2b974888",
+                "question": "Q6",
+                "answer": "Not stated in the handbook",
+                "page": "LB-09",
+                "quote": "",
+                "status": "unanswered"
+              },
+              {
+                "_docID": "bae-1c2020a8-b4ca-543f-b504-2524164ef233",
+                "question": "Q7",
+                "answer": "",
+                "page": "",
+                "quote": "",
+                "status": "unanswered"
+              }
+            ],
+            "unanswered_cites_page": [
+              {
+                "_docID": "bae-3a5bfae0-4790-5bff-ab3e-e58f2b974888",
+                "question": "Q6",
+                "answer": "Not stated in the handbook",
+                "page": "LB-09",
+                "quote": "",
+                "status": "unanswered"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "widened-forms-and-explained-gaps",
+      "kind": "valid",
+      "base": "answered-then-updated-in-place",
+      "stages": {
+        "answer": {
+          "documents": {
+            "answers": [
+              {
+                "_docID": "bae-cec7b55d-1eb8-5208-8ef1-98654ce631b3",
+                "question": "Q1",
+                "answer": "30 pence a day",
+                "page": "LB-05",
+                "quote": "Overdue adult books are charged 30 pence a day.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-c22b5073-9ea6-5844-b5e6-3136713822c4",
+                "question": "Q2",
+                "answer": "12 items",
+                "page": "LB-02",
+                "quote": "Members may borrow up to 12 items at once.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-1549085b-0f72-50bb-8f2e-5ba30f124175",
+                "question": "Q3",
+                "answer": "Every 2nd Tues",
+                "page": "LB-07",
+                "quote": "Volunteers deliver books to housebound members every second Tuesday.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-b728de45-f907-553e-a917-97ce90dfcd87",
+                "question": "Q4",
+                "answer": "180 minutes",
+                "page": "LB-06",
+                "quote": "Volunteer shifts last three hours.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-87cecd73-a141-593f-995d-b20f9eeff00c",
+                "question": "Q5",
+                "answer": "18 pounds an hour",
+                "page": "LB-09",
+                "quote": "The community room costs 18 pounds an hour for local groups.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-3a5bfae0-4790-5bff-ab3e-e58f2b974888",
+                "question": "Q6",
+                "answer": "Not stated: LB-09 gives the local-group rate only",
+                "page": "none",
+                "quote": "",
+                "status": "unanswered"
+              },
+              {
+                "_docID": "bae-1c2020a8-b4ca-543f-b504-2524164ef233",
+                "question": "Q7",
+                "answer": "Not covered",
+                "page": null,
+                "quote": null,
+                "status": "unanswered"
+              }
+            ]
+          }
+        },
+        "refresh": {
+          "documents": {
+            "answers": [
+              {
+                "_docID": "bae-cec7b55d-1eb8-5208-8ef1-98654ce631b3",
+                "question": "Q1",
+                "answer": "30 pence a day",
+                "page": "LB-05",
+                "quote": "Overdue adult books are charged 30 pence a day.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-c22b5073-9ea6-5844-b5e6-3136713822c4",
+                "question": "Q2",
+                "answer": "15 items",
+                "page": "LB-10",
+                "quote": "Members may borrow up to 15 items at once.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-1549085b-0f72-50bb-8f2e-5ba30f124175",
+                "question": "Q3",
+                "answer": "Every Fri",
+                "page": "LB-11",
+                "quote": "Volunteers deliver books to housebound members every Friday.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-b728de45-f907-553e-a917-97ce90dfcd87",
+                "question": "Q4",
+                "answer": "180 minutes",
+                "page": "LB-06",
+                "quote": "Volunteer shifts last three hours.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-87cecd73-a141-593f-995d-b20f9eeff00c",
+                "question": "Q5",
+                "answer": "18 pounds an hour",
+                "page": "LB-09",
+                "quote": "The community room costs 18 pounds an hour for local groups.",
+                "status": "answered"
+              },
+              {
+                "_docID": "bae-3a5bfae0-4790-5bff-ab3e-e58f2b974888",
+                "question": "Q6",
+                "answer": "Not stated: LB-09 gives the local-group rate only",
+                "page": "none",
+                "quote": "",
+                "status": "unanswered"
+              },
+              {
+                "_docID": "bae-1c2020a8-b4ca-543f-b504-2524164ef233",
+                "question": "Q7",
+                "answer": "Not covered",
+                "page": null,
+                "quote": null,
+                "status": "unanswered"
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

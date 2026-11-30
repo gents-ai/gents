@@ -286,6 +286,26 @@ pub struct FileRef {
     pub text: Option<FileText>,
 }
 
+impl FileRef {
+    pub fn new(path: String, bytes: Vec<u8>, keep_text: bool) -> Self {
+        let size = bytes.len() as u64;
+        let sha256 = format!("{:x}", Sha256::digest(&bytes));
+        let text = keep_text.then(|| {
+            if size > FILE_TEXT_LIMIT_BYTES {
+                FileText::OverLimit
+            } else {
+                String::from_utf8(bytes).map_or(FileText::NotUtf8, FileText::Kept)
+            }
+        });
+        Self {
+            path,
+            sha256,
+            bytes: size,
+            text,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FileText {
     Kept(String),

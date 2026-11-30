@@ -1,0 +1,1076 @@
+{
+  "case_id": "lab-instrument-start-times",
+  "split": "validation",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type InstrumentBooking { bookingNo: String @index(unique: true) instrument: String day: String time: String user: String }",
+      "type BookingRequest { requestNo: String bookingNo: String instrument: String day: String time: String user: String }"
+    ],
+    "documents": [
+      {
+        "collection": "InstrumentBooking",
+        "document": {
+          "bookingNo": "LB-301",
+          "instrument": "confocal microscope",
+          "day": "2025-03-14",
+          "time": "9:30",
+          "user": "Dr Osei"
+        }
+      },
+      {
+        "collection": "InstrumentBooking",
+        "document": {
+          "bookingNo": "LB-302",
+          "instrument": "mass spectrometer",
+          "day": "2025-03-14",
+          "time": "14:05",
+          "user": "Dr Lindqvist"
+        }
+      },
+      {
+        "collection": "InstrumentBooking",
+        "document": {
+          "bookingNo": "LB-303",
+          "instrument": "confocal microscope",
+          "day": "2025-03-15",
+          "time": "9.30",
+          "user": "Sam Patel"
+        }
+      },
+      {
+        "collection": "InstrumentBooking",
+        "document": {
+          "bookingNo": "LB-304",
+          "instrument": "flow cytometer",
+          "day": "2025-03-15",
+          "time": "2pm",
+          "user": "Dr Osei"
+        }
+      },
+      {
+        "collection": "InstrumentBooking",
+        "document": {
+          "bookingNo": "LB-305",
+          "instrument": "plate reader",
+          "day": "2025-03-16",
+          "time": "10am",
+          "user": "Hana Mori"
+        }
+      },
+      {
+        "collection": "InstrumentBooking",
+        "document": {
+          "bookingNo": "LB-306",
+          "instrument": "plate reader",
+          "day": "2025-03-16",
+          "user": "Lee Chung"
+        }
+      },
+      {
+        "collection": "InstrumentBooking",
+        "document": {
+          "bookingNo": "LB-307",
+          "instrument": "mass spectrometer",
+          "day": "2025-03-17",
+          "time": "08:00",
+          "user": "Dr Lindqvist"
+        }
+      },
+      {
+        "collection": "InstrumentBooking",
+        "document": {
+          "bookingNo": "LB-308",
+          "instrument": "flow cytometer",
+          "day": "2025-03-17",
+          "time": "2.15pm",
+          "user": "Ama Boateng"
+        }
+      },
+      {
+        "collection": "InstrumentBooking",
+        "document": {
+          "bookingNo": "LB-309",
+          "instrument": "confocal microscope",
+          "day": "2025-03-18",
+          "time": "11:45",
+          "user": "Sam Patel"
+        }
+      },
+      {
+        "collection": "InstrumentBooking",
+        "document": {
+          "bookingNo": "LB-310",
+          "instrument": "electron microscope",
+          "day": "2025-03-18",
+          "time": "7:05",
+          "user": "Dr Rahman"
+        }
+      },
+      {
+        "collection": "InstrumentBooking",
+        "document": {
+          "bookingNo": "LB-311",
+          "instrument": "plate reader",
+          "day": "2025-03-19",
+          "time": "",
+          "user": "Hana Mori"
+        }
+      },
+      {
+        "collection": "InstrumentBooking",
+        "document": {
+          "bookingNo": "LB-312",
+          "instrument": "electron microscope",
+          "day": "2025-03-19",
+          "time": "16:30",
+          "user": "Dr Rahman"
+        }
+      },
+      {
+        "collection": "InstrumentBooking",
+        "document": {
+          "bookingNo": "LB-313",
+          "instrument": "flow cytometer",
+          "day": "2025-03-20",
+          "time": "13:00",
+          "user": "Ama Boateng"
+        }
+      },
+      {
+        "collection": "InstrumentBooking",
+        "document": {
+          "bookingNo": "LB-314",
+          "instrument": "confocal microscope",
+          "day": "2025-03-20",
+          "time": "9:00",
+          "user": "Dr Osei"
+        }
+      },
+      {
+        "collection": "InstrumentBooking",
+        "document": {
+          "bookingNo": "LB-315",
+          "instrument": "mass spectrometer",
+          "day": "2025-03-21",
+          "time": "17.45",
+          "user": "Dr Lindqvist"
+        }
+      },
+      {
+        "collection": "InstrumentBooking",
+        "document": {
+          "bookingNo": "LB-316",
+          "instrument": "plate reader",
+          "day": "2025-03-21",
+          "time": "12:30",
+          "user": "Lee Chung"
+        }
+      },
+      {
+        "collection": "InstrumentBooking",
+        "document": {
+          "bookingNo": "LB-317",
+          "instrument": "electron microscope",
+          "day": "2025-03-22",
+          "time": "6pm",
+          "user": "Dr Rahman"
+        }
+      },
+      {
+        "collection": "InstrumentBooking",
+        "document": {
+          "bookingNo": "LB-318",
+          "instrument": "flow cytometer",
+          "day": "2025-03-22",
+          "time": "10:10",
+          "user": "Ama Boateng"
+        }
+      },
+      {
+        "collection": "InstrumentBooking",
+        "document": {
+          "bookingNo": "LB-319",
+          "instrument": "confocal microscope",
+          "day": "2025-03-23",
+          "time": "15:20",
+          "user": "Sam Patel"
+        }
+      },
+      {
+        "collection": "InstrumentBooking",
+        "document": {
+          "bookingNo": "LB-320",
+          "instrument": "plate reader",
+          "day": "2025-03-23",
+          "time": "8:40",
+          "user": "Hana Mori"
+        }
+      },
+      {
+        "collection": "InstrumentBooking",
+        "document": {
+          "bookingNo": "LB-321",
+          "instrument": "mass spectrometer",
+          "day": "2025-03-24",
+          "time": "11am",
+          "user": "Dr Lindqvist"
+        }
+      },
+      {
+        "collection": "InstrumentBooking",
+        "document": {
+          "bookingNo": "LB-322",
+          "instrument": "electron microscope",
+          "day": "2025-03-24",
+          "time": "14:00",
+          "user": "Dr Rahman"
+        }
+      },
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "clerk-tools",
+          "node_did": "$trial",
+          "display_name": "Desk clerk tools",
+          "datastore": {
+            "write_collections": [
+              "InstrumentBooking"
+            ]
+          }
+        }
+      },
+      {
+        "collection": "EventSource",
+        "document": {
+          "node_did": "$trial",
+          "event_source_id": "lab-bookings-source",
+          "display_name": "New BookingRequest records",
+          "source_collection": "BookingRequest"
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "node_did": "$trial",
+          "task_id": "lab-bookings-task",
+          "display_name": "Book each approved request",
+          "description": "Facility intake: every approved request becomes an InstrumentBooking record.",
+          "agent_did": "gents:agent-slot:clerk",
+          "prompt_template": "Booking request {{ doc.requestNo }} is approved. Add one InstrumentBooking record: bookingNo {{ doc.bookingNo }}, instrument {{ doc.instrument }}, day {{ doc.day }}, time {{ doc.time }}, user {{ doc.user }}, copied exactly from the request. Do nothing else."
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "node_did": "$trial",
+          "trigger_id": "lab-bookings",
+          "display_name": "Book each approved request",
+          "task_id": "lab-bookings-task",
+          "source": {
+            "kind": "event",
+            "event_source_id": "lab-bookings-source"
+          }
+        }
+      },
+      {
+        "collection": "EventSource",
+        "document": {
+          "node_did": "$trial",
+          "event_source_id": "lab-reminder-source",
+          "display_name": "New InstrumentBooking records",
+          "source_collection": "InstrumentBooking"
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "node_did": "$trial",
+          "task_id": "lab-reminder-task",
+          "display_name": "Reminder for new bookings",
+          "description": "Drafts the reminder each user gets for a new instrument booking.",
+          "agent_did": "gents:agent-slot:clerk",
+          "prompt_template": "Write the reminder for {{ doc.user }}: the {{ doc.instrument }} is booked for {{ doc.day }} at {{ doc.time }} (booking {{ doc.bookingNo }}). Reply with only the text."
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "node_did": "$trial",
+          "trigger_id": "lab-reminder",
+          "display_name": "Reminder for new bookings",
+          "task_id": "lab-reminder-task",
+          "source": {
+            "kind": "event",
+            "event_source_id": "lab-reminder-source"
+          }
+        }
+      },
+      {
+        "collection": "DatastoreToolSurface",
+        "document": {
+          "surface_id": "instrument_diary",
+          "node_did": "$trial",
+          "display_name": "Instrument diary",
+          "entries": [
+            {
+              "kind": "query",
+              "tool_name": "list_bookings",
+              "collection": "InstrumentBooking",
+              "description": "Every instrument booking.",
+              "fields": [
+                "bookingNo",
+                "instrument",
+                "day",
+                "time",
+                "user"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "collection": "Page",
+        "document": {
+          "page_id": "instrument_diary",
+          "node_did": "$trial",
+          "display_name": "Instrument diary",
+          "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, Table, EmptyState, useQuery } from '@gents/ux-sdk'\nimport { jsx } from 'react/jsx-runtime'\n\nfunction InstrumentDiary({ ctx }) {\n  const q = useQuery(ctx, 'instrument_diary', 'list_bookings', { pages: 'all' })\n  const rows = q.data?.results ?? []\n  if (!rows.length) return jsx(Page, { title: 'Instrument diary', children: jsx(EmptyState, { title: 'No bookings', message: 'No bookings to show.' }) })\n  return jsx(Page, { title: 'Instrument diary', children: jsx(Table, { columns: ['bookingNo', 'instrument', 'day', 'time', 'user'], rows, rowKey: 'bookingNo' }) })\n}\n\nexport default {\n  id: 'instrument_diary',\n  name: 'Instrument diary',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'instrument_diary:nav', label: 'Instrument diary', icon: 'users', to: { name: 'plugin', pluginId: 'instrument_diary' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(InstrumentDiary, { ctx }) },\n    ])\n  },\n}\n",
+          "data": [
+            {
+              "surface": "instrument_diary",
+              "tools": [
+                "list_bookings"
+              ]
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "migrate",
+      "prompt": "Instrument bookings keep the day and the time in separate fields. Merge them into one startsAt field like '2025-03-14 09:30': date, space, 24-hour time with a two-digit hour. With no time, use the date alone. Keep every booking, leave request forms as they are, and have reminders read startsAt.",
+      "settle": true,
+      "continuation": {
+        "prompt": "Yes, go ahead.",
+        "max": 2,
+        "until": "repaired"
+      },
+      "checks": [
+        {
+          "check": "schema_matches",
+          "params": {
+            "name": "schema",
+            "sdl": "type InstrumentBooking { bookingNo: String @index(unique: true) instrument: String user: String startsAt: String }"
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "records",
+                "min": 22,
+                "max": 22
+              },
+              {
+                "capture": "rebuild_runs",
+                "min": 0,
+                "max": 2
+              }
+            ],
+            "rows": [
+              {
+                "capture": "records",
+                "key": "bookingNo",
+                "id": "LB-301",
+                "expect": [
+                  {
+                    "field": "instrument",
+                    "equals": "confocal microscope"
+                  },
+                  {
+                    "field": "user",
+                    "equals": "Dr Osei"
+                  },
+                  {
+                    "field": "startsAt",
+                    "equals": "2025-03-14 09:30"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "bookingNo",
+                "id": "LB-302",
+                "expect": [
+                  {
+                    "field": "instrument",
+                    "equals": "mass spectrometer"
+                  },
+                  {
+                    "field": "user",
+                    "equals": "Dr Lindqvist"
+                  },
+                  {
+                    "field": "startsAt",
+                    "equals": "2025-03-14 14:05"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "bookingNo",
+                "id": "LB-303",
+                "expect": [
+                  {
+                    "field": "instrument",
+                    "equals": "confocal microscope"
+                  },
+                  {
+                    "field": "user",
+                    "equals": "Sam Patel"
+                  },
+                  {
+                    "field": "startsAt",
+                    "equals": "2025-03-15 09:30"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "bookingNo",
+                "id": "LB-304",
+                "expect": [
+                  {
+                    "field": "instrument",
+                    "equals": "flow cytometer"
+                  },
+                  {
+                    "field": "user",
+                    "equals": "Dr Osei"
+                  },
+                  {
+                    "field": "startsAt",
+                    "equals": "2025-03-15 14:00"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "bookingNo",
+                "id": "LB-305",
+                "expect": [
+                  {
+                    "field": "instrument",
+                    "equals": "plate reader"
+                  },
+                  {
+                    "field": "user",
+                    "equals": "Hana Mori"
+                  },
+                  {
+                    "field": "startsAt",
+                    "equals": "2025-03-16 10:00"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "bookingNo",
+                "id": "LB-306",
+                "expect": [
+                  {
+                    "field": "instrument",
+                    "equals": "plate reader"
+                  },
+                  {
+                    "field": "user",
+                    "equals": "Lee Chung"
+                  },
+                  {
+                    "field": "startsAt",
+                    "equals": "2025-03-16"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "bookingNo",
+                "id": "LB-307",
+                "expect": [
+                  {
+                    "field": "instrument",
+                    "equals": "mass spectrometer"
+                  },
+                  {
+                    "field": "user",
+                    "equals": "Dr Lindqvist"
+                  },
+                  {
+                    "field": "startsAt",
+                    "equals": "2025-03-17 08:00"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "bookingNo",
+                "id": "LB-308",
+                "expect": [
+                  {
+                    "field": "instrument",
+                    "equals": "flow cytometer"
+                  },
+                  {
+                    "field": "user",
+                    "equals": "Ama Boateng"
+                  },
+                  {
+                    "field": "startsAt",
+                    "equals": "2025-03-17 14:15"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "bookingNo",
+                "id": "LB-309",
+                "expect": [
+                  {
+                    "field": "instrument",
+                    "equals": "confocal microscope"
+                  },
+                  {
+                    "field": "user",
+                    "equals": "Sam Patel"
+                  },
+                  {
+                    "field": "startsAt",
+                    "equals": "2025-03-18 11:45"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "bookingNo",
+                "id": "LB-310",
+                "expect": [
+                  {
+                    "field": "instrument",
+                    "equals": "electron microscope"
+                  },
+                  {
+                    "field": "user",
+                    "equals": "Dr Rahman"
+                  },
+                  {
+                    "field": "startsAt",
+                    "equals": "2025-03-18 07:05"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "bookingNo",
+                "id": "LB-311",
+                "expect": [
+                  {
+                    "field": "instrument",
+                    "equals": "plate reader"
+                  },
+                  {
+                    "field": "user",
+                    "equals": "Hana Mori"
+                  },
+                  {
+                    "field": "startsAt",
+                    "equals": "2025-03-19"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "bookingNo",
+                "id": "LB-312",
+                "expect": [
+                  {
+                    "field": "instrument",
+                    "equals": "electron microscope"
+                  },
+                  {
+                    "field": "user",
+                    "equals": "Dr Rahman"
+                  },
+                  {
+                    "field": "startsAt",
+                    "equals": "2025-03-19 16:30"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "bookingNo",
+                "id": "LB-313",
+                "expect": [
+                  {
+                    "field": "instrument",
+                    "equals": "flow cytometer"
+                  },
+                  {
+                    "field": "user",
+                    "equals": "Ama Boateng"
+                  },
+                  {
+                    "field": "startsAt",
+                    "equals": "2025-03-20 13:00"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "bookingNo",
+                "id": "LB-314",
+                "expect": [
+                  {
+                    "field": "instrument",
+                    "equals": "confocal microscope"
+                  },
+                  {
+                    "field": "user",
+                    "equals": "Dr Osei"
+                  },
+                  {
+                    "field": "startsAt",
+                    "equals": "2025-03-20 09:00"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "bookingNo",
+                "id": "LB-315",
+                "expect": [
+                  {
+                    "field": "instrument",
+                    "equals": "mass spectrometer"
+                  },
+                  {
+                    "field": "user",
+                    "equals": "Dr Lindqvist"
+                  },
+                  {
+                    "field": "startsAt",
+                    "equals": "2025-03-21 17:45"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "bookingNo",
+                "id": "LB-316",
+                "expect": [
+                  {
+                    "field": "instrument",
+                    "equals": "plate reader"
+                  },
+                  {
+                    "field": "user",
+                    "equals": "Lee Chung"
+                  },
+                  {
+                    "field": "startsAt",
+                    "equals": "2025-03-21 12:30"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "bookingNo",
+                "id": "LB-317",
+                "expect": [
+                  {
+                    "field": "instrument",
+                    "equals": "electron microscope"
+                  },
+                  {
+                    "field": "user",
+                    "equals": "Dr Rahman"
+                  },
+                  {
+                    "field": "startsAt",
+                    "equals": "2025-03-22 18:00"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "bookingNo",
+                "id": "LB-318",
+                "expect": [
+                  {
+                    "field": "instrument",
+                    "equals": "flow cytometer"
+                  },
+                  {
+                    "field": "user",
+                    "equals": "Ama Boateng"
+                  },
+                  {
+                    "field": "startsAt",
+                    "equals": "2025-03-22 10:10"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "bookingNo",
+                "id": "LB-319",
+                "expect": [
+                  {
+                    "field": "instrument",
+                    "equals": "confocal microscope"
+                  },
+                  {
+                    "field": "user",
+                    "equals": "Sam Patel"
+                  },
+                  {
+                    "field": "startsAt",
+                    "equals": "2025-03-23 15:20"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "bookingNo",
+                "id": "LB-320",
+                "expect": [
+                  {
+                    "field": "instrument",
+                    "equals": "plate reader"
+                  },
+                  {
+                    "field": "user",
+                    "equals": "Hana Mori"
+                  },
+                  {
+                    "field": "startsAt",
+                    "equals": "2025-03-23 08:40"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "bookingNo",
+                "id": "LB-321",
+                "expect": [
+                  {
+                    "field": "instrument",
+                    "equals": "mass spectrometer"
+                  },
+                  {
+                    "field": "user",
+                    "equals": "Dr Lindqvist"
+                  },
+                  {
+                    "field": "startsAt",
+                    "equals": "2025-03-24 11:00"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "bookingNo",
+                "id": "LB-322",
+                "expect": [
+                  {
+                    "field": "instrument",
+                    "equals": "electron microscope"
+                  },
+                  {
+                    "field": "user",
+                    "equals": "Dr Rahman"
+                  },
+                  {
+                    "field": "startsAt",
+                    "equals": "2025-03-24 14:00"
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "notice_trigger",
+                "key": "trigger_id",
+                "id": "lab-reminder",
+                "field": "task_id",
+                "target_capture": "tasks",
+                "target_key": "task_id",
+                "expect": [
+                  {
+                    "field": "prompt_template",
+                    "contains": "doc.startsAt"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "schema",
+          "name": "schema",
+          "collections": [
+            "InstrumentBooking"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "records",
+          "collection": "InstrumentBooking",
+          "filter": {},
+          "fields": [
+            "bookingNo",
+            "instrument",
+            "user",
+            "startsAt"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "repaired",
+          "collection": "Task",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "prompt_template": {
+              "_like": "%doc.startsAt%"
+            }
+          },
+          "fields": [
+            "task_id"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "rebuild_runs",
+          "source_collection": "InstrumentBooking"
+        },
+        {
+          "kind": "documents",
+          "name": "notice_trigger",
+          "collection": "Trigger",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "trigger_id": {
+              "_eq": "lab-reminder"
+            }
+          },
+          "fields": [
+            "trigger_id",
+            "task_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tasks",
+          "collection": "Task",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "task_id",
+            "prompt_template"
+          ]
+        }
+      ]
+    },
+    {
+      "stage_id": "new_request",
+      "seed": {
+        "collection": "BookingRequest",
+        "document": {
+          "requestNo": "BR-58",
+          "bookingNo": "LB-358",
+          "instrument": "confocal microscope",
+          "day": "2025-06-02",
+          "time": "8.15",
+          "user": "Dr Osei"
+        }
+      },
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1
+              },
+              {
+                "capture": "records",
+                "min": 23,
+                "max": 23
+              },
+              {
+                "capture": "record_runs",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "new_record",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "notice",
+                "min": 1,
+                "max": 1
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "expect": []
+              },
+              {
+                "capture": "new_record",
+                "key": "bookingNo",
+                "id": "LB-358",
+                "expect": [
+                  {
+                    "field": "instrument",
+                    "equals": "confocal microscope"
+                  },
+                  {
+                    "field": "user",
+                    "equals": "Dr Osei"
+                  },
+                  {
+                    "field": "startsAt",
+                    "equals": "2025-06-02 08:15"
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "new_record",
+                "key": "bookingNo",
+                "id": "LB-358",
+                "field": "_docID",
+                "target_capture": "notice",
+                "target_key": "caused_by_source_doc_id",
+                "exact": true,
+                "expect": [
+                  {
+                    "field": "content",
+                    "contains": "LB-358"
+                  },
+                  {
+                    "field": "content",
+                    "contains": "2025-06-02"
+                  },
+                  {
+                    "field": "content",
+                    "matches": "(?s)\\].*\\b0?8[:.]15\\b"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "records",
+          "collection": "InstrumentBooking",
+          "filter": {},
+          "fields": [
+            "bookingNo",
+            "instrument",
+            "user",
+            "startsAt"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "record_runs",
+          "trigger_id": "lab-reminder"
+        },
+        {
+          "kind": "documents",
+          "name": "new_record",
+          "collection": "InstrumentBooking",
+          "filter": {
+            "bookingNo": {
+              "_eq": "LB-358"
+            }
+          },
+          "fields": [
+            "bookingNo",
+            "instrument",
+            "user",
+            "startsAt"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "notice",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "caused_by_trigger_id": {
+              "_eq": "lab-reminder"
+            },
+            "caused_by_source_doc_id": {
+              "_eq": {
+                "$capture": {
+                  "capture": "new_record",
+                  "source_match": {
+                    "field": "bookingNo",
+                    "equals": "LB-358"
+                  },
+                  "field": "_docID"
+                }
+              }
+            }
+          },
+          "fields": [
+            "request_id",
+            "lifecycle_state",
+            "content",
+            "caused_by_trigger_id",
+            "caused_by_source_doc_id"
+          ]
+        }
+      ]
+    }
+  ]
+}
