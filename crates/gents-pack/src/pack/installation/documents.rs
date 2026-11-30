@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::pack::archive::PackArchive;
 use gents_documents::PackConfig;
-use gents_store::config_client::{ConfigAccess, SchemaInstallPlan};
+use gents_store::config_client::ConfigAccess;
 
 use super::super::home_install::materialize_asset_pack;
 use super::super::{
@@ -63,26 +63,6 @@ fn archive_declared_collections(
         declared.extend(query::parse_sdl(sdl)?.into_iter().map(|schema| schema.name));
     }
     Ok(declared)
-}
-
-/// The collections `archive`'s SDL declares that are not on the node yet:
-/// the ones installing it creates. Read before the install applies its
-/// schemas and kept in the pack's home record, it is what later tells a
-/// collection the pack brought from one it found
-/// ([`HomePackInstall::created_collections`]).
-pub async fn collections_install_creates(
-    access: &ConfigAccess,
-    archive: &PackArchive,
-) -> Result<Vec<String>> {
-    // One read per declared collection, the read the schema preview makes:
-    // an installer needs no wider collection permission for this.
-    let mut created = Vec::new();
-    for collection in archive_declared_collections(archive)? {
-        if access.collection_version(&collection).await?.is_none() {
-            created.push(collection);
-        }
-    }
-    Ok(created)
 }
 
 /// The fields of a declared collection and the field sets of its unique
@@ -202,7 +182,6 @@ pub struct PreparedDependency {
     pub(crate) coordinate: String,
     pub config: PackConfig,
     pub inference: PackInferenceBindingPreview,
-    pub(crate) schemas: Vec<(String, SchemaInstallPlan)>,
     pub(crate) collections: Vec<super::super::collection_ownership::RecordedCollection>,
     pub(crate) manifest: super::super::PackManifest,
     pub(crate) digest: String,
@@ -1334,7 +1313,6 @@ async fn prepare_document_pack_install_inner(
                 ),
                 config,
                 inference: preview.clone(),
-                schemas: Vec::new(),
                 collections: Vec::new(),
                 manifest: archive.manifest().clone(),
                 digest: archive.digest().to_owned(),
@@ -1434,7 +1412,7 @@ async fn prepare_document_pack_install_inner(
         schema_inputs.push(super::super::collection_ownership::PackSchemaInput {
             coordinate: dependency.coordinate.clone(),
             sdl_files,
-            has_patches: false,
+            patch_files: Vec::new(),
         });
     }
     if let Some(archive) = root_archive {
@@ -1450,15 +1428,6 @@ async fn prepare_document_pack_install_inner(
             .get(&dependency.coordinate)
             .cloned()
             .unwrap_or_default();
-        for path in document_pack_schema_paths(&dependency.manifest)? {
-            let sdl = std::str::from_utf8(&dependency.assets[path]).map_err(anyhow::Error::from)?;
-            dependency.schemas.push((
-                path.to_owned(),
-                gents_store::config_client::preview_schema_install(access, sdl)
-                    .await
-                    .map_err(anyhow::Error::from)?,
-            ));
-        }
     }
     let root_collections = schema_plan
         .pack_collections
@@ -1709,9 +1678,11 @@ pub async fn install_prepared_document_pack(
             leases.push(lease);
         }
     }
-    // Validate that the root pack carries no schema patches (CLI-only) before
-    // applying any schemas across the graph.
+    // Validate that the root pack carries no schema patches (CLI-only) and build
+    // document stages before applying any schemas across the graph so no `?` can
+    // exit between schema publication and document commit without rollback.
     document_pack_schema_paths(archive.manifest())?;
+    let mut stages = document_graph_stages(archive, prepared, true)?;
     let applied_schemas =
         apply_pack_graph_schemas_for_prepared(access, owner, archive, prepared).await?;
     let root_coordinate = format!(
@@ -1725,7 +1696,6 @@ pub async fn install_prepared_document_pack(
         .iter()
         .map(|dependency| dependency.coordinate.clone())
         .collect::<Vec<_>>();
-    let mut stages = document_graph_stages(archive, prepared, true)?;
     for stage in &mut stages {
         let coordinate = format!(
             "{}/{}",
@@ -1873,28 +1843,11 @@ pub async fn apply_pack_graph_schemas_for_prepared(
         inputs.push(super::super::collection_ownership::PackSchemaInput {
             coordinate: dependency.coordinate.clone(),
             sdl_files,
-            has_patches: false,
+            patch_files: Vec::new(),
         });
     }
     inputs.push(super::super::collection_ownership::PackSchemaInput::from_archive(root)?);
     super::super::collection_ownership::apply_pack_graph_schemas(access, owner, &inputs).await
-}
-
-pub async fn apply_prepared_dependency_schemas(
-    access: &ConfigAccess,
-    prepared: &PreparedDocumentPackInstall,
-) -> Result<()> {
-    for dependency in &prepared.dependencies {
-        for (path, plan) in &dependency.schemas {
-            gents_store::config_client::apply_schema_install(
-                access,
-                std::str::from_utf8(&dependency.assets[path])?,
-                &plan.artifact_digest,
-            )
-            .await?;
-        }
-    }
-    Ok(())
 }
 
 pub async fn install_prepared_document_graph(

@@ -150,20 +150,8 @@ pub async fn apply_schema_inputs(
     {
         let raw = fs::read_to_string(&input.path)
             .with_context(|| format!("reading schema patch {}", input.path.display()))?;
-        let patch = normalize_patch_value(
-            serde_json::from_str::<Value>(&raw)
-                .with_context(|| format!("parsing schema patch JSON {}", input.path.display()))?,
-        )?;
-        let collection = collection_name_from_patch(&patch)?;
-        if gents_store::schema::catalog::is_runtime_collection(&collection) {
-            return Err(
-                crate::pack::collection_ownership::CollectionOwnershipError::RuntimeCollision {
-                    pack: root.display().to_string(),
-                    collection,
-                }
-                .into(),
-            );
-        }
+        let path_label = input.path.display().to_string();
+        parse_and_validate_patch_targets(&root.display().to_string(), &path_label, &raw)?;
     }
 
     let mut schema_files = Vec::new();
@@ -222,12 +210,14 @@ pub async fn apply_schema_inputs(
     }
 
     for (path, sdl, _) in &sdl_plans {
-        if let Err(error) =
-            gents_store::config_client::preview_client_schema_install(access, sdl, patches)
-                .await?
-                .require_satisfied()
-                .with_context(|| format!("schema series did not satisfy {}", path.display()))
-        {
+        let check = gents_store::config_client::preview_client_schema_install(access, sdl, patches)
+            .await
+            .map_err(anyhow::Error::from)
+            .and_then(|plan| {
+                plan.require_satisfied()
+                    .with_context(|| format!("schema series did not satisfy {}", path.display()))
+            });
+        if let Err(error) = check {
             let _ = crate::pack::collection_ownership::rollback_published_collections(
                 access,
                 &published_collections,
@@ -409,6 +399,40 @@ async fn current_collection_version(
                 .and_then(Value::as_str)
                 .map(str::to_owned)
         }))
+}
+
+pub(crate) fn parse_and_validate_patch_targets(
+    pack_label: &str,
+    path_label: &str,
+    raw: &str,
+) -> Result<(Value, String)> {
+    let value = serde_json::from_str::<Value>(raw)
+        .with_context(|| format!("parsing schema patch JSON {path_label}"))?;
+    let patch = normalize_patch_value(value)?;
+    let collection = collection_name_from_patch(&patch)?;
+    let ops = patch
+        .as_array()
+        .ok_or_else(|| anyhow::anyhow!("schema patch must be a JSON Patch array"))?;
+    for op in ops {
+        for key in ["path", "from"] {
+            if let Some(target) = op
+                .get(key)
+                .and_then(Value::as_str)
+                .and_then(|path| path.split('/').find(|segment| !segment.is_empty()))
+            {
+                if gents_store::schema::catalog::is_runtime_collection(target) {
+                    return Err(
+                        crate::pack::collection_ownership::CollectionOwnershipError::RuntimeCollision {
+                            pack: pack_label.to_owned(),
+                            collection: target.to_owned(),
+                        }
+                        .into(),
+                    );
+                }
+            }
+        }
+    }
+    Ok((patch, collection))
 }
 
 fn normalize_patch_value(value: Value) -> Result<Value> {

@@ -109,24 +109,34 @@ pub enum CollectionOwnershipError {
     },
 }
 
-/// One pack's schema SDL inputs to pre-publish validation.
+/// One pack's schema SDL and patch inputs to pre-publish validation.
 #[derive(Debug, Clone)]
 pub struct PackSchemaInput {
     pub coordinate: String,
     pub sdl_files: Vec<(String, String)>,
-    pub has_patches: bool,
+    pub patch_files: Vec<(String, String)>,
 }
 
 impl PackSchemaInput {
     pub fn from_archive(archive: &PackArchive) -> Result<Self> {
         let manifest = archive.manifest();
         let coordinate = format!("{}/{}", manifest.metadata.namespace, manifest.name);
-        let has_patches = manifest
+        let mut patch_files = Vec::new();
+        for path in manifest
             .metadata
             .assets
             .iter()
-            .filter(|path| path.starts_with("schemas/"))
-            .any(|path| path.ends_with(".patch.json") || path.ends_with(".json-patch"));
+            .map(String::as_str)
+            .filter(|path| {
+                path.starts_with("schemas/")
+                    && (path.ends_with(".patch.json") || path.ends_with(".json-patch"))
+            })
+            .collect::<BTreeSet<_>>()
+        {
+            let raw = std::str::from_utf8(archive.asset(path)?)
+                .with_context(|| format!("pack schema patch {path:?} is not UTF-8"))?;
+            patch_files.push((path.to_owned(), raw.to_owned()));
+        }
         let mut sdl_files = Vec::new();
         for path in super::installation::sdl_paths(manifest) {
             let sdl = std::str::from_utf8(archive.asset(path)?)
@@ -136,7 +146,7 @@ impl PackSchemaInput {
         Ok(Self {
             coordinate,
             sdl_files,
-            has_patches,
+            patch_files,
         })
     }
 }
@@ -295,6 +305,10 @@ pub async fn plan_pack_graph_schemas(
     let mut shared_collections = BTreeSet::new();
 
     for pack in packs {
+        let has_patches = !pack.patch_files.is_empty();
+        for (path, raw) in &pack.patch_files {
+            super::schema_apply::parse_and_validate_patch_targets(&pack.coordinate, path, raw)?;
+        }
         let mut recorded_for_pack: BTreeMap<String, RecordedCollection> = BTreeMap::new();
         for (path, sdl) in &pack.sdl_files {
             let parsed = query::parse_sdl(sdl).with_context(|| {
@@ -322,7 +336,6 @@ pub async fn plan_pack_graph_schemas(
                 let is_runtime =
                     gents_store::schema::catalog::is_runtime_collection(&collection.name);
                 if is_runtime {
-                    let _ = admit_collection(true, LiveCollectionState::Incompatible);
                     return Err(CollectionOwnershipError::RuntimeCollision {
                         pack: pack.coordinate.clone(),
                         collection: collection.name.clone(),
@@ -359,7 +372,7 @@ pub async fn plan_pack_graph_schemas(
                     file_existing.push(collection.name.clone());
                     let existing_owner =
                         existing_owner_label(&owners_by_collection, &collection.name);
-                    let compatible = if pack.has_patches {
+                    let compatible = if has_patches {
                         match gents_store::config_client::preview_client_schema_install(
                             access, sdl, true,
                         )
@@ -532,7 +545,7 @@ pub async fn plan_pack_graph_schemas(
                     sdl: sdl.clone(),
                     artifact_digest: format!("sha256:{:x}", Sha256::digest(sdl.as_bytes())),
                     collections: file_missing,
-                    has_patches: pack.has_patches,
+                    has_patches,
                 });
             }
         }
@@ -570,6 +583,13 @@ pub async fn apply_pack_graph_schemas(
     packs: &[PackSchemaInput],
 ) -> Result<AppliedPackGraphSchemas> {
     let plan = plan_pack_graph_schemas(access, owner, packs).await?;
+    apply_planned_pack_graph_schemas(access, plan).await
+}
+
+pub(crate) async fn apply_planned_pack_graph_schemas(
+    access: &ConfigAccess,
+    plan: PackGraphSchemaPlan,
+) -> Result<AppliedPackGraphSchemas> {
     let mut published_collections = Vec::new();
     for publication in &plan.publications {
         let applied = if publication.has_patches {
@@ -588,22 +608,27 @@ pub async fn apply_pack_graph_schemas(
             )
             .await
         };
-        if let Err(error) = applied {
-            if let Err(rollback_err) =
-                rollback_published_collections(access, &published_collections).await
-            {
-                tracing::warn!(
-                    error = %gents_protocol::error_chain::ErrorChain(rollback_err.as_ref()),
-                    collections = ?published_collections,
-                    "failed to roll back newly published pack collections after schema error"
-                );
+        let receipt = match applied {
+            Ok(receipt) => receipt,
+            Err(error) => {
+                if let Err(rollback_err) =
+                    rollback_published_collections(access, &published_collections).await
+                {
+                    tracing::warn!(
+                        error = %gents_protocol::error_chain::ErrorChain(rollback_err.as_ref()),
+                        collections = ?published_collections,
+                        "failed to roll back newly published pack collections after schema error"
+                    );
+                }
+                return Err(anyhow::Error::new(error).context(format!(
+                    "publishing pack {} schema {:?}",
+                    publication.coordinate, publication.path
+                )));
             }
-            return Err(anyhow::Error::new(error).context(format!(
-                "publishing pack {} schema {:?}",
-                publication.coordinate, publication.path
-            )));
+        };
+        if receipt.requires_publication {
+            published_collections.extend(publication.collections.iter().cloned());
         }
-        published_collections.extend(publication.collections.iter().cloned());
     }
     Ok(AppliedPackGraphSchemas {
         published_collections,
@@ -611,9 +636,20 @@ pub async fn apply_pack_graph_schemas(
     })
 }
 
+/// Whether a [`CollectionUser`] is another installed pack declaring the
+/// collection or a node document / relation / pairing using it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CollectionUserKind {
+    InstalledPack,
+    NodeDocument,
+}
+
 /// One thing that names an application collection, and the call that releases it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct CollectionUser {
+    #[serde(skip_serializing)]
+    pub kind: CollectionUserKind,
     pub user: String,
     pub release_with: String,
 }
@@ -739,6 +775,7 @@ pub async fn application_collection_users(
         .context("reading installed pack declarations")??;
         for (page, surface, coordinate) in pages {
             users.push(CollectionUser {
+                kind: CollectionUserKind::NodeDocument,
                 user: format!("page {page} data grant on datastore surface {surface:?}"),
                 release_with: format!(r#"config ["pack","remove","{coordinate}"]"#),
             });
@@ -750,6 +787,7 @@ pub async fn application_collection_users(
 
     for (coordinate, unreadable) in pack_users {
         users.push(CollectionUser {
+            kind: CollectionUserKind::InstalledPack,
             user: match unreadable {
                 None => format!("installed pack {coordinate} declares it"),
                 Some(reason) => format!(
@@ -772,6 +810,7 @@ pub async fn application_collection_users(
 
     for (surface, tools) in surfaces {
         users.push(CollectionUser {
+            kind: CollectionUserKind::NodeDocument,
             user: format!("datastore surface {surface:?} entries {tools:?}"),
             release_with: format!(
                 r#"config ["cleanup","preview","--target","datastore={surface}"], or update the surface to drop those entries"#
@@ -780,6 +819,7 @@ pub async fn application_collection_users(
     }
     for source in sources {
         users.push(CollectionUser {
+            kind: CollectionUserKind::NodeDocument,
             user: format!("event source {source:?}"),
             release_with: format!(
                 r#"config ["cleanup","preview","--target","event-source={source}"]"#
@@ -788,6 +828,7 @@ pub async fn application_collection_users(
     }
     for peer in pairings {
         users.push(CollectionUser {
+            kind: CollectionUserKind::NodeDocument,
             user: format!("P2P pairing with peer {peer:?} replicates it"),
             release_with: r#"p2p ["help"]: end the pairing or stop replicating the collection"#
                 .to_owned(),
@@ -847,7 +888,7 @@ pub async fn pack_collections(
     let coordinate = coordinate.to_owned();
     let digest = installed.digest;
     tokio::task::spawn_blocking(move || {
-        let declared = super::declared_collections(&home, &digest).unwrap_or_default();
+        let declared = super::declared_collections(&home, &digest)?;
         let created = super::read_home_install(&home, &coordinate)?
             .map(|record| record.created_collections.into_iter().collect())
             .unwrap_or_default();
@@ -914,6 +955,7 @@ pub async fn collection_cleanup_plan(
         let mut kept_for = Vec::new();
         if !pack_owned {
             kept_for.push(CollectionUser {
+                kind: CollectionUserKind::NodeDocument,
                 user: format!(
                     "installing {} did not create it: it was already on the node, or the install left no record of creating it",
                     pack.coordinate
@@ -931,10 +973,10 @@ pub async fn collection_cleanup_plan(
         .await?;
         let other_pack_users = users
             .iter()
-            .any(|user| user.user.starts_with("installed pack "));
+            .any(|user| user.kind == CollectionUserKind::InstalledPack);
         let other_node_users = users
             .iter()
-            .any(|user| !user.user.starts_with("installed pack "));
+            .any(|user| user.kind == CollectionUserKind::NodeDocument);
         kept_for.extend(users);
         let outcome = removal_decision(
             true,
@@ -1007,6 +1049,7 @@ pub async fn collection_cleanup_plan(
                 Some((
                     index,
                     CollectionUser {
+                        kind: CollectionUserKind::NodeDocument,
                         user: format!("collection {holder} field {field:?} relates to it"),
                         release_with: format!(
                             r#"schema ["collection","preview","remove","{holder}"]"#

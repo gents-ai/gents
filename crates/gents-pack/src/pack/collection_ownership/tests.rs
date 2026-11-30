@@ -662,3 +662,289 @@ async fn cross_pack_document_ownership_refusal_rolls_back_new_collection_and_kee
 
     node.shutdown().await.unwrap();
 }
+
+fn build_pack_archive_with_patches(
+    coordinate: &str,
+    collections: &[(String, String)],
+    patches: &[(String, String)],
+    dependencies: &[String],
+    tools_id: &str,
+    tools_display_name: &str,
+) -> PackArchive {
+    let (namespace, name) = crate::pack::registry::split_pack_coordinate(coordinate);
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("README.md"), "# Test Pack\n").unwrap();
+    let mut assets = vec!["README.md".to_owned(), "pack_config.json".to_owned()];
+    let mut schemas = Vec::new();
+    if !collections.is_empty() || !patches.is_empty() {
+        std::fs::create_dir_all(dir.path().join("schemas")).unwrap();
+    }
+    for (index, (col_name, sdl)) in collections.iter().enumerate() {
+        let rel = format!("schemas/col_{index}_{}.graphql", col_name.to_lowercase());
+        std::fs::write(dir.path().join(&rel), sdl).unwrap();
+        assets.push(rel.clone());
+        schemas.push(rel);
+    }
+    for (file_name, body) in patches {
+        let rel = format!("schemas/{file_name}");
+        std::fs::write(dir.path().join(&rel), body).unwrap();
+        assets.push(rel);
+    }
+    let config = json!({
+        "node": { "node_did": "${GENTS_PACK_NODE_DID}" },
+        "tools": [{
+            "tools_id": tools_id,
+            "node_did": "${GENTS_PACK_NODE_DID}",
+            "display_name": tools_display_name,
+        }]
+    });
+    std::fs::write(
+        dir.path().join("pack_config.json"),
+        serde_json::to_vec(&config).unwrap(),
+    )
+    .unwrap();
+    let manifest = json!({
+        "manifest_version": 1,
+        "name": name,
+        "namespace": namespace,
+        "version": "1.0.0",
+        "description": "Collection ownership patch test pack",
+        "kind": "documents",
+        "authors": ["Test"],
+        "assets": assets,
+        "dependencies": dependencies,
+        "config": "pack_config.json",
+        "schemas": schemas,
+    });
+    std::fs::write(
+        dir.path().join("manifest.json"),
+        serde_json::to_vec(&manifest).unwrap(),
+    )
+    .unwrap();
+    let (bytes, _) = pack_dir(dir.path()).unwrap();
+    PackArchive::from_bytes(&bytes).unwrap()
+}
+
+#[tokio::test]
+async fn rollback_skips_collections_already_published_before_or_during_apply() {
+    let (_dir, runtime, node, _access) = super::super::agent_bindings::tests::fixture().await;
+    let owner = runtime.did();
+    let node_access = ConfigAccess::local_as(node.clone(), identity::Did::new(owner).unwrap());
+
+    // Case 1: PreExisting is already live before apply_pack_graph_schemas runs.
+    let pre_sdl = "type PreExisting { title: String }";
+    let fresh1_sdl = "type FreshFirst { title: String }";
+    node_access.add_collection(pre_sdl).await.unwrap();
+    node_access
+        .write(
+            "test.seed_pre_existing",
+            r#"mutation { create_PreExisting(input: { title: "stay" }) { _docID } }"#,
+        )
+        .await
+        .unwrap();
+
+    let pack_pre = build_pack_archive(
+        "acme/pre",
+        &[
+            ("PreExisting".into(), pre_sdl.into()),
+            ("FreshFirst".into(), fresh1_sdl.into()),
+        ],
+        &[],
+        "pre-tools",
+        "Pre",
+    );
+    let applied_pre = apply_pack_graph_schemas(
+        &node_access,
+        owner,
+        &[PackSchemaInput::from_archive(&pack_pre).unwrap()],
+    )
+    .await
+    .unwrap();
+    assert_eq!(applied_pre.published_collections, vec!["FreshFirst"]);
+    applied_pre.rollback(&node_access).await.unwrap();
+    assert!(node.get_collection("FreshFirst").unwrap().is_none());
+    assert!(node.get_collection("PreExisting").unwrap().is_some());
+    let rows = node_access
+        .execute("{ PreExisting { title } }")
+        .await
+        .unwrap();
+    assert_eq!(rows["data"]["PreExisting"], json!([{"title": "stay"}]));
+
+    // Case 2: RacedNote is missing during plan_pack_graph_schemas, then published
+    // concurrently before apply_planned_pack_graph_schemas executes. Because
+    // apply_schema_install returns receipt.requires_publication == false, rollback
+    // must NOT drop RacedNote.
+    let raced_sdl = "type RacedNote { title: String }";
+    let fresh2_sdl = "type FreshSecond { title: String }";
+    let pack_raced = build_pack_archive(
+        "acme/raced",
+        &[
+            ("RacedNote".into(), raced_sdl.into()),
+            ("FreshSecond".into(), fresh2_sdl.into()),
+        ],
+        &[],
+        "raced-tools",
+        "Raced",
+    );
+    let plan = plan_pack_graph_schemas(
+        &node_access,
+        owner,
+        &[PackSchemaInput::from_archive(&pack_raced).unwrap()],
+    )
+    .await
+    .unwrap();
+    assert_eq!(plan.publications.len(), 2);
+
+    // Concurrent installer publishes RacedNote and writes data between plan and apply.
+    node_access.add_collection(raced_sdl).await.unwrap();
+    node_access
+        .write(
+            "test.seed_raced_note",
+            r#"mutation { create_RacedNote(input: { title: "concurrent" }) { _docID } }"#,
+        )
+        .await
+        .unwrap();
+
+    let applied_raced = apply_planned_pack_graph_schemas(&node_access, plan)
+        .await
+        .unwrap();
+    assert_eq!(
+        applied_raced.published_collections,
+        vec!["FreshSecond"],
+        "collections with receipt.requires_publication == false must not be marked for rollback"
+    );
+    applied_raced.rollback(&node_access).await.unwrap();
+    assert!(node.get_collection("FreshSecond").unwrap().is_none());
+    assert!(
+        node.get_collection("RacedNote").unwrap().is_some(),
+        "concurrently published collection must survive rollback"
+    );
+    let rows = node_access
+        .execute("{ RacedNote { title } }")
+        .await
+        .unwrap();
+    assert_eq!(rows["data"]["RacedNote"], json!([{"title": "concurrent"}]));
+
+    node.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn schema_patch_prevalidation_rejects_runtime_targets_and_malformed_json_before_publishing() {
+    let (_dir, runtime, node, _access) = super::super::agent_bindings::tests::fixture().await;
+    let owner = runtime.did();
+    let node_access = ConfigAccess::local_as(node.clone(), identity::Did::new(owner).unwrap());
+
+    let dep = build_pack_archive(
+        "acme/dep",
+        &[("DepOwned".into(), "type DepOwned { label: String }".into())],
+        &[],
+        "dep-tools",
+        "Dep",
+    );
+    let dep_input = PackSchemaInput::from_archive(&dep).unwrap();
+
+    // 1. Direct patch targeting built-in runtime collection `Agent`.
+    let root_runtime_patch = build_pack_archive_with_patches(
+        "acme/root_runtime_patch",
+        &[("RootNote".into(), "type RootNote { body: String }".into())],
+        &[(
+            "bad.patch.json".into(),
+            json!([
+                {"op": "add", "path": "/Agent/Fields/-", "value": {"Name": "extra", "Kind": "String"}}
+            ])
+            .to_string(),
+        )],
+        &["acme/dep".into()],
+        "root-runtime-tools",
+        "RootRuntime",
+    );
+    let err = apply_pack_graph_schemas(
+        &node_access,
+        owner,
+        &[
+            dep_input.clone(),
+            PackSchemaInput::from_archive(&root_runtime_patch).unwrap(),
+        ],
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        matches!(
+            gents_protocol::error_chain::find_source::<CollectionOwnershipError>(err.as_ref()),
+            Some(CollectionOwnershipError::RuntimeCollision { collection, .. }) if collection == "Agent"
+        ),
+        "expected RuntimeCollision for Agent, got: {err:#}"
+    );
+    assert!(
+        node.get_collection("DepOwned").unwrap().is_none(),
+        "dependency schema must not be published when root patch targets a runtime collection"
+    );
+    assert!(node.get_collection("RootNote").unwrap().is_none());
+
+    // 2. Multi-op patch whose second op targets a built-in runtime collection.
+    let root_multiop_patch = build_pack_archive_with_patches(
+        "acme/root_multiop_patch",
+        &[("RootNote".into(), "type RootNote { body: String }".into())],
+        &[(
+            "sneaky.patch.json".into(),
+            json!([
+                {"op": "add", "path": "/RootNote/Fields/-", "value": {"Name": "ok", "Kind": "String"}},
+                {"op": "add", "path": "/Agent/Fields/-", "value": {"Name": "sneaky", "Kind": "String"}}
+            ])
+            .to_string(),
+        )],
+        &["acme/dep".into()],
+        "root-multiop-tools",
+        "RootMultiop",
+    );
+    let err = apply_pack_graph_schemas(
+        &node_access,
+        owner,
+        &[
+            dep_input.clone(),
+            PackSchemaInput::from_archive(&root_multiop_patch).unwrap(),
+        ],
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        matches!(
+            gents_protocol::error_chain::find_source::<CollectionOwnershipError>(err.as_ref()),
+            Some(CollectionOwnershipError::RuntimeCollision { collection, .. }) if collection == "Agent"
+        ),
+        "expected RuntimeCollision for Agent in multi-op patch, got: {err:#}"
+    );
+    assert!(node.get_collection("DepOwned").unwrap().is_none());
+    assert!(node.get_collection("RootNote").unwrap().is_none());
+
+    // 3. Malformed patch JSON must also fail pre-validation before publishing anything.
+    let root_malformed_patch = build_pack_archive_with_patches(
+        "acme/root_malformed_patch",
+        &[("RootNote".into(), "type RootNote { body: String }".into())],
+        &[("broken.patch.json".into(), "{ not valid json".into())],
+        &["acme/dep".into()],
+        "root-malformed-tools",
+        "RootMalformed",
+    );
+    let err = apply_pack_graph_schemas(
+        &node_access,
+        owner,
+        &[
+            dep_input,
+            PackSchemaInput::from_archive(&root_malformed_patch).unwrap(),
+        ],
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        format!("{err:#}").contains("parsing schema patch JSON"),
+        "expected malformed JSON error, got: {err:#}"
+    );
+    assert!(
+        node.get_collection("DepOwned").unwrap().is_none(),
+        "dependency schema must not be published when root patch JSON is malformed"
+    );
+    assert!(node.get_collection("RootNote").unwrap().is_none());
+
+    node.shutdown().await.unwrap();
+}

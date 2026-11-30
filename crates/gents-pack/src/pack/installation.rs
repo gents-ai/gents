@@ -30,15 +30,14 @@ pub use catalog::{installed_catalog, InstalledCatalogEntry};
 pub use declared_access::declared_readers;
 pub use documents::{
     apply_hosted_document_graph, apply_pack_graph_schemas_for_prepared,
-    apply_prepared_dependency_schemas, assemble_document_graph_report, collections_install_creates,
-    document_pack_schema_paths, hosted_document_graph, install_prepared_document_graph,
-    install_prepared_document_graph_with_finality, install_prepared_document_pack,
-    installer_tool_root, plugin_data_unique_keys, prepare_document_pack_archive,
-    prepare_document_pack_archive_with_runtime, prepare_document_pack_install,
-    prepare_hosted_document_pack_archive, tools_taking_installer_root, DependencyVariableOverrides,
-    DocumentGraphPolicy, HostedDocumentGraph, HostedPackPreparation, InstallTarget,
-    InstallerRootAgent, PackGraphInputs, PluginReferenceUnresolved, PreparedDependency,
-    PreparedDocumentPackInstall,
+    assemble_document_graph_report, document_pack_schema_paths, hosted_document_graph,
+    install_prepared_document_graph, install_prepared_document_graph_with_finality,
+    install_prepared_document_pack, installer_tool_root, plugin_data_unique_keys,
+    prepare_document_pack_archive, prepare_document_pack_archive_with_runtime,
+    prepare_document_pack_install, prepare_hosted_document_pack_archive,
+    tools_taking_installer_root, DependencyVariableOverrides, DocumentGraphPolicy,
+    HostedDocumentGraph, HostedPackPreparation, InstallTarget, InstallerRootAgent, PackGraphInputs,
+    PluginReferenceUnresolved, PreparedDependency, PreparedDocumentPackInstall,
 };
 pub use hosted::{
     stage_hosted_pack, HostedHomePublication, HostedPackApproval, HostedPackStage,

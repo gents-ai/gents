@@ -631,6 +631,24 @@ async fn run_inner(
     };
     gents_store::config_client::verify_pack_schema_approval(actor.as_str(), &scope, evidence)
         .map_err(SessionFailure::not_installed(Class::SchemaPreparation))?;
+    // Materialize any root schema directory before publishing collections so no
+    // fallible step runs between schema publication and document commit without
+    // rolling back newly published collections.
+    let schema_temp =
+        if received.root.manifest().metadata.kind == gents_pack::pack::PackKind::Documents {
+            let root = received.root.shared_archive();
+            let temp = tokio::task::spawn_blocking(move || {
+                let temp = tempfile::tempdir()?;
+                gents_pack::pack::materialize::materialize(&root, temp.path())?;
+                Ok::<_, anyhow::Error>(temp)
+            })
+            .await
+            .map_err(SessionFailure::not_installed(Class::SchemaApplyFailed))?
+            .map_err(SessionFailure::not_installed(Class::SchemaApplyFailed))?;
+            Some(temp)
+        } else {
+            None
+        };
     // Pre-validate and publish missing schemas across the entire pack graph
     // (dependencies + root) before applying documents; roll back only newly
     // published collections if a later step or document commit is rejected.
@@ -648,17 +666,7 @@ async fn run_inner(
     .await
     .map_err(SessionFailure::not_installed(Class::SchemaApplyFailed))?;
     let created_collections = applied_schemas.plan.owned_collections_for(&root_coordinate);
-    let schemas = if received.root.manifest().metadata.kind == gents_pack::pack::PackKind::Documents
-    {
-        let root = received.root.shared_archive();
-        let temp = tokio::task::spawn_blocking(move || {
-            let temp = tempfile::tempdir()?;
-            gents_pack::pack::materialize::materialize(&root, temp.path())?;
-            Ok::<_, anyhow::Error>(temp)
-        })
-        .await
-        .map_err(SessionFailure::not_installed(Class::SchemaApplyFailed))?
-        .map_err(SessionFailure::not_installed(Class::SchemaApplyFailed))?;
+    let schemas = if let Some(temp) = schema_temp {
         match gents_pack::pack::schema_apply::apply_pack_schemas_if_present(
             &runtime_access,
             temp.path(),
