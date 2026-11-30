@@ -225,6 +225,40 @@ pub(crate) async fn probe_document(
         .await
 }
 
+/// Checks admission receipts for every `(cursor, doc_id)` pair inside one
+/// readonly snapshot transaction so a page scan never opens one transaction
+/// per arrival.
+pub(crate) async fn batch_admitted_arrivals(
+    access: &gents_store::config_client::ConfigAccess,
+    operation: &'static str,
+    owner: &str,
+    consumer: &EventConsumer,
+    collection: &str,
+    entries: &[(u64, &str)],
+) -> Result<rapidhash::RapidHashSet<u64>> {
+    use rapidhash::{HashSetExt, RapidHashSet};
+    if entries.is_empty() {
+        return Ok(RapidHashSet::new());
+    }
+    access
+        .transact_readonly(operation, |txn| {
+            Box::pin(async move {
+                let mut admitted = RapidHashSet::with_capacity(entries.len());
+                for &(cursor, doc_id) in entries {
+                    if gents_documents::event_source_cursor::arrival_admitted(
+                        txn, owner, consumer, collection, doc_id,
+                    )
+                    .await?
+                    {
+                        admitted.insert(cursor);
+                    }
+                }
+                Ok(admitted)
+            })
+        })
+        .await
+}
+
 /// Callback result creation and its ACP1 parent grant are separate commits.
 /// Missing and unlinked rows remain pending until the agent can observe the
 /// marked revision; a permanently hidden or deleted row blocks that cursor.

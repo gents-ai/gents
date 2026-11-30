@@ -59,6 +59,17 @@ pub(super) struct LoadedCallbackConfig {
     pub(super) callback: Option<(String, gents_documents::Callback)>,
 }
 
+fn callback_settled_fingerprint(entry: &LoadedCallbackConfig) -> String {
+    serde_json::json!([
+        entry.binding.agent_did,
+        entry.binding.event_source_id,
+        entry.binding.callback_id,
+        entry.source.source_collection,
+        entry.source.filter,
+    ])
+    .to_string()
+}
+
 pub(super) fn rescan_tick() -> tokio::time::Interval {
     let mut tick = tokio::time::interval(CALLBACK_RESCAN_INTERVAL);
     tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
@@ -101,6 +112,11 @@ impl CallbackEngine {
             source_schema_cache: SourceSchemaCache::default(),
             seen_docs: RapidHashMap::new(),
             cursor_bindings: RapidHashMap::new(),
+            settled_cursors: RapidHashMap::new(),
+            #[cfg(test)]
+            arrival_batch_readonly_txns: 0,
+            #[cfg(test)]
+            arrival_checkpoint_txns: 0,
             group_collections: RapidHashSet::new(),
             group_actors: RapidHashMap::new(),
             collection_id_to_name: RapidHashMap::new(),
@@ -365,6 +381,21 @@ impl CallbackEngine {
         self.desired_collections = desired;
         self.active_binding_agents = active_binding_agents;
         self.cursor_bindings = cursor_bindings;
+        let active_fingerprints: RapidHashMap<String, String> = loaded_bindings
+            .iter()
+            .filter(|entry| entry.source.group.is_none())
+            .map(|entry| {
+                (
+                    entry.binding.binding_id.clone(),
+                    callback_settled_fingerprint(entry),
+                )
+            })
+            .collect();
+        self.settled_cursors.retain(|binding_id, (fingerprint, _)| {
+            active_fingerprints
+                .get(binding_id)
+                .is_some_and(|current| current == fingerprint)
+        });
         self.loaded_bindings = loaded_bindings;
         self.seen_docs
             .retain(|collection, _| group_collections.contains(collection));
@@ -600,11 +631,15 @@ impl CallbackEngine {
     /// Advances the cursor when every arrival up to it is admitted or
     /// excluded by the cursor owner.
     async fn checkpoint(
-        &self,
+        &mut self,
         binding: &CallbackBindingDoc,
         collection: &str,
         position: &str,
     ) -> Result<bool> {
+        #[cfg(test)]
+        {
+            self.arrival_checkpoint_txns += 1;
+        }
         let consumer = EventConsumer::CallbackBinding {
             binding_id: binding.binding_id.clone(),
         };
@@ -625,6 +660,31 @@ impl CallbackEngine {
                 })
             })
             .await
+    }
+
+    fn prune_settled_cursors(&mut self, binding_id: &str, through: u64) {
+        if let Some((_, settled)) = self.settled_cursors.get_mut(binding_id) {
+            settled.retain(|&cursor| cursor > through);
+        }
+    }
+
+    fn record_settled_cursor(&mut self, entry: &LoadedCallbackConfig, cursor: u64) {
+        let fingerprint = callback_settled_fingerprint(entry);
+        let slot = self
+            .settled_cursors
+            .entry(entry.binding.binding_id.clone())
+            .or_insert_with(|| (fingerprint.clone(), RapidHashSet::new()));
+        if slot.0 != fingerprint {
+            slot.0 = fingerprint;
+            slot.1.clear();
+        }
+        slot.1.insert(cursor);
+    }
+
+    fn is_cursor_settled(&self, binding_id: &str, cursor: u64) -> bool {
+        self.settled_cursors
+            .get(binding_id)
+            .is_some_and(|(_, settled)| settled.contains(&cursor))
     }
 
     pub(super) async fn deliver_arrivals(&mut self, collection: Option<&str>) {
@@ -659,10 +719,17 @@ impl CallbackEngine {
             binding_id: binding.binding_id.clone(),
         };
         let mut checkpointed_after = self.load_cursor(binding, source).await?;
+        let mut checkpointed_u64: u64 = checkpointed_after
+            .parse()
+            .context("callback arrival cursor is not a numeric position")?;
+        self.prune_settled_cursors(&binding.binding_id, checkpointed_u64);
         let mut scan_after = checkpointed_after.clone();
         let mut unadmitted = false;
         loop {
             let page_start = scan_after.clone();
+            let page_start_u64: u64 = page_start
+                .parse()
+                .context("callback arrival page cursor is not numeric")?;
             let response = access
                 .execute(&format!(
                     "{{ _documentArrivals(collection: \"{}\", after: \"{}\", limit: 128) {{ next entries {{ cursor docID }} }} }}",
@@ -671,68 +738,112 @@ impl CallbackEngine {
                 ))
                 .await?;
             let page = &response["data"]["_documentArrivals"];
+            let next = page["next"]
+                .as_str()
+                .context("arrival query omitted next cursor")?;
+            let next_u64: u64 = next
+                .parse()
+                .context("arrival query next cursor is not numeric")?;
             let entries = page["entries"]
                 .as_array()
                 .context("arrival query omitted entries")?;
-            // An arrival is admitted only once a worker records its claim, which
-            // commits after publication. The rest of the page is still published
-            // (idempotently, by arrival key) so a burst does not wait one rescan
-            // per arrival; the cursor advances on a later pass. Unreadable slots
-            // hold the durable cursor back without blocking later readable arrivals.
+            let mut parsed_entries = Vec::with_capacity(entries.len());
+            let mut to_check = Vec::new();
             for item in entries {
-                if self.cancel.is_cancelled() {
-                    return Ok(());
-                }
                 let doc_id = item["docID"]
                     .as_str()
                     .context("arrival lacks document ID")?;
                 let position = item["cursor"].as_str().context("arrival lacks cursor")?;
-                let already_admitted = access
-                    .transact_readonly("callback.check_arrival_admitted", |txn| {
-                        let consumer = &consumer;
-                        Box::pin(async move {
-                            gents_documents::event_source_cursor::arrival_admitted(
-                                txn,
-                                &binding.node_did,
-                                consumer,
-                                collection,
-                                doc_id,
-                            )
-                            .await
-                        })
-                    })
+                let pos_u64: u64 = position.parse().context("arrival cursor is not numeric")?;
+                parsed_entries.push((pos_u64, position, doc_id));
+                if !self.is_cursor_settled(&binding.binding_id, pos_u64) {
+                    to_check.push((pos_u64, doc_id));
+                }
+            }
+            if !to_check.is_empty() {
+                #[cfg(test)]
+                {
+                    self.arrival_batch_readonly_txns += 1;
+                }
+                let admitted_set = event_delivery::batch_admitted_arrivals(
+                    &access,
+                    "callback.batch_arrival_admitted",
+                    &binding.node_did,
+                    &consumer,
+                    collection,
+                    &to_check,
+                )
+                .await?;
+                for pos_u64 in admitted_set {
+                    self.record_settled_cursor(entry, pos_u64);
+                }
+            }
+            // An arrival is admitted only once a worker records its claim, which
+            // commits after publication. The rest of the page is still published
+            // (idempotently, by arrival key) so a burst does not wait one rescan
+            // per arrival; the cursor advances on a later pass. Unreadable or
+            // hidden slots hold the durable cursor back without blocking later
+            // readable arrivals or opening doomed checkpoint writes.
+            let mut expected_cursor = page_start_u64.saturating_add(1);
+            for (pos_u64, position, doc_id) in parsed_entries {
+                if self.cancel.is_cancelled() {
+                    return Ok(());
+                }
+                if pos_u64 > expected_cursor {
+                    unadmitted = true;
+                }
+                expected_cursor = pos_u64.saturating_add(1);
+                if self.is_cursor_settled(&binding.binding_id, pos_u64) {
+                    if !unadmitted {
+                        if self.checkpoint(binding, collection, position).await? {
+                            checkpointed_after = position.to_owned();
+                            checkpointed_u64 = pos_u64;
+                            self.prune_settled_cursors(&binding.binding_id, checkpointed_u64);
+                        } else {
+                            unadmitted = true;
+                        }
+                    }
+                    continue;
+                }
+                let outcome = self
+                    .materialize_for_binding_with_config(
+                        Some(entry),
+                        binding,
+                        collection,
+                        doc_id,
+                        false,
+                    )
                     .await?;
-                if !already_admitted {
-                    let outcome = self
-                        .materialize_for_binding_with_config(
-                            Some(entry),
-                            binding,
-                            collection,
-                            doc_id,
-                            false,
-                        )
-                        .await?;
-                    if outcome == MaterializeOutcome::Unreadable {
+                match outcome {
+                    MaterializeOutcome::Unreadable | MaterializeOutcome::Inactive => {
                         unadmitted = true;
                         continue;
                     }
+                    MaterializeOutcome::FilterMiss => {
+                        self.record_settled_cursor(entry, pos_u64);
+                    }
+                    MaterializeOutcome::Materialized => {}
                 }
                 if unadmitted {
                     continue;
                 }
-                if !self.checkpoint(binding, collection, position).await? {
+                if self.checkpoint(binding, collection, position).await? {
+                    checkpointed_after = position.to_owned();
+                    checkpointed_u64 = pos_u64;
+                    self.prune_settled_cursors(&binding.binding_id, checkpointed_u64);
+                } else {
                     unadmitted = true;
-                    continue;
                 }
-                checkpointed_after = position.to_owned();
+            }
+            if next_u64 >= expected_cursor {
+                unadmitted = true;
             }
             // The journal is drained only when a page makes no progress.
-            let next = page["next"]
-                .as_str()
-                .context("arrival query omitted next cursor")?;
             if !unadmitted && next != checkpointed_after {
                 if self.checkpoint(binding, collection, next).await? {
                     checkpointed_after = next.to_owned();
+                    checkpointed_u64 = next_u64;
+                    self.prune_settled_cursors(&binding.binding_id, checkpointed_u64);
                 } else {
                     unadmitted = true;
                 }
@@ -870,7 +981,7 @@ impl CallbackEngine {
         }
         let access = self.access_for_agent(&binding.agent_did)?;
         if !event_delivery::callback_result_ready(&access, collection, doc_id).await? {
-            anyhow::bail!("callback result is not yet visible and linked");
+            return Ok(MaterializeOutcome::Unreadable);
         }
         anyhow::ensure!(
             event.event_kind.as_deref().unwrap_or("created") == "created",

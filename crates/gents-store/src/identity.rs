@@ -28,8 +28,8 @@ pub use agent::{
     AgentProvisionError, ObservedDocumentPermissions, RuntimeAgentProof,
 };
 pub use application_policy::{
-    ApplicationPolicy, PolicyParent, PolicyPermission, PolicyRefusal, PolicyRelation,
-    PolicyResource,
+    ApplicationPolicy, PolicyIdError, PolicyParent, PolicyPermission, PolicyRefusal,
+    PolicyRelation, PolicyResource,
 };
 pub use enrollment_approval::{
     approve_enrollment, decide_enrollment, grant_as_approver, verify_node_administrator_standing,

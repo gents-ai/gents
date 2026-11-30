@@ -226,6 +226,13 @@ pub enum ConfigClientError {
         operation: &'static str,
         status: reqwest::StatusCode,
     },
+    #[error(transparent)]
+    PolicyId(#[from] crate::identity::PolicyIdError),
+    #[error(
+        "policy {policy_id} is not registered on this local-ACP home; deterministic pack policy \
+         creation over HTTP requires Vera ACP or local node access"
+    )]
+    DeterministicPolicyUnsupportedOverHttp { policy_id: String },
     #[error("transactional relationship request failed ({status}): {body}")]
     RelationshipStatus {
         status: reqwest::StatusCode,

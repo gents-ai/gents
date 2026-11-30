@@ -115,6 +115,7 @@ pub struct EventSource {
     durable_checkpoint: Option<durable::PendingCheckpoint>,
     durable_ready: bool,
     parked_arrivals: RapidHashMap<String, durable::ParkedArrival>,
+    settled_cursors: RapidHashMap<String, (String, RapidHashSet<u64>)>,
     last_refusal_scan: Option<Instant>,
     durable_after_trigger: Option<String>,
     runtime_observer: Option<Arc<dyn RuntimeSnapshotObserver>>,
@@ -271,6 +272,7 @@ impl EventSource {
             durable_checkpoint: None,
             durable_ready: true,
             parked_arrivals: RapidHashMap::new(),
+            settled_cursors: RapidHashMap::new(),
             last_refusal_scan: None,
             durable_after_trigger: None,
             seen_docs: RapidHashMap::new(),
@@ -454,6 +456,26 @@ impl EventSource {
                 "event source no longer observing source collection",
             );
         }
+
+        let active_trigger_fingerprints: RapidHashMap<String, String> = snapshot
+            .active_event_triggers()
+            .values()
+            .filter(|t| {
+                t.event_kind == "created"
+                    && t.fire_mode == gents_documents::automation::EventTriggerFireMode::PerDocument
+            })
+            .map(|t| {
+                (
+                    t.trigger_id.clone(),
+                    durable::trigger_settled_fingerprint(t),
+                )
+            })
+            .collect();
+        self.settled_cursors.retain(|trigger_id, (fingerprint, _)| {
+            active_trigger_fingerprints
+                .get(trigger_id)
+                .is_some_and(|current| current == fingerprint)
+        });
 
         for trigger in snapshot.active_event_triggers().values() {
             if trigger.event_kind != "created"
@@ -1859,9 +1881,9 @@ impl EventSource {
                         source_collection = %collection_name,
                         %source_doc_id,
                         %err,
-                        "event source: filter probe failed; skipping this trigger",
+                        "event source: filter probe failed; deferring this trigger",
                     );
-                    build.settled_trigger_ids.push(trigger.trigger_id.clone());
+                    build.unsettled = true;
                     continue;
                 }
             }

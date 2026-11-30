@@ -4084,3 +4084,288 @@ async fn callback_read_access_trace_matches_lean() {
 
     node.shutdown().await.expect("node shutdown");
 }
+
+#[tokio::test]
+async fn hidden_earlier_arrival_does_not_cause_transaction_storm_on_rescan() {
+    use gents_protocol::event_delivery::EventConsumer;
+    use gents_store::config_client::{ConfigAccess, NodePermission};
+    use gents_store::identity::ApplicationPolicy;
+
+    let db = test_node("callback-no-txn-storm").await;
+    let node = db.node.clone();
+    let owner = db.node_identity.did().to_owned();
+    super::seed_test_agent(&node, &owner).await;
+
+    let writer_access = fixture_agent_access(
+        &node,
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    );
+    let writer_did = identity::Did::new(writer_access.actor_did().unwrap()).unwrap();
+    let node_access = ConfigAccess::local_as(node.clone(), identity::Did::new(&owner).unwrap());
+    for permission in [
+        NodePermission::CollectionGet,
+        NodePermission::DocumentRead,
+        NodePermission::DocumentUpdate,
+        NodePermission::DacRelationAdd,
+        NodePermission::DacRelationDelete,
+    ] {
+        node_access
+            .grant_node_permission(&writer_did, permission)
+            .await
+            .unwrap();
+    }
+
+    let policy: ApplicationPolicy = serde_json::from_value(json!({
+        "name": "StormPolicy",
+        "resources": [{
+            "name": "item",
+            "relations": [{ "name": "reader", "types": ["actor"] }],
+            "permissions": [
+                { "name": "read", "relations": ["reader"] },
+                { "name": "update", "relations": [] },
+                { "name": "delete", "relations": [] }
+            ]
+        }]
+    }))
+    .unwrap();
+    let policy_id = node_access
+        .ensure_document_policy(&policy.yaml())
+        .await
+        .unwrap();
+    node.add_collection(&format!(
+        r#"type StormItem @policy(id: "{policy_id}", resource: "item") {{
+            kind: String @index
+            seq: Int
+        }}"#
+    ))
+    .await
+    .unwrap();
+
+    let agent_did = fixture_agent_did(FIXTURE_AGENT_NONCE);
+    let agent_access = fixture_agent_access(&node, FIXTURE_AGENT_NONCE);
+    let agent_did_parsed = identity::Did::new(&agent_did).unwrap();
+
+    let binding_id = "storm-bind";
+    super::seed_test_configuration(
+        &node,
+        &owner,
+        vec![
+            (
+                gents_store::collection::Collection::EventSource,
+                json!({
+                    "event_source_id": "storm-src",
+                    "node_did": owner,
+                    "source_collection": "StormItem",
+                    "event_kind": "created",
+                    "filter": r#"{ kind: { _eq: "ready" } }"#,
+                }),
+            ),
+            (
+                gents_store::collection::Collection::Callback,
+                json!({
+                    "callback_id": "storm-cb",
+                    "node_did": owner,
+                    "handler": {
+                        "kind": "built_in",
+                        "emitter": "create_workspace",
+                        "workspace_agents": {
+                            "writer_agent_did": agent_did,
+                            "integrator_agent_did": agent_did
+                        }
+                    },
+                    "capabilities": ["create_workspace"]
+                }),
+            ),
+            (
+                gents_store::collection::Collection::CallbackBinding,
+                json!({
+                    "binding_id": binding_id,
+                    "node_did": owner,
+                    "agent_did": agent_did,
+                    "event_source_id": "storm-src",
+                    "callback_id": "storm-cb",
+                    "input_fields": ["kind", "seq"]
+                }),
+            ),
+        ],
+    )
+    .await;
+
+    let cancel = tokio_util::sync::CancellationToken::new();
+    let mut engine = super::CallbackEngine::new(node.clone(), owner.clone(), None, cancel);
+    engine.snapshots = Some(super::test_snapshot());
+    engine.reconcile_bindings().await;
+    engine.deliver_arrivals(Some("StormItem")).await;
+
+    // Slot 1: permanently unreadable initially.
+    let hidden_created = writer_access
+        .write(
+            "test.storm.create_hidden",
+            r#"mutation { create_StormItem(input: { kind: "ready", seq: 0 }) { _docID } }"#,
+        )
+        .await
+        .unwrap();
+    let hidden_doc_id = gents_store::graphql::created_doc_id(&hidden_created, "StormItem").unwrap();
+
+    // Slots 2..=11: readable (mix of matching and filter-miss).
+    let mut matching_doc_ids = Vec::new();
+    for seq in 1..=10 {
+        let kind = if seq % 2 == 0 { "ready" } else { "ignored" };
+        let created = writer_access
+            .write(
+                "test.storm.create_visible",
+                &format!(
+                    r#"mutation {{ create_StormItem(input: {{ kind: "{kind}", seq: {seq} }}) {{ _docID }} }}"#
+                ),
+            )
+            .await
+            .unwrap();
+        let doc_id = gents_store::graphql::created_doc_id(&created, "StormItem").unwrap();
+        writer_access
+            .transact_write("test.storm.grant_visible", |txn| {
+                let doc_id = &doc_id;
+                let agent_did_parsed = &agent_did_parsed;
+                Box::pin(async move {
+                    txn.add_actor_relationship("StormItem", doc_id, "reader", agent_did_parsed)
+                        .await
+                })
+            })
+            .await
+            .unwrap();
+        if kind == "ready" {
+            matching_doc_ids.push(doc_id);
+        }
+    }
+
+    // First scan delivers the 5 matching docs and settles the 5 filter-miss docs.
+    // Because slot 1 is hidden on the page, zero doomed checkpoint writes may run.
+    engine.arrival_batch_readonly_txns = 0;
+    engine.arrival_checkpoint_txns = 0;
+    engine.deliver_arrivals(Some("StormItem")).await;
+    assert_eq!(
+        engine.arrival_batch_readonly_txns, 1,
+        "page admission check must run in a single batched readonly txn"
+    );
+    assert_eq!(
+        engine.arrival_checkpoint_txns, 0,
+        "hidden slot ahead on the page must suppress doomed checkpoint writes"
+    );
+
+    // Claim all 5 materialized invocations.
+    for doc_id in &matching_doc_ids {
+        let key =
+            gents_protocol::trigger_delivery::idempotency_key(binding_id, "StormItem", doc_id);
+        let rows = agent_access
+            .execute(&format!(
+                r#"{{ CallbackInvocation(filter: {{ idempotency_key: {{ _eq: "{}" }} }}) {{ _docID }} }}"#,
+                gents_store::graphql::escape_graphql_string(&key),
+            ))
+            .await
+            .unwrap();
+        let inv_doc_id = rows["data"]["CallbackInvocation"][0]["_docID"]
+            .as_str()
+            .expect("matching doc must materialize")
+            .to_owned();
+        agent_access
+            .write(
+                "test.storm.claim",
+                &format!(
+                    r#"mutation {{ update_CallbackInvocation(docID: "{}", input: {{ lifecycle_state: "claimed", claimed_at: "2026-01-01T00:00:00Z", claimed_callback: "{{}}" }}) {{ _docID }} }}"#,
+                    gents_store::graphql::escape_graphql_string(&inv_doc_id),
+                ),
+            )
+            .await
+            .unwrap();
+    }
+
+    // One pass observes the 5 claims in a single batched readonly txn and caches them in settled_cursors.
+    engine.arrival_batch_readonly_txns = 0;
+    engine.arrival_checkpoint_txns = 0;
+    engine.deliver_arrivals(Some("StormItem")).await;
+    assert_eq!(engine.arrival_batch_readonly_txns, 1);
+    assert_eq!(engine.arrival_checkpoint_txns, 0);
+
+    // Subsequent rescans (even after periodic reconcile_bindings!) must open ZERO
+    // readonly arrival-admission txns and ZERO doomed checkpoint write txns!
+    engine.arrival_batch_readonly_txns = 0;
+    engine.arrival_checkpoint_txns = 0;
+    for _ in 0..3 {
+        engine.reconcile_bindings().await;
+        engine.deliver_arrivals(Some("StormItem")).await;
+    }
+    assert_eq!(
+        engine.arrival_batch_readonly_txns, 0,
+        "settled cursors must be skipped with zero DB transactions across rescans"
+    );
+    assert_eq!(
+        engine.arrival_checkpoint_txns, 0,
+        "hidden slot must continue suppressing doomed checkpoint writes across rescans"
+    );
+
+    // Granting slot 1 later still delivers slot 1 immediately and advances the durable cursor!
+    writer_access
+        .transact_write("test.storm.grant_hidden", |txn| {
+            let hidden_doc_id = &hidden_doc_id;
+            let agent_did_parsed = &agent_did_parsed;
+            Box::pin(async move {
+                txn.add_actor_relationship("StormItem", hidden_doc_id, "reader", agent_did_parsed)
+                    .await
+            })
+        })
+        .await
+        .unwrap();
+    engine.deliver_arrivals(Some("StormItem")).await;
+    let hidden_key =
+        gents_protocol::trigger_delivery::idempotency_key(binding_id, "StormItem", &hidden_doc_id);
+    let hidden_rows = agent_access
+        .execute(&format!(
+            r#"{{ CallbackInvocation(filter: {{ idempotency_key: {{ _eq: "{}" }} }}) {{ _docID }} }}"#,
+            gents_store::graphql::escape_graphql_string(&hidden_key),
+        ))
+        .await
+        .unwrap();
+    let hidden_inv_doc = hidden_rows["data"]["CallbackInvocation"][0]["_docID"]
+        .as_str()
+        .expect("grant-after-observation on slot 1 must deliver immediately")
+        .to_owned();
+    agent_access
+        .write(
+            "test.storm.claim_hidden",
+            &format!(
+                r#"mutation {{ update_CallbackInvocation(docID: "{}", input: {{ lifecycle_state: "claimed", claimed_at: "2026-01-01T00:00:00Z", claimed_callback: "{{}}" }}) {{ _docID }} }}"#,
+                gents_store::graphql::escape_graphql_string(&hidden_inv_doc),
+            ),
+        )
+        .await
+        .unwrap();
+    engine.deliver_arrivals(Some("StormItem")).await;
+
+    let consumer = EventConsumer::CallbackBinding {
+        binding_id: binding_id.to_owned(),
+    };
+    let final_after = agent_access
+        .transact_readonly("test.storm.final_cursor", |txn| {
+            let owner = &owner;
+            let consumer = &consumer;
+            Box::pin(async move {
+                gents_documents::event_source_cursor::load_for_source(
+                    txn,
+                    owner,
+                    consumer,
+                    "StormItem",
+                )
+                .await
+            })
+        })
+        .await
+        .unwrap()
+        .unwrap()
+        .cursor
+        .after;
+    assert_eq!(
+        final_after, "11",
+        "durable cursor must advance past all 11 arrivals once slot 1 is granted and claimed"
+    );
+
+    node.shutdown().await.expect("node shutdown");
+}

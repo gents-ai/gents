@@ -86,13 +86,14 @@ pub async fn apply_pack_schemas_if_present(
             pack_root.display()
         );
     }
-    let policies = discover_pack_policies(pack_root)?;
+    let policies = discover_pack_policies(access, pack_root).await?;
     Ok(Some(
         apply_schema_inputs_with_policies(access, &schemas_dir, &inputs, &policies).await?,
     ))
 }
 
-fn discover_pack_policies(
+async fn discover_pack_policies(
+    access: &ConfigAccess,
     pack_root: &Path,
 ) -> Result<crate::pack::collection_policy::DeclaredPackPolicies> {
     let policies_dir = pack_root.join("policies");
@@ -118,10 +119,13 @@ fn discover_pack_policies(
             files.push((path.display().to_string(), raw));
         }
     }
-    crate::pack::collection_policy::DeclaredPackPolicies::parse(
+    crate::pack::collection_policy::DeclaredPackPolicies::parse_for_access(
+        access,
+        None,
         &pack_root.display().to_string(),
         &files,
     )
+    .await
 }
 
 pub async fn apply_schema_inputs(
@@ -144,7 +148,7 @@ async fn apply_schema_inputs_with_policies(
         .any(|input| input.kind == SchemaInputKind::Patch);
 
     // Pre-validate all SDL files, policy bindings, and patches before publishing any policy or schema.
-    let mut raw_sdls = Vec::new();
+    let mut rendered_sdls = Vec::new();
     let mut referenced_policies = BTreeSet::new();
     let mut planned_digests = BTreeMap::<String, String>::new();
     let pack_label = root.display().to_string();
@@ -157,15 +161,15 @@ async fn apply_schema_inputs_with_policies(
         let raw_parsed = query::parse_sdl(&raw_sdl)
             .with_context(|| format!("parsing schema SDL {}", input.path.display()))?;
         referenced_policies.extend(policies.validate_collections(&pack_label, &raw_parsed)?);
-        let rendered_for_digest = if policies.is_empty() {
-            raw_sdl.clone()
+        let sdl = if policies.is_empty() {
+            raw_sdl
         } else {
-            policies.render_sdl(&raw_sdl, None)
+            policies.render_sdl(&raw_sdl)
         };
         let parsed = if policies.is_empty() {
             raw_parsed
         } else {
-            query::parse_sdl(&rendered_for_digest)
+            query::parse_sdl(&sdl)
                 .with_context(|| format!("parsing rendered schema SDL {}", input.path.display()))?
         };
         for collection in &parsed {
@@ -196,7 +200,7 @@ async fn apply_schema_inputs_with_policies(
                 }
             }
         }
-        raw_sdls.push((input.path.clone(), raw_sdl));
+        rendered_sdls.push((input.path.clone(), sdl));
     }
     for input in inputs
         .iter()
@@ -208,25 +212,20 @@ async fn apply_schema_inputs_with_policies(
         parse_and_validate_patch_targets(&pack_label, &path_label, &raw)?;
     }
 
-    let registered_ids = if referenced_policies.is_empty() {
-        BTreeMap::new()
-    } else {
-        policies
-            .register(access, Some(&referenced_policies))
-            .await?
-    };
-
+    // Preview every schema using predicted deterministic policy IDs BEFORE registering
+    // any policy, so a schema conflict never leaves orphan policies behind.
     let mut sdl_plans = Vec::new();
-    for (path, raw_sdl) in raw_sdls {
-        let sdl = if registered_ids.is_empty() {
-            raw_sdl
-        } else {
-            policies.render_sdl(&raw_sdl, Some(&registered_ids))
-        };
+    for (path, sdl) in rendered_sdls {
         let plan = gents_store::config_client::preview_client_schema_install(access, &sdl, patches)
             .await
             .with_context(|| format!("preview schema SDL {}", path.display()))?;
         sdl_plans.push((path, sdl, plan));
+    }
+
+    if !referenced_policies.is_empty() {
+        policies
+            .register(access, &pack_label, Some(&referenced_policies))
+            .await?;
     }
 
     let mut schema_files = Vec::new();

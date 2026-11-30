@@ -322,10 +322,13 @@ pub async fn plan_pack_graph_schemas(
         for (path, raw) in &pack.patch_files {
             super::schema_apply::parse_and_validate_patch_targets(&pack.coordinate, path, raw)?;
         }
-        let declared_policies = super::collection_policy::DeclaredPackPolicies::parse(
+        let declared_policies = super::collection_policy::DeclaredPackPolicies::parse_for_access(
+            access,
+            Some(owner),
             &pack.coordinate,
             &pack.policy_files,
-        )?;
+        )
+        .await?;
         let mut recorded_for_pack: BTreeMap<String, RecordedCollection> = BTreeMap::new();
         for (path, raw_sdl) in &pack.sdl_files {
             let raw_parsed = query::parse_sdl(raw_sdl).with_context(|| {
@@ -342,19 +345,19 @@ pub async fn plan_pack_graph_schemas(
             for policy_name in &referenced_policies {
                 if let Some(policy) = declared_policies.get(policy_name) {
                     planned_policies
-                        .entry(policy.deterministic_id.clone())
+                        .entry(policy.expected_id.clone())
                         .or_insert_with(|| super::collection_policy::PlannedPolicyRegistration {
                             coordinate: pack.coordinate.clone(),
                             name: policy.name.clone(),
                             yaml: policy.yaml.clone(),
-                            expected_id: policy.deterministic_id.clone(),
+                            expected_id: policy.expected_id.clone(),
                         });
                 }
             }
             let sdl_owned = if declared_policies.is_empty() {
                 raw_sdl.clone()
             } else {
-                declared_policies.render_sdl(raw_sdl, None)
+                declared_policies.render_sdl(raw_sdl)
             };
             let sdl = &sdl_owned;
             let parsed = if declared_policies.is_empty() {
@@ -638,7 +641,6 @@ pub(crate) async fn apply_planned_pack_graph_schemas(
     access: &ConfigAccess,
     plan: PackGraphSchemaPlan,
 ) -> Result<AppliedPackGraphSchemas> {
-    let mut id_remaps: BTreeMap<String, String> = BTreeMap::new();
     for policy in &plan.policies {
         let registered = access
             .ensure_document_policy(&policy.yaml)
@@ -649,27 +651,26 @@ pub(crate) async fn apply_planned_pack_graph_schemas(
                     policy.coordinate, policy.name
                 )
             })?;
-        if registered != policy.expected_id {
-            id_remaps.insert(policy.expected_id.clone(), registered);
+        if !registered.eq_ignore_ascii_case(&policy.expected_id) {
+            return Err(
+                super::collection_policy::CollectionPolicyError::RegisteredIdMismatch {
+                    pack: policy.coordinate.clone(),
+                    name: policy.name.clone(),
+                    expected: policy.expected_id.clone(),
+                    actual: registered,
+                }
+                .into(),
+            );
         }
     }
     let mut published_collections = Vec::new();
     for publication in &plan.publications {
-        let (sdl, digest) = if id_remaps.is_empty() {
-            (publication.sdl.clone(), publication.artifact_digest.clone())
-        } else {
-            let mut rewritten = publication.sdl.clone();
-            for (expected, actual) in &id_remaps {
-                rewritten = rewritten.replace(expected, actual);
-            }
-            let digest = format!("sha256:{:x}", Sha256::digest(rewritten.as_bytes()));
-            (rewritten, digest)
-        };
+        let sdl = &publication.sdl;
+        let digest = &publication.artifact_digest;
         let applied = if publication.has_patches {
-            gents_store::config_client::apply_client_schema_install(access, &sdl, &digest, true)
-                .await
+            gents_store::config_client::apply_client_schema_install(access, sdl, digest, true).await
         } else {
-            gents_store::config_client::apply_schema_install(access, &sdl, &digest).await
+            gents_store::config_client::apply_schema_install(access, sdl, digest).await
         };
         let receipt = match applied {
             Ok(receipt) => receipt,

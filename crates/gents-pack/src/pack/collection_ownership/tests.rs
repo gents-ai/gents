@@ -1060,6 +1060,33 @@ async fn pack_declared_application_policy_enforces_acp_and_refuses_unsafe_bindin
         .await
         .unwrap();
 
+    // Shared-collection co-ownership & preview_pack idempotency: a second pack
+    // declaring the same policy and protected collection shares it cleanly and
+    // schema preview reports no publication required.
+    let sibling_protected_pack = build_pack_archive_with_policies(
+        "beta/protected_notes_sibling",
+        &[("ProtectedNote".into(), protected_sdl.into())],
+        &[("scoped_notes.json".into(), policy_json.clone())],
+        &[],
+        "protected-notes-sibling-tools",
+        "ProtectedNotesSibling",
+    );
+    let preview_plan = plan_pack_graph_schemas(
+        &node_access,
+        owner,
+        &[PackSchemaInput::from_archive(&sibling_protected_pack).unwrap()],
+    )
+    .await
+    .unwrap();
+    assert!(
+        preview_plan.publications.is_empty(),
+        "preview of already-installed policy-protected collection must not republish"
+    );
+    assert_eq!(preview_plan.shared_collections, vec!["ProtectedNote"]);
+    install_archive_graph(&access, &node, &runtime, &sibling_protected_pack, &[])
+        .await
+        .unwrap();
+
     let managed_agent = |nonce: &str| {
         let derived = gents_store::identity::derive_agent_identity(&runtime, nonce).unwrap();
         let resolved = gents_store::identity::resolve_agent_identity(
@@ -1219,6 +1246,31 @@ async fn pack_declared_application_policy_enforces_acp_and_refuses_unsafe_bindin
     );
     assert!(node.get_collection("BadLiteralBuiltin").unwrap().is_none());
 
+    // (a2) Arbitrary concrete policy ID outside manifest.policies must be refused
+    let concrete_pack = build_pack_archive_with_policies(
+        "acme/bad_concrete",
+        &[(
+            "BadConcrete".into(),
+            r#"type BadConcrete @policy(id: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", resource: "note") { body: String }"#
+                .into(),
+        )],
+        &[],
+        &[],
+        "bad-concrete-tools",
+        "BadConcrete",
+    );
+    let err = install_archive_graph(&access, &node, &runtime, &concrete_pack, &[])
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(
+            gents_protocol::error_chain::find_source::<CollectionPolicyError>(err.as_ref()),
+            Some(CollectionPolicyError::ConcretePolicyRef { collection, .. }) if collection == "BadConcrete"
+        ),
+        "expected ConcretePolicyRef, got: {err:#}"
+    );
+    assert!(node.get_collection("BadConcrete").unwrap().is_none());
+
     // (b) Undeclared $policy placeholder
     let undeclared_policy_pack = build_pack_archive_with_policies(
         "acme/bad_undeclared_policy",
@@ -1293,6 +1345,64 @@ async fn pack_declared_application_policy_enforces_acp_and_refuses_unsafe_bindin
             Some(CollectionOwnershipError::SchemaConflict { collection, .. }) if collection == "DriftNote"
         ),
         "expected SchemaConflict when live collection lacks declared @policy, got: {err:#}"
+    );
+
+    // (e) Directory-based `apply_pack_schemas_if_present` must preview before registering
+    //     any new policy so a schema conflict leaves no orphan policy behind.
+    let orphan_dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(orphan_dir.path().join("schemas")).unwrap();
+    std::fs::create_dir_all(orphan_dir.path().join("policies")).unwrap();
+    let orphan_policy: gents_store::identity::ApplicationPolicy = serde_json::from_value(json!({
+        "name": "OrphanCheckPolicy",
+        "resources": [{
+            "name": "note",
+            "relations": [{ "name": "reader", "types": ["actor"] }],
+            "permissions": [
+                { "name": "read", "relations": ["reader"] },
+                { "name": "update", "relations": [] },
+                { "name": "delete", "relations": [] }
+            ]
+        }]
+    }))
+    .unwrap();
+    let orphan_policy_id = node_access
+        .predict_document_policy_id(&orphan_policy, Some(owner))
+        .await
+        .unwrap();
+    std::fs::write(
+        orphan_dir.path().join("policies/orphan.json"),
+        serde_json::to_vec(&json!({
+            "name": "OrphanCheckPolicy",
+            "resources": [{
+                "name": "note",
+                "relations": [{ "name": "reader", "types": ["actor"] }],
+                "permissions": [
+                    { "name": "read", "relations": ["reader"] },
+                    { "name": "update", "relations": [] },
+                    { "name": "delete", "relations": [] }
+                ]
+            }]
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    std::fs::write(
+        orphan_dir.path().join("schemas/drift.graphql"),
+        r#"type DriftNote @policy(id: "$OrphanCheckPolicy", resource: "note") { body: String }"#,
+    )
+    .unwrap();
+    assert!(
+        crate::pack::schema_apply::apply_pack_schemas_if_present(&node_access, orphan_dir.path())
+            .await
+            .is_err(),
+        "conflicting schema must fail during preview"
+    );
+    assert!(
+        !node_access
+            .has_document_policy(&orphan_policy_id)
+            .await
+            .unwrap(),
+        "failed schema preview must not leave an orphan policy registered"
     );
 
     node.shutdown().await.unwrap();
