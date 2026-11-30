@@ -347,7 +347,11 @@ pub async fn delete_with_source(
                     use gents_protocol::document_query::{
                         fields::mailbox_item as fields, Delete, Filter,
                     };
-                    Delete::matching(Filter::eq(fields::DOC_ID, doc_id)).render()
+                    Delete::matching(
+                        Filter::eq(fields::DOC_ID, doc_id)
+                            .and(Filter::eq(fields::STATUS, status.as_str())),
+                    )
+                    .render()
                 };
                 let response = txn.run(&rendered).await?;
                 let response = defra_node::QueryResponse::success(

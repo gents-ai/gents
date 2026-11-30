@@ -285,7 +285,7 @@ async fn help_scopes_pairing_to_explicit_application_opt_in() {
         .await
         .unwrap_err()
         .to_string();
-        assert!(error.contains(r#"["help","scope"]"#), "{error}");
+        assert!(error.contains(r#"{"argv":["help"]}"#), "{error}");
     }
     for argv in [json!(["replicators", "list"]), json!(["sync", "documents"])] {
         let unknown = Tool::call(
@@ -820,4 +820,70 @@ async fn p2p_tool_enrollment_decisions_enforce_acp_node_administrator_standing()
     .await;
     let denied = call(&admin_tool, json!({"argv":["enrollment","deny",request2]})).await;
     assert_eq!(denied["outcome"]["state"], "denied", "{denied}");
+}
+
+#[tokio::test]
+async fn p2p_help_flags_and_options_validation() {
+    let store = gents_session::test_support::test_p2p_db("p2p-help-flags").await;
+    let tool = P2pTool::new(
+        store.node.clone(),
+        Some(store.node_identity.clone()),
+        None,
+        false,
+    );
+
+    let pairings_help = call(&tool, json!({"argv":["pairings","apply","--help"]})).await;
+    assert!(
+        pairings_help["outcome"]["help"]
+            .as_str()
+            .unwrap()
+            .contains("pairings apply"),
+        "{pairings_help}"
+    );
+
+    let network_help = call(&tool, json!({"argv":["network","get","--help"]})).await;
+    assert!(
+        network_help["outcome"]["help"]
+            .as_str()
+            .unwrap()
+            .contains("network"),
+        "{network_help}"
+    );
+
+    let enrollment_help = call(&tool, json!({"argv":["enrollment","approve","--help"]})).await;
+    assert!(
+        enrollment_help["outcome"]["help"]
+            .as_str()
+            .unwrap()
+            .contains("enrollment"),
+        "{enrollment_help}"
+    );
+
+    let with_options_err = Tool::call(
+        &tool,
+        serde_json::from_value(json!({"argv":["help","pairings"],"options":{"details":true}}))
+            .unwrap(),
+        &gents_loop::tool::ToolCallEnvelope::default(),
+    )
+    .await
+    .unwrap_err()
+    .to_string();
+    assert!(
+        with_options_err.contains("help does not accept options")
+            && with_options_err.contains(r#"{"argv":["help"]}"#),
+        "{with_options_err}"
+    );
+
+    let unknown_topic_err = Tool::call(
+        &tool,
+        serde_json::from_value(json!({"argv":["help","bogus"]})).unwrap(),
+        &gents_loop::tool::ToolCallEnvelope::default(),
+    )
+    .await
+    .unwrap_err()
+    .to_string();
+    assert!(
+        unknown_topic_err.contains(r#"{"argv":["help"]}"#),
+        "{unknown_topic_err}"
+    );
 }

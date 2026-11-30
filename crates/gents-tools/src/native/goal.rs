@@ -146,9 +146,13 @@ pub fn goal_help(topic: Option<&str>, can_create: bool) -> Result<String, GoalCo
         Some("get") => Ok(
             r#"{"argv":["get"]}. Read the durable goal attached to the current session, including status, charged token usage, active time, and continuation state. Takes no options."#.to_owned(),
         ),
-        Some("create") => Ok(
-            r#"{"argv":["create"],"options":{"objective":"...","token_budget"?:N}}. Create a durable goal owned by the current node and session. Repeating the exact same objective and budget is idempotent; a different request conflicts. Ownership cannot be supplied by the model. Options: objective (required non-empty string), token_budget (optional positive integer 1..=9223372036854775807; omit to create an uncapped goal with no default cap; reaching a budget pauses the goal after one wrap-up turn)."#.to_owned(),
-        ),
+        Some("create") => {
+            let mut text = r#"{"argv":["create"],"options":{"objective":"...","token_budget"?:N}}. Create a durable goal owned by the current node and session. Repeating the exact same objective and budget is idempotent; a different request conflicts. Ownership cannot be supplied by the model. Options: objective (required non-empty string), token_budget (optional positive integer 1..=9223372036854775807; omit to create an uncapped goal with no default cap; reaching a budget pauses the goal after one wrap-up turn)."#.to_owned();
+            if !can_create {
+                text.push_str(" Goal creation is currently disabled for this agent (built_ins.enable_goal_creation is off).");
+            }
+            Ok(text)
+        }
         Some("update") => Ok(
             r#"{"argv":["update"],"options":{"status"?:"active"|"complete"|"blocked","reason"?:"...","objective"?:"...","token_budget"?:N}}. Edit the active goal's objective or token budget, or mark it complete or blocked. Omit status when editing; edits apply only while the goal is active, and a refusal says how that goal can run again. Completion requires the objective to be achieved. Blocked pauses the goal and hands control to the user: use it when you need something only they can give, not because the work is hard. Options: status ("active" | "complete" | "blocked"), reason (concise completion evidence, or what you need from the user), objective (revised non-empty objective; omit to keep it), token_budget (positive aggregate goal budget 1..=9223372036854775807; omit to keep the goal's existing budget unchanged, because an omitted budget never clears or resets an explicit cap; budget changes apply to the active goal only, and the user raises or lifts the budget of a budget_limited goal)."#.to_owned(),
         ),
@@ -292,6 +296,11 @@ mod tests {
         assert_eq!(tools[0].name(), GOAL_TOOL_NAME);
         let definition = tools[0].definition(String::new()).await;
         assert!(!definition.description.contains("create"));
+        let create_help_disabled = goal_help(Some("create"), false).unwrap();
+        assert!(
+            create_help_disabled.contains("built_ins.enable_goal_creation"),
+            "goal create help must note when creation is disabled, got: {create_help_disabled}"
+        );
         let help = goal_help(Some("update"), false).unwrap();
         assert!(help.contains("edits apply only while the goal is active"));
         assert!(

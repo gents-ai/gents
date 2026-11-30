@@ -193,7 +193,7 @@ pub fn reported_blocked(record: &ProgressRecord) -> bool {
             && matches!(
                 gents_tools::native::parse_goal_command(&call.arguments),
                 Ok(gents_tools::native::GoalCommand::Update(args))
-                    if args.status.as_deref() == Some("blocked")
+                    if args.status.as_deref().map(str::trim) == Some("blocked")
             )
     })
 }

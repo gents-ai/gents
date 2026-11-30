@@ -80,7 +80,7 @@ export const mailboxFiling = (
     const options =
       args.options && typeof args.options === "object" ? args.options : null;
     return {
-      kind: verb === "ask" || options?.question ? "ask" : verb,
+      kind: verb === "ask" || (verb === null && options?.question) ? "ask" : verb,
       title: typeof options?.title === "string" ? options.title : null,
     };
   } catch {
@@ -190,7 +190,13 @@ export function toolSummary(t: RenderedToolCallView): {
                     ? "Dismissed mailbox item"
                     : filed.kind === "delete"
                       ? "Deleted mailbox item"
-                      : "Sent to your mailbox";
+                      : filed.kind === "help"
+                        ? "Checked mailbox help"
+                        : filed.kind === "file" ||
+                            filed.kind === "create" ||
+                            filed.kind === null
+                          ? "Sent to your mailbox"
+                          : "Used mailbox";
         return {
           kind: "",
           primary,

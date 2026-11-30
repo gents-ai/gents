@@ -56,17 +56,23 @@ impl P2pParams {
             !argv.is_empty(),
             guided("argv requires a P2P command", json!({"argv":["help"]}))
         );
-        let positional_key = match (
-            argv.first().map(String::as_str),
-            argv.get(1).map(String::as_str),
-            argv.len(),
-        ) {
-            (Some("network"), Some("get"), 3)
-            | (Some("pairings"), Some("get" | "preview" | "apply" | "revoke"), 3) => {
-                Some("peer_id")
+        let is_help = argv.first().map(String::as_str) == Some("help")
+            || argv.last().map(String::as_str) == Some("--help");
+        let positional_key = if is_help {
+            None
+        } else {
+            match (
+                argv.first().map(String::as_str),
+                argv.get(1).map(String::as_str),
+                argv.len(),
+            ) {
+                (Some("network"), Some("get"), 3)
+                | (Some("pairings"), Some("get" | "preview" | "apply" | "revoke"), 3) => {
+                    Some("peer_id")
+                }
+                (Some("enrollment"), Some("approve" | "deny" | "revoke"), 3) => Some("request_id"),
+                _ => None,
             }
-            (Some("enrollment"), Some("approve" | "deny" | "revoke"), 3) => Some("request_id"),
-            _ => None,
         };
         if let Some(key) = positional_key {
             let value = argv.pop().expect("length checked above");
@@ -486,9 +492,17 @@ impl P2pTool {
     async fn call_one(&self, argv: Vec<String>, options: Map<String, Value>) -> Result<Reply> {
         let words: Vec<_> = argv.iter().map(String::as_str).collect();
         if words.first() == Some(&"help") || words.last() == Some(&"--help") {
+            ensure!(
+                options.is_empty(),
+                guided("help does not accept options", json!({"argv":["help"]}))
+            );
             let resource = if words.as_slice() == ["--help"] {
                 None
             } else if words[0] == "help" {
+                ensure!(
+                    words.len() <= 2,
+                    guided("help accepts at most one topic", json!({"argv":["help"]}))
+                );
                 words.get(1).copied()
             } else {
                 words.first().copied()
@@ -1059,7 +1073,7 @@ fn help(resource: Option<&str>) -> Result<&'static str> {
         Some("pairings") => "Pairing replicates application collections from this node to one enrolled peer on this node's own initiative. Enrollment never starts it. Fields: peer_id (transport hex ID in argv[2] or options.peer_id), peer_did (remote node's DID from pairings list enrolled_peers), collections (1-16 application collection names, e.g. [\"DeploymentNote\"]), details (bool, adds native replicator filters). Recipe: the peer joins this node ([\"enrollment\",\"offer\"], [\"enrollment\",\"request\"], [\"enrollment\",\"approve\",REQUEST_ID]), both nodes hold the same collection definition, then this node calls {\"argv\":[\"pairings\",\"preview\",PEER_ID],\"options\":{\"peer_did\":\"...\",\"collections\":[\"...\"]}}, then {\"argv\":[\"pairings\",\"apply\",PEER_ID],\"options\":{...}}, then {\"argv\":[\"pairings\",\"get\",PEER_ID]} to confirm the replicator. pairings apply replicates this node's documents in those collections toward that peer, including documents written before the opt-in, and only in that direction; for data to flow both ways, the peer must apply its own pairing toward this node, which needs this node enrolled in the peer's network the same way. [\"pairings\",\"revoke\",PEER_ID] deletes this agent's overlay and stops new data; documents already delivered stay on the peer. A pairing is bound to the peer's enrollment when applied: a lease renewal keeps it, but revocation or expiry ends it for good, and a later enrollment needs pairings apply again. It also stops while its agent is disabled or loses P2P mutation, and the node's user can remove any pairing. pairings list and pairings get report each of this agent's pairings with status and inactive_reason; another actor's pairing appears only if this agent may read it, as active or inactive. Collections must exist here, have no document policy and not be views. Gents protocol, runtime and credential collections are always refused. Collections with @policy are refused because a replica on the peer is owned by its signer and the policy's grants do not replicate; only that signer could read it there. Preview reports local schema identities but does not check the peer. On the peer, paired documents are untrusted content: in a collection without a policy every local actor can read them, a matching document ID merges into the peer's own document, and its triggers fire. pairings list and pairings get show desired, applied, enrolled and connected separately. An overlay another agent owns is not changed. The desired document is not proof of a live route; confirm with pairings get, then a read on the peer.",
         Some("enrollment") => "Joining: the approving node runs {\"argv\":[\"enrollment\",\"offer\"]} (optional options.valid_for_secs 1..=3600, default 300; raise when relayed by hand) and hands offer_token to the joining node, which runs {\"argv\":[\"enrollment\",\"request\"],\"options\":{\"offer_token\":\"...\"}}; the approver then finds it with {\"argv\":[\"enrollment\",\"pending\"]} and approves it with {\"argv\":[\"enrollment\",\"approve\",REQUEST_ID]} (or options.request_id; optional options.lease_seconds 1..=7776000, default 30 days). Offers are single use: give each joining node its own offer, because requests from two nodes made with one offer are both refused. [\"enrollment\",\"deny\",REQUEST_ID] signs a refusal of a pending request; [\"enrollment\",\"revoke\",REQUEST_ID] ends an approved one. Approval first grants the requester administration of this Node under your own Agent identity; deny and revoke check the same Node administration standing under your own Agent identity; DefraDB refuses the decision unless you administer this Node, and then nothing changes. Approval admits the peer to this node's network and materializes its enrollment route, so approve only a request you were asked to approve whose peer_did you checked. Enrollment is one-way: approval enrolls the requester in this node's network, not this node in the requester's. Enrollment in both directions needs each node enrolled in the other's network, through a second offer, request and approval the other way. Do not invent a DID or substitute an unsigned enrollment document. [\"enrollment\",\"history\"] lists up to 50 current pending, approved, denied and revoked requests, newest first, with decision times and signers; requests that expired undecided or were superseded by the same peer's later request are omitted. Approved entries carry lease_state, lease_remaining_days and renewal_due, which turns true inside the last 7 days of the lease. Automatic renewal is off by default. {\"argv\":[\"enrollment\",\"renewal-policy\"],\"options\":{\"auto_renew\":true,\"lease_seconds\"?:N}} sets auto_renew (bool) and an optional maximum lease_seconds (1..=7776000; omit to retain current) for this network; disabling it immediately stops automatic approvals. Renewal is re-enrollment before expiry: the same calls with a fresh offer, request and approval for the same peer; the approval takes the peer's next authorization sequence and supersedes the old generation in place, so the peer's enrollment route stays. After expiry the peer's routes and remote requests stop until it re-enrolls. Approval replicates no application data; pairings is a separate opt-in, and a pairing ends with the enrollment it was applied under: re-enrolling restores only the discovery route.",
         Some("scope") => "P2P carries discovery and enrollment documents, plus application collections an Agent of this node has explicitly paired toward an enrolled peer. Enrollment alone starts no application sync, and a pairing is refused unless the Agent applying it holds the P2P mutation grant. Gents protocol, runtime and credential collections, views and collections with a document policy are never paired, whatever tool grants or document ACP say. Pairing writes an overlay owned by this agent's own DID; only that agent may change it, and the node's administration may delete it. The Node identity is never used in its place. Everything else stays on its home node; read it through query. Enrollment is a separate signed authority, and mutation authority gates offers, requests, decisions and pairings.",
-        Some(resource) => bail!(guided(format!("unknown P2P help topic {resource:?}; topics: {HELP_TOPICS:?}"), json!({"argv":["help","scope"]}))),
+        Some(resource) => bail!(guided(format!("unknown P2P help topic {resource:?}; topics: {HELP_TOPICS:?}"), json!({"argv":["help"]}))),
     })
 }
 
@@ -1130,4 +1144,33 @@ where
     let observed_count = items.len();
     items.truncate(50);
     json!({"items":items,"observed_count":observed_count,"limit":50})
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn three_word_help_commands_keep_help_flag_instead_of_consuming_positional_id() {
+        for (argv, topic) in [
+            (vec!["pairings", "apply", "--help"], "pairings"),
+            (vec!["network", "get", "--help"], "network"),
+            (vec!["enrollment", "approve", "--help"], "enrollment"),
+        ] {
+            let params = P2pParams {
+                argv: argv.iter().map(|word| (*word).to_owned()).collect(),
+                options: Map::new(),
+            };
+            let (parsed_argv, parsed_options) = params.command().unwrap();
+            assert_eq!(parsed_argv, argv);
+            assert!(parsed_options.is_empty());
+            assert!(help(Some(topic)).is_ok());
+        }
+
+        let err = help(Some("bogus")).unwrap_err().to_string();
+        assert!(
+            err.contains(r#"{"argv":["help"]}"#),
+            "unexpected error: {err}"
+        );
+    }
 }

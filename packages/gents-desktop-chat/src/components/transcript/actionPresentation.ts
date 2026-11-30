@@ -193,6 +193,7 @@ export function runningAction(entry: ActionEntry) {
           : null;
       const verb = Array.isArray(input?.argv) ? input.argv[0] : null;
       if (verb === "get") return "Checking goal";
+      if (verb === "help") return "Checking goal help";
       if (verb === "create") return "Setting goal";
       return "Updating goal";
     }
@@ -200,8 +201,18 @@ export function runningAction(entry: ActionEntry) {
       return "Checking task progress";
     case "get_graph_result":
       return "Reading task result";
-    case "mailbox":
+    case "mailbox": {
+      const input =
+        entry.tool.presentation.kind === "generic"
+          ? object(entry.tool.presentation.input)
+          : null;
+      const verb = Array.isArray(input?.argv) ? input.argv[0] : null;
+      if (verb === "list") return "Checking inbox";
+      if (verb === "get") return "Reading inbox item";
+      if (verb === "help") return "Checking inbox help";
+      if (verb === "ask") return "Asking a question";
       return "Updating inbox";
+    }
   }
   const title = actionTitle(entry);
   const { tool } = entry;
