@@ -11,7 +11,7 @@ import { createSelectionStore } from "./selectionStore";
 import { reconcileSelection } from "./selectionReconcile";
 import { noticeUnkeptChanges } from "./unkeptChangeNotices";
 import { createSessionReads } from "./sessionReads";
-import { createSessionStore, holdsRequest } from "./sessionStore";
+import { createSessionStore, holdsRequest, sessionHoldsRequest } from "./sessionStore";
 import {
   createSessionShownStore,
   keepsSeen,
@@ -82,6 +82,7 @@ export function createDesktopApp({
   const view = createShellView(stores);
   const project = () => view.getState();
   followTranscript(stores, view);
+  recallSentTurns(stores);
   endHeldTurn(stores);
   const trackedRequestId = () => project().trackedRequestId;
   const reportAction = (message: string) => reportFailure?.(message);
@@ -192,6 +193,27 @@ function endHeldTurn(stores: ShellStores) {
   stores.session.subscribe(end);
   stores.chat.subscribe((state, prev) => {
     if (state.optimisticPendingTurn !== prev.optimisticPendingTurn) end();
+  });
+}
+
+/** A sent turn outlives a switch to another session: selecting its session
+    again waits for it until a read of that session shows it
+    (`sentTurnRecall.ts`, Lean `SentTurnRecall`). */
+function recallSentTurns(stores: ShellStores) {
+  stores.selection.subscribe((state, prev) => {
+    if (
+      state.sessionId !== null &&
+      (state.sessionId !== prev.sessionId || state.nodeDid !== prev.nodeDid)
+    )
+      chat.selectSession(stores.chat, state.nodeDid, state.sessionId);
+  });
+  stores.session.subscribe((state, prev) => {
+    const session = state.session;
+    if (!session || (session === prev.session && state.facts === prev.facts)) return;
+    if (stores.chat.getState().sentTurnRecall.length === 0) return;
+    chat.retireSentTurns(stores.chat, session, (requestId) =>
+      sessionHoldsRequest(state, requestId),
+    );
   });
 }
 
