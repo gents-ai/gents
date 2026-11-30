@@ -65,6 +65,7 @@ SHIPPED_SUBJECT = "gents init --engineer"
 CELL = "engineer"
 TARGET = "live-ci"
 PROVIDER_KIND = "Vllm"
+TRIAL_TIMING_FIELDS = ("wall_ms", "model_ms", "tool_ms")
 MIN_FINISHED = 6
 MAX_TRANSCRIPTS = 15
 SKIPPED = 3
@@ -245,12 +246,18 @@ def trial_row(slot, trials):
         "failed_tool_calls": live.get("failed_tool_calls"),
         "model_turns": live.get("model_turns"),
         "elapsed_secs": live.get("elapsed_secs"),
+        "timings": trial_timings(latest),
         "failed_verdicts": [f"{v['stage_id']}/{v['check']}: {v.get('detail') or v.get('reason_code')}"
                             for v in slot.get("verdicts", []) if v["kind"] != "passed"],
         "unmet": unmet,
         "tools": live.get("tools") or {},
         "last_tool": live.get("last_tool"),
     }
+
+
+def trial_timings(latest):
+    usage = latest.get("subject_usage") or {}
+    return {field: usage.get(field) for field in TRIAL_TIMING_FIELDS}
 
 
 def trial_tokens(latest, live):
@@ -355,12 +362,14 @@ def wait_for_orchestrator(args, name, run_dir, deadline, log):
 
 def contained_row(entry, view):
     slot, trials = report_trial(view, entry.get("case_id"))
-    live = (trials.get(((slot or {}).get("latest") or {}).get("trial_id")) or {}).get("live") or {}
+    latest = (slot or {}).get("latest") or {}
+    live = (trials.get(latest.get("trial_id")) or {}).get("live") or {}
     return {
         "suite": entry.get("suite"), "case_id": entry.get("case_id"), "split": entry.get("split"),
         "trial_index": entry.get("trial_index"), "state": entry.get("state"), "attempts": entry.get("attempts"),
         "class": entry.get("class"), "score_bp": entry.get("score_bp"),
         "tokens": trial_tokens({"usage": entry}, live),
+        "timings": trial_timings(latest),
         "tool_calls": live.get("tool_calls"), "model_turns": live.get("model_turns"),
         "failed_verdicts": [f"{v.get('stage_id')}/{v.get('check')}: {v.get('detail') or v.get('reason_code')}"
                             for v in entry.get("verdicts", []) if v.get("kind") != "passed"],
@@ -670,6 +679,19 @@ def render_summary(result):
             if row["failed_verdicts"]:
                 lines += ["", f"{row['suite']} / {row['case_id']} trial {row['trial_index']} missed:"] + \
                          [f"- {item}" for item in row["failed_verdicts"][:20]]
+    labeled_trials = [(f"{row['suite']} / {row['case_id']}", row) for row in contained]
+    for key, case in (result.get("cases") or {}).items():
+        labeled_trials.extend((key, row) for row in case.get("trials", []))
+    measured = []
+    for name, row in labeled_trials:
+        timings = row.get("timings") or {}
+        values = [timings.get(field) for field in TRIAL_TIMING_FIELDS]
+        if any(value is not None for value in values):
+            cells = " | ".join(str(value) if value is not None else "-" for value in values)
+            measured.append(f"| {name} | {row['trial_index']} | {cells} |")
+    if measured:
+        lines += ["", "| Suite / case | Trial | Subject wall (ms) | Model turns (ms) | Tools (ms) |",
+                  "|---|---|---|---|---|", *measured]
     return "\n".join(lines) + "\n"
 
 
