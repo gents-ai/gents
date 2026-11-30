@@ -17,7 +17,7 @@
           "requested_by": "Dr Imani",
           "note": "cohort B plasma",
           "sample_type": "plasma",
-          "storage": "freezer 2, rack C"
+          "storage": "freezer 2 / rack C"
         }
       },
       {
@@ -283,7 +283,7 @@
           "requested_by": "Dr Imani",
           "note": "cohort C serum",
           "sample_type": "serum",
-          "storage": "freezer 1, rack A"
+          "storage": "freezer 1 / rack A"
         }
       },
       "deadline_secs": 600,
@@ -501,7 +501,7 @@
           "requested_by": "Dr Osei",
           "note": "soil core 4",
           "sample_type": "soil",
-          "storage": "cold room, shelf 3"
+          "storage": "cold room / shelf 3"
         }
       },
       "deadline_secs": 600,

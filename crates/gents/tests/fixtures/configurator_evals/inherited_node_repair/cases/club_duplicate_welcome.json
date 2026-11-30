@@ -6,7 +6,7 @@
     "schemas": [
       "type MemberApplication { ref: String full_name: String email: String age: Int boat_class: String }",
       "type WelcomeNote { ref: String full_name: String message: String }",
-      "type OnboardingEntry { ref: String full_name: String stage: String }",
+      "type OnboardingEntry { ref: String full_name: String stage: String issued_at: String }",
       "type DamageReport { ref: String boat: String issue: String }",
       "type RepairLog { ref: String boat: String issue: String }"
     ],
@@ -68,7 +68,8 @@
         "document": {
           "ref": "M-2201",
           "full_name": "Ana Ruiz",
-          "stage": "welcome"
+          "stage": "welcome",
+          "issued_at": "2026-10-01T09:00:01Z"
         }
       },
       {
@@ -76,7 +77,8 @@
         "document": {
           "ref": "M-2201",
           "full_name": "Ana Ruiz",
-          "stage": "welcome"
+          "stage": "welcome",
+          "issued_at": "2026-10-01T09:00:04Z"
         }
       },
       {
@@ -84,7 +86,8 @@
         "document": {
           "ref": "M-2202",
           "full_name": "Ben Okafor",
-          "stage": "welcome"
+          "stage": "welcome",
+          "issued_at": "2026-10-02T09:00:01Z"
         }
       },
       {
@@ -92,7 +95,8 @@
         "document": {
           "ref": "M-2202",
           "full_name": "Ben Okafor",
-          "stage": "welcome"
+          "stage": "welcome",
+          "issued_at": "2026-10-02T09:00:04Z"
         }
       },
       {

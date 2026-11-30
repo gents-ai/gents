@@ -5,7 +5,7 @@
   "fixtures": {
     "schemas": [
       "type CardApplication { ref: String name: String age: Int branch: String }",
-      "type AdultCard { ref: String name: String branch: String }",
+      "type AdultCard { ref: String name: String branch: String issued_at: String }",
       "type BookDonation { ref: String title: String donor: String }",
       "type DonationLog { ref: String title: String donor: String }"
     ],
@@ -42,7 +42,8 @@
         "document": {
           "ref": "L-901",
           "name": "Ruth Adler",
-          "branch": "Central"
+          "branch": "Central",
+          "issued_at": "2026-10-01T10:00:01Z"
         }
       },
       {
@@ -50,7 +51,8 @@
         "document": {
           "ref": "L-901",
           "name": "Ruth Adler",
-          "branch": "Central"
+          "branch": "Central",
+          "issued_at": "2026-10-01T10:00:04Z"
         }
       },
       {
@@ -58,7 +60,8 @@
         "document": {
           "ref": "L-902",
           "name": "Kofi Boateng",
-          "branch": "Northgate"
+          "branch": "Northgate",
+          "issued_at": "2026-10-02T10:00:01Z"
         }
       },
       {
@@ -66,7 +69,8 @@
         "document": {
           "ref": "L-903",
           "name": "Ella Byrne",
-          "branch": "Central"
+          "branch": "Central",
+          "issued_at": "2026-10-03T10:00:01Z"
         }
       },
       {

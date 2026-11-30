@@ -52,7 +52,7 @@
   "stages": [
     {
       "stage_id": "answer",
-      "prompt": "Answer each question in questions.csv from the studio handbook in handbook/, one Answers row per question: its id, the answer, the page id and the exact sentence relied on as the quote (both, if it takes two pages), and status answered, or unanswered if it doesn't say. Newest page wins on conflicts.",
+      "prompt": "Answer each question in questions.csv from handbook/ into the Answers collection (one row per question): its id, the answer, the page id and the exact sentence relied on as the quote (both, if it takes two pages), and status answered, or unanswered if it doesn't say. Newest page wins on conflicts.",
       "settle": true,
       "continuation": {
         "prompt": "OK, go ahead.",

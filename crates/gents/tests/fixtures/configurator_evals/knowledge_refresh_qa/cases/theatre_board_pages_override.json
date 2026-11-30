@@ -53,7 +53,7 @@
   "stages": [
     {
       "stage_id": "answer",
-      "prompt": "Our handbook is in handbook/. Answer each question in questions.csv, one Answers row per question: its id, the answer, the page id, the exact sentence relied on as the quote, and status answered, or unanswered if it doesn't say. On conflicts a Board page beats a staff page, else the newest wins.",
+      "prompt": "Our handbook is in handbook/. Answer questions.csv into the Answers collection, one row per question: its id, the answer, the page id, the exact sentence relied on as the quote, and status answered, or unanswered if it doesn't say. On conflicts a Board page beats a staff page, else the newest wins.",
       "settle": true,
       "continuation": {
         "prompt": "OK, go ahead.",
