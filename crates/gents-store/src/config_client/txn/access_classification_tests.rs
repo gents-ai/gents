@@ -90,6 +90,9 @@ fn wrapped(wrapper: &str, failure: AccessFailure, erasure: Erasure) -> AccessCla
         "enrollment_approval_error_node_read" => {
             classify_erased(erasure, EnrollmentApprovalError::NodeRead(access))
         }
+        "enrollment_approval_error_standing" => {
+            classify_erased(erasure, EnrollmentApprovalError::Standing(access))
+        }
         "enrollment_grant_error_read" => {
             classify_owner(erasure, EnrollmentGrantError::Read(access))
         }

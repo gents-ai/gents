@@ -1,8 +1,8 @@
 use anyhow::{Context, Result};
 use gents_protocol::enrollment::EnrollmentOperatorAction;
 use gents_service::enrollment_admin::{
-    approve_verified_client, grant_verified_client, load_pending_enrollments,
-    submit_enrollment_decision,
+    approve_verified_client, decide_verified_client, grant_verified_client,
+    load_pending_enrollments,
 };
 use gents_service::home_state::{resolve_graphql_endpoint, resolve_home_dir};
 
@@ -26,7 +26,7 @@ pub(super) async fn decide_enrollment(
                 format!("enrollment request {request_id} is not pending; nothing was granted or approved")
             })?
     } else {
-        submit_enrollment_decision(&home, graphql.url(), request_id, action, 0).await?
+        decide_verified_client(&home, graphql, request_id, action).await?
     };
     print_json(&body)
 }

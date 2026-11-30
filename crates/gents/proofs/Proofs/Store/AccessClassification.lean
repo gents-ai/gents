@@ -284,6 +284,7 @@ inductive StoreWrapper where
   | authoredDocumentCreateErrorPublication
   | authoredDocumentCreateErrorUnconfirmed
   | enrollmentApprovalErrorNodeRead
+  | enrollmentApprovalErrorStanding
   | enrollmentGrantErrorRead
   | enrollmentGrantErrorObserve
   | enrollmentGrantErrorRecord

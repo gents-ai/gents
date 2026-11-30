@@ -355,6 +355,9 @@ fn approval_step_matches_lean() {
     gents_lean_vocab::families::identity_enrollment_grant_after_grant::replay(|i| {
         crate::identity::ApprovalStep::after_grant(i.grant_committed)
     });
+    gents_lean_vocab::families::identity_enrollment_grant_after_standing::replay(|i| {
+        crate::identity::DecisionStep::after_standing(i.standing_admitted)
+    });
 }
 
 /// A grant failing at each of its tuples removes everything it alone
