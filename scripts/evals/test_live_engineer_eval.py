@@ -118,6 +118,8 @@ if command == "start":
             plan.append([options["--suite"][0], case["case_id"], case["split"], index, cls])
     else:
         for suite in options["--suite"]:
+            if suite == env.get("OMIT_SUITE"):
+                continue
             plan.append([suite, "case-a", "train", 0, classes.get(suite, "pass")])
     with open(env["RECORD"], "a") as stream:
         stream.write(json.dumps(record) + "\n")
@@ -368,6 +370,21 @@ class LiveEngineerEvalTests(unittest.TestCase):
         self.assertEqual(verdict["cases"]["engineer-goals/case-a"]["verdict"], "fail")
         self.assertEqual(verdict["command_execution"], "unrestricted")
         self.assertIn("Live Engineer suites: PASS", (self.out / "summary.md").read_text())
+
+    def test_suites_reject_a_finished_trial_without_a_grade(self):
+        result = self.contained("suites", "--trials", "1",
+                                SUITE_CLASSES=json.dumps({"engineer-goals": "unknown"}))
+        self.assertEqual(result.returncode, 1, result.stderr)
+        verdict = self.result()
+        self.assertEqual(verdict["outcome"], "fail")
+        self.assertIn("trials did not finish with a grade", verdict["reason"])
+
+    def test_suites_reject_a_selected_suite_without_any_trials(self):
+        result = self.contained("suites", "--trials", "1", OMIT_SUITE="engineer-goals")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        verdict = self.result()
+        self.assertEqual(verdict["outcome"], "fail")
+        self.assertIn("suites reported no trials: engineer-goals", verdict["reason"])
 
     def test_suites_stopped_at_the_deadline_fail_with_what_did_not_finish(self):
         result = self.contained("suites", "--trials", "1", "--eval-timeout", "1", HANG="1",
