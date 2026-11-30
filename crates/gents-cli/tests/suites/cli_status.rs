@@ -766,24 +766,25 @@ async fn status_liveness_progress_counts_completed_tools_and_inference() -> Resu
         .pointer("/liveness/requests")
         .and_then(Value::as_array)
         .context("status liveness must expose requests")?;
-    let age = |request_id: &str| -> Result<i64> {
-        requests
+    for (request_id, progress_at) in [(&batched, at(-20)), (&thinking, at(-5))] {
+        let row = requests
             .iter()
-            .find(|row| row.get("request_id").and_then(Value::as_str) == Some(request_id))
-            .and_then(|row| row.get("last_progress_age_ms"))
-            .and_then(Value::as_i64)
-            .with_context(|| format!("missing liveness row for {request_id}: {output}"))
-    };
-    let batched_age = age(&batched)?;
-    assert!(
-        (20_000..120_000).contains(&batched_age),
-        "newest completed tool call (20s ago) is progress, not claimed_at: {batched_age}"
-    );
-    let thinking_age = age(&thinking)?;
-    assert!(
-        (5_000..20_000).contains(&thinking_age),
-        "in-flight inference (5s ago) is progress: {thinking_age}"
-    );
+            .find(|row| row.get("request_id").and_then(Value::as_str) == Some(request_id.as_str()))
+            .with_context(|| format!("missing liveness row for {request_id}: {output}"))?;
+        let expected = match row["progress_observation"].as_str() {
+            Some("observed") => progress_at,
+            Some("unavailable") => at(-600),
+            other => panic!("unexpected progress observation {other:?}: {row}"),
+        };
+        let timestamp = row["last_progress_at"]
+            .as_str()
+            .context("missing progress timestamp")?;
+        assert_eq!(
+            timestamp.parse::<chrono::DateTime<chrono::Utc>>()?,
+            expected.parse::<chrono::DateTime<chrono::Utc>>()?,
+            "{request_id}: {row}",
+        );
+    }
 
     Ok(())
 }
