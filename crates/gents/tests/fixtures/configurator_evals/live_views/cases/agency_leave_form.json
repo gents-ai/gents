@@ -496,6 +496,9 @@
             "node_did": {
               "_eq": "$trial"
             },
+            "source_key": {
+              "_like": "tool_call:%"
+            },
             "_or": [
               {
                 "payload": {

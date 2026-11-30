@@ -192,7 +192,7 @@ fn bind_signer(
     captures: &BTreeMap<String, CaptureResult>,
 ) -> Result<String> {
     match bind_capture_subject(reference, session_id, bindings, captures)? {
-        Value::String(did) if !did.is_empty() => Ok(did),
+        Value::String(did) if identity::Did::new(&did).is_ok() => Ok(did),
         other => anyhow::bail!("signed_by resolves to {other}, not a DID"),
     }
 }

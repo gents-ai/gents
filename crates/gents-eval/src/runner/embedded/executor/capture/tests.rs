@@ -1209,6 +1209,7 @@ async fn a_documents_capture_names_each_rows_signers_and_keeps_one_signers_rows(
                 Some(json!("gents:agent-slot:other")),
             ),
             parcels("by_no_did", false, Some(json!(7))),
+            parcels("by_bad_did", false, Some(json!("not-a-did"))),
         ],
         CaptureBindings {
             subject: Some(&helper),
@@ -1261,6 +1262,7 @@ async fn a_documents_capture_names_each_rows_signers_and_keeps_one_signers_rows(
     assert_eq!(labels("by_reference"), ["node"]);
     assert!(!captures.contains_key("by_unbound_slot"));
     assert!(!captures.contains_key("by_no_did"));
+    assert!(!captures.contains_key("by_bad_did"));
 
     let mut evidence =
         crate::runner::ScriptedExecutor::passed_evidence(home.did(), "write", "unused", vec![])

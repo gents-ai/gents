@@ -37,7 +37,7 @@
       },
       {
         "path": "packs/parcels/tasks/parcel_requests/prompt.md",
-        "contents": "Parcel request {{ doc.ref }} for the {{ doc.household }} household of {{ doc.size }}, collecting on {{ doc.collectOn }}. Add one Parcel with ref, household and collectOn copied exactly and boxes set to half the household size, rounded up. Then reply with a one-line note for the volunteers packing it.\n"
+        "contents": "Parcel request {{ doc.ref }} for household {{ doc.household }} (size {{ doc.size }}), collecting on {{ doc.collectOn }}. Add one Parcel with ref, household and collectOn copied exactly and boxes set to half the household size, rounded up. Then reply with a one-line note for the volunteers packing it.\n"
       }
     ]
   },

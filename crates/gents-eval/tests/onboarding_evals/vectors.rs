@@ -110,7 +110,9 @@ impl StageVector {
             self.documents.remove(name);
             self.files.remove(name);
             self.schema.remove(name);
-            self.policies.remove(name);
+            if !over.schema.contains_key(name) {
+                self.policies.remove(name);
+            }
             self.absent.remove(name);
         }
         self.documents.extend(over.documents.clone());
