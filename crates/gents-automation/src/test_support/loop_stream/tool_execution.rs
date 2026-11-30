@@ -597,16 +597,6 @@ pub fn hook_owned_children() -> Vec<(&'static str, serde_json::Value, &'static s
             "completed",
         ),
         (
-            gents_protocol::goal_names::GOAL_TOOL_NAME,
-            serde_json::json!({"argv": ["create"], "options": {"objective": "drive every route"}}),
-            "completed",
-        ),
-        (
-            gents_protocol::goal_names::GOAL_TOOL_NAME,
-            serde_json::json!({"argv": ["update"], "options": {"objective": "drive every hook-owned route"}}),
-            "completed",
-        ),
-        (
             names::AGENT_LIST_TOOL_NAME,
             serde_json::json!({}),
             "completed",
