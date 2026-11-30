@@ -8,6 +8,8 @@ pub struct ProblemRow {
     pub created_at: u64,
 }
 
+/// One recorded attempt. `memory attempt` records an attempt without a
+/// committed configuration edit; `targets` is then empty.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AttemptRow {
     pub attempt_key: String,

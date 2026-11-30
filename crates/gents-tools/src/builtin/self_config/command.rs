@@ -407,6 +407,9 @@ pub struct ConfigCommandTool {
     pub(super) memory_enabled: bool,
     /// The attempt this call carries, when it carries one.
     pub(super) experience: Option<crate::memory::ExperienceArgs>,
+    /// This call's position in a `batch`, so each item records its own
+    /// attempt instead of colliding with the first.
+    pub(super) batch_item: Option<usize>,
     /// The call this copy serves; [`Tool::call`] sets it on its own copy.
     pub(super) envelope: gents_loop::tool::ToolCallEnvelope,
 }
@@ -563,6 +566,7 @@ impl ConfigCommandTool {
                 crate::memory::embedder().await?,
                 self.core.agent_did(),
                 &self.envelope,
+                self.batch_item.unwrap_or(0),
             ))),
             _ => Ok(None),
         }

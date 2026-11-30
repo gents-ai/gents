@@ -474,6 +474,7 @@ impl ConfigCommandTool {
             let child = Self {
                 execution: Arc::new(super::super::execution::ExecutionObservation::default()),
                 experience: experience.clone(),
+                batch_item: Some(index),
                 ..self.clone()
             };
             let result = Box::pin(child.dispatch(argv)).await;

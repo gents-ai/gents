@@ -1,21 +1,74 @@
 use std::collections::{BTreeMap, BTreeSet};
 
+use base64::Engine as _;
 use chrono::Utc;
 use gents_memory_embed::{DIMENSIONS, MODEL_ID};
 use gents_store::config_client::TransactionFailure;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use super::experience::{normalize, problem_key};
+use super::experience::{normalize, problem_key, MergeDecision};
 use super::experience_rows::{
     string_list, ALIAS_COLLECTION, ATTEMPT_COLLECTION, OUTCOME_COLLECTION, PROBLEM_COLLECTION,
 };
+use super::experience_write::admit_alias_in_txn;
 use super::{
     content_hash, digest_key, nullable_string, vector_literal, MemoryParams, MemoryStore, MAX_PAGE,
     MEMORY_COLLECTION,
 };
 
 const DEFAULT_CARRY_LIMIT: usize = 25;
+const EXHAUSTED: &str = "~";
 
+#[derive(Clone, Default, Serialize, Deserialize)]
+struct CarryCursor {
+    problems: Option<String>,
+    attempts: Option<String>,
+    outcomes: Option<String>,
+    aliases: Option<String>,
+    facts: Option<String>,
+}
+
+impl CarryCursor {
+    fn exhausted(&self) -> bool {
+        [
+            &self.problems,
+            &self.attempts,
+            &self.outcomes,
+            &self.aliases,
+            &self.facts,
+        ]
+        .into_iter()
+        .all(|position| position.as_deref() == Some(EXHAUSTED))
+    }
+
+    fn encode(&self) -> anyhow::Result<String> {
+        let bytes = serde_json::to_vec(self).map_err(anyhow::Error::from)?;
+        Ok(base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes))
+    }
+
+    fn decode(cursor: Option<&str>) -> anyhow::Result<Self> {
+        match cursor.map(str::trim).filter(|cursor| !cursor.is_empty()) {
+            None => Ok(Self::default()),
+            Some(text) => {
+                let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD
+                    .decode(text)
+                    .map_err(|_| {
+                        anyhow::anyhow!(
+                            "cursor is not one this tool returned; omit it for the first page"
+                        )
+                    })?;
+                serde_json::from_slice(&bytes).map_err(|_| {
+                    anyhow::anyhow!(
+                        "cursor is not one this tool returned; omit it for the first page"
+                    )
+                })
+            }
+        }
+    }
+}
+
+#[derive(Clone)]
 struct SourceProblem {
     problem_key: String,
     name: String,
@@ -25,6 +78,7 @@ struct SourceProblem {
     created_at: String,
 }
 
+#[derive(Clone)]
 struct SourceAttempt {
     attempt_key: String,
     problem_key: String,
@@ -39,6 +93,7 @@ struct SourceAttempt {
     created_at: String,
 }
 
+#[derive(Clone)]
 struct SourceOutcome {
     outcome_key: String,
     attempt_key: String,
@@ -52,6 +107,7 @@ struct SourceOutcome {
     created_at: String,
 }
 
+#[derive(Clone)]
 struct SourceAlias {
     from_problem_key: String,
     to_problem_key: String,
@@ -59,7 +115,9 @@ struct SourceAlias {
     created_at: String,
 }
 
+#[derive(Clone)]
 struct SourceFact {
+    memory_key: String,
     text: String,
     kind: String,
     source: String,
@@ -67,13 +125,24 @@ struct SourceFact {
     created_at: String,
 }
 
+#[derive(Clone)]
 struct CarryPage {
     problems: Vec<SourceProblem>,
     attempts: Vec<SourceAttempt>,
     outcomes: Vec<SourceOutcome>,
     aliases: Vec<SourceAlias>,
     facts: Vec<SourceFact>,
-    more: bool,
+    next: CarryCursor,
+}
+
+struct CarryWrite {
+    problems: usize,
+    attempts: usize,
+    outcomes: usize,
+    facts: usize,
+    next: CarryCursor,
+    aliases: Vec<SourceAlias>,
+    translated: BTreeMap<String, String>,
 }
 
 impl SourceProblem {
@@ -138,6 +207,7 @@ impl SourceAlias {
 impl SourceFact {
     fn parse(row: &Value) -> Option<Self> {
         Some(Self {
+            memory_key: row.get("memory_key")?.as_str()?.to_owned(),
             text: row.get("text")?.as_str()?.to_owned(),
             kind: string(row, "kind"),
             source: string(row, "source"),
@@ -195,13 +265,6 @@ fn limit(args: &MemoryParams) -> usize {
     args.limit.unwrap_or(DEFAULT_CARRY_LIMIT).clamp(1, MAX_PAGE)
 }
 
-fn offset(args: &MemoryParams) -> usize {
-    args.cursor
-        .as_deref()
-        .and_then(|cursor| cursor.parse::<usize>().ok())
-        .unwrap_or(0)
-}
-
 fn source_clauses(source: &str, source_doc: &str) -> String {
     format!(
         "{{agent_did: {{_eq: \"{}\"}}}}, {{agent_doc_id: {{_eq: \"{}\"}}}}",
@@ -210,42 +273,74 @@ fn source_clauses(source: &str, source_doc: &str) -> String {
     )
 }
 
-fn source_filter(source: &str, source_doc: &str) -> String {
-    format!("{{_and: [{}]}}", source_clauses(source, source_doc))
+fn source_filter(source: &str, source_doc: &str, after: Option<&str>, key_field: &str) -> String {
+    match after.filter(|after| *after != EXHAUSTED) {
+        Some(after) => format!(
+            "{{_and: [{{agent_did: {{_eq: \"{}\"}}}}, {{agent_doc_id: {{_eq: \"{}\"}}}}, {{{key_field}: {{_gt: \"{}\"}}}}]}}",
+            escape(source),
+            escape(source_doc),
+            escape(after),
+        ),
+        None => format!(
+            "{{_and: [{{agent_did: {{_eq: \"{}\"}}}}, {{agent_doc_id: {{_eq: \"{}\"}}}}]}}",
+            escape(source),
+            escape(source_doc),
+        ),
+    }
 }
 
-fn source_problems_query(source: &str, source_doc: &str, limit: usize, offset: usize) -> String {
+fn source_problems_query(
+    source: &str,
+    source_doc: &str,
+    limit: usize,
+    after: Option<&str>,
+) -> String {
     format!(
-        "{{AgentMemoryProblem(filter: {}, order: [{{problem_key: ASC}}], limit: {limit}, offset: {offset}) {{ problem_key name provenance opened_request_id opened_session_id created_at }}}}",
-        source_filter(source, source_doc),
+        "{{AgentMemoryProblem(filter: {}, order: [{{problem_key: ASC}}], limit: {limit}) {{ problem_key name provenance opened_request_id opened_session_id created_at }}}}",
+        source_filter(source, source_doc, after, "problem_key"),
     )
 }
 
-fn source_attempts_query(source: &str, source_doc: &str, limit: usize, offset: usize) -> String {
+fn source_attempts_query(
+    source: &str,
+    source_doc: &str,
+    limit: usize,
+    after: Option<&str>,
+) -> String {
     format!(
-        "{{AgentMemoryAttempt(filter: {}, order: [{{attempt_key: ASC}}], limit: {limit}, offset: {offset}) {{ attempt_key problem_key what rationale targets predicted accepted provenance request_id session_id created_at }}}}",
-        source_filter(source, source_doc),
+        "{{AgentMemoryAttempt(filter: {}, order: [{{attempt_key: ASC}}], limit: {limit}) {{ attempt_key problem_key what rationale targets predicted accepted provenance request_id session_id created_at }}}}",
+        source_filter(source, source_doc, after, "attempt_key"),
     )
 }
 
-fn source_outcomes_query(source: &str, source_doc: &str, limit: usize, offset: usize) -> String {
+fn source_outcomes_query(
+    source: &str,
+    source_doc: &str,
+    limit: usize,
+    after: Option<&str>,
+) -> String {
     format!(
-        "{{AgentMemoryOutcome(filter: {}, order: [{{outcome_key: ASC}}], limit: {limit}, offset: {offset}) {{ outcome_key attempt_key fixed missed passed total note provenance request_id created_at }}}}",
-        source_filter(source, source_doc),
+        "{{AgentMemoryOutcome(filter: {}, order: [{{outcome_key: ASC}}], limit: {limit}) {{ outcome_key attempt_key fixed missed passed total note provenance request_id created_at }}}}",
+        source_filter(source, source_doc, after, "outcome_key"),
     )
 }
 
-fn source_aliases_query(source: &str, source_doc: &str, limit: usize, offset: usize) -> String {
+fn source_aliases_query(
+    source: &str,
+    source_doc: &str,
+    limit: usize,
+    after: Option<&str>,
+) -> String {
     format!(
-        "{{AgentMemoryAlias(filter: {}, order: [{{from_problem_key: ASC}}], limit: {limit}, offset: {offset}) {{ from_problem_key to_problem_key request_id created_at }}}}",
-        source_filter(source, source_doc),
+        "{{AgentMemoryAlias(filter: {}, order: [{{from_problem_key: ASC}}], limit: {limit}) {{ from_problem_key to_problem_key request_id created_at }}}}",
+        source_filter(source, source_doc, after, "from_problem_key"),
     )
 }
 
-fn source_facts_query(source: &str, source_doc: &str, limit: usize, offset: usize) -> String {
+fn source_facts_query(source: &str, source_doc: &str, limit: usize, after: Option<&str>) -> String {
     format!(
-        "{{{MEMORY_COLLECTION}(filter: {}, order: [{{memory_key: ASC}}], limit: {limit}, offset: {offset}) {{ text kind source metadata created_at }}}}",
-        source_filter(source, source_doc),
+        "{{{MEMORY_COLLECTION}(filter: {}, order: [{{memory_key: ASC}}], limit: {limit}) {{ memory_key text kind source metadata created_at }}}}",
+        source_filter(source, source_doc, after, "memory_key"),
     )
 }
 
@@ -261,53 +356,94 @@ fn json_literal(value: &Value) -> anyhow::Result<String> {
     Ok(gents_protocol::graphql::graphql_input_literal(value)?)
 }
 
+async fn execute_unless_exhausted(
+    txn: &gents_store::config_client::ConfigApplyTxn<'_>,
+    position: Option<&str>,
+    query: String,
+) -> anyhow::Result<Value> {
+    match position {
+        Some(EXHAUSTED) => Ok(Value::Null),
+        _ => txn.execute(&query).await.map_err(anyhow::Error::from),
+    }
+}
+
+/// One page of each collection, each read with `key > position` and ordered by
+/// its unique key. A position of `~` means that collection is finished, so no
+/// query runs for it and no row is copied twice.
 async fn read_page(
     txn: &gents_store::config_client::ConfigApplyTxn<'_>,
     source: &str,
     source_doc: &str,
     page_limit: usize,
-    page_offset: usize,
+    position: &CarryCursor,
+    include_facts: bool,
 ) -> anyhow::Result<CarryPage> {
     let probe = page_limit + 1;
-    let problems_query = source_problems_query(source, source_doc, probe, page_offset);
-    let attempts_query = source_attempts_query(source, source_doc, probe, page_offset);
-    let outcomes_query = source_outcomes_query(source, source_doc, probe, page_offset);
-    let aliases_query = source_aliases_query(source, source_doc, probe, page_offset);
-    let facts_query = source_facts_query(source, source_doc, probe, page_offset);
-    let (problems, attempts, outcomes, aliases, facts) = tokio::try_join!(
-        txn.execute(&problems_query),
-        txn.execute(&attempts_query),
-        txn.execute(&outcomes_query),
-        txn.execute(&aliases_query),
-        txn.execute(&facts_query),
+    let (problems, attempts, outcomes, aliases) = tokio::try_join!(
+        execute_unless_exhausted(
+            txn,
+            position.problems.as_deref(),
+            source_problems_query(source, source_doc, probe, position.problems.as_deref()),
+        ),
+        execute_unless_exhausted(
+            txn,
+            position.attempts.as_deref(),
+            source_attempts_query(source, source_doc, probe, position.attempts.as_deref()),
+        ),
+        execute_unless_exhausted(
+            txn,
+            position.outcomes.as_deref(),
+            source_outcomes_query(source, source_doc, probe, position.outcomes.as_deref()),
+        ),
+        execute_unless_exhausted(
+            txn,
+            position.aliases.as_deref(),
+            source_aliases_query(source, source_doc, probe, position.aliases.as_deref()),
+        ),
     )?;
+    let facts = match include_facts {
+        true => {
+            execute_unless_exhausted(
+                txn,
+                position.facts.as_deref(),
+                source_facts_query(source, source_doc, probe, position.facts.as_deref()),
+            )
+            .await?
+        }
+        false => Value::Null,
+    };
     let mut problems = parse_array(&problems, PROBLEM_COLLECTION, SourceProblem::parse);
     let mut attempts = parse_array(&attempts, ATTEMPT_COLLECTION, SourceAttempt::parse);
     let mut outcomes = parse_array(&outcomes, OUTCOME_COLLECTION, SourceOutcome::parse);
     let mut aliases = parse_array(&aliases, ALIAS_COLLECTION, SourceAlias::parse);
     let mut facts = parse_array(&facts, MEMORY_COLLECTION, SourceFact::parse);
-    let more = [
-        problems.len(),
-        attempts.len(),
-        outcomes.len(),
-        aliases.len(),
-        facts.len(),
-    ]
-    .into_iter()
-    .any(|count| count > page_limit);
-    problems.truncate(page_limit);
-    attempts.truncate(page_limit);
-    outcomes.truncate(page_limit);
-    aliases.truncate(page_limit);
-    facts.truncate(page_limit);
+    let next = CarryCursor {
+        problems: advance(&mut problems, page_limit, |row| row.problem_key.clone()),
+        attempts: advance(&mut attempts, page_limit, |row| row.attempt_key.clone()),
+        outcomes: advance(&mut outcomes, page_limit, |row| row.outcome_key.clone()),
+        aliases: advance(&mut aliases, page_limit, |row| row.from_problem_key.clone()),
+        facts: match include_facts {
+            true => advance(&mut facts, page_limit, |row| row.memory_key.clone()),
+            false => Some(EXHAUSTED.to_owned()),
+        },
+    };
     Ok(CarryPage {
         problems,
         attempts,
         outcomes,
         aliases,
         facts,
-        more,
+        next,
     })
+}
+
+fn advance<T>(rows: &mut Vec<T>, limit: usize, key: impl Fn(&T) -> String) -> Option<String> {
+    let more = rows.len() > limit;
+    rows.truncate(limit);
+    match more {
+        true => rows.last().map(key),
+        false => Some(EXHAUSTED.to_owned()),
+    }
 }
 
 async fn translation(
@@ -347,24 +483,25 @@ async fn translation(
         }
     }
     for attempt in &page.attempts {
-        anyhow::ensure!(
-            translated.contains_key(&attempt.problem_key),
-            "source attempt {} cites problem {}, which is not readable from that agent; keep the problem row, or carry the problem page again",
-            attempt.attempt_key,
-            attempt.problem_key
-        );
+        translated
+            .entry(attempt.problem_key.clone())
+            .or_insert_with(|| carried_problem_key(caller, &attempt.problem_key));
     }
     for alias in &page.aliases {
         for key in [&alias.from_problem_key, &alias.to_problem_key] {
-            anyhow::ensure!(
-                translated.contains_key(key),
-                "source alias {} -> {} names problem {key}, which is not readable from that agent; keep the problem row, or carry the problem page again",
-                alias.from_problem_key,
-                alias.to_problem_key
-            );
+            translated
+                .entry(key.clone())
+                .or_insert_with(|| carried_problem_key(caller, key));
         }
     }
     Ok(translated)
+}
+
+/// A deterministic key for a cited problem whose source row no longer exists:
+/// Lean `fold` files the attempt under its cited key, and the carried row needs
+/// a key in this agent's namespace that a retry reproduces.
+fn carried_problem_key(caller: &str, source_key: &str) -> String {
+    content_hash(caller, &format!("carried-problem:{source_key}"))
 }
 
 async fn existing_keys(
@@ -594,70 +731,12 @@ async fn copy_outcomes(
     Ok(stored)
 }
 
-async fn copy_aliases(
-    txn: &gents_store::config_client::ConfigApplyTxn<'_>,
-    caller: &str,
-    caller_doc: &str,
-    page: &CarryPage,
-    translated: &BTreeMap<String, String>,
-) -> anyhow::Result<usize> {
-    let mut rows = Vec::new();
-    for alias in &page.aliases {
-        let from = translated
-            .get(&alias.from_problem_key)
-            .cloned()
-            .ok_or_else(|| {
-                anyhow::anyhow!(
-                    "source problem {} was not translated",
-                    alias.from_problem_key
-                )
-            })?;
-        let to = translated
-            .get(&alias.to_problem_key)
-            .cloned()
-            .ok_or_else(|| {
-                anyhow::anyhow!("source problem {} was not translated", alias.to_problem_key)
-            })?;
-        if from == to {
-            continue;
-        }
-        rows.push((from, to, alias));
-    }
-    let keys: Vec<String> = rows.iter().map(|(from, _, _)| from.clone()).collect();
-    let existing = existing_keys(
-        txn,
-        ALIAS_COLLECTION,
-        caller,
-        caller_doc,
-        "from_problem_key",
-        &keys,
-    )
-    .await?;
-    let mut stored = 0;
-    for (from, to, alias) in rows {
-        if existing.contains(&from) {
-            continue;
-        }
-        let mutation = format!(
-            "mutation {{ add_AgentMemoryAlias(input: {{ from_problem_key: \"{from}\", agent_did: \"{caller}\", agent_doc_id: \"{caller_doc}\", to_problem_key: \"{to}\", request_id: {request}, created_at: \"{created_at}\" }}) {{ _docID }} }}",
-            from = escape(&from),
-            caller = escape(caller),
-            caller_doc = escape(caller_doc),
-            to = escape(&to),
-            request = nullable_string(alias.request_id.as_deref()),
-            created_at = escape(&alias.created_at),
-        );
-        insert(txn, ALIAS_COLLECTION, &mutation).await?;
-        stored += 1;
-    }
-    Ok(stored)
-}
-
 async fn copy_facts(
     txn: &gents_store::config_client::ConfigApplyTxn<'_>,
     store: &MemoryStore<'_>,
     caller: &str,
     caller_doc: &str,
+    source: &str,
     page: &CarryPage,
 ) -> anyhow::Result<usize> {
     let mut rows = Vec::new();
@@ -707,8 +786,10 @@ async fn copy_facts(
         );
         let memory_key = format!("{caller}:{hash}");
         let mutation = format!(
-            "mutation {{ add_AgentMemory(input: {{ memory_key: \"{key}\", node_did: \"{node}\", agent_did: \"{caller}\", agent_doc_id: \"{caller_doc}\", session_id: null, session_doc_id: null, request_doc_id: null, requester_did: null, creator_did: \"{caller}\", source: \"{source}\", kind: \"{kind}\", text: \"{text}\", embedding: [{vector}], content_hash: \"{hash}\", embed_model_id: \"{model}\", created_at: \"{created_at}\", metadata: {metadata} }}) {{ _docID }} }}",
+            "mutation {{ add_AgentMemory(input: {{ memory_key: \"{key}\", node_did: \"{node}\", agent_did: \"{caller}\", agent_doc_id: \"{caller_doc}\", session_id: null, session_doc_id: null, request_doc_id: null, requester_did: null, creator_did: \"{caller}\", source: \"{source}\", kind: \"{kind}\", text: \"{text}\", embedding: [{vector}], content_hash: \"{hash}\", embed_model_id: \"{model}\", carried_from: \"{origin}\", source_memory_key: \"{origin_key}\", created_at: \"{created_at}\", metadata: {metadata} }}) {{ _docID }} }}",
             key = escape(&memory_key),
+            origin = escape(source),
+            origin_key = escape(&fact.memory_key),
             node = escape(node_did),
             caller = escape(caller),
             caller_doc = escape(caller_doc),
@@ -751,36 +832,41 @@ impl MemoryStore<'_> {
         let caller = self.agent_did.to_owned();
         let node_did = self.node_did.to_owned();
         let next_call = format!("memory carry from_agent={caller}");
+        let caller_doc = {
+            let caller = caller.clone();
+            let node_did = node_did.clone();
+            self.access
+                .transact_readonly("tool.memory.share.read", move |txn| {
+                    let caller = caller.clone();
+                    let node_did = node_did.clone();
+                    Box::pin(async move {
+                        let (caller_doc, _) = gents_documents::read_desired_state_record_in_txn(
+                            txn,
+                            gents_store::collection::Collection::Agent,
+                            &node_did,
+                            &caller,
+                        )
+                        .await?
+                        .ok_or_else(|| {
+                            anyhow::anyhow!("the agent has no readable Agent document")
+                        })?;
+                        Ok::<String, anyhow::Error>(caller_doc)
+                    })
+                })
+                .await?
+        };
+        let doc_for_write = caller_doc.clone();
         self.access
             .transact_write("tool.memory.share", move |txn| {
-                let caller = caller.clone();
-                let node_did = node_did.clone();
+                let doc = doc_for_write.clone();
                 let other_did = other_did.clone();
                 Box::pin(async move {
-                    let (caller_doc, _) = gents_documents::read_desired_state_record_in_txn(
-                        txn,
-                        gents_store::collection::Collection::Agent,
-                        &node_did,
-                        &caller,
-                    )
-                    .await?
-                    .ok_or_else(|| anyhow::anyhow!("the agent has no readable Agent document"))?;
                     if revoke {
-                        txn.delete_actor_relationship(
-                            "Agent",
-                            &caller_doc,
-                            "memory_reader",
-                            &other_did,
-                        )
-                        .await?;
+                        txn.delete_actor_relationship("Agent", &doc, "memory_reader", &other_did)
+                            .await?;
                     } else {
-                        txn.add_actor_relationship(
-                            "Agent",
-                            &caller_doc,
-                            "memory_reader",
-                            &other_did,
-                        )
-                        .await?;
+                        txn.add_actor_relationship("Agent", &doc, "memory_reader", &other_did)
+                            .await?;
                     }
                     Ok::<(), anyhow::Error>(())
                 })
@@ -789,7 +875,7 @@ impl MemoryStore<'_> {
             .map_err(|error| {
                 if error.permission_denied() {
                     anyhow::anyhow!(
-                        "{verb} needs update on this agent's own Agent document, which ACP refused; ask the User to run policy grant --subject {other} --collection Agent --doc <agent_doc> --relation memory_reader"
+                        "{verb} needs update on this agent's own Agent document, which ACP refused; ask the User to run policy grant --subject {other} --collection Agent --doc {caller_doc} --relation memory_reader"
                     )
                 } else {
                     error
@@ -844,6 +930,23 @@ impl MemoryStore<'_> {
         Ok(source_doc)
     }
 
+    /// Whether ACP lets this agent read the source's facts. Facts hold
+    /// sensitive text, so the source lists them readable only through
+    /// `memory_fact_reader`; experience reads through `memory_reader`.
+    async fn holds_fact_read(&self, source_doc: &str) -> anyhow::Result<bool> {
+        let observed = gents_store::identity::observe_document_permissions(
+            self.node,
+            self.node_did,
+            &self.actor,
+            Some(("Agent", source_doc)),
+            &["memory_fact_read".to_owned()],
+        )
+        .await?;
+        Ok(observed
+            .map(|observed| observed.held.first().copied().unwrap_or(false))
+            .unwrap_or(false))
+    }
+
     pub(super) async fn carry(&self, args: MemoryParams) -> anyhow::Result<Value> {
         let source = args
             .from_agent
@@ -863,22 +966,35 @@ impl MemoryStore<'_> {
         );
         let source_doc = self.require_memory_read(&source).await?;
         let page_limit = limit(&args);
-        let page_offset = offset(&args);
+        let position = CarryCursor::decode(args.cursor.as_deref())?;
+        let include_facts = args.include_facts.unwrap_or(false);
+        let facts_granted = match include_facts {
+            true => self.holds_fact_read(&source_doc).await?,
+            false => false,
+        };
         let caller = self.agent_did.to_owned();
         let node_did = self.node_did.to_owned();
         let source_owned = source.clone();
         let source_doc_owned = source_doc.clone();
-        let report = self
+        let write = self
             .access
             .transact_write("tool.memory.carry", move |txn| {
                 let caller = caller.clone();
                 let node_did = node_did.clone();
                 let source = source_owned.clone();
                 let source_doc = source_doc_owned.clone();
+                let position = position.clone();
                 Box::pin(async move {
                     let caller_doc = super::agent_doc_id_in_txn(txn, &node_did, &caller).await?;
-                    let page =
-                        read_page(txn, &source, &source_doc, page_limit, page_offset).await?;
+                    let page = read_page(
+                        txn,
+                        &source,
+                        &source_doc,
+                        page_limit,
+                        &position,
+                        include_facts && facts_granted,
+                    )
+                    .await?;
                     let translated = translation(txn, &caller, &source, &source_doc, &page).await?;
                     let store = MemoryStore {
                         node: self.node,
@@ -903,26 +1019,109 @@ impl MemoryStore<'_> {
                         copy_attempts(txn, &caller, &caller_doc, &source, &page, &translated)
                             .await?;
                     let outcomes = copy_outcomes(txn, &caller, &caller_doc, &source, &page).await?;
-                    let aliases =
-                        copy_aliases(txn, &caller, &caller_doc, &page, &translated).await?;
-                    let facts = copy_facts(txn, &store, &caller, &caller_doc, &page).await?;
-                    let next_cursor = page.more.then(|| (page_offset + page_limit).to_string());
-                    Ok::<Value, anyhow::Error>(json!({
-                        "from_agent": source,
-                        "stored": {
-                            "problems": problems,
-                            "attempts": attempts,
-                            "outcomes": outcomes,
-                            "aliases": aliases,
-                            "facts": facts,
-                        },
-                        "limit": page_limit,
-                        "max_per_collection": MAX_PAGE,
-                        "next_cursor": next_cursor,
-                    }))
+                    let facts = match facts_granted {
+                        true => {
+                            copy_facts(txn, &store, &caller, &caller_doc, &source, &page).await?
+                        }
+                        false => 0,
+                    };
+                    Ok::<CarryWrite, anyhow::Error>(CarryWrite {
+                        problems,
+                        attempts,
+                        outcomes,
+                        facts,
+                        next: page.next,
+                        aliases: page.aliases,
+                        translated,
+                    })
                 })
             })
             .await?;
-        Ok(report)
+        let CarryWrite {
+            problems,
+            attempts,
+            outcomes,
+            facts,
+            next,
+            aliases,
+            translated,
+        } = write;
+        let mut aliases_stored = 0usize;
+        let mut refused = Vec::new();
+        for alias in aliases {
+            let Some(from) = translated.get(&alias.from_problem_key).cloned() else {
+                continue;
+            };
+            let Some(to) = translated.get(&alias.to_problem_key).cloned() else {
+                continue;
+            };
+            if from == to {
+                continue;
+            }
+            let caller = self.agent_did.to_owned();
+            let node_did = self.node_did.to_owned();
+            let from_for_txn = from.clone();
+            let to_for_txn = to.clone();
+            let request = alias.request_id.clone();
+            let created_at = alias.created_at.clone();
+            let admission = self
+                .access
+                .transact_write("tool.memory.carry.alias", move |txn| {
+                    let caller = caller.clone();
+                    let node_did = node_did.clone();
+                    let from = from_for_txn.clone();
+                    let to = to_for_txn.clone();
+                    let request = request.clone();
+                    let created_at = created_at.clone();
+                    Box::pin(async move {
+                        let caller_doc =
+                            super::agent_doc_id_in_txn(txn, &node_did, &caller).await?;
+                        admit_alias_in_txn(
+                            txn,
+                            &caller,
+                            &caller_doc,
+                            &from,
+                            &to,
+                            request.as_deref(),
+                            &created_at,
+                        )
+                        .await
+                    })
+                })
+                .await?;
+            match admission.decision {
+                MergeDecision::Admitted => aliases_stored += 1,
+                decision => refused.push(json!({
+                    "from": from,
+                    "to": to,
+                    "decision": decision.as_str(),
+                })),
+            }
+        }
+        let next_cursor = match next.exhausted() {
+            true => None,
+            false => Some(next.encode()?),
+        };
+        let facts_not_copied = (include_facts && !facts_granted).then(|| {
+            format!(
+                "facts were not copied: an administrator must grant memory_fact_reader on the source Agent document with policy grant --subject {} --collection Agent --doc {} --relation memory_fact_reader",
+                self.agent_did, source_doc
+            )
+        });
+        Ok(json!({
+            "from_agent": source,
+            "stored": {
+                "problems": problems,
+                "attempts": attempts,
+                "outcomes": outcomes,
+                "aliases": aliases_stored,
+                "facts": facts,
+            },
+            "aliases_refused": refused,
+            "limit": page_limit,
+            "max_per_collection": MAX_PAGE,
+            "next_cursor": next_cursor,
+            "facts_not_copied": facts_not_copied,
+        }))
     }
 }

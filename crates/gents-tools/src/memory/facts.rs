@@ -40,6 +40,8 @@ pub(crate) struct SearchHit {
     pub(crate) text: String,
     pub(crate) kind: String,
     pub(crate) source: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) carried_from: Option<String>,
     pub(crate) created_at: String,
     pub(crate) score: f64,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -60,6 +62,7 @@ struct RawHit {
     text: String,
     kind: String,
     source: String,
+    carried_from: Option<String>,
     created_at: String,
 }
 
@@ -139,6 +142,7 @@ impl MemoryStore<'_> {
                 text: text.to_owned(),
                 kind: kind.to_owned(),
                 source: source.to_owned(),
+                carried_from: None,
                 created_at,
                 score: 1.0,
                 bm25_rank: None,
@@ -151,7 +155,7 @@ impl MemoryStore<'_> {
     async fn existing_memory(&self, content_hash: &str) -> anyhow::Result<Option<SearchHit>> {
         let existing = self
             .read(&format!(
-                "{{AgentMemory(filter: {{_and: [{{agent_did: {{_eq: \"{agent}\"}}}}, {{agent_doc_id: {{_eq: \"{doc}\"}}}}, {{content_hash: {{_eq: \"{hash}\"}}}}]}}, limit: 1) {{ _docID memory_key text kind source created_at }}}}",
+                "{{AgentMemory(filter: {{_and: [{{agent_did: {{_eq: \"{agent}\"}}}}, {{agent_doc_id: {{_eq: \"{doc}\"}}}}, {{content_hash: {{_eq: \"{hash}\"}}}}]}}, limit: 1) {{ _docID memory_key text kind source carried_from created_at }}}}",
                 agent = gents_store::graphql::escape_graphql_string(self.agent_did),
                 doc = gents_store::graphql::escape_graphql_string(&self.agent_doc_id),
                 hash = gents_store::graphql::escape_graphql_string(content_hash),
@@ -166,6 +170,7 @@ impl MemoryStore<'_> {
                 text: hit.text,
                 kind: hit.kind,
                 source: hit.source,
+                carried_from: hit.carried_from,
                 created_at: hit.created_at,
                 score: 1.0,
                 bm25_rank: None,
@@ -185,7 +190,7 @@ impl MemoryStore<'_> {
             doc = gents_store::graphql::escape_graphql_string(&self.agent_doc_id),
         );
         let bm25_query = format!(
-            "{{AgentMemory(filter: {filter}, limit: {limit}, order: [{{_alias: {{_score: DESC}}}}]) {{ _docID memory_key text kind source created_at _score: BM25(query: \"{}\", fields: [\"text\"]) }}}}",
+            "{{AgentMemory(filter: {filter}, limit: {limit}, order: [{{_alias: {{_score: DESC}}}}]) {{ _docID memory_key text kind source carried_from created_at _score: BM25(query: \"{}\", fields: [\"text\"]) }}}}",
             gents_store::graphql::escape_graphql_string(query),
         );
         let vector = match self.embedder.embed_one(query.to_owned()).await {
@@ -199,7 +204,7 @@ impl MemoryStore<'_> {
             Some(vector) => {
                 let literal = super::vector_literal(&vector);
                 let dense_query = format!(
-                    "{{AgentMemory(filter: {filter}, limit: {limit}, order: [{{_alias: {{_score: DESC}}}}]) {{ _docID memory_key text kind source created_at _score: SIMILARITY(embedding: {{vector: [{literal}]}}) }}}}",
+                    "{{AgentMemory(filter: {filter}, limit: {limit}, order: [{{_alias: {{_score: DESC}}}}]) {{ _docID memory_key text kind source carried_from created_at _score: SIMILARITY(embedding: {{vector: [{literal}]}}) }}}}",
                 );
                 let (bm25, dense) = tokio::join!(self.read(&bm25_query), self.read(&dense_query));
                 (bm25, dense)
@@ -245,7 +250,7 @@ impl MemoryStore<'_> {
         let limit = limit.clamp(1, MAX_TOP_K);
         let value = self
             .read(&format!(
-                "{{AgentMemory(filter: {{_and: [{{agent_did: {{_eq: \"{agent}\"}}}}, {{agent_doc_id: {{_eq: \"{doc}\"}}}}]}}, order: [{{created_at: DESC}}], limit: {limit}) {{ _docID memory_key text kind source created_at }}}}",
+                "{{AgentMemory(filter: {{_and: [{{agent_did: {{_eq: \"{agent}\"}}}}, {{agent_doc_id: {{_eq: \"{doc}\"}}}}]}}, order: [{{created_at: DESC}}], limit: {limit}) {{ _docID memory_key text kind source carried_from created_at }}}}",
                 agent = gents_store::graphql::escape_graphql_string(self.agent_did),
                 doc = gents_store::graphql::escape_graphql_string(&self.agent_doc_id),
             ))
@@ -258,6 +263,7 @@ impl MemoryStore<'_> {
                 text: row.text,
                 kind: row.kind,
                 source: row.source,
+                carried_from: row.carried_from,
                 created_at: row.created_at,
                 score: 0.0,
                 bm25_rank: None,
@@ -366,6 +372,11 @@ fn parse_row(row: &Value) -> Option<RawHit> {
             .and_then(Value::as_str)
             .unwrap_or_default()
             .to_owned(),
+        carried_from: row
+            .get("carried_from")
+            .and_then(Value::as_str)
+            .filter(|value| !value.is_empty())
+            .map(str::to_owned),
         created_at: row
             .get("created_at")
             .and_then(Value::as_str)
@@ -386,6 +397,7 @@ fn fuse(bm25: Vec<RawHit>, dense: Vec<RawHit>, limit: usize) -> Vec<SearchHit> {
                 text: row.text.clone(),
                 kind: row.kind.clone(),
                 source: row.source.clone(),
+                carried_from: row.carried_from.clone(),
                 created_at: row.created_at.clone(),
                 score: 0.0,
                 bm25_rank: None,
@@ -404,6 +416,7 @@ fn fuse(bm25: Vec<RawHit>, dense: Vec<RawHit>, limit: usize) -> Vec<SearchHit> {
                 text: row.text.clone(),
                 kind: row.kind.clone(),
                 source: row.source.clone(),
+                carried_from: row.carried_from.clone(),
                 created_at: row.created_at.clone(),
                 score: 0.0,
                 bm25_rank: None,
@@ -482,7 +495,11 @@ fn format_section(outcome: &SearchOutcome) -> String {
         outcome.ranking
     );
     for hit in &outcome.hits {
-        let line = format!("- [{}] {}\n", hit.kind, hit.text.replace('\n', " "));
+        let origin = match hit.carried_from.as_deref() {
+            Some(agent) => format!(" (carried from {agent})"),
+            None => String::new(),
+        };
+        let line = format!("- [{}] {}{origin}\n", hit.kind, hit.text.replace('\n', " "));
         if section.len() + line.len() > MAX_FACTS_INJECT_CHARS {
             break;
         }
@@ -693,6 +710,7 @@ mod tests {
             text: format!("text {doc_id}"),
             kind: "fact".to_owned(),
             source: "test".to_owned(),
+            carried_from: None,
             created_at: "2026-01-01T00:00:00Z".to_owned(),
         }
     }
@@ -767,6 +785,7 @@ mod tests {
                 text: "x".repeat(MAX_FACTS_INJECT_CHARS),
                 kind: "rule".to_owned(),
                 source: "test".to_owned(),
+                carried_from: None,
                 created_at: "2026-01-01T00:00:00Z".to_owned(),
                 score: 1.0,
                 bm25_rank: Some(1),

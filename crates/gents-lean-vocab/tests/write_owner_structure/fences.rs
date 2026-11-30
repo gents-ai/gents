@@ -191,12 +191,12 @@ pub(crate) const FENCES: &[(&str, usize, &str)] = &[
     (
         "crates/gents-tools/src/memory/experience_write.rs::stage_attempt_in_txn",
         1,
-        "UniqueIndex(AgentMemoryAttempt(attempt_key)): the ordinal is read inside the transaction and the attempt is created only under its unique key",
+        "UniqueIndex(AgentMemoryAttempt(attempt_key)): the key is derived from the agent, request, call identity and item index, so a retried write finds the committed row and creates nothing",
     ),
     (
         "crates/gents-tools/src/memory/experience_write.rs::outcome::transact_write",
         1,
-        "UniqueIndex(AgentMemoryOutcome(outcome_key)): the ordinal is read inside the transaction and the outcome is created only under its unique key",
+        "UniqueIndex(AgentMemoryOutcome(outcome_key)): the key is derived from the agent, attempt, request, call identity and item index, so a retried write finds the committed row and creates nothing",
     ),
     (
         "crates/gents-tools/src/memory/experience_write.rs::merge::transact_write",

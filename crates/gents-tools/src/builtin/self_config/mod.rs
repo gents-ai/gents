@@ -346,6 +346,7 @@ pub fn build_self_config_tools_with_runtime(
         skill_pointers,
         memory_enabled: config.memory_enabled,
         experience: None,
+        batch_item: None,
         envelope: gents_loop::tool::ToolCallEnvelope::default(),
     }));
     tools

@@ -1,7 +1,7 @@
 use serde_json::Value;
 
+use super::created_at_millis;
 use super::experience::{score_admitted, AttemptRow, OutcomeRow, ProblemRow};
-use super::{created_at_millis, MAX_ALIAS_ROWS};
 
 pub(super) struct CallerContext {
     pub(super) request_id: Option<String>,
@@ -35,11 +35,6 @@ pub(super) fn parse_aliases(value: &Value) -> anyhow::Result<Vec<(String, String
         .and_then(Value::as_array)
         .cloned()
         .unwrap_or_default();
-    if rows.len() > MAX_ALIAS_ROWS {
-        anyhow::bail!(
-            "the agent has more than {MAX_ALIAS_ROWS} problem aliases, so key resolution is not knowable; compact the alias rows before reading experience"
-        );
-    }
     Ok(rows
         .iter()
         .filter_map(|row| {
@@ -49,6 +44,60 @@ pub(super) fn parse_aliases(value: &Value) -> anyhow::Result<Vec<(String, String
             ))
         })
         .collect())
+}
+
+pub(super) async fn next_alias_in_txn(
+    txn: &gents_store::config_client::ConfigApplyTxn<'_>,
+    agent_did: &str,
+    agent_doc_id: &str,
+    key: &str,
+) -> anyhow::Result<Option<String>> {
+    let value = txn
+        .execute(&format!(
+            "{{AgentMemoryAlias(filter: {{_and: [{{agent_did: {{_eq: \"{agent}\"}}}}, {{agent_doc_id: {{_eq: \"{doc}\"}}}}, {{from_problem_key: {{_eq: \"{key}\"}}}}]}}, limit: 1) {{ to_problem_key }}}}",
+            agent = gents_store::graphql::escape_graphql_string(agent_did),
+            doc = gents_store::graphql::escape_graphql_string(agent_doc_id),
+            key = gents_store::graphql::escape_graphql_string(key),
+        ))
+        .await?;
+    Ok(value
+        .pointer("/data/AgentMemoryAlias/0/to_problem_key")
+        .and_then(Value::as_str)
+        .map(str::to_owned))
+}
+
+/// The alias edges reachable from `keys`: one point read per step, following
+/// Lean `resolve` until a key no row merges or a key repeats. The number of
+/// committed aliases never bounds this, only the chains the caller cites.
+pub(super) async fn alias_chain_in_txn(
+    txn: &gents_store::config_client::ConfigApplyTxn<'_>,
+    agent_did: &str,
+    agent_doc_id: &str,
+    keys: &[String],
+) -> anyhow::Result<Vec<(String, String)>> {
+    let mut edges: Vec<(String, String)> = Vec::new();
+    let mut seen: Vec<String> = Vec::new();
+    for key in keys {
+        if seen.iter().any(|visited| visited == key) {
+            continue;
+        }
+        let mut current = key.clone();
+        loop {
+            if seen.iter().any(|visited| visited == &current) {
+                break;
+            }
+            seen.push(current.clone());
+            let Some(target) = next_alias_in_txn(txn, agent_did, agent_doc_id, &current).await?
+            else {
+                break;
+            };
+            if !edges.iter().any(|(from, _)| from == &current) {
+                edges.push((current.clone(), target.clone()));
+            }
+            current = target;
+        }
+    }
+    Ok(edges)
 }
 
 pub(super) fn parse_problems(value: &Value) -> Vec<ProblemRecord> {
