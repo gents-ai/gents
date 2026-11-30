@@ -42,6 +42,14 @@ pub(super) const CALLBACK_LIFECYCLE_COLLECTIONS: &[&str] = &[
 use crate::triggers::engine::event_delivery::{self, Delivery, GroupOutcome};
 pub(super) use crate::triggers::engine::event_source::SourceSchemaCache;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum MaterializeOutcome {
+    Materialized,
+    FilterMiss,
+    Unreadable,
+    Inactive,
+}
+
 #[derive(Clone)]
 pub(super) struct LoadedCallbackConfig {
     pub(super) binding_doc: String,
@@ -376,10 +384,22 @@ impl CallbackEngine {
         actors: &RapidHashSet<String>,
     ) -> Result<()> {
         for actor in actors {
+            let access = match self.access_for_agent(actor) {
+                Ok(access) => access,
+                Err(error) => {
+                    tracing::warn!(
+                        source_collection = %collection,
+                        agent_did = %actor,
+                        %error,
+                        "callback engine seed_seen_docs skipped unavailable Agent"
+                    );
+                    continue;
+                }
+            };
             let rows = tokio::select! {
                 biased;
                 _ = self.cancel.cancelled() => return Ok(()),
-                rows = load_source_rows(&self.node, collection, (collection == "CallbackResult").then_some("parent_linked"), None, actor) => rows?,
+                rows = load_source_rows(&access, collection, (collection == "CallbackResult").then_some("parent_linked"), None) => rows?,
             };
             let mut ids = RapidHashSet::new();
             for row in rows {
@@ -433,10 +453,17 @@ impl CallbackEngine {
         for collection in collections {
             let mut ids = RapidHashSet::new();
             for actor in self.group_actors.get(&collection).into_iter().flatten() {
+                let access = match self.access_for_agent(actor) {
+                    Ok(access) => access,
+                    Err(error) => {
+                        tracing::warn!(source_collection = %collection, agent_did = %actor, %error, "callback engine rescan skipped unavailable Agent");
+                        continue;
+                    }
+                };
                 let read = tokio::select! {
                     biased;
                     _ = self.cancel.cancelled() => return,
-                    ids = load_doc_ids(&self.node, &collection, actor) => ids,
+                    ids = load_doc_ids(&access, &collection) => ids,
                 };
                 match read {
                     Ok(found) => ids.extend(found),
@@ -627,29 +654,31 @@ impl CallbackEngine {
         let binding = &entry.binding;
         let source = &entry.source;
         let collection = source.source_collection.as_str();
-        let mut after = self.load_cursor(binding, source).await?;
+        let access = self.access_for_agent(&binding.agent_did)?;
+        let consumer = EventConsumer::CallbackBinding {
+            binding_id: binding.binding_id.clone(),
+        };
+        let mut checkpointed_after = self.load_cursor(binding, source).await?;
+        let mut scan_after = checkpointed_after.clone();
+        let mut unadmitted = false;
         loop {
-            let page_start = after.clone();
-            let response = gents_store::graphql::graphql_with_transaction_retry(
-                &self.node,
-                &format!(
+            let page_start = scan_after.clone();
+            let response = access
+                .execute(&format!(
                     "{{ _documentArrivals(collection: \"{}\", after: \"{}\", limit: 128) {{ next entries {{ cursor docID }} }} }}",
                     escape_graphql_string(collection),
-                    escape_graphql_string(&after),
-                ),
-                "callback.read_arrivals",
-            )
-            .await?;
-            let data = response.data.context("arrival query omitted data")?;
-            let page = &data["_documentArrivals"];
+                    escape_graphql_string(&scan_after),
+                ))
+                .await?;
+            let page = &response["data"]["_documentArrivals"];
             let entries = page["entries"]
                 .as_array()
                 .context("arrival query omitted entries")?;
             // An arrival is admitted only once a worker records its claim, which
             // commits after publication. The rest of the page is still published
             // (idempotently, by arrival key) so a burst does not wait one rescan
-            // per arrival; the cursor advances on a later pass.
-            let mut unadmitted = false;
+            // per arrival; the cursor advances on a later pass. Unreadable slots
+            // hold the durable cursor back without blocking later readable arrivals.
             for item in entries {
                 if self.cancel.is_cancelled() {
                     return Ok(());
@@ -658,14 +687,36 @@ impl CallbackEngine {
                     .as_str()
                     .context("arrival lacks document ID")?;
                 let position = item["cursor"].as_str().context("arrival lacks cursor")?;
-                self.materialize_for_binding_with_config(
-                    Some(entry),
-                    binding,
-                    collection,
-                    doc_id,
-                    false,
-                )
-                .await?;
+                let already_admitted = access
+                    .transact_readonly("callback.check_arrival_admitted", |txn| {
+                        let consumer = &consumer;
+                        Box::pin(async move {
+                            gents_documents::event_source_cursor::arrival_admitted(
+                                txn,
+                                &binding.node_did,
+                                consumer,
+                                collection,
+                                doc_id,
+                            )
+                            .await
+                        })
+                    })
+                    .await?;
+                if !already_admitted {
+                    let outcome = self
+                        .materialize_for_binding_with_config(
+                            Some(entry),
+                            binding,
+                            collection,
+                            doc_id,
+                            false,
+                        )
+                        .await?;
+                    if outcome == MaterializeOutcome::Unreadable {
+                        unadmitted = true;
+                        continue;
+                    }
+                }
                 if unadmitted {
                     continue;
                 }
@@ -673,28 +724,29 @@ impl CallbackEngine {
                     unadmitted = true;
                     continue;
                 }
-                after = position.to_owned();
-            }
-            if unadmitted {
-                return Ok(());
+                checkpointed_after = position.to_owned();
             }
             // The journal is drained only when a page makes no progress.
             let next = page["next"]
                 .as_str()
                 .context("arrival query omitted next cursor")?;
-            if next != after && !self.checkpoint(binding, collection, next).await? {
-                return Ok(());
+            if !unadmitted && next != checkpointed_after {
+                if self.checkpoint(binding, collection, next).await? {
+                    checkpointed_after = next.to_owned();
+                } else {
+                    unadmitted = true;
+                }
             }
             if next == page_start {
                 return Ok(());
             }
-            after = next.to_owned();
+            scan_after = next.to_owned();
         }
     }
 
     pub(super) async fn handle_created_doc(&mut self, collection: &str, doc_id: &str) {
         let loaded = self.loaded_bindings.clone();
-        let mut failed = RapidHashSet::new();
+        let mut unsettled = RapidHashSet::new();
         for entry in loaded {
             if entry.source.source_collection != collection || entry.source.group.is_none() {
                 continue;
@@ -712,9 +764,16 @@ impl CallbackEngine {
                 )
                 .await
             {
-                Ok(_) => {}
+                Ok(MaterializeOutcome::Unreadable) => {
+                    unsettled.insert(entry.binding.agent_did.clone());
+                }
+                Ok(
+                    MaterializeOutcome::Materialized
+                    | MaterializeOutcome::FilterMiss
+                    | MaterializeOutcome::Inactive,
+                ) => {}
                 Err(error) => {
-                    failed.insert(entry.binding.agent_did.clone());
+                    unsettled.insert(entry.binding.agent_did.clone());
                     tracing::warn!(
                         binding_id = %entry.binding.binding_id,
                         source_collection = %collection,
@@ -731,7 +790,7 @@ impl CallbackEngine {
             .cloned()
             .unwrap_or_default();
         for actor in actors {
-            if !failed.contains(&actor) {
+            if !unsettled.contains(&actor) {
                 self.mark_seen(collection, doc_id, &actor);
             }
         }
@@ -745,8 +804,10 @@ impl CallbackEngine {
         doc_id: &str,
         grouped: bool,
     ) -> Result<bool> {
-        self.materialize_for_binding_with_config(None, binding, collection, doc_id, grouped)
-            .await
+        Ok(self
+            .materialize_for_binding_with_config(None, binding, collection, doc_id, grouped)
+            .await?
+            == MaterializeOutcome::Materialized)
     }
 
     async fn materialize_for_binding_with_config(
@@ -756,7 +817,7 @@ impl CallbackEngine {
         collection: &str,
         doc_id: &str,
         grouped: bool,
-    ) -> Result<bool> {
+    ) -> Result<MaterializeOutcome> {
         let (binding_doc, binding, source_doc, event, preloaded_callback) =
             if let Some(loaded) = preloaded {
                 (
@@ -775,7 +836,7 @@ impl CallbackEngine {
                 )
                 .await?
                 else {
-                    return Ok(false);
+                    return Ok(MaterializeOutcome::Inactive);
                 };
                 let (source_doc, event) = load_config_record::<gents_documents::EventSource>(
                     &self.node,
@@ -794,7 +855,7 @@ impl CallbackEngine {
             };
         let binding = &binding;
         if !binding.enabled {
-            return Ok(false);
+            return Ok(MaterializeOutcome::Inactive);
         }
         if let Err(error) = validate_callback_binding(binding) {
             tracing::warn!(
@@ -802,19 +863,13 @@ impl CallbackEngine {
                 %error,
                 "callback binding invalid at scan"
             );
-            return Ok(false);
+            return Ok(MaterializeOutcome::Inactive);
         }
         if event.source_collection != collection || event.group.is_some() != grouped {
-            return Ok(false);
+            return Ok(MaterializeOutcome::Inactive);
         }
-        if !event_delivery::callback_result_ready(
-            &self.node,
-            collection,
-            doc_id,
-            &binding.agent_did,
-        )
-        .await?
-        {
+        let access = self.access_for_agent(&binding.agent_did)?;
+        if !event_delivery::callback_result_ready(&access, collection, doc_id).await? {
             anyhow::bail!("callback result is not yet visible and linked");
         }
         anyhow::ensure!(
@@ -835,20 +890,24 @@ impl CallbackEngine {
             .ok_or_else(|| anyhow::anyhow!("Callback {} missing for owner", binding.callback_id))?,
         };
         if !callback.enabled {
-            return Ok(false);
+            return Ok(MaterializeOutcome::Inactive);
         }
-        let source_version = match probe_filter(
-            &self.node,
-            collection,
-            doc_id,
-            event.filter.as_deref(),
-            &binding.agent_did,
-        )
-        .await
-        {
-            Ok(Some(version)) => version,
-            Ok(None) => return Ok(false),
-            Err(error) => return Err(error),
+        let probe = probe_filter(&access, collection, doc_id, event.filter.as_deref()).await?;
+        let source_version = match (
+            gents_documents::event_source_cursor::probe_action(probe.outcome()),
+            probe,
+        ) {
+            (
+                gents_documents::event_source_cursor::ProbeAction::Deliver,
+                gents_documents::event_source_cursor::SourceProbeResult::Matched(version),
+            ) => version,
+            (gents_documents::event_source_cursor::ProbeAction::SettleFilterMiss, _) => {
+                return Ok(MaterializeOutcome::FilterMiss);
+            }
+            (gents_documents::event_source_cursor::ProbeAction::DeferUnreadable, _) => {
+                return Ok(MaterializeOutcome::Unreadable);
+            }
+            _ => unreachable!("probe_action agrees with SourceProbeResult"),
         };
         let delivery = Delivery::Callback {
             binding,
@@ -856,7 +915,7 @@ impl CallbackEngine {
         };
         let correlation = match delivery.correlation_field() {
             Some(field) => {
-                self.source_field(collection, doc_id, field, &binding.agent_did)
+                self.source_field(&access, collection, doc_id, field)
                     .await?
             }
             None => None,
@@ -865,17 +924,23 @@ impl CallbackEngine {
             delivery.validate_group()?;
             let correlation =
                 correlation.ok_or_else(|| anyhow::anyhow!("callback group correlation missing"))?;
-            return self
+            let materialized = self
                 .materialize_group(
                     binding,
                     &event,
                     &correlation,
                     Some((&binding_doc, &source_doc, &callback_doc, &callback)),
                 )
-                .await;
+                .await?;
+            return Ok(if materialized {
+                MaterializeOutcome::Materialized
+            } else {
+                MaterializeOutcome::Inactive
+            });
         } else {
             let input = fetch_source_doc(
                 &self.node,
+                &access,
                 &self.source_schema_cache,
                 collection,
                 doc_id,
@@ -926,15 +991,16 @@ impl CallbackEngine {
             claimed_at: None,
             created_at: Some(chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true)),
         };
-        self.publish_invocation(invocation, &callback).await
+        self.publish_invocation(invocation, &callback).await?;
+        Ok(MaterializeOutcome::Materialized)
     }
 
     async fn source_field(
         &self,
+        access: &ConfigAccess,
         collection: &str,
         doc_id: &str,
         field: &str,
-        agent_did: &str,
     ) -> Result<Option<String>> {
         gents_store::graphql::validate_collection_identifier(collection)?;
         gents_store::graphql::validate_graphql_name(field)?;
@@ -942,16 +1008,12 @@ impl CallbackEngine {
             "{{{collection}(filter:{{_docID:{{_eq:\"{}\"}}}},limit:1){{{field}}}}}",
             escape_graphql_string(doc_id)
         );
-        let response = ConfigAccess::transact_local_readonly(
-            &self.node,
-            Some(identity::Did::new(agent_did.to_owned())?),
-            "source_field",
-            |txn| {
+        let response = access
+            .transact_readonly("source_field", |txn| {
                 let query = &query;
                 Box::pin(async move { txn.execute_local_response(query).await })
-            },
-        )
-        .await?;
+            })
+            .await?;
         Ok(gents_store::graphql::rows::<Value>(&response, collection)?
             .first()
             .and_then(|row| row.get(field))
@@ -1212,30 +1274,27 @@ impl CallbackEngine {
 }
 
 pub(super) async fn probe_filter(
-    node: &std::sync::Arc<EmbeddedNode>,
+    access: &ConfigAccess,
     collection: &str,
     source_doc_id: &str,
     filter: Option<&str>,
-    agent_did: &str,
-) -> Result<Option<String>> {
-    event_delivery::probe_document(
-        node,
-        collection,
-        source_doc_id,
-        filter,
-        Some(identity::Did::new(agent_did.to_owned())?),
-    )
-    .await
+) -> Result<gents_documents::event_source_cursor::SourceProbeResult> {
+    event_delivery::probe_document(access, collection, source_doc_id, filter).await
 }
 
 pub(super) async fn fetch_source_doc(
     node: &std::sync::Arc<EmbeddedNode>,
+    access: &ConfigAccess,
     cache: &SourceSchemaCache,
     collection: &str,
     source_doc_id: &str,
     expected_source_version: Option<&str>,
     binding: &CallbackBindingDoc,
 ) -> Result<Value> {
+    anyhow::ensure!(
+        access.actor_did().as_deref() == Some(binding.agent_did.as_str()),
+        "callback source read actor does not match binding agent"
+    );
     let projected = binding.projected_fields()?;
     let available = cache.fields_for(collection, node).await?;
     for field in &projected {
@@ -1256,16 +1315,12 @@ pub(super) async fn fetch_source_doc(
         }}"#,
         id = escape_graphql_string(source_doc_id),
     );
-    let response = ConfigAccess::transact_local_readonly(
-        node,
-        Some(identity::Did::new(binding.agent_did.clone())?),
-        "fetch_source_doc",
-        |txn| {
+    let response = access
+        .transact_readonly("fetch_source_doc", |txn| {
             let query = &query;
             Box::pin(async move { txn.execute_local_response(query).await })
-        },
-    )
-    .await?;
+        })
+        .await?;
     let Some(row) = response
         .data
         .as_ref()

@@ -45,17 +45,19 @@ impl EventSource {
         if parked.is_empty() {
             return;
         }
+        let snapshot = self.snapshot_rx.borrow().clone();
         for trigger_id in parked {
-            let agent = self
-                .snapshot_rx
-                .borrow()
+            let agent = snapshot
                 .active_event_triggers()
                 .get(&trigger_id)
                 .map(|trigger| trigger.task.agent_did.clone());
             let Some(agent) = agent else {
                 continue;
             };
-            let Ok(current) = self.read_source_doc(collection, doc_id, &agent).await else {
+            let Ok(access) = self.agent_access(&snapshot, &agent) else {
+                continue;
+            };
+            let Ok(current) = self.read_source_doc(&access, collection, doc_id).await else {
                 continue;
             };
             self.release_if_changed(&trigger_id, current.as_ref());
@@ -141,17 +143,19 @@ impl EventSource {
                 )
             })
             .collect::<Vec<_>>();
+        let snapshot = self.snapshot_rx.borrow().clone();
         for (trigger_id, collection, doc_id) in refused {
-            let agent = self
-                .snapshot_rx
-                .borrow()
+            let agent = snapshot
                 .active_event_triggers()
                 .get(&trigger_id)
                 .map(|trigger| trigger.task.agent_did.clone());
             let Some(agent) = agent else {
                 continue;
             };
-            let Ok(current) = self.read_source_doc(&collection, &doc_id, &agent).await else {
+            let Ok(access) = self.agent_access(&snapshot, &agent) else {
+                continue;
+            };
+            let Ok(current) = self.read_source_doc(&access, &collection, &doc_id).await else {
                 continue;
             };
             self.release_if_changed(&trigger_id, current.as_ref());
@@ -218,7 +222,39 @@ impl EventSource {
                     self.parked_arrivals.remove(&pending.trigger_id);
                     return;
                 }
-                Ok(false) => {}
+                Ok(false) => {
+                    if matches!(
+                        &result,
+                        Ok(super::super::FireResult::Fired { .. }
+                            | super::super::FireResult::Duplicate { .. })
+                    ) {
+                        let consumer = EventConsumer::Trigger {
+                            trigger_id: pending.trigger_id.clone(),
+                        };
+                        let admitted = access
+                            .transact_readonly("trigger.verify_arrival_admitted", |txn| {
+                                let consumer = &consumer;
+                                let pending = &pending;
+                                Box::pin(async move {
+                                    gents_documents::event_source_cursor::arrival_admitted(
+                                        txn,
+                                        &pending.owner,
+                                        consumer,
+                                        &pending.collection,
+                                        &pending.source_doc_id,
+                                    )
+                                    .await
+                                })
+                            })
+                            .await
+                            .unwrap_or(false);
+                        if admitted {
+                            self.parked_arrivals.remove(&pending.trigger_id);
+                            self.durable_ready = true;
+                            return;
+                        }
+                    }
+                }
                 Err(error) => {
                     tracing::warn!(%error, trigger_id = %pending.trigger_id, "arrival checkpoint remains pending");
                 }
@@ -351,14 +387,7 @@ impl EventSource {
         trigger: &gents_documents::automation::ResolvedEventTrigger,
     ) -> anyhow::Result<Option<FireIntent>> {
         let owner = Self::delivery(snapshot, trigger)?.owner().to_owned();
-        let selected = snapshot
-            .agent(&trigger.task.agent_did)
-            .context("selected event Task agent is unavailable")?;
-        let access = ConfigAccess::local_managed_agent(
-            self.node.clone(),
-            identity::Did::new(&trigger.task.agent_did)?,
-            selected.agent_identity.as_ref(),
-        )?;
+        let access = self.agent_access(snapshot, &trigger.task.agent_did)?;
         let record = ensure_trigger_arrival_cursor(
             &access,
             &owner,
@@ -366,98 +395,162 @@ impl EventSource {
             &trigger.source_collection,
         )
         .await?;
-        let response = access.execute(&format!(
-            "{{ _documentArrivals(collection: \"{}\", after: \"{}\", limit: 128) {{ head next entries {{ cursor docID }} }} }}",
-            escape_graphql_string(&record.cursor.source_collection), escape_graphql_string(&record.cursor.after))).await?;
-        let page = &response["data"]["_documentArrivals"];
-        let entries = page["entries"]
-            .as_array()
-            .context("arrival query omitted entries")?;
-        for entry in entries {
-            let doc_id = entry["docID"]
-                .as_str()
-                .context("arrival lacks document ID")?;
-            let position = entry["cursor"].as_str().context("arrival lacks cursor")?;
-            if !event_delivery::callback_result_ready(
-                &self.node,
-                &trigger.source_collection,
-                doc_id,
-                &trigger.task.agent_did,
-            )
-            .await?
-            {
-                anyhow::bail!("callback result is not yet visible and linked");
-            }
-            if !self.probe_filter(doc_id, trigger).await? {
-                self.advance_arrival(&access, &owner, trigger, position)
+        let consumer = EventConsumer::Trigger {
+            trigger_id: trigger.trigger_id.clone(),
+        };
+        let mut checkpointed_after = record.cursor.after.clone();
+        let mut scan_after = checkpointed_after.clone();
+        let mut blocked_checkpoint = false;
+        loop {
+            let page_start = scan_after.clone();
+            let response = access.execute(&format!(
+                "{{ _documentArrivals(collection: \"{}\", after: \"{}\", limit: 128) {{ head next entries {{ cursor docID }} }} }}",
+                escape_graphql_string(&record.cursor.source_collection), escape_graphql_string(&scan_after))).await?;
+            let page = &response["data"]["_documentArrivals"];
+            let entries = page["entries"]
+                .as_array()
+                .context("arrival query omitted entries")?;
+            for entry in entries {
+                let doc_id = entry["docID"]
+                    .as_str()
+                    .context("arrival lacks document ID")?;
+                let position = entry["cursor"].as_str().context("arrival lacks cursor")?;
+                let already_admitted = access
+                    .transact_readonly("trigger.check_arrival_admitted", |txn| {
+                        let owner = &owner;
+                        let consumer = &consumer;
+                        Box::pin(async move {
+                            gents_documents::event_source_cursor::arrival_admitted(
+                                txn,
+                                owner,
+                                consumer,
+                                &trigger.source_collection,
+                                doc_id,
+                            )
+                            .await
+                        })
+                    })
                     .await?;
-                continue;
-            }
-            let mut build = self
-                .build_intents_for_candidates(
-                    snapshot,
+                if already_admitted {
+                    if !blocked_checkpoint {
+                        if self
+                            .try_advance_arrival(&access, &owner, trigger, position)
+                            .await?
+                        {
+                            checkpointed_after = position.to_owned();
+                        } else {
+                            blocked_checkpoint = true;
+                        }
+                    }
+                    continue;
+                }
+                if !event_delivery::callback_result_ready(
+                    &access,
                     &trigger.source_collection,
                     doc_id,
-                    vec![trigger.clone()],
-                    false,
                 )
-                .await;
-            let Some(mut intent) = build.intents.pop() else {
-                if build.correlation_pending {
-                    self.commit_delivery_seen_state(&trigger.source_collection, doc_id, &build);
+                .await?
+                {
+                    anyhow::bail!("callback result is not yet visible and linked");
                 }
-                anyhow::bail!("source document {doc_id} could not be rendered into a fire")
-            };
-            let source_document = intent.doc_vars.clone();
-            let (tx, rx) = tokio::sync::oneshot::channel();
-            let observe = intent.on_result;
-            let unacknowledged = UnacknowledgedGuard::new(
-                self.node.clone(),
-                owner.clone(),
-                trigger.trigger_id.clone(),
-                doc_id.to_string(),
-                &self.unacknowledged_cleanup,
-            );
-            intent.on_result = Box::new(move |result| {
-                unacknowledged.acknowledge();
-                let _ = tx.send(result.clone());
-                observe(result);
-            });
-            self.durable_checkpoint = Some(PendingCheckpoint {
-                access,
-                arrival: CheckpointArrival {
-                    owner,
-                    trigger_id: trigger.trigger_id.clone(),
-                    collection: trigger.source_collection.clone(),
-                    position: position.into(),
-                    source_doc_id: doc_id.into(),
-                    source_document,
-                    generation: snapshot.generation,
-                },
-                result: rx,
-            });
-            return Ok(Some(intent));
-        }
-        let next = page["next"]
-            .as_str()
-            .context("arrival query omitted next cursor")?;
-        if next != record.cursor.after {
-            self.advance_arrival(&access, &owner, trigger, next).await?;
+                let probe = self.probe_filter(&access, doc_id, trigger).await?;
+                match gents_documents::event_source_cursor::probe_action(probe.outcome()) {
+                    gents_documents::event_source_cursor::ProbeAction::SettleFilterMiss => {
+                        if !blocked_checkpoint {
+                            if self
+                                .try_advance_arrival(&access, &owner, trigger, position)
+                                .await?
+                            {
+                                checkpointed_after = position.to_owned();
+                            } else {
+                                blocked_checkpoint = true;
+                            }
+                        }
+                        continue;
+                    }
+                    gents_documents::event_source_cursor::ProbeAction::DeferUnreadable => {
+                        blocked_checkpoint = true;
+                        continue;
+                    }
+                    gents_documents::event_source_cursor::ProbeAction::Deliver => {}
+                }
+                let mut build = self
+                    .build_intents_for_candidates(
+                        snapshot,
+                        &trigger.source_collection,
+                        doc_id,
+                        vec![trigger.clone()],
+                        false,
+                    )
+                    .await;
+                let Some(mut intent) = build.intents.pop() else {
+                    if build.correlation_pending {
+                        self.commit_delivery_seen_state(&trigger.source_collection, doc_id, &build);
+                    }
+                    anyhow::bail!("source document {doc_id} could not be rendered into a fire")
+                };
+                let source_document = intent.doc_vars.clone();
+                let (tx, rx) = tokio::sync::oneshot::channel();
+                let observe = intent.on_result;
+                let unacknowledged = UnacknowledgedGuard::new(
+                    self.node.clone(),
+                    owner.clone(),
+                    trigger.trigger_id.clone(),
+                    doc_id.to_string(),
+                    &self.unacknowledged_cleanup,
+                );
+                intent.on_result = Box::new(move |result| {
+                    unacknowledged.acknowledge();
+                    let _ = tx.send(result.clone());
+                    observe(result);
+                });
+                self.durable_checkpoint = Some(PendingCheckpoint {
+                    access,
+                    arrival: CheckpointArrival {
+                        owner,
+                        trigger_id: trigger.trigger_id.clone(),
+                        collection: trigger.source_collection.clone(),
+                        position: position.into(),
+                        source_doc_id: doc_id.into(),
+                        source_document,
+                        generation: snapshot.generation,
+                    },
+                    result: rx,
+                });
+                return Ok(Some(intent));
+            }
+            let next = page["next"]
+                .as_str()
+                .context("arrival query omitted next cursor")?;
+            if !blocked_checkpoint && next != checkpointed_after {
+                if self
+                    .try_advance_arrival(&access, &owner, trigger, next)
+                    .await?
+                {
+                    checkpointed_after = next.to_owned();
+                } else {
+                    blocked_checkpoint = true;
+                }
+            }
+            if next == page_start {
+                break;
+            }
+            scan_after = next.to_owned();
         }
         Ok(None)
     }
 
-    async fn advance_arrival(
+    async fn try_advance_arrival(
         &self,
         access: &ConfigAccess,
         owner: &str,
         trigger: &gents_documents::automation::ResolvedEventTrigger,
         position: &str,
-    ) -> anyhow::Result<()> {
+    ) -> anyhow::Result<bool> {
         access
             .transact_write("trigger.exclude_arrival", |txn| {
                 Box::pin(async {
-                    gents_documents::event_consumer::exclude_arrival(
+                    gents_documents::event_consumer::checkpoint_prefix(
                         txn,
                         owner,
                         &EventConsumer::Trigger {
@@ -465,6 +558,7 @@ impl EventSource {
                         },
                         &trigger.source_collection,
                         position,
+                        false,
                     )
                     .await
                 })

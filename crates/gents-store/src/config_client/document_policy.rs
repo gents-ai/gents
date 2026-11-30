@@ -45,4 +45,35 @@ impl ConfigAccess {
             }
         }
     }
+
+    /// Registers `policy` deterministically when backed by local ACP (counter 0,
+    /// idempotent across reinstalls and peers) and falls back to `add_document_policy`
+    /// on Vera or remote HTTP access.
+    pub async fn ensure_document_policy(&self, policy: &str) -> Result<String, ConfigClientError> {
+        match self {
+            Self::Local(local) => {
+                local.require_actor_signer()?;
+                let context = local.request_context();
+                let policy = policy.to_owned();
+                local
+                    .run_owned(move |node| async move {
+                        match crate::local::document_acp::provider_of(&node) {
+                            crate::local::document_acp::DocumentAcp::Local => {
+                                Ok::<_, ConfigClientError>(
+                                    node.add_dac_policy_with_counter_as(&context, &policy, 0)
+                                        .await?,
+                                )
+                            }
+                            crate::local::document_acp::DocumentAcp::Vera => {
+                                Ok::<_, ConfigClientError>(
+                                    node.add_dac_policy_as(&context, &policy).await?,
+                                )
+                            }
+                        }
+                    })
+                    .await
+            }
+            Self::Graphql(_) => self.add_document_policy(policy).await,
+        }
+    }
 }

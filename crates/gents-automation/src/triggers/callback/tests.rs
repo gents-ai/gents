@@ -989,10 +989,18 @@ async fn first_seen_source_create_materializes_owner_invocation() {
     let mut projection = binding();
     projection.input_fields.clear();
     let cache = super::scan::SourceSchemaCache::default();
-    let empty =
-        super::scan::fetch_source_doc(&node, &cache, "WorkUnit", &doc_id, None, &projection)
-            .await
-            .unwrap();
+    let access = engine.access_for_agent(&projection.agent_did).unwrap();
+    let empty = super::scan::fetch_source_doc(
+        &node,
+        &access,
+        &cache,
+        "WorkUnit",
+        &doc_id,
+        None,
+        &projection,
+    )
+    .await
+    .unwrap();
     assert_eq!(empty, json!({}), "empty input_fields grants no source data");
     projection.input_fields = vec![
         "work_unit_id".into(),
@@ -1000,20 +1008,34 @@ async fn first_seen_source_create_materializes_owner_invocation() {
         "base_sha".into(),
         "branch".into(),
     ];
-    let narrow =
-        super::scan::fetch_source_doc(&node, &cache, "WorkUnit", &doc_id, None, &projection)
-            .await
-            .unwrap();
+    let narrow = super::scan::fetch_source_doc(
+        &node,
+        &access,
+        &cache,
+        "WorkUnit",
+        &doc_id,
+        None,
+        &projection,
+    )
+    .await
+    .unwrap();
     assert!(narrow.get("owned_files").is_none());
     assert!(
         emit_plan_from_source(&callback(), &narrow).is_err(),
         "omitted manifest cannot authorize workspace paths"
     );
     projection.input_fields.push("owned_files".into());
-    let admitted =
-        super::scan::fetch_source_doc(&node, &cache, "WorkUnit", &doc_id, None, &projection)
-            .await
-            .unwrap();
+    let admitted = super::scan::fetch_source_doc(
+        &node,
+        &access,
+        &cache,
+        "WorkUnit",
+        &doc_id,
+        None,
+        &projection,
+    )
+    .await
+    .unwrap();
     assert!(emit_plan_from_source(&callback(), &admitted).is_ok());
 
     engine.deliver_arrivals(Some("WorkUnit")).await;
@@ -1606,6 +1628,10 @@ async fn callback_result_visibility_and_repair_match_the_executable_cursor_contr
         tokio_util::sync::CancellationToken::new(),
     );
     engine.snapshots = Some(super::test_snapshot());
+    let outsider_access = gents_store::config_client::ConfigAccess::local_as(
+        node.clone(),
+        identity::Did::new(outsider.did()).unwrap(),
+    );
     let mut interrupted_after_grant = false;
     for case in gents_lean_vocab::families::event_delivery_durable_callback_result_ready::cases() {
         let visible = case.input.visible;
@@ -1625,10 +1651,9 @@ async fn callback_result_visibility_and_repair_match_the_executable_cursor_contr
                 .unwrap();
                 assert!(
                     !crate::triggers::engine::event_delivery::callback_result_ready(
-                        &node,
+                        &access,
                         "CallbackResult",
                         &doc_id,
-                        &agent,
                     )
                     .await
                     .unwrap()
@@ -1646,16 +1671,11 @@ async fn callback_result_visibility_and_repair_match_the_executable_cursor_contr
                 gents_store::graphql::escape_graphql_string(&doc_id),
             )).await.unwrap();
         }
-        let actor = if visible {
-            agent.as_str()
-        } else {
-            outsider.did()
-        };
+        let reader_access = if visible { &access } else { &outsider_access };
         let ready = crate::triggers::engine::event_delivery::callback_result_ready(
-            &node,
+            reader_access,
             "CallbackResult",
             &doc_id,
-            actor,
         )
         .await
         .unwrap();
@@ -1674,10 +1694,9 @@ async fn callback_result_visibility_and_repair_match_the_executable_cursor_contr
     let unlinked_doc = gents_store::graphql::created_doc_id(&written, "CallbackResult").unwrap();
     assert!(
         !crate::triggers::engine::event_delivery::callback_result_ready(
-            &node,
+            &access,
             "CallbackResult",
             &unlinked_doc,
-            &agent
         )
         .await
         .unwrap()
@@ -1687,10 +1706,9 @@ async fn callback_result_visibility_and_repair_match_the_executable_cursor_contr
         .unwrap();
     assert!(
         crate::triggers::engine::event_delivery::callback_result_ready(
-            &node,
+            &access,
             "CallbackResult",
             &unlinked_doc,
-            &agent
         )
         .await
         .unwrap()
@@ -3492,5 +3510,577 @@ async fn unsaturated_lifecycle_batch_stays_scoped_and_skips_unrelated_invocation
     );
 
     engine.workers.as_ref().unwrap().drain().await;
+    node.shutdown().await.expect("node shutdown");
+}
+
+#[tokio::test]
+async fn callback_read_access_trace_matches_lean() {
+    use gents_lean_vocab::families::event_delivery_read_access_read_access_trace as wire;
+    use gents_protocol::event_delivery::EventConsumer;
+    use gents_store::config_client::ConfigAccess;
+    use gents_store::identity::ApplicationPolicy;
+
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "snake_case")]
+    enum TraceStep {
+        Observe,
+        Grant,
+        Revoke,
+    }
+
+    let db = test_node("callback-read-access-trace").await;
+    let node = db.node.clone();
+    let owner = db.node_identity.did().to_owned();
+    super::seed_test_agent(&node, &owner).await;
+
+    let writer_access = fixture_agent_access(
+        &node,
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    );
+    let writer_did = identity::Did::new(writer_access.actor_did().unwrap()).unwrap();
+    let node_access = ConfigAccess::local_as(node.clone(), identity::Did::new(&owner).unwrap());
+    for permission in [
+        gents_store::config_client::NodePermission::CollectionGet,
+        gents_store::config_client::NodePermission::DocumentRead,
+        gents_store::config_client::NodePermission::DocumentUpdate,
+        gents_store::config_client::NodePermission::DacRelationAdd,
+        gents_store::config_client::NodePermission::DacRelationDelete,
+    ] {
+        node_access
+            .grant_node_permission(&writer_did, permission)
+            .await
+            .unwrap();
+    }
+
+    let policy: ApplicationPolicy = serde_json::from_value(json!({
+        "name": "ScopedReadTrace",
+        "resources": [{
+            "name": "item",
+            "relations": [{ "name": "reader", "types": ["actor"] }],
+            "permissions": [
+                { "name": "read", "relations": ["reader"] },
+                { "name": "update", "relations": [] },
+                { "name": "delete", "relations": [] }
+            ]
+        }]
+    }))
+    .unwrap();
+    let policy_id = node_access
+        .ensure_document_policy(&policy.yaml())
+        .await
+        .unwrap();
+    node.add_collection(&format!(
+        r#"type ScopedItem @policy(id: "{policy_id}", resource: "item") {{
+            kind: String @index
+            label: String
+        }}"#
+    ))
+    .await
+    .unwrap();
+
+    let agent_did = fixture_agent_did(FIXTURE_AGENT_NONCE);
+    let agent_access = fixture_agent_access(&node, FIXTURE_AGENT_NONCE);
+    let agent_did_parsed = identity::Did::new(&agent_did).unwrap();
+
+    for (idx, case) in wire::cases::<TraceStep>().into_iter().enumerate() {
+        let source_id = format!("scoped-src-{idx}");
+        let callback_id = format!("scoped-cb-{idx}");
+        let binding_id = format!("scoped-bind-{idx}");
+        let mut source = json!({
+            "event_source_id": source_id,
+            "node_did": owner,
+            "source_collection": "ScopedItem",
+            "event_kind": "created",
+        });
+        if case.input.has_filter {
+            source["filter"] = json!(r#"{ kind: { _eq: "ready" } }"#);
+        }
+        let cb = json!({
+            "callback_id": callback_id,
+            "node_did": owner,
+            "handler": {
+                "kind": "built_in",
+                "emitter": "create_workspace",
+                "workspace_agents": {
+                    "writer_agent_did": agent_did,
+                    "integrator_agent_did": agent_did
+                }
+            },
+            "capabilities": ["create_workspace"]
+        });
+        let bind = json!({
+            "binding_id": binding_id,
+            "node_did": owner,
+            "agent_did": agent_did,
+            "event_source_id": source_id,
+            "callback_id": callback_id,
+            "input_fields": ["kind", "label"]
+        });
+        super::seed_test_configuration(
+            &node,
+            &owner,
+            vec![
+                (gents_store::collection::Collection::EventSource, source),
+                (gents_store::collection::Collection::Callback, cb),
+                (gents_store::collection::Collection::CallbackBinding, bind),
+            ],
+        )
+        .await;
+
+        let cancel = tokio_util::sync::CancellationToken::new();
+        let mut engine = super::CallbackEngine::new(node.clone(), owner.clone(), None, cancel);
+        engine.snapshots = Some(super::test_snapshot());
+        engine.reconcile_bindings().await;
+        engine.deliver_arrivals(Some("ScopedItem")).await;
+
+        let consumer = EventConsumer::CallbackBinding {
+            binding_id: binding_id.clone(),
+        };
+        let initial_after = agent_access
+            .transact_readonly("test.read_access.initial_cursor", |txn| {
+                let owner = &owner;
+                let consumer = &consumer;
+                Box::pin(async move {
+                    gents_documents::event_source_cursor::load_for_source(
+                        txn,
+                        owner,
+                        consumer,
+                        "ScopedItem",
+                    )
+                    .await
+                })
+            })
+            .await
+            .unwrap()
+            .expect("seeded callback cursor")
+            .cursor
+            .after;
+
+        let kind_val = if case.input.matches_filter {
+            "ready"
+        } else {
+            "other"
+        };
+        let created = writer_access
+            .write(
+                "test.read_access.create_item",
+                &format!(
+                    r#"mutation {{ create_ScopedItem(input: {{ kind: "{kind_val}", label: "case-{idx}" }}) {{ _docID }} }}"#
+                ),
+            )
+            .await
+            .unwrap();
+        let doc_id = gents_store::graphql::created_doc_id(&created, "ScopedItem").unwrap();
+
+        let mut granted = false;
+        if case.input.initially_readable {
+            writer_access
+                .transact_write("test.read_access.initial_grant", |txn| {
+                    let doc_id = &doc_id;
+                    let agent_did_parsed = &agent_did_parsed;
+                    Box::pin(async move {
+                        txn.add_actor_relationship("ScopedItem", doc_id, "reader", agent_did_parsed)
+                            .await
+                    })
+                })
+                .await
+                .unwrap();
+            granted = true;
+        }
+
+        let mut observations = Vec::with_capacity(case.input.steps.len());
+        for step in &case.input.steps {
+            match step {
+                TraceStep::Grant => {
+                    if !granted {
+                        writer_access
+                            .transact_write("test.read_access.grant", |txn| {
+                                let doc_id = &doc_id;
+                                let agent_did_parsed = &agent_did_parsed;
+                                Box::pin(async move {
+                                    txn.add_actor_relationship(
+                                        "ScopedItem",
+                                        doc_id,
+                                        "reader",
+                                        agent_did_parsed,
+                                    )
+                                    .await
+                                })
+                            })
+                            .await
+                            .unwrap();
+                        granted = true;
+                    }
+                }
+                TraceStep::Revoke => {
+                    if granted {
+                        writer_access
+                            .transact_write("test.read_access.revoke", |txn| {
+                                let doc_id = &doc_id;
+                                let agent_did_parsed = &agent_did_parsed;
+                                Box::pin(async move {
+                                    txn.delete_actor_relationship(
+                                        "ScopedItem",
+                                        doc_id,
+                                        "reader",
+                                        agent_did_parsed,
+                                    )
+                                    .await
+                                })
+                            })
+                            .await
+                            .unwrap();
+                        granted = false;
+                    }
+                }
+                TraceStep::Observe => {
+                    engine.deliver_arrivals(Some("ScopedItem")).await;
+                    let key = gents_protocol::trigger_delivery::idempotency_key(
+                        &binding_id,
+                        "ScopedItem",
+                        &doc_id,
+                    );
+                    let rows = agent_access
+                        .execute(&format!(
+                            r#"{{ CallbackInvocation(filter: {{ owner_node_did: {{ _eq: "{}" }}, idempotency_key: {{ _eq: "{}" }} }}, limit: 2) {{ _docID claimed_at }} }}"#,
+                            gents_store::graphql::escape_graphql_string(&owner),
+                            gents_store::graphql::escape_graphql_string(&key),
+                        ))
+                        .await
+                        .unwrap();
+                    if let Some(row) = rows["data"]["CallbackInvocation"]
+                        .as_array()
+                        .and_then(|arr| arr.first())
+                    {
+                        if row["claimed_at"].is_null() {
+                            let inv_doc_id = row["_docID"].as_str().unwrap();
+                            agent_access
+                                .write(
+                                    "test.read_access.claim_invocation",
+                                    &format!(
+                                        r#"mutation {{ update_CallbackInvocation(docID: "{}", input: {{ lifecycle_state: "claimed", claimed_at: "2026-01-01T00:00:00Z", claimed_callback: "{{}}" }}) {{ _docID }} }}"#,
+                                        gents_store::graphql::escape_graphql_string(inv_doc_id),
+                                    ),
+                                )
+                                .await
+                                .unwrap();
+                            engine.deliver_arrivals(Some("ScopedItem")).await;
+                        }
+                    }
+                }
+            }
+
+            let admitted = agent_access
+                .transact_readonly("test.read_access.check_admitted", |txn| {
+                    let owner = &owner;
+                    let consumer = &consumer;
+                    let doc_id = &doc_id;
+                    Box::pin(async move {
+                        gents_documents::event_source_cursor::arrival_admitted(
+                            txn,
+                            owner,
+                            consumer,
+                            "ScopedItem",
+                            doc_id,
+                        )
+                        .await
+                    })
+                })
+                .await
+                .unwrap();
+            let current_after = agent_access
+                .transact_readonly("test.read_access.current_cursor", |txn| {
+                    let owner = &owner;
+                    let consumer = &consumer;
+                    Box::pin(async move {
+                        gents_documents::event_source_cursor::load_for_source(
+                            txn,
+                            owner,
+                            consumer,
+                            "ScopedItem",
+                        )
+                        .await
+                    })
+                })
+                .await
+                .unwrap()
+                .expect("callback cursor")
+                .cursor
+                .after;
+            let remaining = writer_access
+                .execute(&format!(
+                    r#"{{ _documentArrivals(collection: "ScopedItem", after: "{}", limit: 128) {{ entries {{ docID }} }} }}"#,
+                    gents_store::graphql::escape_graphql_string(&current_after),
+                ))
+                .await
+                .unwrap();
+            let still_pending = remaining["data"]["_documentArrivals"]["entries"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|entry| entry["docID"].as_str() == Some(doc_id.as_str()));
+            observations.push(wire::StepObservation {
+                settled: !still_pending,
+                admitted,
+                cursor_advanced: current_after != initial_after,
+            });
+        }
+        case.check(observations);
+
+        // Disable the binding so subsequent cases don't observe later docs.
+        node_access
+            .write(
+                "test.read_access.disable_binding",
+                &format!(
+                    r#"mutation {{ update_CallbackBinding(filter: {{ binding_id: {{ _eq: "{binding_id}" }} }}, input: {{ enabled: false }}) {{ _docID }} }}"#
+                ),
+            )
+            .await
+            .unwrap();
+    }
+
+    // Verify multi-doc non-starvation AND NAC-admin ManagedAgentSigner DAC enforcement:
+    // An earlier unreadable doc holds the durable cursor back without starving a later
+    // readable doc, even when the callback's Agent holds NAC admin on the node.
+    node_access
+        .grant_node_admin(&agent_did_parsed)
+        .await
+        .unwrap();
+
+    let source_id = "scoped-src-nonstarve";
+    let callback_id = "scoped-cb-nonstarve";
+    let binding_id = "scoped-bind-nonstarve";
+    super::seed_test_configuration(
+        &node,
+        &owner,
+        vec![
+            (
+                gents_store::collection::Collection::EventSource,
+                json!({
+                    "event_source_id": source_id,
+                    "node_did": owner,
+                    "source_collection": "ScopedItem",
+                    "event_kind": "created",
+                    "filter": r#"{ kind: { _eq: "ready" } }"#,
+                }),
+            ),
+            (
+                gents_store::collection::Collection::Callback,
+                json!({
+                    "callback_id": callback_id,
+                    "node_did": owner,
+                    "handler": {
+                        "kind": "built_in",
+                        "emitter": "create_workspace",
+                        "workspace_agents": {
+                            "writer_agent_did": agent_did,
+                            "integrator_agent_did": agent_did
+                        }
+                    },
+                    "capabilities": ["create_workspace"]
+                }),
+            ),
+            (
+                gents_store::collection::Collection::CallbackBinding,
+                json!({
+                    "binding_id": binding_id,
+                    "node_did": owner,
+                    "agent_did": agent_did,
+                    "event_source_id": source_id,
+                    "callback_id": callback_id,
+                    "input_fields": ["kind", "label"]
+                }),
+            ),
+        ],
+    )
+    .await;
+
+    let cancel = tokio_util::sync::CancellationToken::new();
+    let mut engine = super::CallbackEngine::new(node.clone(), owner.clone(), None, cancel);
+    engine.snapshots = Some(super::test_snapshot());
+    engine.reconcile_bindings().await;
+    engine.deliver_arrivals(Some("ScopedItem")).await;
+
+    let consumer = EventConsumer::CallbackBinding {
+        binding_id: binding_id.to_owned(),
+    };
+    let cursor_before = agent_access
+        .transact_readonly("test.nonstarve.cursor_before", |txn| {
+            let owner = &owner;
+            let consumer = &consumer;
+            Box::pin(async move {
+                gents_documents::event_source_cursor::load_for_source(
+                    txn,
+                    owner,
+                    consumer,
+                    "ScopedItem",
+                )
+                .await
+            })
+        })
+        .await
+        .unwrap()
+        .unwrap()
+        .cursor
+        .after;
+
+    // Create doc_hidden (NOT granted to agent) followed by doc_visible (granted to agent).
+    let created_hidden = writer_access
+        .write(
+            "test.nonstarve.create_hidden",
+            r#"mutation { create_ScopedItem(input: { kind: "ready", label: "secret" }) { _docID } }"#,
+        )
+        .await
+        .unwrap();
+    let doc_hidden = gents_store::graphql::created_doc_id(&created_hidden, "ScopedItem").unwrap();
+
+    let created_visible = writer_access
+        .write(
+            "test.nonstarve.create_visible",
+            r#"mutation { create_ScopedItem(input: { kind: "ready", label: "public-to-agent" }) { _docID } }"#,
+        )
+        .await
+        .unwrap();
+    let doc_visible = gents_store::graphql::created_doc_id(&created_visible, "ScopedItem").unwrap();
+    writer_access
+        .transact_write("test.nonstarve.grant_visible", |txn| {
+            let doc_visible = &doc_visible;
+            let agent_did_parsed = &agent_did_parsed;
+            Box::pin(async move {
+                txn.add_actor_relationship("ScopedItem", doc_visible, "reader", agent_did_parsed)
+                    .await
+            })
+        })
+        .await
+        .unwrap();
+
+    engine.deliver_arrivals(Some("ScopedItem")).await;
+
+    // Only doc_visible must have materialized; doc_hidden must NOT leak even though
+    // the agent has NAC admin, and the cursor must stay at cursor_before.
+    let key_hidden =
+        gents_protocol::trigger_delivery::idempotency_key(binding_id, "ScopedItem", &doc_hidden);
+    let key_visible =
+        gents_protocol::trigger_delivery::idempotency_key(binding_id, "ScopedItem", &doc_visible);
+    let hidden_rows = agent_access
+        .execute(&format!(
+            r#"{{ CallbackInvocation(filter: {{ idempotency_key: {{ _eq: "{}" }} }}) {{ _docID }} }}"#,
+            gents_store::graphql::escape_graphql_string(&key_hidden),
+        ))
+        .await
+        .unwrap();
+    assert!(
+        hidden_rows["data"]["CallbackInvocation"]
+            .as_array()
+            .unwrap()
+            .is_empty(),
+        "NAC-admin agent with ManagedAgentSigner must not read ungranted source doc"
+    );
+    let visible_rows = agent_access
+        .execute(&format!(
+            r#"{{ CallbackInvocation(filter: {{ idempotency_key: {{ _eq: "{}" }} }}) {{ _docID }} }}"#,
+            gents_store::graphql::escape_graphql_string(&key_visible),
+        ))
+        .await
+        .unwrap();
+    let visible_inv_doc = visible_rows["data"]["CallbackInvocation"][0]["_docID"]
+        .as_str()
+        .expect("later readable doc must not be starved by earlier hidden doc")
+        .to_owned();
+    // Claim visible invocation and verify cursor still stays pinned before doc_hidden.
+    agent_access
+        .write(
+            "test.nonstarve.claim_visible",
+            &format!(
+                r#"mutation {{ update_CallbackInvocation(docID: "{}", input: {{ lifecycle_state: "claimed", claimed_at: "2026-01-01T00:00:00Z", claimed_callback: "{{}}" }}) {{ _docID }} }}"#,
+                gents_store::graphql::escape_graphql_string(&visible_inv_doc),
+            ),
+        )
+        .await
+        .unwrap();
+    engine.deliver_arrivals(Some("ScopedItem")).await;
+    let cursor_while_hidden = agent_access
+        .transact_readonly("test.nonstarve.cursor_while_hidden", |txn| {
+            let owner = &owner;
+            let consumer = &consumer;
+            Box::pin(async move {
+                gents_documents::event_source_cursor::load_for_source(
+                    txn,
+                    owner,
+                    consumer,
+                    "ScopedItem",
+                )
+                .await
+            })
+        })
+        .await
+        .unwrap()
+        .unwrap()
+        .cursor
+        .after;
+    assert_eq!(
+        cursor_while_hidden, cursor_before,
+        "durable cursor must not advance past earlier hidden arrival"
+    );
+
+    // Grant doc_hidden after observation -> now it delivers, claims, and advances cursor past both!
+    writer_access
+        .transact_write("test.nonstarve.grant_hidden", |txn| {
+            let doc_hidden = &doc_hidden;
+            let agent_did_parsed = &agent_did_parsed;
+            Box::pin(async move {
+                txn.add_actor_relationship("ScopedItem", doc_hidden, "reader", agent_did_parsed)
+                    .await
+            })
+        })
+        .await
+        .unwrap();
+    engine.deliver_arrivals(Some("ScopedItem")).await;
+    let hidden_rows = agent_access
+        .execute(&format!(
+            r#"{{ CallbackInvocation(filter: {{ idempotency_key: {{ _eq: "{}" }} }}) {{ _docID }} }}"#,
+            gents_store::graphql::escape_graphql_string(&key_hidden),
+        ))
+        .await
+        .unwrap();
+    let hidden_inv_doc = hidden_rows["data"]["CallbackInvocation"][0]["_docID"]
+        .as_str()
+        .expect("grant-after-observation must deliver previously hidden doc")
+        .to_owned();
+    agent_access
+        .write(
+            "test.nonstarve.claim_hidden",
+            &format!(
+                r#"mutation {{ update_CallbackInvocation(docID: "{}", input: {{ lifecycle_state: "claimed", claimed_at: "2026-01-01T00:00:00Z", claimed_callback: "{{}}" }}) {{ _docID }} }}"#,
+                gents_store::graphql::escape_graphql_string(&hidden_inv_doc),
+            ),
+        )
+        .await
+        .unwrap();
+    engine.deliver_arrivals(Some("ScopedItem")).await;
+    let cursor_after_grant = agent_access
+        .transact_readonly("test.nonstarve.cursor_after_grant", |txn| {
+            let owner = &owner;
+            let consumer = &consumer;
+            Box::pin(async move {
+                gents_documents::event_source_cursor::load_for_source(
+                    txn,
+                    owner,
+                    consumer,
+                    "ScopedItem",
+                )
+                .await
+            })
+        })
+        .await
+        .unwrap()
+        .unwrap()
+        .cursor
+        .after;
+    assert_ne!(
+        cursor_after_grant, cursor_before,
+        "durable cursor must advance once earlier hidden doc is granted and admitted"
+    );
+
     node.shutdown().await.expect("node shutdown");
 }

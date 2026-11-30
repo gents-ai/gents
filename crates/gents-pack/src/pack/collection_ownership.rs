@@ -109,12 +109,13 @@ pub enum CollectionOwnershipError {
     },
 }
 
-/// One pack's schema SDL and patch inputs to pre-publish validation.
+/// One pack's schema SDL, patch, and document policy inputs to pre-publish validation.
 #[derive(Debug, Clone)]
 pub struct PackSchemaInput {
     pub coordinate: String,
     pub sdl_files: Vec<(String, String)>,
     pub patch_files: Vec<(String, String)>,
+    pub policy_files: Vec<(String, String)>,
 }
 
 impl PackSchemaInput {
@@ -143,10 +144,17 @@ impl PackSchemaInput {
                 .with_context(|| format!("pack schema {path:?} is not UTF-8"))?;
             sdl_files.push((path.to_owned(), sdl.to_owned()));
         }
+        let mut policy_files = Vec::new();
+        for path in super::installation::policy_paths(manifest) {
+            let raw = std::str::from_utf8(archive.asset(path)?)
+                .with_context(|| format!("pack policy {path:?} is not UTF-8"))?;
+            policy_files.push((path.to_owned(), raw.to_owned()));
+        }
         Ok(Self {
             coordinate,
             sdl_files,
             patch_files,
+            policy_files,
         })
     }
 }
@@ -165,6 +173,7 @@ pub struct PlannedSchemaPublication {
 /// Result of pre-publish validation across an entire pack install graph.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PackGraphSchemaPlan {
+    pub policies: Vec<super::collection_policy::PlannedPolicyRegistration>,
     pub publications: Vec<PlannedSchemaPublication>,
     pub pack_collections: BTreeMap<String, Vec<RecordedCollection>>,
     pub created_collections: Vec<String>,
@@ -299,6 +308,10 @@ pub async fn plan_pack_graph_schemas(
     }
 
     let mut planned: BTreeMap<String, PlannedCollectionEntry> = BTreeMap::new();
+    let mut planned_policies: BTreeMap<
+        String,
+        super::collection_policy::PlannedPolicyRegistration,
+    > = BTreeMap::new();
     let mut publications = Vec::new();
     let mut pack_collections: BTreeMap<String, Vec<RecordedCollection>> = BTreeMap::new();
     let mut created_collections = BTreeSet::new();
@@ -309,17 +322,51 @@ pub async fn plan_pack_graph_schemas(
         for (path, raw) in &pack.patch_files {
             super::schema_apply::parse_and_validate_patch_targets(&pack.coordinate, path, raw)?;
         }
+        let declared_policies = super::collection_policy::DeclaredPackPolicies::parse(
+            &pack.coordinate,
+            &pack.policy_files,
+        )?;
         let mut recorded_for_pack: BTreeMap<String, RecordedCollection> = BTreeMap::new();
-        for (path, sdl) in &pack.sdl_files {
-            let parsed = query::parse_sdl(sdl).with_context(|| {
+        for (path, raw_sdl) in &pack.sdl_files {
+            let raw_parsed = query::parse_sdl(raw_sdl).with_context(|| {
                 format!(
                     "pack {} schema {path:?} could not be parsed. Nothing was published",
                     pack.coordinate
                 )
             })?;
-            if parsed.is_empty() {
+            if raw_parsed.is_empty() {
                 return Err(SchemaInstallError::NoCollections.into());
             }
+            let referenced_policies =
+                declared_policies.validate_collections(&pack.coordinate, &raw_parsed)?;
+            for policy_name in &referenced_policies {
+                if let Some(policy) = declared_policies.get(policy_name) {
+                    planned_policies
+                        .entry(policy.deterministic_id.clone())
+                        .or_insert_with(|| super::collection_policy::PlannedPolicyRegistration {
+                            coordinate: pack.coordinate.clone(),
+                            name: policy.name.clone(),
+                            yaml: policy.yaml.clone(),
+                            expected_id: policy.deterministic_id.clone(),
+                        });
+                }
+            }
+            let sdl_owned = if declared_policies.is_empty() {
+                raw_sdl.clone()
+            } else {
+                declared_policies.render_sdl(raw_sdl, None)
+            };
+            let sdl = &sdl_owned;
+            let parsed = if declared_policies.is_empty() {
+                raw_parsed
+            } else {
+                query::parse_sdl(sdl).with_context(|| {
+                    format!(
+                        "pack {} rendered schema {path:?} could not be parsed. Nothing was published",
+                        pack.coordinate
+                    )
+                })?
+            };
 
             let mut file_seen = BTreeSet::new();
             let mut file_missing = Vec::new();
@@ -557,6 +604,7 @@ pub async fn plan_pack_graph_schemas(
     }
 
     Ok(PackGraphSchemaPlan {
+        policies: planned_policies.into_values().collect(),
         publications,
         pack_collections,
         created_collections: created_collections.into_iter().collect(),
@@ -590,23 +638,38 @@ pub(crate) async fn apply_planned_pack_graph_schemas(
     access: &ConfigAccess,
     plan: PackGraphSchemaPlan,
 ) -> Result<AppliedPackGraphSchemas> {
+    let mut id_remaps: BTreeMap<String, String> = BTreeMap::new();
+    for policy in &plan.policies {
+        let registered = access
+            .ensure_document_policy(&policy.yaml)
+            .await
+            .with_context(|| {
+                format!(
+                    "registering pack {} document policy {:?}",
+                    policy.coordinate, policy.name
+                )
+            })?;
+        if registered != policy.expected_id {
+            id_remaps.insert(policy.expected_id.clone(), registered);
+        }
+    }
     let mut published_collections = Vec::new();
     for publication in &plan.publications {
-        let applied = if publication.has_patches {
-            gents_store::config_client::apply_client_schema_install(
-                access,
-                &publication.sdl,
-                &publication.artifact_digest,
-                true,
-            )
-            .await
+        let (sdl, digest) = if id_remaps.is_empty() {
+            (publication.sdl.clone(), publication.artifact_digest.clone())
         } else {
-            gents_store::config_client::apply_schema_install(
-                access,
-                &publication.sdl,
-                &publication.artifact_digest,
-            )
-            .await
+            let mut rewritten = publication.sdl.clone();
+            for (expected, actual) in &id_remaps {
+                rewritten = rewritten.replace(expected, actual);
+            }
+            let digest = format!("sha256:{:x}", Sha256::digest(rewritten.as_bytes()));
+            (rewritten, digest)
+        };
+        let applied = if publication.has_patches {
+            gents_store::config_client::apply_client_schema_install(access, &sdl, &digest, true)
+                .await
+        } else {
+            gents_store::config_client::apply_schema_install(access, &sdl, &digest).await
         };
         let receipt = match applied {
             Ok(receipt) => receipt,

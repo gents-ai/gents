@@ -106,6 +106,7 @@ struct GroupTimer {
 struct DeliveryBuild {
     intents: Vec<FireIntent>,
     correlation_pending: bool,
+    unsettled: bool,
     settled_trigger_ids: Vec<String>,
     deferred: Vec<(String, String)>,
 }
@@ -675,11 +676,12 @@ impl EventSource {
         let mut doc_ids = RapidHashSet::new();
         let mut deferred_by_doc: RapidHashMap<String, RapidHashSet<String>> = RapidHashMap::new();
         for actor in actors {
+            let access = self.agent_access(snapshot, &actor)?;
             let rows = tokio::select! {
                 biased;
                 _ = self.cancel.cancelled() => anyhow::bail!("event source seeding cancelled"),
-                rows = super::event_delivery::source_scan::load_source_rows(&self.node, collection,
-                    (collection == "CallbackResult").then_some("parent_linked"), None, &actor) => rows?,
+                rows = super::event_delivery::source_scan::load_source_rows(&access, collection,
+                    (collection == "CallbackResult").then_some("parent_linked"), None) => rows?,
             };
             for row in rows {
                 let id = row["_docID"]
@@ -704,6 +706,7 @@ impl EventSource {
             }
         }
         for ((actor, filter, field), correlated_trigger_ids) in correlation_probes {
+            let access = self.agent_access(snapshot, &actor)?;
             let filter = filter
                 .as_deref()
                 .map(str::trim)
@@ -713,7 +716,7 @@ impl EventSource {
             let rows = tokio::select! {
                 biased;
                 _ = self.cancel.cancelled() => anyhow::bail!("event source correlation seeding cancelled"),
-                rows = super::event_delivery::source_scan::load_source_rows(&self.node, collection, Some(&field), Some(filter), &actor) => rows?,
+                rows = super::event_delivery::source_scan::load_source_rows(&access, collection, Some(&field), Some(filter)) => rows?,
             };
             for row in rows {
                 let correlation = row
@@ -851,13 +854,30 @@ impl EventSource {
             .extend(trigger_ids);
     }
 
+    pub(super) fn agent_access(
+        &self,
+        snapshot: &ActiveRuntimeSnapshot,
+        agent_did: &str,
+    ) -> anyhow::Result<gents_store::config_client::ConfigAccess> {
+        let agent = snapshot
+            .agent(agent_did)
+            .with_context(|| format!("event source Agent {agent_did} is unavailable"))?;
+        Ok(
+            gents_store::config_client::ConfigAccess::local_managed_agent(
+                self.node.clone(),
+                identity::Did::new(agent_did)?,
+                agent.agent_identity.as_ref(),
+            )?,
+        )
+    }
+
     fn commit_delivery_seen_state(
         &mut self,
         collection: &str,
         doc_id: &str,
         build: &DeliveryBuild,
     ) {
-        if build.correlation_pending {
+        if build.correlation_pending || build.unsettled {
             for trigger_id in &build.settled_trigger_ids {
                 self.deferrals.settled(collection, doc_id, trigger_id);
             }
@@ -927,27 +947,26 @@ impl EventSource {
     /// rather than validating it, in a different embedding than this one.
     async fn probe_filter(
         &self,
+        access: &gents_store::config_client::ConfigAccess,
         source_doc_id: &str,
         trigger: &gents_documents::automation::ResolvedEventTrigger,
-    ) -> anyhow::Result<bool> {
-        Ok(event_delivery::probe_document(
-            &self.node,
+    ) -> anyhow::Result<gents_documents::event_source_cursor::SourceProbeResult> {
+        event_delivery::probe_document(
+            access,
             &trigger.source_collection,
             source_doc_id,
             trigger.filter.as_deref(),
-            Some(identity::Did::new(&trigger.task.agent_did)?),
         )
-        .await?
-        .is_some())
+        .await
     }
 
     async fn fetch_source_doc(
         &self,
+        access: &gents_store::config_client::ConfigAccess,
         collection: &str,
         source_doc_id: &str,
-        agent_did: &str,
     ) -> anyhow::Result<serde_json::Value> {
-        self.read_source_doc(collection, source_doc_id, agent_did)
+        self.read_source_doc(access, collection, source_doc_id)
             .await?
             .with_context(|| format!("source doc {source_doc_id} not found in {collection}"))
     }
@@ -955,10 +974,14 @@ impl EventSource {
     /// The hydrated source document, or `None` when this reader sees no row.
     pub(super) async fn read_source_doc(
         &self,
+        access: &gents_store::config_client::ConfigAccess,
         collection: &str,
         source_doc_id: &str,
-        agent_did: &str,
     ) -> anyhow::Result<Option<serde_json::Value>> {
+        anyhow::ensure!(
+            access.actor_did().is_some(),
+            "event source doc read requires an explicit actor identity"
+        );
         // `fields_for` validates this binding before the query is built, so
         // it is the one gate for both sites.
         let fields = self
@@ -977,16 +1000,12 @@ impl EventSource {
             id = gents_store::graphql::escape_graphql_string(source_doc_id),
             projection = projection,
         );
-        let response = gents_store::config_client::ConfigAccess::transact_local_readonly(
-            &self.node,
-            Some(identity::Did::new(agent_did)?),
-            "event.fetch_source_doc",
-            |txn| {
+        let response = access
+            .transact_readonly("event.fetch_source_doc", |txn| {
                 let query = &query;
                 Box::pin(async move { txn.execute_local_response(query).await })
-            },
-        )
-        .await?;
+            })
+            .await?;
         let Some(rows) = response
             .data
             .as_ref()
@@ -1762,6 +1781,7 @@ impl EventSource {
         let mut build = DeliveryBuild {
             intents: Vec::with_capacity(candidates.len()),
             correlation_pending: false,
+            unsettled: false,
             settled_trigger_ids: Vec::with_capacity(candidates.len()),
             deferred: Vec::new(),
         };
@@ -1771,13 +1791,22 @@ impl EventSource {
             {
                 continue;
             }
-            match event_delivery::callback_result_ready(
-                &self.node,
-                collection_name,
-                source_doc_id,
-                &trigger.task.agent_did,
-            )
-            .await
+            let access = match self.agent_access(snapshot, &trigger.task.agent_did) {
+                Ok(access) => access,
+                Err(error) => {
+                    tracing::warn!(
+                        trigger_id = %trigger.trigger_id,
+                        source_collection = %collection_name,
+                        %source_doc_id,
+                        %error,
+                        "event source: selected Agent identity unavailable; deferring delivery",
+                    );
+                    build.unsettled = true;
+                    continue;
+                }
+            };
+            match event_delivery::callback_result_ready(&access, collection_name, source_doc_id)
+                .await
             {
                 Ok(true) => {}
                 Ok(false) => {
@@ -1798,17 +1827,31 @@ impl EventSource {
                     continue;
                 }
             }
-            match self.probe_filter(source_doc_id, &trigger).await {
-                Ok(true) => {}
-                Ok(false) => {
-                    tracing::trace!(
-                        trigger_id = %trigger.trigger_id,
-                        source_collection = %collection_name,
-                        %source_doc_id,
-                        "event source: filter miss, skipping this trigger",
-                    );
-                    build.settled_trigger_ids.push(trigger.trigger_id.clone());
-                    continue;
+            match self.probe_filter(&access, source_doc_id, &trigger).await {
+                Ok(probe) => {
+                    match gents_documents::event_source_cursor::probe_action(probe.outcome()) {
+                        gents_documents::event_source_cursor::ProbeAction::Deliver => {}
+                        gents_documents::event_source_cursor::ProbeAction::SettleFilterMiss => {
+                            tracing::trace!(
+                                trigger_id = %trigger.trigger_id,
+                                source_collection = %collection_name,
+                                %source_doc_id,
+                                "event source: filter miss, skipping this trigger",
+                            );
+                            build.settled_trigger_ids.push(trigger.trigger_id.clone());
+                            continue;
+                        }
+                        gents_documents::event_source_cursor::ProbeAction::DeferUnreadable => {
+                            tracing::trace!(
+                                trigger_id = %trigger.trigger_id,
+                                source_collection = %collection_name,
+                                %source_doc_id,
+                                "event source: source document unreadable by selected Agent; deferring",
+                            );
+                            build.unsettled = true;
+                            continue;
+                        }
+                    }
                 }
                 Err(err) => {
                     tracing::warn!(
@@ -1824,11 +1867,7 @@ impl EventSource {
             }
 
             let doc_vars = match self
-                .fetch_source_doc(
-                    &trigger.source_collection,
-                    source_doc_id,
-                    &trigger.task.agent_did,
-                )
+                .fetch_source_doc(&access, &trigger.source_collection, source_doc_id)
                 .await
             {
                 Ok(value) => Some(value),
@@ -1838,9 +1877,9 @@ impl EventSource {
                         source_collection = %collection_name,
                         %source_doc_id,
                         %err,
-                        "event source: source-doc fetch failed; skipping this trigger",
+                        "event source: source-doc fetch failed; deferring this trigger",
                     );
-                    build.settled_trigger_ids.push(trigger.trigger_id.clone());
+                    build.unsettled = true;
                     continue;
                 }
             };

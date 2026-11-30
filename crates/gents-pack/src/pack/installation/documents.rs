@@ -30,6 +30,20 @@ pub(crate) fn sdl_paths(manifest: &super::super::PackManifest) -> std::collectio
     paths
 }
 
+pub(crate) fn policy_paths(
+    manifest: &super::super::PackManifest,
+) -> std::collections::BTreeSet<&str> {
+    let mut paths: std::collections::BTreeSet<&str> = manifest
+        .metadata
+        .assets
+        .iter()
+        .map(String::as_str)
+        .filter(|path| path.starts_with("policies/") && path.ends_with(".json"))
+        .collect();
+    paths.extend(manifest.policies.iter().map(String::as_str));
+    paths
+}
+
 pub fn document_pack_schema_paths(manifest: &super::super::PackManifest) -> Result<Vec<&str>> {
     for path in manifest
         .metadata
@@ -1298,6 +1312,10 @@ async fn prepare_document_pack_install_inner(
                 let sdl = archive.asset(path)?;
                 assets.insert(path.to_owned(), sdl.to_vec());
             }
+            for path in policy_paths(archive.manifest()) {
+                let policy = archive.asset(path)?;
+                assets.insert(path.to_owned(), policy.to_vec());
+            }
             for plugin in &archive.manifest().metadata.plugins {
                 for path in std::iter::once(&plugin.artifact).chain(&plugin.instructions) {
                     assets.insert(path.clone(), archive.asset(path)?.to_vec());
@@ -1409,10 +1427,18 @@ async fn prepare_document_pack_install_inner(
                 .to_owned();
             sdl_files.push((path.to_owned(), sdl));
         }
+        let mut policy_files = Vec::new();
+        for path in policy_paths(&dependency.manifest) {
+            let policy = std::str::from_utf8(&dependency.assets[path])
+                .map_err(anyhow::Error::from)?
+                .to_owned();
+            policy_files.push((path.to_owned(), policy));
+        }
         schema_inputs.push(super::super::collection_ownership::PackSchemaInput {
             coordinate: dependency.coordinate.clone(),
             sdl_files,
             patch_files: Vec::new(),
+            policy_files,
         });
     }
     if let Some(archive) = root_archive {
@@ -1840,10 +1866,16 @@ pub async fn apply_pack_graph_schemas_for_prepared(
             let sdl = std::str::from_utf8(&dependency.assets[path])?.to_owned();
             sdl_files.push((path.to_owned(), sdl));
         }
+        let mut policy_files = Vec::new();
+        for path in policy_paths(&dependency.manifest) {
+            let policy = std::str::from_utf8(&dependency.assets[path])?.to_owned();
+            policy_files.push((path.to_owned(), policy));
+        }
         inputs.push(super::super::collection_ownership::PackSchemaInput {
             coordinate: dependency.coordinate.clone(),
             sdl_files,
             patch_files: Vec::new(),
+            policy_files,
         });
     }
     inputs.push(super::super::collection_ownership::PackSchemaInput::from_archive(root)?);

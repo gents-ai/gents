@@ -541,12 +541,21 @@ impl<'a> NodePacks<'a> {
         let mut schemas = Vec::new();
         let input =
             super::collection_ownership::PackSchemaInput::from_archive(distribution.archive())?;
+        let declared_policies = super::collection_policy::DeclaredPackPolicies::parse(
+            &input.coordinate,
+            &input.policy_files,
+        )?;
         super::collection_ownership::plan_pack_graph_schemas(self.access, self.node_did, &[input])
             .await?;
         for path in super::document_pack_schema_paths(distribution.manifest())? {
-            let sdl = std::str::from_utf8(distribution.archive().asset(path)?)?;
+            let raw_sdl = std::str::from_utf8(distribution.archive().asset(path)?)?;
+            let sdl = if declared_policies.is_empty() {
+                raw_sdl.to_owned()
+            } else {
+                declared_policies.render_sdl(raw_sdl, None)
+            };
             schemas
-                .push(gents_store::config_client::preview_schema_install(self.access, sdl).await?);
+                .push(gents_store::config_client::preview_schema_install(self.access, &sdl).await?);
         }
         Ok(schemas)
     }

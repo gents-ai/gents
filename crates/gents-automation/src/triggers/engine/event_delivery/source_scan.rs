@@ -1,18 +1,13 @@
 use anyhow::{Context, Result};
-use defra_node::Node as EmbeddedNode;
+use gents_store::config_client::ConfigAccess;
 use serde_json::Value;
-use std::sync::Arc;
 
 use gents_store::graphql::{cursor_after_arg, cursor_page_data};
 
 const SOURCE_SCAN_PAGE_SIZE: usize = 1_000;
 
-pub(crate) async fn load_doc_ids(
-    node: &Arc<EmbeddedNode>,
-    collection: &str,
-    actor: &str,
-) -> Result<Vec<String>> {
-    load_source_rows(node, collection, None, None, actor)
+pub(crate) async fn load_doc_ids(access: &ConfigAccess, collection: &str) -> Result<Vec<String>> {
+    load_source_rows(access, collection, None, None)
         .await?
         .into_iter()
         .map(|row| document_id(&row).map(str::to_owned))
@@ -27,12 +22,15 @@ fn document_id(row: &Value) -> Result<&str> {
 }
 
 pub(crate) async fn load_source_rows(
-    node: &Arc<EmbeddedNode>,
+    access: &ConfigAccess,
     collection: &str,
     field: Option<&str>,
     filter: Option<&str>,
-    actor: &str,
 ) -> Result<Vec<Value>> {
+    anyhow::ensure!(
+        access.actor_did().is_some(),
+        "event source scan requires an explicit actor identity"
+    );
     gents_store::graphql::validate_collection_identifier(collection)?;
     if let Some(field) = field {
         gents_store::graphql::validate_graphql_name(field)?;
@@ -45,10 +43,6 @@ pub(crate) async fn load_source_rows(
     let mut cursor: Option<String> = None;
     let mut last_id = String::new();
     let mut documents = Vec::new();
-    let access = gents_store::config_client::ConfigAccess::local_as(
-        node.clone(),
-        identity::Did::new(actor)?,
-    );
     loop {
         let after = cursor_after_arg(cursor.as_deref());
         let response = access.execute(
@@ -79,7 +73,7 @@ pub(crate) async fn load_source_rows(
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use gents_store::config_client::ConfigAccess;
+    use defra_node::Node as EmbeddedNode;
     use gents_store::graphql::escape_graphql_string;
     use std::collections::BTreeSet;
     use std::sync::Arc;

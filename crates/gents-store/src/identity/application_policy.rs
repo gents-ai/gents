@@ -290,6 +290,14 @@ impl ApplicationPolicy {
         }
         out
     }
+
+    /// Deterministic local-ACP policy ID at counter 0 for this admitted policy.
+    pub fn deterministic_policy_id(&self) -> Result<String, String> {
+        let yaml = self.yaml();
+        let parsed = acp::policy_yaml::parse_policy_yaml(&yaml)?;
+        acp::policy_yaml::validate_policy_expressions(&parsed)?;
+        Ok(acp::policy_yaml::generate_policy_id(&parsed, 0))
+    }
 }
 
 #[cfg(test)]
