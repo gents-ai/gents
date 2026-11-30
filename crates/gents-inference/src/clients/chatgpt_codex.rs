@@ -123,7 +123,7 @@ pub fn chatgpt_codex_client_version(client_version: Option<&str>) -> String {
     client_version.map_or_else(|| CHATGPT_CODEX_CLIENT_VERSION.to_string(), str::to_string)
 }
 
-const CHATGPT_CODEX_CLIENT_VERSION: &str = "0.160.0";
+const CHATGPT_CODEX_CLIENT_VERSION: &str = "0.172.0";
 
 #[derive(Clone, Default)]
 pub struct ChatGptCodexPolicy {
