@@ -340,6 +340,13 @@ impl ToolSurface {
             .collect()
     }
 
+    /// The names currently hidden from direct tool calls and reachable through
+    /// `script` (Lean `ToolPresentation.effectiveHidden`).
+    pub fn effective_hidden_tool_names(&self) -> Vec<String> {
+        let names = self.tool_names();
+        gents_loop::tool_policy::presentation::hidden_names(&names, &self.hidden_tool_names)
+    }
+
     pub fn hidden_tool_names(&self) -> &[String] {
         &self.hidden_tool_names
     }

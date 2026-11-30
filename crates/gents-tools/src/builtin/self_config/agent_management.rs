@@ -4,7 +4,7 @@ use gents_documents::{
     validate_desired_state_plan, DefaultAgentSelection, DesiredStateApplyDocument,
     DesiredStateApplyPlan,
 };
-use gents_documents::{Agent, AgentContext, BashTools, BuiltInTools, FileTools, HostTools, Tools};
+use gents_documents::{Agent, AgentContext, BashTools, FileTools, HostTools, Tools};
 use gents_protocol::agent_identity::{AgentAdmissionFacts, AgentIdentityBinding};
 use gents_protocol::operations::agent::{
     AgentCreateInput, AgentCreateOperation, AgentOmittedCapability, AgentOperationError,
@@ -976,10 +976,6 @@ async fn agent_apply_in_txn(
                             background_enabled: write,
                             ..Default::default()
                         }),
-                        ..Default::default()
-                    }),
-                    built_ins: Some(BuiltInTools {
-                        enable_context_budget: Some(true),
                         ..Default::default()
                     }),
                     ..Default::default()

@@ -44,8 +44,9 @@ def gateways : Conformance.Family String Bool where
 
 @[conformance_family]
 def defaults : Conformance.Family String Bool where
-  inputs := ["charts", "data_tables", "browser_exec", "script", "web_search", "web_fetch",
-    "query", "Charts", "gents/charts", "chart", ""]
+  inputs := ["charts", "data_tables", "browser_exec", "p2p", "web_crawl", "provider_limits",
+    "script", "web_search", "web_fetch", "context_budget", "query", "Charts", "P2P",
+    "gents/charts", "chart", ""]
   model := defaultHidden
 
 end ToolPresentation

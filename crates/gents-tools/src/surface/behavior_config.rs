@@ -68,6 +68,7 @@ impl AgentToolSurfaceConfig {
         agent_policy.schema_management = false;
         agent_policy.p2p_read = false;
         agent_policy.p2p_mutate = false;
+        agent_policy.context_budget = false;
         agent_policy.self_config_categories = EndpointScope::none();
         Self {
             hidden_tool_names: Vec::new(),
@@ -84,7 +85,7 @@ impl AgentToolSurfaceConfig {
             background_tools: BackgroundToolConfig::default(),
             background_plugins: Vec::new(),
             custom_tools: Vec::new(),
-            enable_context_budget_tool: true,
+            enable_context_budget_tool: false,
             enable_session_history_tool: true,
             enable_schema_tool: false,
             enable_defra_query: false,

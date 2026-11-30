@@ -1160,8 +1160,17 @@ pub(crate) mod tests {
         replay_init_wiring(&at_init);
         assert_eq!(
             engineer_hidden_tools(home.path()).await,
-            ["browser_exec"],
-            "script wired after web hides browser_exec"
+            ["browser_exec", "p2p", "provider_limits"],
+            "script wired after web hides browser_exec and default-hidden built-ins"
+        );
+        let (explained, _, _) = explained_engineer(home.path()).await;
+        assert!(
+            !explained
+                .tool_names
+                .iter()
+                .any(|name| name == "context_budget"),
+            "context_budget is not granted to the default Engineer: {:?}",
+            explained.tool_names
         );
 
         let listed = status(home.path(), &archives).await.unwrap();
@@ -1190,7 +1199,7 @@ pub(crate) mod tests {
         );
         assert_eq!(
             engineer_hidden_tools(home.path()).await,
-            ["browser_exec"],
+            ["browser_exec", "p2p", "provider_limits"],
             "wiring again leaves the list as it was"
         );
         let workflows = enabled["enabled"]
