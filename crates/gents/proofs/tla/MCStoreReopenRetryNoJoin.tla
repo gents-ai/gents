@@ -1,0 +1,4 @@
+---- MODULE MCStoreReopenRetryNoJoin ----
+EXTENDS StoreReopen
+
+====
