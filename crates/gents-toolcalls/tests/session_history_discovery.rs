@@ -259,3 +259,336 @@ async fn output_pages_the_full_stored_tool_output_behind_a_bounded_view() {
     fixture.node.shutdown().await.expect("shut down test node");
     std::fs::remove_dir_all(fixture.path).unwrap();
 }
+
+#[tokio::test]
+async fn transcript_inlines_failed_tool_error_previews_and_stubs_large_successes() {
+    use gents_loop::tool_call_lifecycle::FailureClass;
+    use gents_protocol::tool_call::AwaitMode;
+    use gents_session::session::tool_presentation::INLINE_ERROR_PREVIEW_MAX_BYTES;
+    use gents_toolcalls::call::lifecycle::admission_fixture::{
+        publish_accepted_on_claimed_request, started, AcceptedFixtureCall,
+    };
+
+    let (message, _, _) = started(
+        "sessions-transcript-error-previews",
+        gents_session::test_support::no_lifecycle_plugins(),
+    )
+    .await;
+    let node = message.admission.node.clone();
+    let node_did = message.admission.node_did.clone();
+    let caller_access = message.admission.tool.access().unwrap();
+    let signer = caller_access.managed_agent_signer().unwrap();
+    caller_access
+        .transact_write("test.transcript.worker_session", |txn| {
+            let node_did = node_did.clone();
+            let agent_did = signer.did().to_owned();
+            Box::pin(async move {
+                gents_session::session::ensure_session_in_txn(
+                    txn,
+                    gents_session::session::NewAgentSession {
+                        session_id: "transcript-error-worker",
+                        node_did: &node_did,
+                        agent_did: &agent_did,
+                        requester_did: Some(&agent_did),
+                        title: None,
+                        provenance: None,
+                        created_at: "2026-11-04T00:00:00Z",
+                    },
+                )
+                .await
+            })
+        })
+        .await
+        .unwrap();
+    let mut opening = gents_protocol::request_admission::AgentRequestCreate::base(
+        gents_protocol::request_admission::RequestPurpose::Normal,
+        "transcript-error-worker-request",
+        gents_protocol::request_admission::RequestScope::new(
+            &node_did,
+            signer.did(),
+            signer.did(),
+            "transcript-error-worker",
+        ),
+        "run rules check",
+        "interactive",
+        "2026-11-04T00:00:00Z",
+        gents_protocol::request_admission::AgentRequestAdmissionRecord::local_self(signer.did()),
+    );
+    gents_session::request::admission::sign_agent_request_create(&signer, &mut opening)
+        .await
+        .unwrap();
+    let created = caller_access
+        .write(
+            "test.transcript.worker_request",
+            &opening.graphql_mutation().unwrap(),
+        )
+        .await
+        .unwrap();
+    let request_doc = gents_store::graphql::created_doc_id(&created, "AgentRequest").unwrap();
+    let worker_request = gents_session::request::binding::load_agent_request_by_doc_id_with_access(
+        &caller_access,
+        &request_doc,
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    let mut worker = gents_session::request::lifecycle::RequestLifecycle::new_with_node_did(
+        node.clone(),
+        worker_request,
+        60,
+    );
+    worker.bind_managed_agent(&signer).unwrap();
+    assert_eq!(
+        worker.claim().await.unwrap(),
+        gents_session::request::lifecycle::ClaimOutcome::Claimed
+    );
+
+    let mut ok_call = publish_accepted_on_claimed_request(
+        node.clone(),
+        &mut worker,
+        &node_did,
+        AcceptedFixtureCall {
+            turn: 0,
+            tool_name: "read_file",
+            tool_call_id: "call-large-ok",
+            arguments: json!({"path": "rules.json"}),
+            await_mode: AwaitMode::Foreground,
+            start_running: true,
+        },
+    )
+    .await
+    .unwrap();
+    let large_ok = format!("FILE_HEADER\n{}", "ok-payload-line\n".repeat(160));
+    assert!(large_ok.len() > 2000);
+    ok_call.complete(&large_ok).await.unwrap();
+
+    let mut plugin_fail = publish_accepted_on_claimed_request(
+        node.clone(),
+        &mut worker,
+        &node_did,
+        AcceptedFixtureCall {
+            turn: 1,
+            tool_name: "ember_isles_rules",
+            tool_call_id: "call-plugin-fail",
+            arguments: json!({"action": "apply_turn"}),
+            await_mode: AwaitMode::Foreground,
+            start_running: true,
+        },
+    )
+    .await
+    .unwrap();
+    let large_error = format!(
+        "plugin data writes were refused: missing EmberRule collection\n  at rule_engine.wasm:84\n{}",
+        "stack-frame-detail ".repeat(90)
+    );
+    assert!(large_error.len() > 1500);
+    plugin_fail
+        .fail(&large_error, FailureClass::ToolReturnedError)
+        .await
+        .unwrap();
+
+    let mut denied_call = publish_accepted_on_claimed_request(
+        node.clone(),
+        &mut worker,
+        &node_did,
+        AcceptedFixtureCall {
+            turn: 2,
+            tool_name: "bash",
+            tool_call_id: "call-denied",
+            arguments: json!({"command": "git commit -m nope"}),
+            await_mode: AwaitMode::Foreground,
+            start_running: true,
+        },
+    )
+    .await
+    .unwrap();
+    denied_call
+        .fail(
+            r#"{"ok":false,"message":"git commit is blocked in read_only mode","failure_class":"policyDenied"}"#,
+            FailureClass::PolicyDenied,
+        )
+        .await
+        .unwrap();
+    let denied_doc = gents_store::graphql::escape_graphql_string(denied_call.doc_id().unwrap());
+    message
+        .admission
+        .tool
+        .access()
+        .unwrap()
+        .write(
+            "test.transcript.denial_reason",
+            &format!(
+                r#"mutation {{ update_AgentToolCall(filter: {{ _docID: {{ _eq: "{denied_doc}" }} }}, input: {{ denial_reason: "readOnlySubcommandNotAllowlisted" }}) {{ _docID }} }}"#
+            ),
+        )
+        .await
+        .unwrap();
+
+    let session = "transcript-error-worker".to_owned();
+    let tool = SessionHistoryTool::new(
+        node.clone(),
+        node_did.clone(),
+        message.admission.tool.actor().clone(),
+    );
+
+    let mut messages = Vec::new();
+    let mut cursor = None;
+    loop {
+        let mut options = json!({"limit": 6});
+        if let Some(c) = cursor {
+            options["cursor"] = json!(c);
+        }
+        let page = call(
+            &tool,
+            json!({"argv": ["transcript", session], "options": options}),
+        )
+        .await;
+        messages.extend(page["messages"].as_array().unwrap().clone());
+        cursor = page["next_cursor"].as_str().map(str::to_owned);
+        if cursor.is_none() {
+            break;
+        }
+    }
+
+    // 1. Assistant tool_calls: failed calls inline failure_class, denial_reason,
+    //    single-line error_preview, and full_output recovery pointer; large success stays compact.
+    let assistant_calls: Vec<&Value> = messages
+        .iter()
+        .filter_map(|msg| msg["tool_calls"].as_array())
+        .flatten()
+        .collect();
+    let ok_assistant = assistant_calls
+        .iter()
+        .find(|entry| entry["call_id"] == "fixture-provider-call-0")
+        .expect("successful call listed in assistant tool_calls");
+    assert_eq!(
+        *ok_assistant,
+        &json!({
+            "call_id": "fixture-provider-call-0",
+            "tool": "read_file",
+        })
+    );
+
+    let failed_assistant = assistant_calls
+        .iter()
+        .find(|entry| entry["call_id"] == "fixture-provider-call-1")
+        .expect("failed plugin call listed in assistant tool_calls");
+    assert_eq!(failed_assistant["tool"], "ember_isles_rules");
+    assert_eq!(failed_assistant["status"], "failed");
+    assert_eq!(failed_assistant["failure_class"], "toolReturnedError");
+    let preview = failed_assistant["error_preview"].as_str().unwrap();
+    assert!(
+        preview.contains("plugin data writes were refused: missing EmberRule collection"),
+        "{failed_assistant}"
+    );
+    assert!(
+        !preview.contains('\n'),
+        "preview must be single-line: {preview}"
+    );
+    assert!(
+        preview.len() <= INLINE_ERROR_PREVIEW_MAX_BYTES,
+        "preview exceeded bound: {}",
+        preview.len()
+    );
+    assert_eq!(failed_assistant["error_preview_truncated"], true);
+    assert_eq!(
+        failed_assistant["full_output"],
+        json!({"argv": ["output"], "options": {"session_id": session, "call_id": "fixture-provider-call-1"}})
+    );
+
+    let denied_assistant = assistant_calls
+        .iter()
+        .find(|entry| entry["call_id"] == "fixture-provider-call-2")
+        .expect("denied call listed in assistant tool_calls");
+    assert_eq!(denied_assistant["status"], "failed");
+    assert_eq!(denied_assistant["failure_class"], "policyDenied");
+    assert_eq!(
+        denied_assistant["denial_reason"],
+        "readOnlySubcommandNotAllowlisted"
+    );
+    assert_eq!(
+        denied_assistant["error_preview"],
+        "git commit is blocked in read_only mode"
+    );
+
+    // 2. TOOL result messages: large successful output is compactly stubbed;
+    //    failed and denied results never hide behind opaque stubs.
+    let tool_messages: Vec<&Value> = messages
+        .iter()
+        .filter(|msg| msg["role"] == "TOOL")
+        .collect();
+    let ok_msg = tool_messages
+        .iter()
+        .find(|msg| {
+            msg["tool_results"].as_array().is_some_and(|items| {
+                items
+                    .iter()
+                    .any(|item| item["call_id"] == "fixture-provider-call-0")
+            })
+        })
+        .expect("successful tool result message");
+    let ok_text = ok_msg["text"].as_str().unwrap();
+    assert!(
+        ok_text.contains("full output: sessions") && !ok_text.contains("FILE_HEADER"),
+        "large successful output should remain compactly stubbed: {ok_text}"
+    );
+
+    let failed_msg = tool_messages
+        .iter()
+        .find(|msg| {
+            msg["tool_results"].as_array().is_some_and(|items| {
+                items
+                    .iter()
+                    .any(|item| item["call_id"] == "fixture-provider-call-1")
+            })
+        })
+        .expect("failed plugin tool result message");
+    let failed_text = failed_msg["text"].as_str().unwrap();
+    assert!(
+        failed_text.contains("failure_class: toolReturnedError"),
+        "{failed_text}"
+    );
+    assert!(
+        failed_text
+            .contains("error: plugin data writes were refused: missing EmberRule collection"),
+        "{failed_text}"
+    );
+    assert!(
+        failed_text.contains("full output: sessions"),
+        "{failed_text}"
+    );
+    assert!(!failed_text.contains('\n'), "{failed_text}");
+
+    let denied_msg = tool_messages
+        .iter()
+        .find(|msg| {
+            msg["tool_results"].as_array().is_some_and(|items| {
+                items
+                    .iter()
+                    .any(|item| item["call_id"] == "fixture-provider-call-2")
+            })
+        })
+        .expect("denied tool result message");
+    let denied_text = denied_msg["text"].as_str().unwrap();
+    assert!(
+        denied_text.contains("failure_class: policyDenied"),
+        "{denied_text}"
+    );
+    assert!(
+        denied_text.contains("denial_reason: readOnlySubcommandNotAllowlisted"),
+        "{denied_text}"
+    );
+    assert!(
+        denied_text.contains("error: git commit is blocked in read_only mode"),
+        "{denied_text}"
+    );
+
+    // 3. Recovery pointer fetches the full >1.5 KB error output cleanly in 1 hop.
+    let recovered = call(&tool, failed_assistant["full_output"].clone()).await;
+    assert_eq!(recovered["text"], large_error);
+    assert_eq!(recovered["complete"], true);
+
+    drop(worker);
+    node.shutdown().await.expect("shut down test node");
+    std::fs::remove_dir_all(&message.admission.path).unwrap();
+}

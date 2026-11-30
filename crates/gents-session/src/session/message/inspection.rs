@@ -1,4 +1,4 @@
-use rapidhash::{HashMapExt, HashSetExt, RapidHashMap, RapidHashSet};
+use rapidhash::{HashSetExt, RapidHashMap, RapidHashSet};
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
@@ -9,6 +9,10 @@ use gents_protocol::row::AgentRequestRow;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+use crate::session::tool_presentation::{
+    cached_failed_tool_output_in_txn, harvest_page_tool_outputs, insert_failed_tool_fields,
+    load_tool_call_outcomes_in_txn, ToolCallOutcomeRow,
+};
 use crate::session::TxnCanonicalReader;
 use gents_documents::AgentToolConfig;
 use gents_protocol::session::SessionScope;
@@ -240,19 +244,42 @@ async fn messages(
                 .map_err(anyhow::Error::from)
         })
         .collect::<Result<Vec<_>>>()?;
-    let tool_calls = load_tool_call_summaries(txn, &scope, &headers, limit).await?;
+    let doc_ids = selected_tool_call_doc_ids(&headers, limit);
+    let tool_calls = load_tool_call_outcomes_in_txn(
+        txn,
+        &target.node_did,
+        &target.session_id,
+        target.requester_did.as_deref(),
+        &doc_ids,
+    )
+    .await?;
     let mut reader =
         TxnCanonicalReader::new(txn, &target.node_did, target.requester_did.as_deref());
     reader.observe_headers(&headers);
-    let mut text_budget = TEXT_CHARS;
-    let mut result = Vec::new();
+    let mut loaded_doc_ids = Vec::new();
+    let mut loaded_messages = Vec::new();
     for row in headers.iter().take(limit) {
         let (header, message) = reader.load_message(&row.doc_id).await?;
-        let presentation = gents_protocol::transcript::present_message(&message);
-        let (text, truncated) = bounded(&visible_text(&message), text_budget);
+        loaded_doc_ids.push(row.doc_id.clone());
+        loaded_messages.push((header, message));
+    }
+    let mut failed_outputs = harvest_page_tool_outputs(&loaded_messages);
+    let mut text_budget = TEXT_CHARS;
+    let mut result = Vec::new();
+    for (doc_id, (header, message)) in loaded_doc_ids.iter().zip(loaded_messages.iter()) {
+        let presentation = gents_protocol::transcript::present_message(message);
+        let (text, truncated) = bounded(&visible_text(message), text_budget);
         text_budget -= text.chars().count();
-        let tools = tool_summaries(&tool_calls, &header, &message)?;
-        result.push(json!({"message_doc_id": row.doc_id, "sequence": header.sequence, "role": presentation.role.label(), "created_at": header.created_at, "text": text, "text_truncated": truncated, "tools": tools}));
+        let tools = tool_summaries(
+            txn,
+            target,
+            &tool_calls,
+            &mut failed_outputs,
+            header,
+            message,
+        )
+        .await?;
+        result.push(json!({"message_doc_id": doc_id, "sequence": header.sequence, "role": presentation.role.label(), "created_at": header.created_at, "text": text, "text_truncated": truncated, "tools": tools}));
     }
     let next = if args.view == ReadView::Recent && headers.len() > limit {
         headers
@@ -303,57 +330,29 @@ fn selected_tool_call_doc_ids(
     doc_ids
 }
 
-fn tool_call_batch_query(scope: &str, doc_ids: &[String]) -> Option<String> {
-    if doc_ids.is_empty() {
-        return None;
-    }
-    let ids = doc_ids
-        .iter()
-        .map(|id| quoted(id))
-        .collect::<Vec<_>>()
-        .join(",");
-    Some(format!(
-        "{{AgentToolCall(filter: {{{scope}, _docID: {{_in: [{ids}]}}}}) {{_docID tool_call_key tool_call_id tool_name lifecycle_state}}}}"
-    ))
-}
-
-async fn load_tool_call_summaries(
+async fn tool_summaries(
     txn: &ConfigApplyTxn<'_>,
-    scope: &str,
-    headers: &[gents_protocol::output::rows::TranscriptMessageRow],
-    message_limit: usize,
-) -> Result<RapidHashMap<String, Value>> {
-    let doc_ids = selected_tool_call_doc_ids(headers, message_limit);
-    let Some(query) = tool_call_batch_query(scope, &doc_ids) else {
-        return Ok(RapidHashMap::new());
-    };
-    let response = txn.execute(&query).await?;
-    rows(&response, "AgentToolCall")?
-        .into_iter()
-        .map(|row| {
-            let doc_id = row["_docID"]
-                .as_str()
-                .context("tool-call summary row omitted _docID")?
-                .to_owned();
-            Ok((doc_id, row))
-        })
-        .collect()
-}
-
-fn tool_summaries(
-    tool_calls: &RapidHashMap<String, Value>,
+    target: &SessionScope,
+    tool_calls: &RapidHashMap<String, ToolCallOutcomeRow>,
+    failed_outputs: &mut RapidHashMap<String, Option<String>>,
     header: &gents_protocol::output::TranscriptMessage,
     message: &Message,
 ) -> Result<Value> {
     let mut summaries = Vec::new();
     for (index, block) in header.blocks.iter().enumerate() {
-        let doc_id = match block {
+        let (doc_id, block_call_id) = match block {
             gents_protocol::output::MessageBlock::ToolCall {
-                tool_call_doc_id, ..
+                tool_call_doc_id,
+                id,
+                call_id,
+                ..
             }
             | gents_protocol::output::MessageBlock::ToolResult {
-                tool_call_doc_id, ..
-            } => tool_call_doc_id,
+                tool_call_doc_id,
+                id,
+                call_id,
+                ..
+            } => (tool_call_doc_id, call_id.as_deref().unwrap_or(id.as_str())),
             _ => continue,
         };
         if summaries.len() == STATUS_LIMIT {
@@ -362,7 +361,7 @@ fn tool_summaries(
         let row = tool_calls
             .get(doc_id)
             .context("canonical tool summary references an unavailable call")?;
-        let preview = match message {
+        let inline_result = match message {
             Message::User { content } => content
                 .get(index)
                 .filter(|part| matches!(part, UserContent::ToolResult(_)))
@@ -373,9 +372,61 @@ fn tool_summaries(
                 }),
             _ => None,
         };
-        let (preview, truncated) =
-            bounded(preview.as_deref().unwrap_or_default(), TOOL_PREVIEW_CHARS);
-        summaries.push(json!({"tool_call_id": row["tool_call_key"], "name": row["tool_name"], "status": row["lifecycle_state"], "result_preview": preview, "preview_truncated": truncated}));
+        if row.is_failed() {
+            let loaded_output = if inline_result
+                .as_deref()
+                .is_none_or(|text| text.trim().is_empty())
+            {
+                cached_failed_tool_output_in_txn(
+                    txn,
+                    failed_outputs,
+                    doc_id,
+                    &target.node_did,
+                    &target.session_id,
+                    target.requester_did.as_deref(),
+                )
+                .await?
+            } else {
+                None
+            };
+            let effective_output = inline_result
+                .as_deref()
+                .filter(|text| !text.trim().is_empty())
+                .or(loaded_output.as_deref());
+            let mut summary = serde_json::Map::new();
+            summary.insert("tool_call_id".into(), json!(row.tool_call_key));
+            summary.insert("call_id".into(), json!(block_call_id));
+            summary.insert("name".into(), json!(row.tool_name));
+            let error_preview = insert_failed_tool_fields(
+                &mut summary,
+                row,
+                &target.session_id,
+                block_call_id,
+                effective_output,
+            );
+            let (preview, truncated) = match inline_result.as_deref() {
+                Some(raw) if !raw.trim().is_empty() => bounded(raw, TOOL_PREVIEW_CHARS),
+                _ => match error_preview {
+                    Some(preview) => (preview.text, preview.truncated),
+                    None => (String::new(), false),
+                },
+            };
+            summary.insert("result_preview".into(), json!(preview));
+            summary.insert("preview_truncated".into(), json!(truncated));
+            summaries.push(Value::Object(summary));
+        } else {
+            let (preview, truncated) = bounded(
+                inline_result.as_deref().unwrap_or_default(),
+                TOOL_PREVIEW_CHARS,
+            );
+            summaries.push(json!({
+                "tool_call_id": row.tool_call_key,
+                "name": row.tool_name,
+                "status": row.lifecycle_state_raw,
+                "result_preview": preview,
+                "preview_truncated": truncated,
+            }));
+        }
     }
     let count = header
         .blocks
