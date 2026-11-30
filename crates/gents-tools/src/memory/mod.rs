@@ -45,24 +45,30 @@ pub(crate) const MAX_OUTCOMES_PER_PAGE: usize = 1000;
 pub(crate) const PROBLEM_NEIGHBORS: usize = 3;
 pub(crate) const MAX_RECALL_PROBLEMS: usize = 25;
 
-#[derive(Debug)]
-pub struct MemoryToolError(anyhow::Error);
-
-impl std::fmt::Display for MemoryToolError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{:#}", self.0)
-    }
+#[derive(Debug, thiserror::Error)]
+pub enum MemoryError {
+    #[error("{message}")]
+    Refused { message: String },
+    #[error("agent memory could not be read or written")]
+    Store { source: anyhow::Error },
+    #[error("agent memory failed")]
+    Failed { source: anyhow::Error },
 }
 
-impl std::error::Error for MemoryToolError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        Some(self.0.root_cause())
-    }
-}
-
-impl From<anyhow::Error> for MemoryToolError {
+impl From<anyhow::Error> for MemoryError {
     fn from(error: anyhow::Error) -> Self {
-        Self(error)
+        let cause: &(dyn std::error::Error + 'static) = error.as_ref();
+        let store = gents_protocol::error_chain::find_map_source(
+            cause,
+            gents_protocol::error_chain::as_owner::<gents_store::config_client::ConfigClientError>,
+        );
+        match (store, cause.source()) {
+            (Some(_), _) => Self::Store { source: error },
+            (None, None) => Self::Refused {
+                message: format!("{error:#}"),
+            },
+            (None, Some(_)) => Self::Failed { source: error },
+        }
     }
 }
 
@@ -586,7 +592,7 @@ impl MemoryTool {
 impl Tool for MemoryTool {
     const NAME: &'static str = MEMORY_TOOL_NAME;
 
-    type Error = MemoryToolError;
+    type Error = MemoryError;
     type Args = MemoryParams;
     type Output = String;
 
