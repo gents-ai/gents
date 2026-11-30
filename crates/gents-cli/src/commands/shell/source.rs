@@ -1722,6 +1722,8 @@ impl Source {
     }
 
     /// A chat subscription opened for `collection` goes live; why one failed is returned to tell.
+    /// The requests' feed replays nothing, so once it is live the sent replies are read again:
+    /// one refused while it renewed is in that read.
     fn chat_watched(
         &mut self,
         collection: &'static str,
@@ -1733,6 +1735,9 @@ impl Source {
                 let watching = self.watching.clone();
                 self.runtime
                     .spawn(forward(changes, Feed::Chat(collection), watching));
+                if collection == "AgentRequest" {
+                    self.reread_replies();
+                }
                 None
             }
             Err(error) => Some(error),

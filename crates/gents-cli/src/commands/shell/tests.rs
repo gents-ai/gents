@@ -708,6 +708,17 @@ impl FakeGraphql {
         }
     }
 
+    /// Ends the chat's subscription to `collection` at its bearer's expiry, as the runtime
+    /// does, so the shell subscribes again.
+    fn chat_expired(&self, collection: &str) {
+        let document = source::chat_document(collection, OWNER);
+        let event = "event: gents-end\ndata: {\"reason\":\"expired\"}\n\n";
+        let streams = self.shared.streams.lock().unwrap();
+        for (_, stream) in streams.iter().filter(|(query, _)| *query == document) {
+            stream.send(Ok(Bytes::from(event))).unwrap();
+        }
+    }
+
     /// Holds every scripted answer until `hold(false)`, as a slow node would.
     fn hold(&self, held: bool) {
         self.shared.held.send_replace(held);
@@ -3482,6 +3493,56 @@ async fn a_refused_reply_is_a_notice_in_the_runtimes_words() {
     assert_eq!(told.last(), Some(&Update::Notice(refused)));
     shell.close().await;
     node.shutdown().await.expect("node shutdown");
+}
+
+/// The requests' feed replays nothing, so a reply refused while it renews is read once it is
+/// live again.
+#[tokio::test]
+async fn a_reply_refused_while_its_feed_renews_is_still_told() {
+    use gents_store::identity::NodeIdentity as _;
+    let refused: Arc<Mutex<Option<String>>> = Arc::default();
+    let failed = refused.clone();
+    let fake = with_mailbox(move |query| {
+        let replies = "{_docIDrequest_idlifecycle_statefailure_reason}";
+        if without_whitespace(query).contains(replies) {
+            let doc = failed.lock().unwrap().clone()?;
+            let row = json!({ "_docID": doc, "request_id": "r1", "lifecycle_state": "failed", "failure_reason": "denied" });
+            return Some(json!({ "data": { "AgentRequest": [row] } }));
+        }
+        let mut item = mailbox_item("i1", "s1", "ask", "start_request", OWNER, 1);
+        item["target_agent_did"] = json!(did("a"));
+        item["requester_did"] = json!(test_user().did());
+        mailbox_answer(query, &[item])
+    })
+    .await;
+    let shell = open_shell(fake.work());
+    shell.ready().await;
+    open(&shell, "s1");
+    opening(&shell, "s1").await;
+    shell.intend(Intent::Reply {
+        item: "i1".to_string(),
+        text: "ship it".to_string(),
+        picks: Vec::new(),
+    });
+    // Intents are answered in order, so the reply is in once the next is answered.
+    shell.intend(Intent::Refresh);
+    shell
+        .until(|update| matches!(update, Update::Background { .. }))
+        .await;
+    let sent = r#"{ AgentRequest(filter: { caused_by_source_doc_id: { _eq: "i1" } }) { _docID } }"#;
+    let read = fake.node.access().execute(sent).await.unwrap();
+    let doc = read["data"]["AgentRequest"][0]["_docID"].as_str().unwrap();
+    *refused.lock().unwrap() = Some(doc.to_string());
+
+    fake.chat_expired("AgentRequest");
+    let requests = source::chat_document("AgentRequest", OWNER);
+    fake.posted(&requests, 2).await;
+
+    let told = shell
+        .until(|update| matches!(update, Update::Notice(_)))
+        .await;
+    let refused = "your answer to \"i1 title\" failed: denied".to_string();
+    assert_eq!(told.last(), Some(&Update::Notice(refused)));
 }
 
 /// The node replays nothing, so an ended subscription is told, and the next turn subscribes
