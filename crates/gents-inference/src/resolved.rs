@@ -275,13 +275,13 @@ impl MaxTurnsProvenance {
     pub fn describe(self) -> &'static str {
         match self {
             MaxTurnsProvenance::Default => {
-                "no max_turns is configured for this agent; this is the built-in default, raised by setting max_turns on an InferenceExecution document bound to the agent's inference profile, or through AgentBuilder::max_turns for an agent built programmatically"
+                "no max_turns is configured for this agent; this is the built-in default — raise it by setting max_turns on the InferenceExecution document bound to the agent's inference profile (see config [\"help\",\"execution\"])"
             }
             MaxTurnsProvenance::ExecutionProfile => {
-                "max_turns is set explicitly by the InferenceExecution document bound to this agent's inference profile"
+                "max_turns is set explicitly by the InferenceExecution document bound to this agent's inference profile (see config [\"help\",\"execution\"])"
             }
             MaxTurnsProvenance::BuilderOverride => {
-                "max_turns was set programmatically through AgentBuilder::max_turns; no InferenceExecution document controls it"
+                "max_turns was overridden programmatically by the host; no InferenceExecution document controls it"
             }
         }
     }
@@ -1127,6 +1127,35 @@ mod tests {
                         .collect(),
                 })
         });
+    }
+
+    #[test]
+    fn max_turns_provenance_descriptions_avoid_rust_internals_and_point_to_execution_config() {
+        for provenance in [
+            MaxTurnsProvenance::Default,
+            MaxTurnsProvenance::ExecutionProfile,
+            MaxTurnsProvenance::BuilderOverride,
+        ] {
+            let description = provenance.describe();
+            assert!(
+                !description.contains("AgentBuilder") && !description.contains("::"),
+                "provenance description must not leak Rust internals: {description}"
+            );
+            assert!(
+                description.contains("InferenceExecution"),
+                "provenance description must name InferenceExecution: {description}"
+            );
+        }
+        for provenance in [
+            MaxTurnsProvenance::Default,
+            MaxTurnsProvenance::ExecutionProfile,
+        ] {
+            let description = provenance.describe();
+            assert!(
+                description.contains(r#"config ["help","execution"]"#),
+                "document-configurable provenance must point to execution help: {description}"
+            );
+        }
     }
 }
 

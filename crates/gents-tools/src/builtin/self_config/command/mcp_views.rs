@@ -51,6 +51,7 @@ impl ConfigCommandTool {
                 "next_cursor": next_cursor,
             }),
             "note": "Inventory is read-only and does not rebind any agent.",
+            "scope_note": super::inventory::empty_acp_scope_note(total),
         }
         .pretty()
     }

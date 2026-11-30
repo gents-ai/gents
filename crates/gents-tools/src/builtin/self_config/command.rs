@@ -28,7 +28,7 @@ pub mod help;
 pub(super) mod help;
 mod inference;
 mod inference_inventory;
-mod inventory;
+pub(super) mod inventory;
 mod mcp_views;
 mod observe;
 mod pack;
