@@ -33,11 +33,11 @@ async fn wait_process_refuses_a_job_row_with_the_completion_message_text() {
         .await
         .unwrap();
 
-    let args = r#"{"tool_call_id":"job-call"}"#;
-    accept_hook_tool_call(&hook, "wait-call", "wait_process", args, None).await;
+    let args = r#"{"argv":["wait","job-call"]}"#;
+    accept_hook_tool_call(&hook, "wait-call", "process", args, None).await;
     let ToolCallHookAction::Skip { reason } = hook
         .on_tool_call(
-            "wait_process",
+            "process",
             None,
             "wait-call",
             args,
@@ -45,10 +45,10 @@ async fn wait_process_refuses_a_job_row_with_the_completion_message_text() {
         )
         .await
     else {
-        panic!("wait_process must publish a structured refusal")
+        panic!("process wait must publish a structured refusal")
     };
     assert!(
-        reason.contains("wait_process only accepts spawn_process handles")
+        reason.contains("process wait only accepts process spawn handles")
             && reason.contains("its result arrives only as a completion message"),
         "{reason}"
     );
@@ -64,11 +64,18 @@ async fn wait_process_refuses_a_session_message_row_with_sessions_guidance() {
     .await;
     let node = node_db.node.clone();
     let hook = signed_hook(&node, FailurePolicy::FailClosed).await;
-    hook.on_completion_call(&user_text_message("Wait on agent_new"), &[])
+    hook.on_completion_call(&user_text_message("Wait on agent new"), &[])
         .await;
     let session = hook.session_id().await.unwrap();
     bind_interruptible_request(&hook, "agent-wait-request", &session).await;
-    accept_hook_tool_call(&hook, "agent-call", "agent_new", "{}", None).await;
+    accept_hook_tool_call(
+        &hook,
+        "agent-call",
+        "agent",
+        r#"{"argv":["new","general"],"options":{"prompt":"work"}}"#,
+        None,
+    )
+    .await;
     let row = fetch_tool_call_row(&hook, &session, "agent-call").await;
     let row_doc = row["_docID"].as_str().unwrap();
     let access = hook.actor_access().unwrap();
@@ -82,11 +89,11 @@ async fn wait_process_refuses_a_session_message_row_with_sessions_guidance() {
         .await
         .unwrap();
 
-    let args = r#"{"tool_call_id":"agent-call"}"#;
-    accept_hook_tool_call(&hook, "wait-call", "wait_process", args, None).await;
+    let args = r#"{"argv":["wait","agent-call"]}"#;
+    accept_hook_tool_call(&hook, "wait-call", "process", args, None).await;
     let ToolCallHookAction::Skip { reason } = hook
         .on_tool_call(
-            "wait_process",
+            "process",
             None,
             "wait-call",
             args,
@@ -94,12 +101,14 @@ async fn wait_process_refuses_a_session_message_row_with_sessions_guidance() {
         )
         .await
     else {
-        panic!("wait_process must publish a structured refusal")
+        panic!("process wait must publish a structured refusal")
     };
+    let parsed: serde_json::Value = serde_json::from_str(&reason).expect("valid refusal JSON");
+    let message = parsed["message"].as_str().expect("refusal message");
     assert!(
-        reason.contains("wait_process only accepts spawn_process handles")
-            && reason.contains("sessions")
-            && reason.contains("agent_session_read"),
+        message.contains("process wait only accepts process spawn handles")
+            && message.contains("sessions")
+            && message.contains(r#"agent (argv: ["read""#),
         "{reason}"
     );
     assert!(

@@ -362,8 +362,7 @@ async fn from_default_agent_documents_resolves_tool_selection_with_ceiling() {
         .get(&default_agent_did)
         .expect("tool surface for default behavior");
     let tool_names = tool_surface.tool_names();
-    assert!(tool_names.contains(&"agent_new".to_string()));
-    assert!(tool_names.contains(&"agent_message".to_string()));
+    assert!(tool_names.contains(&"agent".to_string()));
 }
 
 async fn load_installed_tools(access: &ConfigAccess, did: &str, agent_did: &str) -> Tools {

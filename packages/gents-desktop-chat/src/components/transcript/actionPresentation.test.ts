@@ -14,7 +14,7 @@ function pair(): RenderedToolCallView[] {
       itemKey: "launcher",
       requestId: "request",
       toolCallId: "spawn",
-      toolName: "spawn_process",
+      toolName: "process",
       statusKind: "success",
       reconstruction: { state: "ready" },
       presentation: {

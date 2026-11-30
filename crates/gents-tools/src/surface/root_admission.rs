@@ -719,7 +719,7 @@ pub(crate) fn reader_grant_step(
             if known_missing {
                 format!("Saved, but {agent_did} cannot use its host tools yet: a User must grant it reader on the published WorkspaceRoot {root}. Until then the runtime cannot load its tools and reports the agent unavailable.")
             } else {
-                format!("{agent_did} uses host tools only if a User granted it reader on the published WorkspaceRoot {root}; without that grant the runtime cannot load its tools and the agent is unavailable (agent_new to it is not offered).")
+                format!("{agent_did} uses host tools only if a User granted it reader on the published WorkspaceRoot {root}; without that grant the runtime cannot load its tools and the agent is unavailable (`agent new` to it is not offered).")
             },
             gents_protocol::node_readiness::workspace_root_reader_grant(
                 root,
@@ -731,7 +731,7 @@ pub(crate) fn reader_grant_step(
             if known_missing {
                 format!("Saved, but {agent_did} cannot use its host tools yet: a User must grant it reader on the published WorkspaceRoot {root}. Until then the runtime cannot load its tools and reports the agent unavailable.")
             } else {
-                format!("{agent_did} uses host tools only if a User granted it reader on the published WorkspaceRoot {root}; without that grant the runtime cannot load its tools and the agent is unavailable (agent_new to it is not offered).")
+                format!("{agent_did} uses host tools only if a User granted it reader on the published WorkspaceRoot {root}; without that grant the runtime cannot load its tools and the agent is unavailable (`agent new` to it is not offered).")
             },
             format!(
                 "gents config workspace-root grant-reader --path {root} --agent-did {agent_did}"

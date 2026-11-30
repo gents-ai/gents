@@ -66,7 +66,7 @@ The runtime's own records are documents too, so what any agent did is data you c
 - Approve or deny only what you were asked to, after checking identity, such as an enrollment request's `peer_did`.
 - Act on other nodes only when your operator asks. Always pass `--home` to the gents CLI; a bare `gents` acts on the default home.
 - To enroll a node or replicate data between nodes, read `p2p` help topics `enrollment` and `pairings` first.
-- Use `delivery: "interrupt"` on `agent_message` to a busy session only for urgent work; otherwise let the message queue.
+- Use `options: {"delivery": "interrupt"}` on `agent` (`argv: ["message", ...]`) to a busy session only for urgent work; otherwise let the message queue.
 
 For maintenance of your own running node, use `gents runtime service update` (inspect
 `--help` first). It returns acceptance, not completion: report the operation ID

@@ -70,8 +70,8 @@ async fn configured_background_lifetimes_and_waits_follow_the_target() {
     {
         let lifetime_span = chrono::Duration::seconds(lifetime);
         let earliest = Utc::now().trunc_subsecs(0) + lifetime_span;
-        let args = json!({"tool_name": tool, "args": {}}).to_string();
-        let receipt = invoke(&hook, &format!("timed-{index}"), "spawn_process", &args).await;
+        let args = json!({"argv": ["spawn", tool], "options": {"arguments": {}}}).to_string();
+        let receipt = invoke(&hook, &format!("timed-{index}"), "process", &args).await;
         let latest = Utc::now() + lifetime_span;
         assert_eq!(receipt["status"], "running", "{receipt}");
         assert_eq!(
@@ -106,32 +106,27 @@ async fn configured_background_lifetimes_and_waits_follow_the_target() {
     // the wait, not by elapsed time (TLA+ `WallClockBound`). The default
     // and maximum each target resolves are the gents-tools surface tests'.
     for (name, args) in [
-        ("timed-wait", json!({"tool_call_id": children[1]})),
+        ("timed-wait", json!({"argv": ["wait", children[1]]})),
         (
             "timed-wait-clamped",
-            json!({"tool_call_id": children[1], "timeout_secs": 600}),
+            json!({"argv": ["wait", children[1]], "options": {"timeout_secs": 600}}),
         ),
     ] {
-        let waited = invoke(&hook, name, "wait_process", &args.to_string()).await;
+        let waited = invoke(&hook, name, "process", &args.to_string()).await;
         assert_eq!(waited["status"], "running", "{waited}");
         assert_eq!(waited["error"]["reason"], "wait_timeout", "{waited}");
     }
 
-    let args = json!({"tool_name": "bash", "args": {"timeout_secs": 0}}).to_string();
-    let receipt = invoke(&hook, "timed-zero", "spawn_process", &args).await;
+    let args = json!({"argv": ["spawn", "bash"], "options": {"arguments": {"timeout_secs": 0}}})
+        .to_string();
+    let receipt = invoke(&hook, "timed-zero", "process", &args).await;
     assert_eq!(receipt["status"], "running", "{receipt}");
     assert_eq!(receipt["effective_timeout_secs"], json!(1), "{receipt}");
     children.push(receipt["tool_call_id"].as_str().unwrap().to_owned());
 
     for (index, child) in children.iter().enumerate() {
-        let args = json!({"tool_call_id": child}).to_string();
-        let result = invoke(
-            &hook,
-            &format!("timed-cancel-{index}"),
-            "cancel_process",
-            &args,
-        )
-        .await;
+        let args = json!({"argv": ["cancel", child]}).to_string();
+        let result = invoke(&hook, &format!("timed-cancel-{index}"), "process", &args).await;
         assert_eq!(result["status"], "cancelled");
         executions.wait_for_completion(child).await;
     }
@@ -206,8 +201,8 @@ async fn background_completion_summary_honors_the_configured_output_budget() {
     let receipt = invoke(
         &hook,
         "budgeted-spawn",
-        "spawn_process",
-        r#"{"tool_name":"bash","args":{}}"#,
+        "process",
+        r#"{"argv":["spawn","bash"],"options":{"arguments":{}}}"#,
     )
     .await;
     let child = receipt["tool_call_id"].as_str().unwrap().to_owned();

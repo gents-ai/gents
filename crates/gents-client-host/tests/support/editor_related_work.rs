@@ -74,8 +74,8 @@ impl Provider {
             {
                 return Some(StreamResponse::tool_call(
                     &call,
-                    "agent_new",
-                    json!({"agent":format!("related-worker-{index}"), "prompt":prompt, "title":title}).to_string(),
+                    "agent",
+                    json!({"argv": ["new", format!("related-worker-{index}")], "options": {"prompt": prompt, "title": title}}).to_string(),
                 ));
             }
         }

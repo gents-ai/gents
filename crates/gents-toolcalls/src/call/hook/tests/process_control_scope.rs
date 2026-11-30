@@ -186,17 +186,19 @@ async fn observe_wait_boundary(boundary: &str) -> WaitObservation {
     let receipt = invoke(
         &hook,
         "observer-spawn",
-        "spawn_process",
-        r#"{"tool_name":"slow_tool","args":{}}"#,
+        "process",
+        r#"{"argv":["spawn","slow_tool"],"options":{"arguments":{}}}"#,
     )
     .await;
     let tool_call_id = receipt["tool_call_id"]
         .as_str()
         .expect("spawned process handle")
         .to_owned();
-    let mut wait_args = json!({"tool_call_id": tool_call_id});
+    let mut wait_options = serde_json::Map::new();
     match boundary {
-        "waitTimeout" => wait_args["timeout_secs"] = json!(1),
+        "waitTimeout" => {
+            wait_options.insert("timeout_secs".into(), json!(1));
+        }
         "callerDeadline" => {
             hook.set_request_deadline_at(Some(Utc::now() + chrono::Duration::seconds(2)))
                 .await
@@ -204,14 +206,18 @@ async fn observe_wait_boundary(boundary: &str) -> WaitObservation {
         "callerInterrupted" => {}
         other => panic!("unmodeled wait boundary {other}"),
     }
-    let args = wait_args.to_string();
+    let args = json!({
+        "argv": ["wait", tool_call_id],
+        "options": wait_options,
+    })
+    .to_string();
     let wait_id = "observer-wait";
-    accept_hook_tool_call(&hook, wait_id, "wait_process", &args, None).await;
+    accept_hook_tool_call(&hook, wait_id, "process", &args, None).await;
     let waiting_hook = hook.clone();
     let wait = tokio::spawn(async move {
         waiting_hook
             .on_tool_call(
-                "wait_process",
+                "process",
                 None,
                 wait_id,
                 &args,
@@ -371,8 +377,8 @@ async fn accepted_cross_agent_process_controls_preserve_the_owners_running_job()
     let receipt = invoke(
         &owner,
         "cross-agent-spawn",
-        "spawn_process",
-        r#"{"tool_name":"slow_tool","args":{}}"#,
+        "process",
+        r#"{"argv":["spawn","slow_tool"],"options":{"arguments":{}}}"#,
     )
     .await;
     assert_eq!(receipt["status"], "running");
@@ -380,12 +386,13 @@ async fn accepted_cross_agent_process_controls_preserve_the_owners_running_job()
         .as_str()
         .expect("accepted spawned process ID")
         .to_owned();
-    let args = json!({"tool_call_id":tool_call_id}).to_string();
+    let read_args = json!({"argv": ["read", tool_call_id]}).to_string();
+    let cancel_args = json!({"argv": ["cancel", tool_call_id]}).to_string();
     let sibling = invoke(
         &owner,
         "cross-agent-sibling-spawn",
-        "spawn_process",
-        r#"{"tool_name":"slow_tool","args":{}}"#,
+        "process",
+        r#"{"argv":["spawn","slow_tool"],"options":{"arguments":{}}}"#,
     )
     .await;
     let sibling_id = sibling["tool_call_id"]
@@ -399,13 +406,13 @@ async fn accepted_cross_agent_process_controls_preserve_the_owners_running_job()
     assert_eq!(row["lifecycle_state"], "running");
     assert_eq!(row["await_mode"], "background");
 
-    let owner_list = invoke(&owner, "owner-list", "list_processes", "{}").await;
+    let owner_list = invoke(&owner, "owner-list", "process", r#"{"argv":["list"]}"#).await;
     assert!(owner_list["entries"]
         .as_array()
         .expect("owner process entries")
         .iter()
         .any(|entry| entry["tool_call_id"] == tool_call_id));
-    let owner_read = invoke(&owner, "owner-read", "read_process", &args).await;
+    let owner_read = invoke(&owner, "owner-read", "process", &read_args).await;
     assert_eq!(owner_read["status"], "running");
 
     finish_owned_request(&owner, &owner_request).await;
@@ -417,13 +424,13 @@ async fn accepted_cross_agent_process_controls_preserve_the_owners_running_job()
         Some(foreign_agent.as_str())
     );
 
-    let foreign_list = invoke(&foreign, "foreign-list", "list_processes", "{}").await;
+    let foreign_list = invoke(&foreign, "foreign-list", "process", r#"{"argv":["list"]}"#).await;
     assert!(!foreign_list["entries"]
         .as_array()
         .expect("foreign process entries")
         .iter()
         .any(|entry| entry["tool_call_id"] == tool_call_id));
-    let foreign_read = invoke(&foreign, "foreign-read", "read_process", &args).await;
+    let foreign_read = invoke(&foreign, "foreign-read", "process", &read_args).await;
     assert_eq!(foreign_read["ok"], false);
     assert_eq!(foreign_read["failure_class"], "tool_not_allowed");
     let foreign_read_row = fetch_tool_call_row(&foreign, &foreign_session_id, "foreign-read").await;
@@ -432,15 +439,16 @@ async fn accepted_cross_agent_process_controls_preserve_the_owners_running_job()
     assert_eq!(foreign_read_row["requester_did"], foreign_agent);
     // The owner's row is another Agent's document: ACP hides it from the
     // foreign Agent, so the session scope refuses it as absent.
-    for name in ["wait_process", "cancel_process"] {
-        let denial = invoke(&foreign, &format!("foreign-{name}"), name, &args).await;
-        assert_eq!(denial["ok"], false, "{name}: {denial}");
+    for verb in ["wait", "cancel"] {
+        let verb_args = json!({"argv": [verb, tool_call_id]}).to_string();
+        let denial = invoke(&foreign, &format!("foreign-{verb}"), "process", &verb_args).await;
+        assert_eq!(denial["ok"], false, "{verb}: {denial}");
         assert!(
             denial["message"]
                 .as_str()
                 .is_some_and(|message| message
                     == format!("background tool call {tool_call_id} was not found")),
-            "{name}: {denial}"
+            "{verb}: {denial}"
         );
     }
     let still_running = fetch_tool_call_row(&owner, &session_id, &tool_call_id).await;
@@ -449,7 +457,7 @@ async fn accepted_cross_agent_process_controls_preserve_the_owners_running_job()
 
     finish_owned_request(&foreign, &foreign_request).await;
     bind_interruptible_request(&owner, &owner_cancel_request, &session_id).await;
-    let cancelled = invoke(&owner, "owner-cancel", "cancel_process", &args).await;
+    let cancelled = invoke(&owner, "owner-cancel", "process", &cancel_args).await;
     assert_eq!(cancelled["status"], "cancelled", "{cancelled}");
     executions.wait_for_completion(&tool_call_id).await;
     let final_row = fetch_tool_call_row(&owner, &session_id, &tool_call_id).await;
@@ -459,14 +467,8 @@ async fn accepted_cross_agent_process_controls_preserve_the_owners_running_job()
         sibling_row["lifecycle_state"], "running",
         "cancelling one process must not stop its sibling"
     );
-    let sibling_args = json!({"tool_call_id":sibling_id}).to_string();
-    let sibling_cancelled = invoke(
-        &owner,
-        "owner-cancel-sibling",
-        "cancel_process",
-        &sibling_args,
-    )
-    .await;
+    let sibling_args = json!({"argv": ["cancel", sibling_id]}).to_string();
+    let sibling_cancelled = invoke(&owner, "owner-cancel-sibling", "process", &sibling_args).await;
     assert_eq!(sibling_cancelled["status"], "cancelled");
     executions.wait_for_completion(&sibling_id).await;
     hook_execution_fixtures()
@@ -813,8 +815,8 @@ mod job_control {
                 invoke(
                     &owner,
                     "model-unverified",
-                    "cancel_process",
-                    r#"{"tool_call_id":"unverified-native"}"#,
+                    "process",
+                    r#"{"argv":["cancel","unverified-native"]}"#,
                 )
                 .await
             });
@@ -924,8 +926,8 @@ mod job_control {
         let receipt = invoke(
             &hook.owner,
             "plain-spawn",
-            "spawn_process",
-            r#"{"tool_name":"slow_tool","args":{}}"#,
+            "process",
+            r#"{"argv":["spawn","slow_tool"],"options":{"arguments":{}}}"#,
         )
         .await;
         let tool_call_id = receipt["tool_call_id"].as_str().unwrap().to_owned();
@@ -937,8 +939,8 @@ mod job_control {
         )
         .await;
         assert_eq!(outcome, Err(JobReadError::NotAJob));
-        let args = json!({"tool_call_id": tool_call_id}).to_string();
-        invoke(&hook.owner, "plain-cancel", "cancel_process", &args).await;
+        let args = json!({"argv": ["cancel", tool_call_id]}).to_string();
+        invoke(&hook.owner, "plain-cancel", "process", &args).await;
         hook.executions.wait_for_completion(&tool_call_id).await;
         hook.finish().await;
     }
@@ -1053,8 +1055,8 @@ mod job_control {
         let hook = JobHook::new().await;
         let row = hook.job_row("job-model").await;
         let evidence = hook.persist_evidence(&row).await;
-        let args = json!({"tool_call_id": "job-model"}).to_string();
-        let reply = invoke(&hook.owner, "model-cancel", "cancel_process", &args).await;
+        let args = json!({"argv": ["cancel", "job-model"]}).to_string();
+        let reply = invoke(&hook.owner, "model-cancel", "process", &args).await;
         assert_eq!(reply["status"], "cancelled", "{reply}");
         assert_eq!(reply["ok"], true, "{reply}");
         assert_eq!(

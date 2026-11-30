@@ -153,8 +153,8 @@ fn scripted_backend(children: u64) -> ScriptedBackend {
         .map(|index| {
             StreamChunk::tool_call(
                 format!("agent-workers-delegate-{index}"),
-                gents_protocol::tool_names::AGENT_NEW_TOOL_NAME,
-                json!({"agent": TARGET, "prompt": CHILD_PROMPT}).to_string(),
+                gents_protocol::tool_names::AGENT_TOOL_NAME,
+                json!({"argv": ["new", TARGET], "options": {"prompt": CHILD_PROMPT}}).to_string(),
             )
         })
         .collect();

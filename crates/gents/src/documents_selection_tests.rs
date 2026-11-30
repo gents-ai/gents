@@ -45,7 +45,7 @@ mod agent_target_access {
     /// Lean `Identity.AgentTargetAccess`: each modeled configuration apply,
     /// published through the desired-state path by the modeled actor, commits
     /// exactly when the model applies it, and the native `invoke` decision
-    /// behind `agent_new` and a plugin job's child spawn then matches the model
+    /// behind `agent` (`new`) and a plugin job's child spawn then matches the model
     /// for every caller and target.
     #[tokio::test]
     async fn configured_agent_targets_grant_exactly_session_writer() {

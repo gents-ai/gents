@@ -190,7 +190,7 @@ pub enum SessionMarker {
 /// created with its session and related to it in that transaction, so this is
 /// a broken session: nothing in it can be interrupted, and nothing runs in it.
 #[derive(Debug, thiserror::Error)]
-#[error("session {session_id} has no interrupt marker this caller can read, so no interrupt could reach its requests and none of them runs; check the session with agent_session_read")]
+#[error("session {session_id} has no interrupt marker this caller can read, so no interrupt could reach its requests and none of them runs; check the session with agent (argv: [\"read\", ...])")]
 pub struct UnreadableMarker {
     pub session_id: String,
 }

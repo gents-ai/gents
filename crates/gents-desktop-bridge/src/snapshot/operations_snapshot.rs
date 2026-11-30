@@ -73,7 +73,10 @@ pub fn project_backgrounded_tools(
                 request_id: r.request_id.clone(),
                 tool_call_id: r.tool_call_id.clone(),
                 tool_name: r.tool_name.clone(),
-                starts_session: gents_protocol::tool_names::is_session_message_tool(&r.tool_name),
+                starts_session: gents_protocol::tool_names::is_session_message_row(
+                    &r.tool_name,
+                    r.await_mode.as_deref().unwrap_or(""),
+                ),
                 job: r.job,
                 lifecycle_state: r.lifecycle_state.clone(),
                 status: r.status.clone(),

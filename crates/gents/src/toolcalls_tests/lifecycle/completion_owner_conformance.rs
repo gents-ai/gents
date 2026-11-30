@@ -919,9 +919,9 @@ pub async fn selected_background_wake_with_successor(
         did,
         AcceptedFixtureCall {
             turn: 1,
-            tool_name: gents_protocol::tool_names::LIST_PROCESSES_TOOL_NAME,
+            tool_name: gents_protocol::tool_names::PROCESS_TOOL_NAME,
             tool_call_id: "completion-order-list",
-            arguments: json!({}),
+            arguments: json!({"argv": ["list"]}),
             await_mode: AwaitMode::Foreground,
             start_running: true,
         },
@@ -935,9 +935,9 @@ pub async fn selected_background_wake_with_successor(
             did,
             AcceptedFixtureCall {
                 turn: 2,
-                tool_name: gents_protocol::tool_names::AGENT_NEW_TOOL_NAME,
+                tool_name: gents_protocol::tool_names::AGENT_TOOL_NAME,
                 tool_call_id: "completion-order-successor",
-                arguments: json!({"agent": "general", "prompt": "second work"}),
+                arguments: json!({"argv": ["new", "general"], "options": {"prompt": "second work"}}),
                 await_mode: AwaitMode::Background,
                 start_running: false,
             },
@@ -1003,7 +1003,7 @@ pub async fn selected_background_wake_with_successor(
     .await
     .unwrap();
     assert!(matches!(wait_native, Message::Assistant { ref content, .. }
-        if content.iter().any(|part| matches!(part, AssistantContent::ToolCall(call) if call.function.name == gents_protocol::tool_names::LIST_PROCESSES_TOOL_NAME))));
+        if content.iter().any(|part| matches!(part, AssistantContent::ToolCall(call) if call.function.name == gents_protocol::tool_names::PROCESS_TOOL_NAME))));
     let wait_precedes_notification = wait_record.sequence < notification_record.sequence;
     assert!(notifications[0].1.contains("<tool-completion"));
     assert!(notifications[0].1.contains("durable native output"));

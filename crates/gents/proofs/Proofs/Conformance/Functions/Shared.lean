@@ -1,4 +1,5 @@
 import Proofs.Shared.ToolPolicy.Presentation
+import Proofs.Shared.ToolPolicy.CommandVerbs
 import Proofs.Shared.AccountRotation.Policy
 import Proofs.Shared.AccountRotation.Pool
 import Proofs.Shared.CompletionRetry.OutputObligation
@@ -38,8 +39,8 @@ attribute [conformance_function] admissionDecision effectiveHidden configuration
 
 @[conformance_family]
 def gateways : Conformance.Family String Bool where
-  inputs := ["script", "config", "load_skill", "spawn_process", "schema", "workflow", "query",
-    "Script", "spawn_process_extra", ""]
+  inputs := ["script", "config", "load_skill", "process", "spawn_process", "schema", "workflow",
+    "query", "Script", "process_extra", ""]
   model := isGateway
 
 @[conformance_family]
@@ -50,3 +51,70 @@ def defaults : Conformance.Family String Bool where
   model := defaultHidden
 
 end ToolPresentation
+
+namespace ToolPolicy.CommandVerbs
+
+structure AgentVerbOutput where
+  verb : String
+  isSessionMessage : Bool
+  isAgentNew : Bool
+  isReadFootprint : Bool
+  deriving Lean.ToJson
+
+@[conformance_family]
+def agentVerbs : Conformance.Family (List String) AgentVerbOutput where
+  inputs :=
+    [ []
+    , ["help"]
+    , ["help", "new"]
+    , ["new", "--help"]
+    , ["new", "-h"]
+    , ["message", "help"]
+    , ["list"]
+    , ["new", "engineer"]
+    , ["new"]
+    , ["message", "s1"]
+    , ["sessions"]
+    , ["read", "s1"]
+    , ["interrupt", "s1"]
+    , ["stop", "s1"]
+    , ["resume", "s1"]
+    , ["unknown"] ]
+  model := fun argv =>
+    let verb := classifyAgentArgv argv
+    { verb := verb.toWire
+      isSessionMessage := agentIsSessionMessage verb
+      isAgentNew := agentIsNew verb
+      isReadFootprint := agentIsReadFootprint verb }
+
+structure ProcessVerbOutput where
+  verb : String
+  maySpawnBackground : Bool
+  isWaitControl : Bool
+  isReadFootprint : Bool
+  deriving Lean.ToJson
+
+@[conformance_family]
+def processVerbs : Conformance.Family (List String) ProcessVerbOutput where
+  inputs :=
+    [ []
+    , ["help"]
+    , ["help", "spawn"]
+    , ["spawn", "--help"]
+    , ["wait", "-h"]
+    , ["spawn", "help"]
+    , ["spawn", "bash"]
+    , ["spawn"]
+    , ["wait", "spawned:1"]
+    , ["read", "spawned:1"]
+    , ["list"]
+    , ["cancel", "spawned:1"]
+    , ["unknown"] ]
+  model := fun argv =>
+    let verb := classifyProcessArgv argv
+    { verb := verb.toWire
+      maySpawnBackground := processMaySpawnBackground verb
+      isWaitControl := processIsWaitControl verb
+      isReadFootprint := processIsReadFootprint verb }
+
+end ToolPolicy.CommandVerbs

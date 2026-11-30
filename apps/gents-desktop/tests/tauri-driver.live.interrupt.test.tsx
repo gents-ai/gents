@@ -102,7 +102,7 @@ describeLive("Tauri app live interrupt flow", () => {
           await driver.ready();
           await driver.openChat();
           await driver.typeComposer(
-            "Use the configured local agent target. Call agent_new with that agent and ask it to read workspace/AGENTS.md and return the phrase live-child-control with one short finding. Then reply with one sentence saying it has started.",
+            'Use the configured local agent target. Call agent with argv ["new", "<that agent>"] and options.prompt asking it to read workspace/AGENTS.md and return the phrase live-child-control with one short finding. Then reply with one sentence saying it has started.',
           );
           await driver.pressEnter();
           await waitFor(() => expect(runner.sendResults).toHaveLength(1));

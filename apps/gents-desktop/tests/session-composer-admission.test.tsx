@@ -741,7 +741,7 @@ describe("SessionScreen automated inputs", () => {
               },
               {
                 itemKey: "tool-worker",
-                toolName: "agent_new",
+                toolName: "agent",
                 toolCallId: "call-worker",
                 toolCallDocId: "doc-call-worker",
                 statusKind: "success",
@@ -779,7 +779,7 @@ describe("SessionScreen automated inputs", () => {
               kind: "backgroundCompletion",
               toolCallId: "call-worker",
               toolCallDocId: "doc-call-worker",
-              toolName: "agent_new",
+              toolName: "agent",
               statusKind: "completed",
               reason: null,
               resultRange: null,

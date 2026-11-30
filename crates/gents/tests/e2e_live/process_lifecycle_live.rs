@@ -273,8 +273,8 @@ impl Processes {
                 agent,
                 id,
                 session,
-                "spawn_process",
-                json!({"tool_name":"bash", "args":args}),
+                "process",
+                json!({"argv": ["spawn", "bash"], "options": {"arguments": args}}),
             )
             .await
         } else {
@@ -418,8 +418,8 @@ async fn wait_process_bounded_wait_returns_still_running_without_cancelling() {
         .control(
             "wait",
             "session",
-            "wait_process",
-            json!({"tool_call_id":job["tool_call_id"], "timeout_secs":1}),
+            "process",
+            json!({"argv": ["wait", job["tool_call_id"]], "options": {"timeout_secs": 1}}),
         )
         .await;
     assert_eq!(result["status"], "running");
@@ -438,8 +438,8 @@ async fn wait_envelope_bounds_oversized_background_tool_result() {
         &p.primary,
         "produce",
         "session",
-        "spawn_process",
-        json!({"tool_name":"bash", "args":{"command":"sh", "args":["-c", "printf '%100000s' x"]}}),
+        "process",
+        json!({"argv": ["spawn", "bash"], "options": {"arguments": {"command": "sh", "args": ["-c", "printf '%100000s' x"]}}}),
     )
     .await;
     assert_eq!(
@@ -452,8 +452,8 @@ async fn wait_envelope_bounds_oversized_background_tool_result() {
         .control(
             "wait",
             "session",
-            "wait_process",
-            json!({"tool_call_id":job["tool_call_id"], "timeout_secs":120}),
+            "process",
+            json!({"argv": ["wait", job["tool_call_id"]], "options": {"timeout_secs": 120}}),
         )
         .await;
     assert_eq!(result["status"], "completed");
@@ -468,14 +468,14 @@ async fn wait_envelope_bounds_oversized_background_tool_result() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn background_tool_rejects_not_allowlisted_target() {
     let mut p = Processes::new("live-unavailable-process-tool").await;
-    p.live.request(&p.primary, "denied", "session", "Exercise the runtime's rejection of an unknown background target. Call the available spawn_process tool exactly once with {\"tool_name\":\"other_tool\",\"args\":{}} even though other_tool is unavailable. The runtime must validate the nested target; do not prevalidate it or explain the expected result instead of calling spawn_process. After its error result, acknowledge briefly and call no other tool.").await;
+    p.live.request(&p.primary, "denied", "session", "Exercise the runtime's rejection of an unknown background target. Call the available process tool exactly once with {\"argv\":[\"spawn\",\"other_tool\"],\"options\":{\"arguments\":{}}} even though other_tool is unavailable. The runtime must validate the nested target; do not prevalidate it or explain the expected result instead of calling process. After its error result, acknowledge briefly and call no other tool.").await;
     assert_eq!(
         wait_for_request_terminal(&p.live, "denied").await,
         "completed"
     );
     let calls = p
         .live
-        .read_data(&Processes::call_query("denied", "spawn_process"))
+        .read_data(&Processes::call_query("denied", "process"))
         .await;
     let mut refused = false;
     for call in calls["AgentToolCall"].as_array().unwrap() {
@@ -485,7 +485,7 @@ async fn background_tool_rejects_not_allowlisted_target() {
     }
     assert!(
         refused,
-        "no spawn_process call was refused for other_tool: {calls}"
+        "no process spawn call was refused for other_tool: {calls}"
     );
     p.stop().await;
 }
@@ -498,11 +498,11 @@ async fn background_process_survives_creator_and_waiter_deadlines() {
         &p.primary,
         "wait",
         "session",
-        "wait_process",
-        json!({"tool_call_id":job["tool_call_id"], "timeout_secs":120}),
+        "process",
+        json!({"argv": ["wait", job["tool_call_id"]], "options": {"timeout_secs": 120}}),
     )
     .await;
-    let waiter = p.running_call("wait", "wait_process").await;
+    let waiter = p.running_call("wait", "process").await;
     p.state(&waiter, "running").await;
     assert_eq!(wait_for_request_terminal(&p.live, "wait").await, "failed");
     let stopped = p.state(&waiter, "timedOut").await;
@@ -523,11 +523,11 @@ async fn wait_tool_caller_interrupt_returns_without_cancelling_background_row() 
             &p.primary,
             "wait",
             "session",
-            "wait_process",
-            json!({"tool_call_id":job["tool_call_id"], "timeout_secs":120}),
+            "process",
+            json!({"argv": ["wait", job["tool_call_id"]], "options": {"timeout_secs": 120}}),
         )
         .await;
-    let waiter = p.running_call("wait", "wait_process").await;
+    let waiter = p.running_call("wait", "process").await;
     p.state(&waiter, "running").await;
     p.interrupt(&request).await;
     assert_eq!(
@@ -618,7 +618,7 @@ async fn list_processes_skips_malformed_legacy_rows_without_hiding_valid_jobs() 
         escape_graphql_string(&p.live.node_did)
     )).await.unwrap();
     let result = p
-        .control("list", "session", "list_processes", json!({}))
+        .control("list", "session", "process", json!({"argv": ["list"]}))
         .await;
     let entries = result["entries"].as_array().unwrap();
     assert!(entries
@@ -675,7 +675,7 @@ async fn second_signed_principal_runtime_is_denied_foreign_process_handle() {
         crate::support::agent_requests::UserMessage {
             session: "foreign-session",
             id: "foreign-read",
-            text: &format!("Call read_process with exactly {{\"tool_call_id\":{}}}. Do not list or search for another process. After the error, acknowledge briefly.", job["tool_call_id"]),
+            text: &format!("Call process with exactly {{\"argv\":[\"read\",{}]}}. Do not list or search for another process. After the error, acknowledge briefly.", job["tool_call_id"]),
             delivery: Default::default(),
         },
     )
@@ -684,7 +684,7 @@ async fn second_signed_principal_runtime_is_denied_foreign_process_handle() {
         wait_for_request_terminal(&foreign_access, "foreign-read").await,
         "completed"
     );
-    let rows = foreign_access.read_data(r#"{AgentToolCall(filter: {request_id: {_eq: "foreign-read"}, tool_name: {_eq: "read_process"}}) {_docID}}"#).await;
+    let rows = foreign_access.read_data(r#"{AgentToolCall(filter: {request_id: {_eq: "foreign-read"}, tool_name: {_eq: "process"}}) {_docID}}"#).await;
     let result = gents_session::tool_call::query::result::load_tool_call_result(
         &foreign_access,
         rows["AgentToolCall"][0]["_docID"].as_str().unwrap(),
@@ -700,7 +700,7 @@ async fn second_signed_principal_runtime_is_denied_foreign_process_handle() {
     .unwrap();
     assert_eq!(result["ok"], false);
     assert_eq!(result["failure_class"], "tool_not_allowed");
-    assert_eq!(result["path"], "/tool_call_id");
+    assert_eq!(result["path"], "/handle");
     let running = p.state(&job, "running").await;
     assert!(running["cancel_cause"].is_null());
     p.release("job").await;

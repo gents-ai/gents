@@ -843,10 +843,11 @@ async fn threaded_assistant_turns_carry_ids_as_the_lean_model_threads_them() {
 #[tokio::test]
 async fn spawn_process_rejects_unadvertised_arguments_before_spawned_admission() {
     for args in [
-        r#"{"args":[],"command":"ls","timeout_secs":"25","tool_name":"bash"}"#,
-        r#"{"tool_name":"bash","args":{},"command":"ls"}"#,
-        r#"{"tool_name":"bash"}"#,
-        r#"{"tool_name":"bash","args":"{\"command\":\"ls\"}"}"#,
+        r#"{"argv":["spawn","bash"],"options":{"arguments":[],"command":"ls","timeout_secs":"25"}}"#,
+        r#"{"argv":["spawn","bash"],"options":{"arguments":{},"command":"ls"}}"#,
+        r#"{"argv":["spawn","bash"],"command":"ls"}"#,
+        r#"{"argv":["spawn","bash"],"options":{"arguments":"{\"command\":\"ls\"}"}}"#,
+        r#"{"argv":["spawn"]}"#,
     ] {
         let root = tempfile::tempdir().unwrap();
         let registry = gents_toolcalls::call::hook::BackgroundToolRegistry::from_tools(
@@ -875,14 +876,14 @@ async fn spawn_process_rejects_unadvertised_arguments_before_spawned_admission()
         accept_hook_tool_call(
             &hook,
             "spawn-malformed",
-            gents_protocol::tool_names::SPAWN_PROCESS_TOOL_NAME,
+            gents_protocol::tool_names::PROCESS_TOOL_NAME,
             args,
             None,
         )
         .await;
         let action = hook
             .on_tool_call(
-                gents_protocol::tool_names::SPAWN_PROCESS_TOOL_NAME,
+                gents_protocol::tool_names::PROCESS_TOOL_NAME,
                 None,
                 "spawn-malformed",
                 args,
@@ -892,8 +893,16 @@ async fn spawn_process_rejects_unadvertised_arguments_before_spawned_admission()
         let ToolCallHookAction::Skip { reason } = &action else {
             panic!("{args}: {action:?}");
         };
-        assert!(
-            reason.contains("invalid spawn_process arguments"),
+        let payload: serde_json::Value = serde_json::from_str(reason)
+            .unwrap_or_else(|error| panic!("{args}: non-json skip reason {reason}: {error}"));
+        assert_eq!(payload["ok"], false, "{args}: {reason}");
+        assert_eq!(
+            payload["failure_class"], "argument_invalid",
+            "{args}: {reason}"
+        );
+        assert_eq!(
+            payload["tool_name"],
+            gents_protocol::tool_names::PROCESS_TOOL_NAME,
             "{args}: {reason}"
         );
 
@@ -908,7 +917,7 @@ async fn spawn_process_rejects_unadvertised_arguments_before_spawned_admission()
         assert_eq!(rows.len(), 1, "{args}: {rows:?}");
         assert_eq!(
             rows[0]["tool_name"],
-            gents_protocol::tool_names::SPAWN_PROCESS_TOOL_NAME
+            gents_protocol::tool_names::PROCESS_TOOL_NAME
         );
         assert!(rows[0]["spawned_by_tool_call_doc_id"].is_null(), "{rows:?}");
         assert_eq!(rows[0]["lifecycle_state"], "failed", "{args}: {rows:?}");

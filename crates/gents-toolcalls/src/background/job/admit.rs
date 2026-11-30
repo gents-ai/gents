@@ -191,7 +191,7 @@ impl PolicyDenialDetail {
             ),
             Self::PeerTarget => (
                 "A job starts children only on this Node, and the requested target names an Agent hosted on a peer Node, so no child was started.",
-                "Next: for work on that peer Agent call agent_new with the same target and prompt; to run the job, choose one of its agent_targets hosted on this Node.",
+                "Next: for work on that peer Agent call `agent` (`argv: [\"new\", \"<target>\"]`) with the same target and prompt; to run the job, choose one of its agent_targets hosted on this Node.",
             ),
         }
     }
