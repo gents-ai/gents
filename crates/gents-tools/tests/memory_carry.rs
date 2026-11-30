@@ -538,12 +538,10 @@ async fn cloning_grants_memory_reader_and_the_clone_carries() {
         .memory
         .as_ref()
         .expect("a clone receipt names memory");
-    assert!(memory.shared, "{memory:?}");
     assert_eq!(
         memory.carry_call,
         format!("memory carry from_agent={}", source_binding.agent_did)
     );
-    assert_eq!(memory.not_shared, None);
 
     let source_doc = user_agent_doc(&db, &source_binding.agent_did).await;
     let edges = db

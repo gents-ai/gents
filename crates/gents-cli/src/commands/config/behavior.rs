@@ -865,8 +865,7 @@ mod tests {
   },
   "make_default": false,
   "memory": {
-    "carry_call": "memory carry from_agent=<CREATED>",
-    "shared": true
+    "carry_call": "memory carry from_agent=<CREATED>"
   },
   "operation": "clone"
 }

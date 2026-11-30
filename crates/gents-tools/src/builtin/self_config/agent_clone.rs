@@ -4,33 +4,32 @@ use gents_documents::{DesiredStateApplyDocument, DesiredStateApplyPlan, Tools};
 use gents_store::config_client::ConfigAccess;
 
 /// Stage the clone's `memory_reader` on its source Agent as the creating
-/// identity. A refusal is reported for the receipt, never turned into a
-/// failed clone.
+/// identity. The clone is admitted only because its source's memory is shared
+/// with it, so a refusal fails the clone and writes nothing.
 pub(super) async fn stage_memory_share(
     txn: &gents_store::config_client::ConfigApplyTxn<'_>,
     owner: &str,
     clone: &str,
     source: &str,
-) -> Result<Option<String>, AgentApplyError> {
+) -> Result<(), AgentApplyError> {
     let Some((source_doc, _)) =
         ops::read_owned_doc(txn, SelfConfigTarget::Agent, owner, source).await?
     else {
-        return Ok(Some(format!(
-            "memory was not shared with {clone}: no Agent document for {source} is readable here; run memory share to_agent={clone} from {source} to share it"
-        )));
+        return Err(anyhow::anyhow!(
+            "cannot clone {source}: no Agent document for it is readable here, so its memory cannot be shared with {clone}; run config agent list to find the source"
+        )
+        .into());
     };
     let target = identity::Did::new(clone)
         .map_err(|error| anyhow::anyhow!("clone agent DID {clone} is not a DID: {error}"))?;
-    match txn
-        .add_actor_relationship("Agent", &source_doc, "memory_reader", &target)
+    txn.add_actor_relationship("Agent", &source_doc, "memory_reader", &target)
         .await
-    {
-        Ok(()) => Ok(None),
-        Err(error) if error.is_permission_denied() => Ok(Some(format!(
-            "memory was not shared with {clone}: this identity may not grant memory_reader on {source}; run memory share to_agent={clone} from {source} to share it"
-        ))),
-        Err(error) => Err(error.into()),
-    }
+        .map_err(|error| {
+            anyhow::anyhow!(
+                "cannot clone {source} into {clone}: its memory is shared with the clone by granting memory_reader on the source Agent document, which failed: {error}; clone from an identity that may grant it, or run memory share to_agent={clone} from {source}"
+            )
+        })?;
+    Ok(())
 }
 
 /// Lean `SelfConfig.CloneReceipt.report`.
@@ -160,5 +159,88 @@ mod clone_receipt_conformance {
         families::clone_receipt_prompt_mention::replay(|i| {
             super::prompt_mentions_config(&i.prompt)
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gents_inference::resolved::ProviderProfilePolicy;
+    use gents_session::test_support::AgentHome;
+    use gents_store::graphql::escape_graphql_string;
+    use gents_store::identity::{KeyIdentity, NodeIdentity};
+    use serde_json::Value;
+
+    #[tokio::test]
+    async fn a_revoked_memory_administrator_fails_the_clone() {
+        let db = AgentHome::start("clone-memory-refused").await;
+        let source = db
+            .create_agent("Shared source", &ProviderProfilePolicy)
+            .await;
+        let value = db
+            .user_access
+            .execute(&format!(
+                "{{Agent(filter: {{agent_did: {{_eq: \"{}\"}}}}) {{ _docID }}}}",
+                escape_graphql_string(&source.agent_did),
+            ))
+            .await
+            .expect("the User reads the source agent");
+        let source_doc = value
+            .pointer("/data/Agent/0/_docID")
+            .and_then(Value::as_str)
+            .expect("the source Agent document")
+            .to_owned();
+        let outsider = KeyIdentity::generate().expect("an ephemeral identity");
+        let outsider_did = identity::Did::new(outsider.did()).expect("an outsider DID");
+        gents_store::test_support::grant_operator_user(
+            &db.node,
+            db.node_identity.as_ref(),
+            &outsider,
+        )
+        .await;
+        db.user_access
+            .add_actor_relationship("Agent", &source_doc, "reader", &outsider_did)
+            .await
+            .expect("the User grants the outsider reader");
+        db.user_access
+            .add_actor_relationship("Agent", &source_doc, "administrator", &outsider_did)
+            .await
+            .expect("the User grants the outsider administrator");
+        db.user_access
+            .delete_actor_relationship("Agent", &source_doc, "administrator", &outsider_did)
+            .await
+            .expect("the User revokes the outsider administrator");
+        let clone = db.provision_agent().await;
+        let access = db.home.store.client_access(&outsider);
+        let source_agent = source.agent_did.clone();
+        let clone_agent = clone.agent_did.clone();
+        let node_did = db.node_did().to_owned();
+        let result = access
+            .transact_write("test.clone_memory_share", move |txn| {
+                let source_agent = source_agent.clone();
+                let clone_agent = clone_agent.clone();
+                let node_did = node_did.clone();
+                Box::pin(async move {
+                    stage_memory_share(txn, &node_did, &clone_agent, &source_agent).await
+                })
+            })
+            .await;
+        let error = result.expect_err("the grant is refused");
+        let error = anyhow::Error::from(error);
+        assert!(
+            error
+                .to_string()
+                .contains("granting memory_reader on the source Agent document"),
+            "the refusal names the memory grant: {error}"
+        );
+        let edges = db
+            .user_access
+            .list_document_relationships("Agent", &source_doc)
+            .await
+            .expect("the User reads the source relationships");
+        assert!(
+            edges.iter().all(|edge| edge.relation != "memory_reader"),
+            "a refused grant creates no memory_reader edge: {edges:?}"
+        );
     }
 }

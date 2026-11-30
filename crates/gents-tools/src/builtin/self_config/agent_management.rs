@@ -800,11 +800,9 @@ pub(super) async fn agent_apply_in_txn(
         )
         .await?;
         if let Some(source) = clone_source.as_deref() {
-            let not_shared = stage_memory_share(txn, owner, &id, source).await?;
+            stage_memory_share(txn, owner, &id, source).await?;
             memory = Some(AgentMemoryShare {
-                shared: not_shared.is_none(),
                 carry_call: format!("memory carry from_agent={source}"),
-                not_shared,
             });
         }
     }

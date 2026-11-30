@@ -136,15 +136,11 @@ pub struct AgentReceipt<A> {
     pub make_default: bool,
 }
 
-/// The memory relationship a clone staged on its source, or why it did not.
+/// The memory relationship a clone staged on its source.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct AgentMemoryShare {
-    pub shared: bool,
     /// The call that copies the source's experience to the clone.
     pub carry_call: String,
-    /// Why the grant was not staged, naming the call that shares it.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub not_shared: Option<String>,
 }
 
 /// A Tools group a clone did not copy, with the command that grants it back
