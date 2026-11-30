@@ -69,7 +69,7 @@ def __getattr__(name):
 # registering a runner with a role's labels.
 INVENTORY = ROOT / ".github/ci-runners.json"
 # Roles the CI workflow's non-matrix jobs run on.
-WORKFLOW_ROLES = ("linux", "browser", "macos", "portable", "linux_lint")
+WORKFLOW_ROLES = ("linux", "browser", "macos", "portable", "linux_lint", "ios")
 HOSTED_LINUX = "ubuntu-latest"
 CI_WORKFLOW = ROOT / ".github/workflows/ci.yml"
 
@@ -774,6 +774,7 @@ def plan(files, members, everything=False, only=None, tier="full", mirrors=False
     # The CLI's `vera` feature check, wherever the Vera tests run.
     lint_vera = "gents-cli" in built
     jobs = {
+        "ios-simulator": ts or "gents-desktop-tauri" in built,
         "fmt": rust,
         "lint": rust,
         # The builds beside the product's: the live suites, the Vera feature,
@@ -2112,6 +2113,11 @@ def run(selection, job):
         run_contract(selection)
     elif job == "notary-control":
         run_notary_control()
+    elif job == "ios-simulator":
+        if sys.platform != "darwin":
+            print(f"gate: ios-simulator runs only on macOS; skipping on {sys.platform}")
+        else:
+            sh("env -u SDKROOT npm --prefix apps/gents-desktop run tauri -- ios build --debug --target aarch64-sim --ci")
     elif job in TS_JOBS:
         run_ts(job)
     elif job.startswith("test:"):
@@ -2126,6 +2132,7 @@ def run(selection, job):
 
 # The workflow job that runs each plan job, and the jobs every event runs.
 WORKFLOW_JOBS = {
+    "ios-simulator": "ios-simulator",
     "fmt": "fmt", "lint": "lint", "lint-variants": "lint-variants", "contract": "contract",
     "notary-control": "notary-control-tests", "ts-packages": "desktop-packages",
     "ts-unit": "desktop-ui", "ts-mobile-perf": "desktop-ui", "ts-browser": "desktop-ui",
@@ -2170,6 +2177,9 @@ def reuse_units(selection):
 
     units = []
     jobs = set(selection["jobs"])
+    if "ios-simulator" in jobs:
+        units.append({"unit": "ios-simulator", "job": "ios-simulator", "slice": {}, "closure": "gated",
+                      "runs_on": routed("ios-simulator")})
     if "fmt" in jobs:
         units.append({"unit": "fmt", "job": "fmt", "slice": {}, "closure": "fmt", "runs_on": routed("fmt")})
     if "lint" in jobs:
