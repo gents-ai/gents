@@ -1118,8 +1118,11 @@ jobs:
           xcrun --sdk iphonesimulator --show-sdk-version
           xcrun simctl list runtimes available --json |
             jq -e 'any(.runtimes[]; .isAvailable and (.name | startswith("iOS")))'
-      - name: Install iOS simulator target
-        run: .github/scripts/setup-rust.sh aarch64-apple-ios-sim
+      - name: Install Rust targets and native build tools
+        run: |
+          .github/scripts/setup-rust.sh aarch64-apple-ios-sim wasm32-wasip1
+          .github/scripts/setup-protoc.sh
+          .github/scripts/setup-cmake.sh
       - uses: actions/setup-node@v7
         with:
           node-version: 22
