@@ -19,6 +19,12 @@
       "hosted": "ubuntu-latest",
       "fallback": "ubuntu-latest"
     },
+    "linux_lint": {
+      "labels": ["self-hosted", "Linux", "X64", "ci-portable"],
+      "jobs": {"build": 6, "test": 8},
+      "target": {"max_gib": 65, "floor_gib": 50},
+      "cache": {"systemd_unit": "gents-sccache.service"}
+    },
     "portable": {
       "labels": ["self-hosted", "Linux", "X64", "ci-portable"],
       "host_groups": ["ci-portable-a", "ci-portable-b"],

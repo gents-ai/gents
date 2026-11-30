@@ -130,10 +130,10 @@ class Selection(unittest.TestCase):
         jobs = workflow_jobs(CI)
         for job in ("lint", "lint-variants"):
             with self.subTest(job=job):
-                self.assertEqual(gate.workflow_role(job), "portable")
-                self.assertIn("CARGO_BUILD_JOBS: ${{ fromJSON(needs.plan.outputs.plan).build_jobs.portable || "
-                              "vars.CARGO_BUILD_JOBS || '12' }}", jobs[job])
-                self.assertRegex(jobs[job], r"uses: \./\.github/actions/rust-runner\n\s+with:\n\s+role: portable\n")
+                self.assertEqual(gate.workflow_role(job), "linux_lint" if job == "lint" else "portable")
+                role = "linux_lint" if job == "lint" else "portable"
+                self.assertIn(f"build_jobs.{role} || vars.CARGO_BUILD_JOBS", jobs[job])
+                self.assertRegex(jobs[job], rf"uses: \./\.github/actions/rust-runner\n\s+with:\n\s+role: {role}\n")
 
     def test_an_archive_builds_the_helpers_its_tests_run(self):
         self.assertEqual(gate.archive_packages(["gents-tools"]), ["gents-tools", "gents-fs-runner"])
@@ -910,6 +910,16 @@ class Runners(unittest.TestCase):
             value = gate.runner(role, fork=True, fallback=False)
             self.assertIsInstance(value, str, role)
             self.assertRegex(value, HOSTED, role)
+
+    def test_linux_lint_stays_on_linux_when_portable_runners_are_unavailable(self):
+        with mock.patch.dict(os.environ, {"GATE_FALLBACK": "hosted"}):
+            selection = select("crates/gents-loop/src/lib.rs")
+        self.assertIn("lint", selection["jobs"])
+        for key in ("labels", "jobs", "target", "cache"):
+            self.assertEqual(ROLES["linux_lint"][key], ROLES["portable"][key])
+        self.assertEqual(selection["runs_on"]["linux_lint"], ROLES["portable"]["labels"])
+        self.assertEqual(selection["runs_on"]["portable"], ROLES["macos"]["labels"])
+        self.assertIn('test "${RUNNER_OS}" = Linux', workflow_jobs(CI)["lint"])
 
     def test_fallback_moves_the_shared_roles_off_our_linux_pool(self):
         self.assertEqual(gate.runner("linux", fork=False, fallback=True), "ubuntu-latest")
