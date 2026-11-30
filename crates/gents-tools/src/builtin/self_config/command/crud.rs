@@ -466,6 +466,10 @@ impl ConfigCommandTool {
                     argv.first().is_none_or(|word| word != "batch"),
                     "batch item {index}: nested batches are not supported; no operations ran"
                 );
+                anyhow::ensure!(
+                    experience.is_none() || accepts_experience(&argv),
+                    "batch item {index}: experience is recorded only by an edit, create, clone, disable, default or update write; remove it from this operation; no operations ran"
+                );
                 Ok((argv, experience))
             })
             .collect::<Result<Vec<_>>>()?;
