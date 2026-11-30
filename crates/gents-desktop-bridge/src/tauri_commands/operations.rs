@@ -26,6 +26,8 @@ const BACKGROUND_TOOL_CALL_LIMIT: usize = 256;
 
 const RECENT_CALLS_PER_BACKEND: usize = 10;
 
+const RECENT_CALLS_PER_QUERY: usize = 32;
+
 #[tauri::command]
 pub async fn desktop_operations_snapshot<R>(
     window: tauri::WebviewWindow<R>,
@@ -305,16 +307,27 @@ pub async fn list_backends_with_health_for_core(
     .await
     .map_err(|error| BridgeError::untyped(format!("{error:#}")))?;
 
-    let mut views = Vec::with_capacity(backends.len());
+    if backends.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut decoded = Vec::with_capacity(backends.len());
     for row in backends {
         let backend = row
             .metadata
             .into_backend()
             .map_err(|error| BridgeError::untyped(error.to_string()))?;
-        let observation = row.observation;
-        let recent_calls = fetch_recent_calls(&access, &node_did, &backend.backend_id)
-            .await
-            .map_err(|err| err.to_string())?;
+        decoded.push((backend, row.observation));
+    }
+    let backend_ids = decoded
+        .iter()
+        .map(|(backend, _)| backend.backend_id.as_str())
+        .collect::<Vec<_>>();
+    let recent_calls_by_backend = fetch_recent_calls_for_backends(&access, &node_did, &backend_ids)
+        .await
+        .map_err(|err| err.to_string())?;
+
+    let mut views = Vec::with_capacity(decoded.len());
+    for ((backend, observation), recent_calls) in decoded.into_iter().zip(recent_calls_by_backend) {
         let probe_status = observation
             .as_ref()
             .and_then(|row| row.probe_status.clone())
@@ -370,20 +383,34 @@ pub async fn list_backends_with_health_for_core(
     Ok(views)
 }
 
-async fn fetch_recent_calls(
-    access: &ConfigAccess,
+async fn fetch_recent_calls_for_backends(
+    access: &dyn gents_store::config_client::ConfigRead,
     node_did: &str,
-    backend_id: &str,
-) -> Result<Vec<InferenceCallSummaryView>, anyhow::Error> {
-    let rows = access
-        .read_view(
-            &gents_inference::views::activity::InferenceCalls::new(node_did)
-                .recent_backend(backend_id)
-                .limit(RECENT_CALLS_PER_BACKEND as u64),
-        )
-        .await
-        .with_context(|| format!("list InferenceCall for backend {backend_id}"))?;
-    Ok(rows.into_iter().map(parse_call_row).collect())
+    backend_ids: &[&str],
+) -> Result<Vec<Vec<InferenceCallSummaryView>>, anyhow::Error> {
+    if backend_ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let views = backend_ids
+        .iter()
+        .map(|backend_id| {
+            gents_inference::views::activity::InferenceCalls::new(node_did)
+                .recent_backend(*backend_id)
+                .limit(RECENT_CALLS_PER_BACKEND as u64)
+        })
+        .collect::<Vec<_>>();
+    let mut recent_calls_by_backend = Vec::with_capacity(views.len());
+    for chunk in views.chunks(RECENT_CALLS_PER_QUERY) {
+        let chunk_rows = gents_store::views::read_views(access, chunk)
+            .await
+            .with_context(|| format!("list InferenceCall for backends on {node_did}"))?;
+        recent_calls_by_backend.extend(
+            chunk_rows
+                .into_iter()
+                .map(|rows| rows.into_iter().map(parse_call_row).collect::<Vec<_>>()),
+        );
+    }
+    Ok(recent_calls_by_backend)
 }
 
 fn parse_call_row(
@@ -468,4 +495,253 @@ pub async fn desktop_background_tool(
     crate::commands::background_tool(core.as_ref(), request)
         .await
         .map_err(|error| BridgeError::untyped(error.to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gents_store::client_journal::paths::DesktopPaths;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    #[tokio::test]
+    async fn fetch_recent_calls_for_backends_batches_and_chunks_at_32() {
+        let server = MockServer::start().await;
+        let max_views_per_query = Arc::new(AtomicUsize::new(0));
+        let max_views = Arc::clone(&max_views_per_query);
+        Mock::given(method("POST"))
+            .and(path("/api/v0/graphql"))
+            .respond_with(move |request: &wiremock::Request| {
+                let body: serde_json::Value = request.body_json().unwrap();
+                let document = body["query"].as_str().unwrap_or_default();
+                let variables = &body["variables"];
+                let mut data = serde_json::Map::new();
+                let mut count = 0usize;
+                for (alias, rest) in document
+                    .match_indices("view_")
+                    .filter_map(|(start, _)| document[start..].split_once(": "))
+                {
+                    count += 1;
+                    let backend_id = rest
+                        .split("backend_id: {_eq: $")
+                        .nth(1)
+                        .and_then(|after| after.split('}').next())
+                        .and_then(|var| variables.get(var))
+                        .and_then(serde_json::Value::as_str)
+                        .expect("backend_id variable");
+                    data.insert(
+                        alias.to_owned(),
+                        serde_json::json!([{
+                            "node_did": "did:test:node",
+                            "call_id": format!("call-{backend_id}"),
+                            "call_seq": 1,
+                            "call_kind": "inference",
+                            "call_state": "completed",
+                        }]),
+                    );
+                }
+                max_views.fetch_max(count, Ordering::SeqCst);
+                ResponseTemplate::new(200).set_body_json(serde_json::json!({ "data": data }))
+            })
+            .mount(&server)
+            .await;
+        let reader_identity = tokio::task::spawn_blocking(|| {
+            gents_store::test_support::test_identity("recent-calls-reader")
+        })
+        .await
+        .unwrap();
+        let access = ConfigAccess::Graphql(
+            gents_store::config_client::GraphqlEndpoint::with_authenticated_delegation(
+                format!("{}/api/v0/graphql", server.uri()),
+                "Bearer fixture",
+                gents_store::identity::NodeIdentity::did(&reader_identity)
+                    .parse()
+                    .unwrap(),
+            )
+            .unwrap(),
+        );
+
+        let reads = crate::test_support::CountingRead::new(access.clone());
+        let empty = fetch_recent_calls_for_backends(&reads, "did:test:node", &[])
+            .await
+            .unwrap();
+        assert!(empty.is_empty());
+        assert_eq!(reads.queries(), 0);
+
+        let two = fetch_recent_calls_for_backends(&reads, "did:test:node", &["b0", "b1"])
+            .await
+            .unwrap();
+        assert_eq!(reads.queries(), 1);
+        assert_eq!(two.len(), 2);
+        assert_eq!(two[0][0].call_id, "call-b0");
+        assert_eq!(two[1][0].call_id, "call-b1");
+
+        let reads = crate::test_support::CountingRead::new(access);
+        let names = (0..33).map(|i| format!("b{i:02}")).collect::<Vec<_>>();
+        let refs = names.iter().map(String::as_str).collect::<Vec<_>>();
+        let many = fetch_recent_calls_for_backends(&reads, "did:test:node", &refs)
+            .await
+            .unwrap();
+        assert_eq!(reads.queries(), 2);
+        assert_eq!(max_views_per_query.load(Ordering::SeqCst), 32);
+        assert_eq!(many.len(), 33);
+        assert_eq!(many[0][0].call_id, "call-b00");
+        assert_eq!(many[32][0].call_id, "call-b32");
+    }
+
+    #[tokio::test]
+    async fn list_backends_with_health_for_core_batches_recent_calls_into_one_query() {
+        let node_key = Arc::new(
+            tokio::task::spawn_blocking(|| {
+                gents_store::test_support::test_identity("backend-batch-node")
+            })
+            .await
+            .unwrap(),
+        );
+        let node_did = gents_store::identity::NodeIdentity::did(node_key.as_ref()).to_owned();
+        let tempdir = tempfile::tempdir().unwrap();
+        let core = Arc::new(
+            ClientRuntime::start_with_paths_and_options(
+                DesktopPaths::from_root(tempdir.path()),
+                crate::client_test_support::file_journal_options(),
+            )
+            .await
+            .unwrap(),
+        );
+        let server = MockServer::start().await;
+        let inference_call_queries = Arc::new(AtomicUsize::new(0));
+        let call_counter = Arc::clone(&inference_call_queries);
+        let backend_node = node_did.clone();
+        Mock::given(method("POST"))
+            .and(path("/api/v0/tx"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(serde_json::json!({ "id": "tx-backends" })),
+            )
+            .mount(&server)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/api/v0/tx/tx-backends"))
+            .respond_with(ResponseTemplate::new(200))
+            .mount(&server)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/api/v0/graphql"))
+            .respond_with(move |request: &wiremock::Request| {
+                let body: serde_json::Value = request.body_json().unwrap();
+                let query = body["query"].as_str().unwrap_or_default();
+                let variables = &body["variables"];
+                if query.contains("view_0: InferenceCall(") {
+                    call_counter.fetch_add(1, Ordering::SeqCst);
+                    let mut data = serde_json::Map::new();
+                    for (alias, rest) in query
+                        .match_indices("view_")
+                        .filter_map(|(start, _)| query[start..].split_once(": "))
+                    {
+                        let backend_id = rest
+                            .split("backend_id: {_eq: $")
+                            .nth(1)
+                            .and_then(|after| after.split('}').next())
+                            .and_then(|var| variables.get(var))
+                            .and_then(serde_json::Value::as_str)
+                            .unwrap_or_default();
+                        data.insert(
+                            alias.to_owned(),
+                            serde_json::json!([{
+                                "node_did": backend_node,
+                                "call_id": format!("call-{backend_id}"),
+                                "call_seq": 1,
+                                "call_kind": "inference",
+                                "call_state": "completed",
+                            }]),
+                        );
+                    }
+                    return ResponseTemplate::new(200)
+                        .set_body_json(serde_json::json!({ "data": data }));
+                }
+                let metadata_row = |id: &str, name: &str, endpoint: &str| {
+                    serde_json::json!({
+                        "_docID": format!("{id}-doc"),
+                        "node_did": backend_node,
+                        "backend_id": id,
+                        "name": name,
+                        "provider_kind": "OpenAiCompatible",
+                        "openai_wire_api": null,
+                        "endpoint": endpoint,
+                        "auth_kind": "unauthenticated",
+                        "credential_id": null,
+                        "credential_version": null,
+                        "environment_variable": null,
+                        "oauth_account_ref": null,
+                        "oauth_allow_overage": null,
+                        "claude_platform": null,
+                        "client_version": null,
+                        "connect_timeout_secs": null,
+                        "discovery_timeout_secs": null,
+                        "request_timeout_secs": null,
+                        "max_concurrent": null,
+                        "max_queue_depth": null,
+                        "enabled": true,
+                        "tags": [],
+                    })
+                };
+                let rows = serde_json::json!({
+                    "Node": [{
+                        "_docID": "node-doc",
+                        "node_did": backend_node,
+                        "display_name": "Node",
+                        "enabled": true,
+                    }],
+                    "InferenceBackendMetadata": [
+                        metadata_row("backend-1", "One", "http://localhost:1111/v1"),
+                        metadata_row("backend-2", "Two", "http://localhost:2222/v1"),
+                    ],
+                    "InferenceBackendObservation": [],
+                });
+                ResponseTemplate::new(200).set_body_json(
+                    gents_store::test_support::wire_database::answer(&rows, query),
+                )
+            })
+            .mount(&server)
+            .await;
+        let status_node = node_did.clone();
+        let status_key = Arc::clone(&node_key);
+        Mock::given(method("GET"))
+            .and(path("/status"))
+            .respond_with(move |request: &wiremock::Request| {
+                ResponseTemplate::new(200).set_body_json(
+                    gents_store::test_support::local_home_status_now(
+                        &status_node,
+                        &|payload| status_key.sign_now(payload).unwrap(),
+                        request.url.query(),
+                    ),
+                )
+            })
+            .mount(&server)
+            .await;
+        core.connect_runtime(gents_protocol::runtime_connection::RuntimeConnection {
+            node_did: node_did.clone(),
+            label: "Node".to_owned(),
+            graphql: format!("{}/api/v0/graphql", server.uri()),
+            local_node_home: Some("/tmp/test-backend-batch-home".to_owned()),
+            access_request: None,
+            access_state: None,
+        })
+        .await
+        .unwrap();
+        core.refresh_node(&node_did).await.unwrap();
+
+        let views = list_backends_with_health_for_core(Arc::clone(&core), Some(node_did))
+            .await
+            .unwrap();
+        assert_eq!(inference_call_queries.load(Ordering::SeqCst), 1);
+        assert_eq!(views.len(), 2);
+        assert_eq!(views[0].backend_id, "backend-1");
+        assert_eq!(views[0].recent_calls[0].call_id, "call-backend-1");
+        assert_eq!(views[1].backend_id, "backend-2");
+        assert_eq!(views[1].recent_calls[0].call_id, "call-backend-2");
+
+        core.shutdown().await.unwrap();
+    }
 }

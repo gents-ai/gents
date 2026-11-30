@@ -1474,7 +1474,7 @@ async fn collection_cleanup_refuses_managed_and_referenced_collections() {
     assert_eq!(users(&refused).len(), 3, "{refused}");
     seed_scratch(&node, "again").await;
 
-    let pack = |created: &[&str]| crate::collection_use::PackCollections {
+    let pack = |created: &[&str]| gents_pack::pack::collection_ownership::PackCollections {
         coordinate: "acme/board".into(),
         declared: ["Scratch", "AgentSession", "Absent"]
             .into_iter()
@@ -1483,7 +1483,7 @@ async fn collection_cleanup_refuses_managed_and_referenced_collections() {
         created: created.iter().map(|name| (*name).to_owned()).collect(),
     };
     let created = pack(&["Scratch", "AgentSession", "Absent"]);
-    let kept = crate::collection_use::remove_unused_collections(
+    let kept = gents_pack::pack::collection_ownership::remove_unused_collections(
         &access,
         Some(home.path()),
         &node_did,
@@ -1501,7 +1501,7 @@ async fn collection_cleanup_refuses_managed_and_referenced_collections() {
     gents_pack::pack::forget_home_install(home.path(), "acme/board").unwrap();
 
     // A collection the pack found on the node is not the pack's to remove.
-    let adopted = crate::collection_use::remove_unused_collections(
+    let adopted = gents_pack::pack::collection_ownership::remove_unused_collections(
         &access,
         Some(home.path()),
         &node_did,
@@ -1522,7 +1522,7 @@ async fn collection_cleanup_refuses_managed_and_referenced_collections() {
         .add_collection("type ScratchHolder { note: String scratch: Scratch }")
         .await
         .unwrap();
-    let plan = crate::collection_use::collection_cleanup_plan(
+    let plan = gents_pack::pack::collection_ownership::collection_cleanup_plan(
         &access,
         Some(home.path()),
         &node_did,
@@ -1537,7 +1537,7 @@ async fn collection_cleanup_refuses_managed_and_referenced_collections() {
         plan[0].kept_for[0].user.contains("ScratchHolder"),
         "{plan:?}"
     );
-    let held = crate::collection_use::remove_unused_collections(
+    let held = gents_pack::pack::collection_ownership::remove_unused_collections(
         &access,
         Some(home.path()),
         &node_did,
@@ -1556,7 +1556,7 @@ async fn collection_cleanup_refuses_managed_and_referenced_collections() {
         .await
         .unwrap();
 
-    let cleaned = crate::collection_use::remove_unused_collections(
+    let cleaned = gents_pack::pack::collection_ownership::remove_unused_collections(
         &access,
         Some(home.path()),
         &node_did,

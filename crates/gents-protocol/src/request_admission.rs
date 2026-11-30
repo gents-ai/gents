@@ -888,6 +888,9 @@ fn push_request_input(fields: &mut Vec<Vec<u8>>, input: &crate::request_input::R
             push_text(fields, &attachment.data);
         }
     }
+    if input.unrestricted_run {
+        push_text(fields, "unrestricted-run-v1");
+    }
     if let Some(intent) = input.session_creation {
         push_text(fields, "session-creation-v1");
         push_text(

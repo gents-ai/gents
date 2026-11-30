@@ -1,3 +1,4 @@
+use gents_store::node_scope::ContextCalls as _;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -815,6 +816,7 @@ struct Launch<'a> {
     agent: Option<&'a str>,
     prompt: Option<&'a str>,
     session: Option<&'a str>,
+    unrestricted_agent: Option<&'a str>,
     cwd: Option<std::path::PathBuf>,
     tree: Option<std::path::PathBuf>,
     home: Option<std::path::PathBuf>,
@@ -837,6 +839,7 @@ fn open_shell_with(work: Result<Work, String>, launch: Launch) -> Shell {
         agent: launch.agent.map(str::to_string),
         prompt: launch.prompt.map(str::to_string),
         session: launch.session.map(str::to_string),
+        unrestricted_agent: launch.unrestricted_agent.map(str::to_string),
         work,
         home,
         cwd: launch.cwd,
@@ -2090,6 +2093,59 @@ async fn a_skill_turn_sends_the_listed_skill() {
     }
     on.shell.close().await;
     on.node.shutdown().await.expect("node shutdown");
+}
+
+#[tokio::test]
+async fn yolo_shell_sends_unrestricted_run_only_for_its_engineer_agent() {
+    let node = ChatNode::new().await;
+    let work = node.work();
+    let engineer = did("a");
+    let sibling = did("b");
+    let shell = open_shell_with(
+        Ok(work.clone()),
+        Launch {
+            agent: Some(&engineer),
+            unrestricted_agent: Some(&engineer),
+            ..Launch::default()
+        },
+    );
+    shell
+        .until(|update| matches!(update, Update::Agents(_)))
+        .await;
+    let is_turn = |update: &Update| matches!(update, Update::Turn { .. });
+
+    shell.intend(Intent::Send {
+        tab: 1,
+        session: Some("yolo-engineer".into()),
+        agent: engineer.clone(),
+        text: "run as engineer".into(),
+    });
+    shell.until(is_turn).await;
+
+    shell.intend(Intent::Send {
+        tab: 2,
+        session: Some("sibling-normal".into()),
+        agent: sibling.clone(),
+        text: "run as sibling".into(),
+    });
+    shell.until(is_turn).await;
+
+    let access = work.access();
+    for (session, expected_unrestricted) in [("yolo-engineer", true), ("sibling-normal", false)] {
+        let query = format!(
+            r#"{{ AgentRequest(filter: {{ session_id: {{ _eq: "{session}" }} }}) {{ agent_did input }} }}"#
+        );
+        let rows = access.execute(&query).await.unwrap();
+        let row = &rows["data"]["AgentRequest"][0];
+        let input: gents_protocol::request_input::RequestInput = if row["input"].is_null() {
+            Default::default()
+        } else {
+            serde_json::from_value(row["input"].clone()).unwrap()
+        };
+        assert_eq!(input.unrestricted_run, expected_unrestricted, "{rows}");
+    }
+    shell.close().await;
+    node._node.shutdown().await.expect("node shutdown");
 }
 
 #[tokio::test]

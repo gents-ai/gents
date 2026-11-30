@@ -32,57 +32,25 @@ impl RenewalTask {
         request_doc_id: String,
         generation: String,
         duration_ms: u64,
+        initial_deadline_ms: i64,
     ) -> Self {
         let lost = tokio_util::sync::CancellationToken::new();
         let observed_lost = lost.clone();
         let gate = Arc::new(tokio::sync::Mutex::new(()));
         let task_gate = Arc::clone(&gate);
         let task = tokio::spawn(async move {
-            let poll_interval = renewal_poll_interval(duration_ms);
-            let mut ticker = tokio::time::interval(poll_interval);
-            ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-            loop {
-                let scheduled = ticker.tick().await;
-                let delay = scheduled.elapsed();
-                if delay >= poll_interval {
-                    tracing::warn!(
-                        %request_doc_id, %generation,
-                        poll_delay_ms = delay.as_millis() as u64,
-                        poll_interval_ms = poll_interval.as_millis() as u64,
-                        lease_duration_ms = duration_ms,
-                        "execution lease renewal poll was delayed"
-                    );
-                }
-                let started = std::time::Instant::now();
-                let outcome = renew_once(
-                    &node,
-                    actor.clone(),
-                    signer.clone(),
-                    &request_doc_id,
-                    &generation,
-                    Some(&task_gate),
-                )
-                .await;
-                let elapsed = started.elapsed();
-                if elapsed >= poll_interval {
-                    tracing::warn!(
-                        %request_doc_id, %generation,
-                        elapsed_ms = elapsed.as_millis() as u64,
-                        poll_interval_ms = poll_interval.as_millis() as u64,
-                        "execution lease renewal attempt was slow"
-                    );
-                }
-                match outcome {
-                    Ok(true) => {}
-                    Ok(false) => {
-                        observed_lost.cancel();
-                        break;
-                    }
-                    Err(error) => {
-                        tracing::warn!(%error, %request_doc_id, %generation, "execution lease renewal failed");
-                    }
-                }
-            }
+            run_renewal_loop(
+                node,
+                actor,
+                signer,
+                request_doc_id,
+                generation,
+                duration_ms,
+                initial_deadline_ms,
+                observed_lost,
+                task_gate,
+            )
+            .await;
         });
         Self { task, lost, gate }
     }
@@ -96,8 +64,120 @@ impl RenewalTask {
     }
 }
 
-fn renewal_poll_interval(duration_ms: u64) -> Duration {
-    Duration::from_millis((duration_ms / 4).max(1))
+#[expect(clippy::too_many_arguments, reason = "internal renewal task runner")]
+async fn run_renewal_loop(
+    node: Arc<EmbeddedNode>,
+    actor: identity::Did,
+    signer: Option<gents_store::identity::ManagedAgentSigner>,
+    request_doc_id: String,
+    generation: String,
+    duration_ms: u64,
+    initial_deadline_ms: i64,
+    observed_lost: tokio_util::sync::CancellationToken,
+    task_gate: Arc<tokio::sync::Mutex<()>>,
+) {
+    let error_backoff = Duration::from_millis((duration_ms / 4).max(1));
+    let mut next_due_ms = i64::try_from(duration_ms)
+        .ok()
+        .and_then(|dur| super::execution_policy::renewal_due_ms(dur, initial_deadline_ms));
+    let mut min_backoff_ms = 0u64;
+    loop {
+        sleep_until_renewal_due(
+            next_due_ms,
+            duration_ms,
+            error_backoff,
+            min_backoff_ms,
+            &request_doc_id,
+            &generation,
+        )
+        .await;
+        min_backoff_ms = 0;
+        let started = std::time::Instant::now();
+        let result = renew_once_observed(
+            &node,
+            Some(actor.clone()),
+            signer.clone(),
+            &request_doc_id,
+            &generation,
+            RenewalTimeOverride::default(),
+            Some(&task_gate),
+        )
+        .await;
+        let elapsed = started.elapsed();
+        if elapsed >= error_backoff {
+            tracing::warn!(
+                %request_doc_id, %generation,
+                elapsed_ms = elapsed.as_millis() as u64,
+                lease_duration_ms = duration_ms,
+                "execution lease renewal attempt was slow"
+            );
+        }
+        match result {
+            Ok(ObservedRenewal {
+                outcome: RenewalAttemptOutcome::Lost,
+                ..
+            }) => {
+                observed_lost.cancel();
+                break;
+            }
+            Ok(ObservedRenewal {
+                outcome: RenewalAttemptOutcome::Committed,
+                deadline_ms: Some(new_deadline),
+                duration_ms: Some(dur),
+            }) => {
+                next_due_ms = super::execution_policy::renewal_due_ms(dur, new_deadline);
+            }
+            Ok(ObservedRenewal {
+                outcome: RenewalAttemptOutcome::Skipped,
+                deadline_ms: Some(obs_deadline),
+                duration_ms: Some(dur),
+            }) => {
+                next_due_ms = super::execution_policy::renewal_due_ms(dur, obs_deadline);
+                if next_due_ms.is_some_and(|due| due <= Utc::now().timestamp_millis()) {
+                    min_backoff_ms = 10;
+                }
+            }
+            Ok(other) => {
+                tracing::warn!(
+                    ?other, %request_doc_id, %generation,
+                    "execution lease renewal returned unexpected outcome metadata"
+                );
+                next_due_ms = None;
+            }
+            Err(error) => {
+                tracing::warn!(%error, %request_doc_id, %generation, "execution lease renewal failed");
+                next_due_ms = None;
+            }
+        }
+    }
+}
+
+async fn sleep_until_renewal_due(
+    due_ms: Option<i64>,
+    duration_ms: u64,
+    error_backoff: Duration,
+    min_backoff_ms: u64,
+    request_doc_id: &str,
+    generation: &str,
+) {
+    let Some(due_ms) = due_ms else {
+        tokio::time::sleep(error_backoff).await;
+        return;
+    };
+    let wait_ms = ((due_ms - Utc::now().timestamp_millis()).max(0) as u64).max(min_backoff_ms);
+    if wait_ms > 0 {
+        let target = tokio::time::Instant::now() + Duration::from_millis(wait_ms);
+        tokio::time::sleep_until(target).await;
+    }
+    let delay_ms = (Utc::now().timestamp_millis() - due_ms).max(0) as u64;
+    if delay_ms >= (duration_ms / 2).max(1) {
+        tracing::warn!(
+            %request_doc_id, %generation,
+            poll_delay_ms = delay_ms,
+            lease_duration_ms = duration_ms,
+            "execution lease renewal wake was delayed"
+        );
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -107,33 +187,17 @@ pub enum RenewalAttemptOutcome {
     Lost,
 }
 
+#[derive(Debug, Clone, Copy)]
+struct ObservedRenewal {
+    outcome: RenewalAttemptOutcome,
+    deadline_ms: Option<i64>,
+    duration_ms: Option<i64>,
+}
+
 #[derive(Clone, Copy, Default)]
 struct RenewalTimeOverride {
     expected_deadline: Option<DateTime<Utc>>,
     now: Option<DateTime<Utc>>,
-}
-
-async fn renew_once(
-    node: &std::sync::Arc<EmbeddedNode>,
-    actor: identity::Did,
-    signer: Option<gents_store::identity::ManagedAgentSigner>,
-    request_doc_id: &str,
-    generation: &str,
-    gate: Option<&tokio::sync::Mutex<()>>,
-) -> Result<bool> {
-    Ok(!matches!(
-        renew_once_with_time(
-            node,
-            Some(actor),
-            signer,
-            request_doc_id,
-            generation,
-            RenewalTimeOverride::default(),
-            gate,
-        )
-        .await?,
-        RenewalAttemptOutcome::Lost
-    ))
 }
 
 #[cfg(any(test, feature = "test-fixtures"))]
@@ -208,6 +272,7 @@ fn renewal_recheck_time(fixture_now: Option<DateTime<Utc>>) -> DateTime<Utc> {
 /// rereads the request and ends as `Lost` once the lease is no longer live,
 /// so it never outlasts the lease (`tla/BackgroundAdmissionContention`,
 /// `RedriveLostPoll`).
+#[cfg(any(test, feature = "test-fixtures"))]
 async fn renew_once_with_time(
     node: &std::sync::Arc<EmbeddedNode>,
     actor: Option<identity::Did>,
@@ -217,6 +282,28 @@ async fn renew_once_with_time(
     time_override: RenewalTimeOverride,
     gate: Option<&tokio::sync::Mutex<()>>,
 ) -> Result<RenewalAttemptOutcome> {
+    renew_once_observed(
+        node,
+        actor,
+        signer,
+        request_doc_id,
+        generation,
+        time_override,
+        gate,
+    )
+    .await
+    .map(|observed| observed.outcome)
+}
+
+async fn renew_once_observed(
+    node: &std::sync::Arc<EmbeddedNode>,
+    actor: Option<identity::Did>,
+    signer: Option<gents_store::identity::ManagedAgentSigner>,
+    request_doc_id: &str,
+    generation: &str,
+    time_override: RenewalTimeOverride,
+    gate: Option<&tokio::sync::Mutex<()>>,
+) -> Result<ObservedRenewal> {
     loop {
         let attempt = {
             let _guard = match gate {
@@ -228,7 +315,7 @@ async fn renew_once_with_time(
                 actor.clone(),
                 signer.clone(),
                 move |txn| {
-                    Box::pin(renew_in_transaction(
+                    Box::pin(renew_in_transaction_observed(
                         txn,
                         request_doc_id,
                         generation,
@@ -240,7 +327,13 @@ async fn renew_once_with_time(
             .await
         };
         match attempt {
-            Err(RenewalError::Expired) => return Ok(RenewalAttemptOutcome::Lost),
+            Err(RenewalError::Expired) => {
+                return Ok(ObservedRenewal {
+                    outcome: RenewalAttemptOutcome::Lost,
+                    deadline_ms: None,
+                    duration_ms: None,
+                })
+            }
             Err(error)
                 if gents_store::config_client::is_classified_transaction_conflict(&error) =>
             {
@@ -251,7 +344,7 @@ async fn renew_once_with_time(
             }
             Err(RenewalError::Access(error)) => return Err(error.into()),
             Err(RenewalError::Other(error)) => return Err(error),
-            Ok(outcome) => return Ok(outcome),
+            Ok(observed) => return Ok(observed),
         }
     }
 }
@@ -290,6 +383,7 @@ impl gents_store::config_client::TransactionFailure for RenewalError {
     }
 }
 
+#[cfg(any(test, feature = "test-fixtures"))]
 pub async fn renew_in_transaction(
     txn: &gents_store::config_client::ConfigApplyTxn<'_>,
     request_doc_id: &str,
@@ -297,8 +391,31 @@ pub async fn renew_in_transaction(
     expected_deadline: Option<DateTime<Utc>>,
     fixture_now: Option<DateTime<Utc>>,
 ) -> std::result::Result<RenewalAttemptOutcome, RenewalError> {
+    renew_in_transaction_observed(
+        txn,
+        request_doc_id,
+        generation,
+        expected_deadline,
+        fixture_now,
+    )
+    .await
+    .map(|observed| observed.outcome)
+}
+
+async fn renew_in_transaction_observed(
+    txn: &gents_store::config_client::ConfigApplyTxn<'_>,
+    request_doc_id: &str,
+    generation: &str,
+    expected_deadline: Option<DateTime<Utc>>,
+    fixture_now: Option<DateTime<Utc>>,
+) -> std::result::Result<ObservedRenewal, RenewalError> {
     use gents_protocol::document_query::{
         fields::agent_request as fields, Filter, Input, Query, Selection, Update,
+    };
+    let lost = ObservedRenewal {
+        outcome: RenewalAttemptOutcome::Lost,
+        deadline_ms: None,
+        duration_ms: None,
     };
     let started = std::time::Instant::now();
     let rendered = Query::select(
@@ -317,11 +434,11 @@ pub async fn renew_in_transaction(
     let Some(row) = gents_store::graphql::first_row::<AgentRequestRow>(&result, "AgentRequest")
         .map_err(anyhow::Error::from)?
     else {
-        return Ok(RenewalAttemptOutcome::Lost);
+        return Ok(lost);
     };
     let state = row.lifecycle_state.context("missing execution lifecycle")?;
     if !renewable_lifecycle(state) || row.execution_generation.as_deref() != Some(generation) {
-        return Ok(RenewalAttemptOutcome::Lost);
+        return Ok(lost);
     }
     let owner = row
         .execution_generation
@@ -355,18 +472,22 @@ pub async fn renew_in_transaction(
             lease_duration_ms = duration,
             "execution lease renewal observed an expired lease"
         );
-        return Ok(RenewalAttemptOutcome::Lost);
+        return Ok(lost);
     }
     let expected = expected_deadline
         .as_ref()
         .map_or(deadline, DateTime::timestamp_millis);
     if expected != deadline {
-        return Ok(RenewalAttemptOutcome::Lost);
+        return Ok(lost);
     }
-    let Some(next) = authorize_renewal(observed, generation, expected, duration, now) else {
-        return Ok(RenewalAttemptOutcome::Skipped);
+    let Some(next_ms) = authorize_renewal(observed, generation, expected, duration, now) else {
+        return Ok(ObservedRenewal {
+            outcome: RenewalAttemptOutcome::Skipped,
+            deadline_ms: Some(deadline),
+            duration_ms: Some(duration),
+        });
     };
-    let next = DateTime::<Utc>::from_timestamp_millis(next).context("renewal date overflow")?;
+    let next = DateTime::<Utc>::from_timestamp_millis(next_ms).context("renewal date overflow")?;
     let next = next.to_rfc3339();
     let rendered = Update::doc(
         request_doc_id,
@@ -398,5 +519,9 @@ pub async fn renew_in_transaction(
         );
         return Err(RenewalError::Expired);
     }
-    Ok(RenewalAttemptOutcome::Committed)
+    Ok(ObservedRenewal {
+        outcome: RenewalAttemptOutcome::Committed,
+        deadline_ms: Some(next_ms),
+        duration_ms: Some(duration),
+    })
 }

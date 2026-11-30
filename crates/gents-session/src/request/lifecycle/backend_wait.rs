@@ -228,18 +228,29 @@ impl super::RequestLifecycle {
             Utc::now(),
         )
         .await?;
-        let (generation, claim_cid, deadline, lease_ms, background_cutoff) = match result {
-            WakeResult::Resumed {
-                generation,
-                claim_cid,
-                deadline,
-                lease_ms,
-                background_cutoff,
-            } => (generation, claim_cid, deadline, lease_ms, background_cutoff),
-            WakeResult::NotDue => return Ok(BackendWake::NotDue),
-            WakeResult::OtherBackend { bound } => return Ok(BackendWake::OtherBackend { bound }),
-            WakeResult::Lost => return Ok(BackendWake::Lost),
-        };
+        let (generation, claim_cid, deadline, lease_ms, lease_expires_at, background_cutoff) =
+            match result {
+                WakeResult::Resumed {
+                    generation,
+                    claim_cid,
+                    deadline,
+                    lease_ms,
+                    lease_expires_at,
+                    background_cutoff,
+                } => (
+                    generation,
+                    claim_cid,
+                    deadline,
+                    lease_ms,
+                    lease_expires_at,
+                    background_cutoff,
+                ),
+                WakeResult::NotDue => return Ok(BackendWake::NotDue),
+                WakeResult::OtherBackend { bound } => {
+                    return Ok(BackendWake::OtherBackend { bound })
+                }
+                WakeResult::Lost => return Ok(BackendWake::Lost),
+            };
         self.execution_lease = Some(super::RequestExecutionLease::new(
             generation.clone(),
             self.actor_did()?,
@@ -262,6 +273,7 @@ impl super::RequestLifecycle {
             self.request.doc_id.clone(),
             generation,
             lease_ms,
+            lease_expires_at.timestamp_millis(),
         ));
         Ok(BackendWake::Resumed)
     }
@@ -658,6 +670,7 @@ pub enum WakeResult {
         claim_cid: String,
         deadline: DateTime<Utc>,
         lease_ms: u64,
+        lease_expires_at: DateTime<Utc>,
         background_cutoff: Option<u32>,
     },
     NotDue,
@@ -773,7 +786,7 @@ async fn wake_in_txn(
         let claim_cid = (!metadata.claim_cid.trim().is_empty())
             .then_some(metadata.claim_cid.as_str())
             .context("backend wait is missing its original claim version")?;
-        return resumed_receipt(&row, generation, claim_cid, deadline);
+        return resumed_receipt(&row, generation, claim_cid, deadline, expiry);
     }
     if row.lifecycle_state != Some(State::WaitingForBackend)
         || crate::request::interrupt::row_interrupted_in_txn(txn, &row).await?
@@ -819,14 +832,14 @@ async fn wake_in_txn(
     anyhow::ensure!(lease_secs > 0, "invalid execution lease duration");
     let duration =
         Duration::try_seconds(lease_secs).context("execution lease duration overflows")?;
-    let expiry = now
+    let expiry_at = now
         .checked_add_signed(duration)
         .context("execution lease duration overflows")?
         .min(deadline);
     let backend = escape_graphql_string(backend_id);
     let old_generation = escape_graphql_string(previous_generation);
     let generation_gql = escape_graphql_string(generation);
-    let expiry = escape_graphql_string(&expiry.to_rfc3339());
+    let expiry = escape_graphql_string(&expiry_at.to_rfc3339());
     let transition = State::WaitingForBackend.transition_to(State::ResumingBackend)?;
     let (from, to) = (transition.from().as_str(), transition.to().as_str());
     let result = txn
@@ -845,7 +858,7 @@ async fn wake_in_txn(
             .and_then(|data| data.get("update_AgentRequest"))
             .is_some_and(response_has_documents)
         {
-            resumed_receipt(&row, generation, claim_cid, deadline)?
+            resumed_receipt(&row, generation, claim_cid, deadline, expiry_at)?
         } else {
             WakeResult::Lost
         },
@@ -857,6 +870,7 @@ fn resumed_receipt(
     generation: &str,
     claim_cid: &str,
     deadline: DateTime<Utc>,
+    lease_expires_at: DateTime<Utc>,
 ) -> anyhow::Result<WakeResult> {
     use anyhow::Context;
     let lease_ms = row
@@ -876,6 +890,7 @@ fn resumed_receipt(
         claim_cid: claim_cid.to_owned(),
         deadline,
         lease_ms,
+        lease_expires_at,
         background_cutoff,
     })
 }

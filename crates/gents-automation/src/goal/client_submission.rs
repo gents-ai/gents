@@ -231,10 +231,7 @@ pub async fn submit_prepared_session_goal_control(
                 "{base}{}",
                 gents_protocol::goal_control::APPLY_GOAL_CONTROL_PATH
             ));
-            let client = reqwest::Client::builder()
-                .redirect(reqwest::redirect::Policy::none())
-                .timeout(std::time::Duration::from_secs(30))
-                .build()?;
+            let client = endpoint.no_redirect_http_client().await?;
             let apply = gents_protocol::goal_control::ApplyGoalControl {
                 node_did: command.node_did.clone(),
                 command_doc_id: document.clone(),
@@ -271,7 +268,32 @@ pub async fn submit_prepared_session_goal_control(
             .filter(Filter::eq(fields::COMMAND_DOC_ID, &document))
             .render()
     };
+    enum ReceiptWait {
+        Graphql(gents_store::config_client::GraphqlSubscription),
+        Local(gents_store::subscription_source::ChangeSubscription),
+    }
     let answered = async {
+        let mut wait = match access {
+            ConfigAccess::Graphql(_) => {
+                let escaped_doc = escape_graphql_string(&document);
+                ReceiptWait::Graphql(
+                    access
+                        .subscribe(&format!(
+                            r#"subscription {{ AgentSessionGoalReceipt(filter: {{ command_doc_id: {{ _eq: "{escaped_doc}" }} }}) {{ _docID }} }}"#
+                        ))
+                        .await?,
+                )
+            }
+            ConfigAccess::Local(_) => {
+                let node = access
+                    .local_node()
+                    .context("local goal receipt observation requires node")?;
+                ReceiptWait::Local(gents_store::subscription_source::subscribe_collections(
+                    node.as_ref(),
+                    ["AgentSessionGoalReceipt"],
+                )?)
+            }
+        };
         loop {
             let response = access.read(&query).await?;
             let rows = response["data"]["AgentSessionGoalReceipt"]
@@ -283,7 +305,33 @@ pub async fn submit_prepared_session_goal_control(
                     return Ok::<_, anyhow::Error>(receipt);
                 }
             }
-            tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+            match &mut wait {
+                ReceiptWait::Graphql(subscription) => {
+                    if subscription.recv().await?.is_none() {
+                        if subscription.end()
+                            == Some(gents_store::config_client::SubscriptionEnd::RenewalDue)
+                        {
+                            let escaped_doc = escape_graphql_string(&document);
+                            *subscription = access
+                                .subscribe(&format!(
+                                    r#"subscription {{ AgentSessionGoalReceipt(filter: {{ command_doc_id: {{ _eq: "{escaped_doc}" }} }}) {{ _docID }} }}"#
+                                ))
+                                .await?;
+                            continue;
+                        }
+                        anyhow::bail!(
+                            "goal receipt subscription closed before an agent receipt arrived"
+                        );
+                    }
+                }
+                ReceiptWait::Local(subscription) => {
+                    if subscription.recv().await.is_none() {
+                        anyhow::bail!(
+                            "goal receipt subscription closed before an agent receipt arrived"
+                        );
+                    }
+                }
+            }
         }
     };
     tokio::time::timeout(std::time::Duration::from_secs(30), answered).await

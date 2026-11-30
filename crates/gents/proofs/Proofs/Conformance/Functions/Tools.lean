@@ -45,6 +45,7 @@ attribute [conformance_function]
   ToolPolicy.PluginCalls.describable
   ToolPolicy.PluginCalls.structuredByDefault
   ToolPolicy.WorkspacePermissions.governingSettings
+  ToolPolicy.WorkspacePermissions.approvalGateActive
   Proofs.MCPHealth.healthProjection
   SchemaCollections.listed
 

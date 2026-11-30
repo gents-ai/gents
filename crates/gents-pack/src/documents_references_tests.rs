@@ -7,8 +7,6 @@ use serde_json::{json, Value};
 /// Identifier-shaped fields that do not name a same-owner configuration
 /// document, so no reference consumer selects or grants through them.
 const NOT_REFERENCES: &[(Collection, &str)] = &[
-    // Removed EthTool collection; read and dropped from rc0 documents.
-    (Collection::Tools, "integrations.eth_tool_ids"),
     (Collection::AgentTarget, "target_node_did"),
     (Collection::InferenceBackend, "auth.access_key_id"),
     (Collection::InferenceBackend, "claude_platform.workspace_id"),

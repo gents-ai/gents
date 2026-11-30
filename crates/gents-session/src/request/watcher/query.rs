@@ -1,4 +1,4 @@
-use rapidhash::{HashSetExt, RapidHashSet};
+use rapidhash::{HashMapExt, HashSetExt, RapidHashMap, RapidHashSet};
 
 use gents_protocol::request_lifecycle::RequestLifecycleState;
 use gents_protocol::row::{
@@ -6,6 +6,24 @@ use gents_protocol::row::{
 };
 
 use super::DefraWatcher;
+
+const ACTIVE_SCHEDULING_FIELDS: &str = r#"
+                    _docID
+                    request_id
+                    purpose
+                    node_did
+                    agent_did
+                    session_id
+                    lifecycle_state
+                    execution_origin
+                    execution_generation
+                    execution_lease_expires_at
+                    deadline
+                    valid_until
+                    interrupt_generation
+                    backend_id
+                    created_at
+"#;
 
 mod rows;
 mod scoped;
@@ -77,20 +95,47 @@ impl DefraWatcher {
         }
     }
 
-    pub async fn scan_pending_requests(&self) -> anyhow::Result<PendingRequestScan> {
-        let active_runtime_states = RequestLifecycleState::active_runtime_graphql_list();
-        let node_did = gents_store::graphql::escape_graphql_string(&self.node_did);
-        let mut scans = Vec::with_capacity(self.agents.len());
-        let mut positions = rapidhash::RapidHashMap::default();
-        let mut has_parked = false;
-        let mut wait_metadata = rapidhash::RapidHashMap::default();
+    async fn recover_delegated_relationships_if_due(&self) {
+        let now = tokio::time::Instant::now();
+        {
+            let mut last = self
+                .last_delegated_recovery
+                .lock()
+                .expect("delegated recovery lock poisoned");
+            if last.is_some_and(|prev| {
+                now.saturating_duration_since(prev) < super::GOSSIP_FALLBACK_POLL
+            }) {
+                return;
+            }
+            *last = Some(now);
+        }
         for identity in &self.agents {
-            let actor = identity::Did::new(identity.did())?;
-            let access = gents_store::config_client::ConfigAccess::local_managed_agent(
+            let actor = match identity::Did::new(identity.did()) {
+                Ok(actor) => actor,
+                Err(error) => {
+                    tracing::warn!(
+                        agent_did = identity.did(),
+                        %error,
+                        "delegated request recovery skipped invalid agent DID"
+                    );
+                    continue;
+                }
+            };
+            let access = match gents_store::config_client::ConfigAccess::local_managed_agent(
                 self.node.clone(),
                 actor.clone(),
                 identity.as_ref(),
-            )?;
+            ) {
+                Ok(access) => access,
+                Err(error) => {
+                    tracing::warn!(
+                        agent_did = %actor,
+                        %error,
+                        "delegated request recovery could not construct agent access"
+                    );
+                    continue;
+                }
+            };
             if let Err(error) =
                 crate::request::lifecycle::recover_delegated_client_request_relationships_with_access(
                     &access,
@@ -101,6 +146,26 @@ impl DefraWatcher {
             {
                 tracing::warn!(agent_did = %actor, %error, "delegated request relationship recovery failed");
             }
+        }
+    }
+
+    pub async fn scan_pending_requests(&self) -> anyhow::Result<PendingRequestScan> {
+        self.recover_delegated_relationships_if_due().await;
+        let active_runtime_states = RequestLifecycleState::active_runtime_graphql_list();
+        let node_did = gents_store::graphql::escape_graphql_string(&self.node_did);
+        let mut scans = Vec::with_capacity(self.agents.len());
+        let mut positions = RapidHashMap::default();
+        let mut has_parked = false;
+        let mut wait_metadata = RapidHashMap::default();
+        let now = chrono::Utc::now();
+        let mut health_cache = RapidHashMap::default();
+        for identity in &self.agents {
+            let actor = identity::Did::new(identity.did())?;
+            let access = gents_store::config_client::ConfigAccess::local_managed_agent(
+                self.node.clone(),
+                actor.clone(),
+                identity.as_ref(),
+            )?;
             let actor_name = actor.as_str().to_owned();
             let agent_filter = format!(
                 "agent_did: {{ _eq: \"{}\" }},",
@@ -116,14 +181,11 @@ impl DefraWatcher {
                     }},
                     order: [{{ created_at: ASC }}, {{ request_id: ASC }}]
                 ) {{{fields}
-                    lifecycle_state
-                    interrupt_generation
-                    valid_until
                 }}
             }}"#,
                 node_did = node_did,
                 active_runtime_states = active_runtime_states,
-                fields = AGENT_REQUEST_FIELDS,
+                fields = ACTIVE_SCHEDULING_FIELDS,
             );
 
             let response = match access.execute(&query).await {
@@ -156,62 +218,62 @@ impl DefraWatcher {
                     continue;
                 }
             };
-            has_parked |= observed
+            let actor_has_waiting = observed
                 .iter()
                 .any(|row| row.lifecycle_state == Some(RequestLifecycleState::WaitingForBackend));
+            let actor_has_parked = actor_has_waiting
+                || observed
+                    .iter()
+                    .any(|row| row.lifecycle_state == Some(RequestLifecycleState::ResumingBackend));
+            has_parked |= actor_has_waiting;
             for row in malformed {
                 self.terminalize_malformed_pending_request(&row).await;
             }
-            self.maintain_parked_requests(&access, &observed).await;
+            if actor_has_parked {
+                self.maintain_parked_requests(&access, &observed).await;
+            }
             match load_backend_waits(&access, &observed).await {
                 Ok(waits) => wait_metadata.extend(waits),
                 Err(error) => {
                     tracing::warn!(agent_did = %actor, %error, "could not load backend wait metadata");
                 }
             }
-            for row in &observed {
-                if is_pending(row) {
-                    if let Err(error) = AgentRequest::try_from(row.clone()) {
-                        self.terminalize_incoherent_pending_request(row, &error)
-                            .await;
+            let doc_ids = self
+                .pending_and_due_doc_ids(&observed, &wait_metadata, now, &mut health_cache)
+                .await;
+            if !doc_ids.is_empty() {
+                let order = gents_store::config_client::ConfigAccess::transact_local_readonly(
+                    &self.node,
+                    Some(actor.clone()),
+                    "watcher.request_arrival_positions",
+                    |txn| {
+                        let doc_ids = &doc_ids;
+                        Box::pin(async move {
+                            crate::request::lifecycle::arrival_order::request_arrival_positions(
+                                txn, doc_ids,
+                            )
+                            .await
+                        })
+                    },
+                )
+                .await;
+                let order = match order {
+                    Ok(order) => order,
+                    Err(error) => {
+                        let error = WatcherScanError::Arrival {
+                            actor: actor_name,
+                            reason: format!("{error:#}"),
+                        };
+                        tracing::warn!(%error, "agent request scan failed");
+                        scans.push(ActorScan {
+                            actor: identity.did().to_owned(),
+                            outcome: Err(error),
+                        });
+                        continue;
                     }
-                }
+                };
+                positions.extend(order);
             }
-            let doc_ids = observed
-                .iter()
-                .filter_map(|row| row.doc_id.clone())
-                .collect::<Vec<_>>();
-            let order = gents_store::config_client::ConfigAccess::transact_local_readonly(
-                &self.node,
-                Some(actor.clone()),
-                "watcher.request_arrival_positions",
-                |txn| {
-                    let doc_ids = &doc_ids;
-                    Box::pin(async move {
-                        crate::request::lifecycle::arrival_order::request_arrival_positions(
-                            txn, doc_ids,
-                        )
-                        .await
-                    })
-                },
-            )
-            .await;
-            let order = match order {
-                Ok(order) => order,
-                Err(error) => {
-                    let error = WatcherScanError::Arrival {
-                        actor: actor_name,
-                        reason: format!("{error:#}"),
-                    };
-                    tracing::warn!(%error, "agent request scan failed");
-                    scans.push(ActorScan {
-                        actor: identity.did().to_owned(),
-                        outcome: Err(error),
-                    });
-                    continue;
-                }
-            };
-            positions.extend(order);
             scans.push(ActorScan {
                 actor: identity.did().to_owned(),
                 outcome: Ok(observed),
@@ -226,13 +288,12 @@ impl DefraWatcher {
         let failures = merged.failures.into_iter().map(scan_failure).collect();
         self.has_parked
             .store(has_parked, std::sync::atomic::Ordering::Relaxed);
-        let now = chrono::Utc::now();
-        let mut candidates = self.due_parked_rows(&rows, &wait_metadata, now).await;
-        candidates.extend(claimable_pending_rows_from_rows(rows));
-        let requests = prioritize_aged_background_wakes(candidates, now)
-            .into_iter()
-            .map(AgentRequest::try_from)
-            .collect::<Result<Vec<_>, AgentRequestRowError>>()?;
+        let due_parked = self
+            .due_parked_rows(&rows, &wait_metadata, now, &mut health_cache)
+            .await;
+        let requests = self
+            .hydrate_and_validate_candidates(&rows, &due_parked, now)
+            .await?;
         Ok(PendingRequestScan { requests, failures })
     }
 
@@ -305,13 +366,131 @@ impl DefraWatcher {
         }
     }
 
+    async fn cached_healthy_observed_at(
+        &self,
+        backend_id: &str,
+        health_cache: &mut RapidHashMap<String, Option<chrono::DateTime<chrono::Utc>>>,
+    ) -> Option<chrono::DateTime<chrono::Utc>> {
+        if let Some(&cached) = health_cache.get(backend_id) {
+            return cached;
+        }
+        let observed = match &self.backend_health {
+            Some(health) => match health
+                .healthy_observed_at(&self.node, &self.node_did, backend_id)
+                .await
+            {
+                Ok(observed) => observed,
+                Err(error) => {
+                    tracing::warn!(%backend_id, %error, "could not inspect provider health for parked request");
+                    None
+                }
+            },
+            None => None,
+        };
+        health_cache.insert(backend_id.to_owned(), observed);
+        observed
+    }
+
+    async fn is_parked_row_due(
+        &self,
+        row: &AgentRequestRow,
+        all_rows: &[AgentRequestRow],
+        wait_metadata: &RapidHashMap<String, (Option<String>, Option<String>)>,
+        now: chrono::DateTime<chrono::Utc>,
+        health_cache: &mut RapidHashMap<String, Option<chrono::DateTime<chrono::Utc>>>,
+        next_wait_ms: &mut u64,
+    ) -> bool {
+        let parse_time = |value: Option<&str>| {
+            value
+                .and_then(|value| chrono::DateTime::parse_from_rfc3339(value).ok())
+                .map(|time| time.with_timezone(&chrono::Utc))
+        };
+        let Some(doc) = row.doc_id.as_deref() else {
+            return false;
+        };
+        let Some((retry, started)) = wait_metadata.get(doc) else {
+            return false;
+        };
+        let (Some(deadline), Some(retry), Some(started), Some(backend_id)) = (
+            parse_time(row.deadline.as_deref()),
+            parse_time(retry.as_deref()),
+            parse_time(started.as_deref()),
+            row.backend_id.as_deref().filter(|id| !id.is_empty()),
+        ) else {
+            return false;
+        };
+        for time in [deadline, retry] {
+            if time > now {
+                let millis = (time - now).num_milliseconds().max(1) as u64;
+                *next_wait_ms = (*next_wait_ms).min(millis);
+            }
+        }
+        if deadline <= now {
+            return false;
+        }
+        let other_active_in_session = !row
+            .purpose
+            .is_some_and(gents_protocol::request_admission::RequestPurpose::is_auxiliary)
+            && all_rows.iter().any(|other| {
+                other.doc_id.as_deref() != Some(doc)
+                    && other.session_id == row.session_id
+                    && !is_pending(other)
+                    && !other.purpose.is_some_and(
+                        gents_protocol::request_admission::RequestPurpose::is_auxiliary,
+                    )
+            });
+        if other_active_in_session {
+            return false;
+        }
+        if retry <= now {
+            return true;
+        }
+        let observed = self
+            .cached_healthy_observed_at(backend_id, health_cache)
+            .await;
+        crate::request::lifecycle::fresh_healthy(started, now, observed)
+    }
+
+    async fn pending_and_due_doc_ids(
+        &self,
+        observed: &[AgentRequestRow],
+        wait_metadata: &RapidHashMap<String, (Option<String>, Option<String>)>,
+        now: chrono::DateTime<chrono::Utc>,
+        health_cache: &mut RapidHashMap<String, Option<chrono::DateTime<chrono::Utc>>>,
+    ) -> Vec<String> {
+        let mut doc_ids = Vec::new();
+        let mut scratch_wait_ms = super::GOSSIP_FALLBACK_POLL.as_millis() as u64;
+        for row in observed {
+            let Some(doc_id) = row.doc_id.as_deref() else {
+                continue;
+            };
+            let include = is_pending(row)
+                || (row.lifecycle_state == Some(RequestLifecycleState::WaitingForBackend)
+                    && self
+                        .is_parked_row_due(
+                            row,
+                            observed,
+                            wait_metadata,
+                            now,
+                            health_cache,
+                            &mut scratch_wait_ms,
+                        )
+                        .await);
+            if include {
+                doc_ids.push(doc_id.to_owned());
+            }
+        }
+        doc_ids
+    }
+
     /// Parked requests whose fallback is due or whose backend has a healthy
     /// observation newer than the wait; also schedules the next timed rescan.
     async fn due_parked_rows(
         &self,
         rows: &[AgentRequestRow],
-        wait_metadata: &rapidhash::RapidHashMap<String, (Option<String>, Option<String>)>,
+        wait_metadata: &RapidHashMap<String, (Option<String>, Option<String>)>,
         now: chrono::DateTime<chrono::Utc>,
+        health_cache: &mut RapidHashMap<String, Option<chrono::DateTime<chrono::Utc>>>,
     ) -> Vec<AgentRequestRow> {
         let mut parked = Vec::new();
         let mut next_wait_ms = super::GOSSIP_FALLBACK_POLL.as_millis() as u64;
@@ -319,74 +498,190 @@ impl DefraWatcher {
             .iter()
             .filter(|row| row.lifecycle_state == Some(RequestLifecycleState::WaitingForBackend))
         {
-            let parse_time = |value: Option<&str>| {
-                value
-                    .and_then(|value| chrono::DateTime::parse_from_rfc3339(value).ok())
-                    .map(|time| time.with_timezone(&chrono::Utc))
-            };
-            let Some(doc) = row.doc_id.as_deref() else {
-                continue;
-            };
-            let Some((retry, started)) = wait_metadata.get(doc) else {
-                continue;
-            };
-            let (Some(deadline), Some(retry), Some(started), Some(backend_id)) = (
-                parse_time(row.deadline.as_deref()),
-                parse_time(retry.as_deref()),
-                parse_time(started.as_deref()),
-                row.backend_id.as_deref().filter(|id| !id.is_empty()),
-            ) else {
-                continue;
-            };
-            for time in [deadline, retry] {
-                if time > now {
-                    let millis = (time - now).num_milliseconds().max(1) as u64;
-                    next_wait_ms = next_wait_ms.min(millis);
-                }
-            }
-            if deadline <= now {
-                continue;
-            }
-            let other_active_in_session = !row
-                .purpose
-                .is_some_and(gents_protocol::request_admission::RequestPurpose::is_auxiliary)
-                && rows.iter().any(|other| {
-                    other.doc_id.as_deref() != Some(doc)
-                        && other.session_id == row.session_id
-                        && !is_pending(other)
-                        && !other.purpose.is_some_and(
-                            gents_protocol::request_admission::RequestPurpose::is_auxiliary,
-                        )
-                });
-            if other_active_in_session {
-                continue;
-            }
-            let healthy = if retry > now {
-                match &self.backend_health {
-                    Some(health) => match health
-                        .healthy_observed_at(&self.node, &self.node_did, backend_id)
-                        .await
-                    {
-                        Ok(observed) => {
-                            crate::request::lifecycle::fresh_healthy(started, now, observed)
-                        }
-                        Err(error) => {
-                            tracing::warn!(%backend_id, %error, "could not inspect provider health for parked request");
-                            false
-                        }
-                    },
-                    None => false,
-                }
-            } else {
-                false
-            };
-            if (retry <= now || healthy) && AgentRequest::try_from(row.clone()).is_ok() {
+            if self
+                .is_parked_row_due(
+                    row,
+                    rows,
+                    wait_metadata,
+                    now,
+                    health_cache,
+                    &mut next_wait_ms,
+                )
+                .await
+            {
                 parked.push(row.clone());
             }
         }
         self.parked_wait_ms
             .store(next_wait_ms, std::sync::atomic::Ordering::Relaxed);
         parked
+    }
+
+    async fn hydrate_rows_by_agent(
+        &self,
+        missing: &[(&str, &str)],
+        hydrated_cache: &mut RapidHashMap<String, HydratedCandidate>,
+    ) {
+        let mut by_agent: RapidHashMap<&str, Vec<&str>> = RapidHashMap::new();
+        for &(doc_id, agent_did) in missing {
+            by_agent.entry(agent_did).or_default().push(doc_id);
+        }
+        let escaped_node_did = gents_store::graphql::escape_graphql_string(&self.node_did);
+        for (agent_did, doc_ids) in by_agent {
+            for doc_id in &doc_ids {
+                hydrated_cache
+                    .entry((*doc_id).to_owned())
+                    .or_insert(HydratedCandidate::FetchFailed);
+            }
+            let Some(identity) = self.managed_agent_for_rejection(agent_did) else {
+                tracing::warn!(
+                    agent_did,
+                    "candidate hydration skipped unavailable agent signing capability"
+                );
+                continue;
+            };
+            let actor = match identity::Did::new(identity.did()) {
+                Ok(actor) => actor,
+                Err(error) => {
+                    tracing::warn!(agent_did, %error, "candidate hydration skipped invalid agent DID");
+                    continue;
+                }
+            };
+            let access = match gents_store::config_client::ConfigAccess::local_managed_agent(
+                self.node.clone(),
+                actor,
+                identity,
+            ) {
+                Ok(access) => access,
+                Err(error) => {
+                    tracing::warn!(agent_did, %error, "candidate hydration could not construct agent access");
+                    continue;
+                }
+            };
+            let ids = doc_ids
+                .iter()
+                .map(|id| format!("\"{}\"", gents_store::graphql::escape_graphql_string(id)))
+                .collect::<Vec<_>>()
+                .join(", ");
+            let query = format!(
+                r#"{{
+                AgentRequest(
+                    filter: {{
+                        node_did: {{ _eq: "{escaped_node_did}" }},
+                        agent_did: {{ _eq: "{escaped_agent}" }},
+                        _docID: {{ _in: [{ids}] }}
+                    }}
+                ) {{{fields}
+                    lifecycle_state
+                    interrupt_generation
+                    valid_until
+                }}
+            }}"#,
+                escaped_agent = gents_store::graphql::escape_graphql_string(agent_did),
+                fields = AGENT_REQUEST_FIELDS,
+            );
+            let response = match access.execute(&query).await {
+                Ok(response) => response,
+                Err(error) => {
+                    tracing::warn!(agent_did, %error, "candidate hydration query failed");
+                    continue;
+                }
+            };
+            match parse_active_runtime_rows(response.get("data")) {
+                Ok((rows, malformed)) => {
+                    for doc_id in &doc_ids {
+                        hydrated_cache.insert((*doc_id).to_owned(), HydratedCandidate::Quarantined);
+                    }
+                    for row in malformed {
+                        self.terminalize_malformed_pending_request(&row).await;
+                    }
+                    for row in rows {
+                        if let Some(doc_id) = row.doc_id.clone() {
+                            hydrated_cache.insert(doc_id, HydratedCandidate::Row(Box::new(row)));
+                        }
+                    }
+                }
+                Err(error) => {
+                    tracing::warn!(agent_did, %error, "candidate hydration returned invalid rows");
+                }
+            }
+        }
+    }
+
+    async fn hydrate_and_validate_candidates(
+        &self,
+        rows: &[AgentRequestRow],
+        due_parked: &[AgentRequestRow],
+        now: chrono::DateTime<chrono::Utc>,
+    ) -> Result<Vec<AgentRequest>, AgentRequestRowError> {
+        let mut quarantined_doc_ids = RapidHashSet::new();
+        let mut hydrated_cache = RapidHashMap::new();
+        loop {
+            let pending_candidates =
+                select_claimable_pending_candidates(rows, &quarantined_doc_ids);
+            let mut missing = Vec::new();
+            let mut seen_missing = RapidHashSet::new();
+            for row in due_parked.iter().chain(pending_candidates.iter().copied()) {
+                let (Some(doc_id), Some(agent_did)) =
+                    (row.doc_id.as_deref(), row.agent_did.as_deref())
+                else {
+                    continue;
+                };
+                if !hydrated_cache.contains_key(doc_id) && seen_missing.insert(doc_id) {
+                    missing.push((doc_id, agent_did));
+                }
+            }
+            if !missing.is_empty() {
+                self.hydrate_rows_by_agent(&missing, &mut hydrated_cache)
+                    .await;
+            }
+            let mut valid_rows = Vec::with_capacity(due_parked.len() + pending_candidates.len());
+            for row in due_parked {
+                let Some(HydratedCandidate::Row(hydrated)) =
+                    row.doc_id.as_deref().and_then(|id| hydrated_cache.get(id))
+                else {
+                    continue;
+                };
+                if hydrated.lifecycle_state == Some(RequestLifecycleState::WaitingForBackend)
+                    && AgentRequest::try_from((**hydrated).clone()).is_ok()
+                {
+                    valid_rows.push((**hydrated).clone());
+                }
+            }
+            let mut reselect = false;
+            for row in pending_candidates {
+                let Some(doc_id) = row.doc_id.as_deref() else {
+                    continue;
+                };
+                let hydrated = match hydrated_cache.get(doc_id) {
+                    Some(HydratedCandidate::Row(hydrated)) => hydrated.as_ref(),
+                    Some(HydratedCandidate::Quarantined) => {
+                        quarantined_doc_ids.insert(doc_id.to_owned());
+                        reselect = true;
+                        continue;
+                    }
+                    Some(HydratedCandidate::FetchFailed) | None => continue,
+                };
+                if !is_pending(hydrated) {
+                    continue;
+                }
+                match AgentRequest::try_from(hydrated.clone()) {
+                    Ok(_) => valid_rows.push(hydrated.clone()),
+                    Err(error) => {
+                        self.terminalize_incoherent_pending_request(hydrated, &error)
+                            .await;
+                        quarantined_doc_ids.insert(doc_id.to_owned());
+                        reselect = true;
+                    }
+                }
+            }
+            if !reselect {
+                return prioritize_aged_background_wakes(valid_rows, now)
+                    .into_iter()
+                    .map(AgentRequest::try_from)
+                    .collect();
+            }
+        }
     }
 
     fn managed_agent_for_rejection(
@@ -533,6 +828,13 @@ fn active_runtime_rows(data: Option<&serde_json::Value>) -> anyhow::Result<Vec<A
 }
 
 #[derive(Debug)]
+enum HydratedCandidate {
+    Row(Box<AgentRequestRow>),
+    Quarantined,
+    FetchFailed,
+}
+
+#[derive(Debug)]
 struct MalformedPendingRow {
     doc_id: String,
     node_did: String,
@@ -601,6 +903,65 @@ fn replays_pending_request(purpose: gents_protocol::request_admission::RequestPu
     purpose != gents_protocol::request_admission::RequestPurpose::AccessReview
 }
 
+fn select_claimable_pending_candidates<'a>(
+    rows: &'a [AgentRequestRow],
+    quarantined_doc_ids: &RapidHashSet<String>,
+) -> Vec<&'a AgentRequestRow> {
+    let blocked_sessions = rows
+        .iter()
+        .filter(|row| {
+            !row.purpose
+                .is_some_and(gents_protocol::request_admission::RequestPurpose::is_auxiliary)
+        })
+        .filter(|row| !is_pending(row))
+        .filter_map(|row| row.session_id.as_deref())
+        .collect::<RapidHashSet<_>>();
+    let mut seen_pending_sessions = RapidHashSet::new();
+    let mut claimable = Vec::new();
+
+    for row in rows {
+        if row
+            .doc_id
+            .as_deref()
+            .is_some_and(|id| quarantined_doc_ids.contains(id))
+        {
+            continue;
+        }
+        if !is_pending(row) {
+            continue;
+        }
+        let session_id = row.session_id.as_deref().unwrap_or_default();
+        let pending_session_seen = seen_pending_sessions.contains(session_id);
+        let session_blocked = blocked_sessions.contains(session_id);
+        let auxiliary = row
+            .purpose
+            .is_some_and(gents_protocol::request_admission::RequestPurpose::is_auxiliary);
+        match preclaim_signal(row) {
+            PreclaimSignal::Terminal => claimable.push(row),
+            PreclaimSignal::Malformed => {
+                tracing::warn!(
+                    doc_id = row.doc_id.as_deref().unwrap_or_default(),
+                    request_id = %row.request_id,
+                    "watcher refusing to claim AgentRequest with malformed valid_until"
+                );
+            }
+            PreclaimSignal::None => {
+                if row.purpose.is_some_and(replays_pending_request)
+                    && (auxiliary || (!session_blocked && !pending_session_seen))
+                {
+                    claimable.push(row);
+                }
+            }
+        }
+        if !auxiliary {
+            seen_pending_sessions.insert(session_id);
+        }
+    }
+
+    claimable
+}
+
+#[cfg(test)]
 fn claimable_pending_rows_from_rows(rows: Vec<AgentRequestRow>) -> Vec<AgentRequestRow> {
     let blocked_sessions = rows
         .iter()

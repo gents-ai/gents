@@ -19,11 +19,11 @@ end Identity.GrantSets
 
 namespace Identity.EnrollmentGrant
 
-deriving instance Lean.ToJson for ApprovalStep, Standing, SettlementStep, AfterRemoval,
-  RestorationStep
+deriving instance Lean.ToJson for ApprovalStep, DecisionStep, Standing, SettlementStep,
+  AfterRemoval, RestorationStep
 
-attribute [conformance_function] afterGrant observeMemberAdministrator settlementStep afterRemoval
-  permissionGrantAdmitted restorationStep
+attribute [conformance_function] afterGrant afterStanding nonApprovalDecision
+  observeMemberAdministrator settlementStep afterRemoval permissionGrantAdmitted restorationStep
 
 end Identity.EnrollmentGrant
 

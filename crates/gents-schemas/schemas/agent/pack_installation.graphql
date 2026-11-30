@@ -5,6 +5,7 @@ type PackInstallation @policy(id: "$household", resource: "configuration") @inde
     digest: String @index
     agent_bindings: JSON
     documents: JSON
+    collections: JSON
     plugins: JSON
     history: JSON
     installed_at: String

@@ -819,3 +819,111 @@ async fn generated_watcher_convergence_reaches_fixed_point() {
         }));
     }
 }
+
+#[tokio::test]
+async fn watcher_hydrates_aged_background_wake_with_narrow_active_scan() {
+    let fixture = ScopedWatcherFixture::new().await;
+    fixture
+        .insert_request(
+            "req-processing-busy",
+            "sess-busy",
+            "processing",
+            "2026-03-12T00:00:00Z",
+        )
+        .await;
+    let normal_created = (chrono::Utc::now() - chrono::Duration::seconds(10))
+        .to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+    fixture
+        .insert_request("req-normal", "sess-normal", "pending", &normal_created)
+        .await;
+
+    let aged_created = (chrono::Utc::now() - chrono::Duration::seconds(120))
+        .to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+    let mut wake = fixture.request_input("req-aged-wake", "sess-wake");
+    wake["created_at"] = serde_json::json!(aged_created);
+    wake["execution_origin"] = serde_json::json!("scheduled");
+    wake["input"] = serde_json::json!({
+        "queue": {
+            "source": "background_completion",
+            "policy": "coalesce",
+            "key": "background_completion:sess-wake",
+            "queued_after_request_id": "parent",
+            "background_completion_wake_version": 1
+        }
+    });
+    fixture.create_request(wake).await;
+
+    let pending = fixture.watcher().pending_requests().await.unwrap();
+    assert_eq!(
+        pending
+            .iter()
+            .map(|row| row.request_id.as_str())
+            .collect::<Vec<_>>(),
+        vec!["req-aged-wake", "req-normal"]
+    );
+    assert!(pending[0].input.queue.is_some());
+}
+
+#[tokio::test]
+async fn watcher_gates_delegated_recovery_between_scans_until_change_or_poll_period() {
+    let fixture = ScopedWatcherFixture::new().await;
+    let mut watcher = fixture.watcher();
+    assert!(watcher
+        .last_delegated_recovery
+        .lock()
+        .expect("recovery lock")
+        .is_none());
+
+    let _ = watcher.scan_pending_requests().await.unwrap();
+    let first_stamp = *watcher
+        .last_delegated_recovery
+        .lock()
+        .expect("recovery lock");
+    assert!(first_stamp.is_some());
+
+    let _ = watcher.scan_pending_requests().await.unwrap();
+    let second_stamp = *watcher
+        .last_delegated_recovery
+        .lock()
+        .expect("recovery lock");
+    assert_eq!(second_stamp, first_stamp);
+
+    watcher.set_agent_identities(Vec::new()).unwrap();
+    assert!(watcher
+        .last_delegated_recovery
+        .lock()
+        .expect("recovery lock")
+        .is_none());
+
+    let _ = watcher.scan_pending_requests().await.unwrap();
+    assert!(watcher
+        .last_delegated_recovery
+        .lock()
+        .expect("recovery lock")
+        .is_some());
+}
+
+#[tokio::test]
+async fn pending_requests_quarantines_malformed_input_row_and_returns_valid_row_in_same_session() {
+    let fixture = ScopedWatcherFixture::new().await;
+    let mut bad = fixture.request_input("req-malformed-input", "sess-malformed-input");
+    bad["input"] = serde_json::json!("not-an-object");
+    let bad_doc = fixture.create_request(bad).await;
+    fixture
+        .create_request(fixture.request_input("req-valid-tail", "sess-malformed-input"))
+        .await;
+
+    let watcher = fixture.watcher();
+    let pending = watcher.pending_requests().await.unwrap();
+    assert_eq!(
+        pending
+            .iter()
+            .map(|request| request.request_id.as_str())
+            .collect::<Vec<_>>(),
+        vec!["req-valid-tail"],
+        "a pending row with malformed input must not poison or block valid work in the same session"
+    );
+    let terminal = fixture.request_row(&bad_doc).await;
+    assert_eq!(terminal["lifecycle_state"], "failed");
+    assert!(terminal["claimed_at"].is_null());
+}

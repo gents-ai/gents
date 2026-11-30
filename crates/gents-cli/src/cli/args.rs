@@ -157,7 +157,7 @@ pub(crate) struct Cli {
     /// Steer the running turn instead of queueing after it
     #[arg(long, requires = "print")]
     pub(crate) steer: bool,
-    /// Use the yolo agent: a general-purpose agent with The Engineer's tools, made on first use.
+    /// Run The Engineer without approvals or command sandboxing for this run.
     #[arg(long, conflicts_with = "agent")]
     pub(crate) yolo: bool,
     /// Pick SESSION_ID back up with the agent it had. See `gents sessions list`.

@@ -3,13 +3,13 @@
 pub mod agent;
 pub mod agent_management;
 mod agent_queries;
+pub use agent_management::configure_agent;
 pub use agent_management::holds_agent_catalog;
 use agent_management::load_agent_catalog;
 pub use agent_management::ObservedAdmission;
 pub use agent_management::{
     apply_agent, apply_agent_in_txn, create_agent, observe_admission, preview_agent,
 };
-pub use agent_management::{configure_agent, grant_own_self_configuration};
 use agent_queries::{agent_inspect, agent_list, guard_agent_profile_choice};
 use gents_protocol::tool_names::CONFIG_TOOL_NAME;
 pub mod command;

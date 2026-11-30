@@ -631,29 +631,67 @@ async fn run_inner(
     };
     gents_store::config_client::verify_pack_schema_approval(actor.as_str(), &scope, evidence)
         .map_err(SessionFailure::not_installed(Class::SchemaPreparation))?;
-    // Read before any schema is applied: the collections this install
-    // brings, which `pack remove --with-collections` later drops.
-    let created_collections =
-        gents_pack::pack::collections_install_creates(&runtime_access, received.root.archive())
-            .await
-            .map_err(SessionFailure::not_installed(Class::SchemaApplyFailed))?;
-    gents_pack::pack::apply_prepared_dependency_schemas(&runtime_access, &prepared)
-        .await
-        .map_err(SessionFailure::not_installed(Class::SchemaApplyFailed))?;
-    let schemas = if received.root.manifest().metadata.kind == gents_pack::pack::PackKind::Documents
-    {
-        let root = received.root.shared_archive();
-        let temp = tokio::task::spawn_blocking(move || {
-            let temp = tempfile::tempdir()?;
-            gents_pack::pack::materialize::materialize(&root, temp.path())?;
-            Ok::<_, anyhow::Error>(temp)
-        })
-        .await
-        .map_err(SessionFailure::not_installed(Class::SchemaApplyFailed))?
-        .map_err(SessionFailure::not_installed(Class::SchemaApplyFailed))?;
-        gents_pack::pack::schema_apply::apply_pack_schemas_if_present(&runtime_access, temp.path())
+    // Materialize any root schema directory before publishing collections so no
+    // fallible step runs between schema publication and document commit without
+    // rolling back newly published collections.
+    let schema_temp =
+        if received.root.manifest().metadata.kind == gents_pack::pack::PackKind::Documents {
+            let root = received.root.shared_archive();
+            let temp = tokio::task::spawn_blocking(move || {
+                let temp = tempfile::tempdir()?;
+                gents_pack::pack::materialize::materialize(&root, temp.path())?;
+                Ok::<_, anyhow::Error>(temp)
+            })
             .await
             .map_err(SessionFailure::not_installed(Class::SchemaApplyFailed))?
+            .map_err(SessionFailure::not_installed(Class::SchemaApplyFailed))?;
+            Some(temp)
+        } else {
+            None
+        };
+    // Pre-validate and publish missing schemas across the entire pack graph
+    // (dependencies + root) before applying documents; roll back only newly
+    // published collections if a later step or document commit is rejected.
+    let root_coordinate = format!(
+        "{}/{}",
+        received.root.manifest().metadata.namespace,
+        received.root.manifest().name
+    );
+    let applied_schemas = gents_pack::pack::apply_pack_graph_schemas_for_prepared(
+        &runtime_access,
+        &state.node_did,
+        received.root.archive(),
+        &prepared,
+    )
+    .await
+    .map_err(SessionFailure::not_installed(Class::SchemaApplyFailed))?;
+    let created_collections = applied_schemas.plan.owned_collections_for(&root_coordinate);
+    let schemas = if let Some(temp) = schema_temp {
+        match gents_pack::pack::schema_apply::apply_pack_schemas_if_present(
+            &runtime_access,
+            temp.path(),
+        )
+        .await
+        {
+            Ok(mut phase) => {
+                if let Some(phase) = phase.as_mut() {
+                    phase.mark_published(&applied_schemas.published_collections);
+                }
+                phase
+            }
+            Err(error) => {
+                if let Err(rollback_err) = applied_schemas.rollback(&runtime_access).await {
+                    tracing::warn!(
+                        error = %gents_protocol::error_chain::ErrorChain(rollback_err.as_ref()),
+                        collections = ?applied_schemas.published_collections,
+                        "failed to roll back newly published hosted pack collections after schema error"
+                    );
+                }
+                return Err(SessionFailure::not_installed(Class::SchemaApplyFailed)(
+                    error,
+                ));
+            }
+        }
     } else {
         None
     };
@@ -707,7 +745,7 @@ async fn run_inner(
     } else {
         None
     };
-    let reports = stage
+    let reports = match stage
         .apply(
             &user_access,
             &state.node_did,
@@ -717,14 +755,22 @@ async fn run_inner(
             &gents_inference::resolved::ProviderProfilePolicy,
         )
         .await
-        .map_err(|error| match error {
-            gents_pack::pack::HostedPackStageError::Rejected(rejection) => {
-                SessionFailure::rejection(rejection, &identifiers)
+    {
+        Ok(reports) => reports,
+        Err(gents_pack::pack::HostedPackStageError::Rejected(rejection)) => {
+            if let Err(rollback_err) = applied_schemas.rollback(&runtime_access).await {
+                tracing::warn!(
+                    error = %gents_protocol::error_chain::ErrorChain(rollback_err.as_ref()),
+                    collections = ?applied_schemas.published_collections,
+                    "failed to roll back newly published hosted pack collections after rejected document commit"
+                );
             }
-            gents_pack::pack::HostedPackStageError::Unconfirmed(error) => {
-                SessionFailure::unconfirmed(Class::ApplyUnconfirmed)(error)
-            }
-        })?;
+            return Err(SessionFailure::rejection(rejection, &identifiers));
+        }
+        Err(gents_pack::pack::HostedPackStageError::Unconfirmed(error)) => {
+            return Err(SessionFailure::unconfirmed(Class::ApplyUnconfirmed)(error));
+        }
+    };
     let report = gents_pack::pack::assemble_document_graph_report(&prepared, reports)
         .map_err(SessionFailure::unconfirmed(Class::ReceiptFailed))?;
     let manifest = received.root.manifest();

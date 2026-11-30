@@ -102,7 +102,7 @@ async fn insert_pending_request(
     input: Option<&gents_protocol::request_input::RequestInput>,
     execution_origin: &str,
 ) -> AgentRequest {
-    insert_pending_request_for_owner(
+    insert_pending_request_with_trigger(
         node,
         &test_node_did(),
         request_id,
@@ -110,6 +110,7 @@ async fn insert_pending_request(
         created_at,
         input,
         execution_origin,
+        None,
     )
     .await
 }
@@ -123,6 +124,30 @@ async fn insert_pending_request_for_owner(
     input: Option<&gents_protocol::request_input::RequestInput>,
     execution_origin: &str,
 ) -> AgentRequest {
+    insert_pending_request_with_trigger(
+        node,
+        owner,
+        request_id,
+        session_id,
+        created_at,
+        input,
+        execution_origin,
+        None,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn insert_pending_request_with_trigger(
+    node: &Arc<EmbeddedNode>,
+    owner: &str,
+    request_id: &str,
+    session_id: &str,
+    created_at: &str,
+    input: Option<&gents_protocol::request_input::RequestInput>,
+    execution_origin: &str,
+    caused_by_trigger_id: Option<&str>,
+) -> AgentRequest {
     let escaped_owner = escape_graphql_string(owner);
     let escaped_request_id = escape_graphql_string(request_id);
     let escaped_session_id = escape_graphql_string(session_id);
@@ -131,6 +156,14 @@ async fn insert_pending_request_for_owner(
         gents_protocol::graphql::graphql_input_literal(&serde_json::to_value(input).unwrap())
             .unwrap();
     let escaped_execution_origin = escape_graphql_string(execution_origin);
+    let trigger_field = caused_by_trigger_id
+        .map(|trigger_id| {
+            format!(
+                r#"caused_by_trigger_id: "{}","#,
+                escape_graphql_string(trigger_id)
+            )
+        })
+        .unwrap_or_default();
     let escaped_agent_did = escape_graphql_string(&fixture_agent_did(FIXTURE_AGENT_NONCE));
     let mutation = format!(
         r#"mutation {{
@@ -140,6 +173,7 @@ async fn insert_pending_request_for_owner(
                     node_did: "{escaped_owner}",
                     agent_did: "{escaped_agent_did}",
                     session_id: "{escaped_session_id}",
+                    {trigger_field}
                     retry_parent_request: "",
                     retry_root_request: "{escaped_request_id}",
                     superseded_by_request: "",
@@ -346,32 +380,38 @@ async fn serial_claim_considers_active_owner_requests_across_pages() {
                 format!("serial-later-session-{case_idx}-{index}"),
             )
         }));
-        let first = insert_pending_request(
+        let first = insert_pending_request_with_trigger(
             &node,
+            &first_identity.owner_did,
             &first_identity.request_id(),
             &format!("serial-first-session-{case_idx}"),
             "2026-01-01T00:00:00Z",
             None,
             "scheduled",
+            Some(first_identity.trigger_id.as_str()),
         )
         .await;
-        let next = insert_pending_request(
+        let next = insert_pending_request_with_trigger(
             &node,
+            &next_identity.owner_did,
             &next_identity.request_id(),
             &format!("serial-next-session-{case_idx}"),
             "2026-01-01T00:00:01Z",
             None,
             "scheduled",
+            Some(next_identity.trigger_id.as_str()),
         )
         .await;
         for (identity, session_id) in cohort.iter().skip(2) {
-            insert_pending_request(
+            insert_pending_request_with_trigger(
                 &node,
+                &identity.owner_did,
                 &identity.request_id(),
                 session_id,
                 "2026-01-01T00:00:02Z",
                 None,
                 "scheduled",
+                Some(identity.trigger_id.as_str()),
             )
             .await;
         }
@@ -708,13 +748,15 @@ async fn session_claim_ordering_goal_assignment_and_budget_scenarios() {
         )
         .await;
         let first_doc_id = first.doc_id.clone();
-        let second = insert_pending_request(
+        let second = insert_pending_request_with_trigger(
             &node,
+            &node_did,
             &format!("task-request-{variant}"),
             &session,
             "2026-01-01T00:00:01Z",
             None,
             "interactive",
+            Some(&format!("task-goal-trigger-{variant}")),
         )
         .await;
         let assigned_doc_id = second.doc_id.clone();
@@ -838,22 +880,26 @@ async fn session_claim_ordering_goal_assignment_and_budget_scenarios() {
 
     // Concurrent serial claims follow durable arrival order.
     {
-        let first = insert_pending_request(
+        let first = insert_pending_request_with_trigger(
             &node,
+            &node_did,
             "z-serial-first",
             "first-serial-session",
             "2026-01-02T00:00:00Z",
             None,
             "interactive",
+            Some("queued-serial-trigger"),
         )
         .await;
-        let second = insert_pending_request(
+        let second = insert_pending_request_with_trigger(
             &node,
+            &node_did,
             "a-serial-second",
             "second-serial-session",
             "2026-01-01T00:00:00Z",
             None,
             "interactive",
+            Some("queued-serial-trigger"),
         )
         .await;
         seed_trigger_fires(

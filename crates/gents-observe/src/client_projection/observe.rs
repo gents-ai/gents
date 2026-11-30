@@ -83,6 +83,8 @@ struct Queue {
 enum SourceNotice {
     /// `ObserverResync.armed`.
     Armed,
+    /// `ObserverResync.renewed`.
+    Renewed,
     /// `ObserverResync.streamFailed`.
     StreamFailed,
     /// `ObserverResync.streamRefused`.
@@ -91,12 +93,14 @@ enum SourceNotice {
 
 impl SourceNotice {
     /// The notice a source task's `event` is, by
-    /// `RuntimeConnectionObservation.armedAfter`; `None` for an event no
-    /// source task sends.
+    /// `RuntimeConnectionObservation.armedAfter` and
+    /// `RuntimeConnectionObservation.schedulesSnapshotOnArm`; `None` for an
+    /// event no source task sends.
     fn of(event: RuntimeConnectionEvent) -> Option<Self> {
         match event {
             RuntimeConnectionEvent::Refused => Some(Self::Refused),
-            _ if remote::armed_after(false, event) => Some(Self::Armed),
+            _ if remote::schedules_snapshot_on_arm(event) => Some(Self::Armed),
+            _ if remote::armed_after(false, event) => Some(Self::Renewed),
             _ if !remote::armed_after(true, event) => Some(Self::StreamFailed),
             _ => None,
         }
@@ -104,7 +108,7 @@ impl SourceNotice {
 
     /// Whether the node's in-flight load is aborted.
     fn aborts_load(self) -> bool {
-        !matches!(self, Self::Armed)
+        !matches!(self, Self::Armed | Self::Renewed)
     }
 }
 
@@ -165,6 +169,9 @@ impl Queue {
         match notice {
             SourceNotice::Armed => {
                 self.pending.insert(node.to_owned());
+                self.armed.insert(node.to_owned(), generation);
+            }
+            SourceNotice::Renewed => {
                 self.armed.insert(node.to_owned(), generation);
             }
             SourceNotice::StreamFailed => {

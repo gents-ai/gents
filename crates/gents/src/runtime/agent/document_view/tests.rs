@@ -1,3 +1,4 @@
+use gents_store::node_scope::ContextCalls as _;
 use std::sync::Arc;
 
 use super::*;
@@ -832,7 +833,7 @@ async fn load_document_runtime_view_populates_tasks_and_schedules() {
         .as_str()
         .unwrap();
     let (block, signature) = node
-        .authorized_signed_block_bytes(node_cid, Some(user.did()))
+        .authorized_signed_block_bytes_by(node_cid, user.did())
         .await
         .unwrap();
     let block = defra_core::block::Block::from_dag_cbor(&block).unwrap();
@@ -2128,4 +2129,113 @@ async fn an_edit_to_a_selected_document_changes_the_slot_fingerprint() -> anyhow
     assert_eq!(bodies.get(&agent_doc), Some(&BodyVerification::NotStrict));
     assert_eq!(edited_bodies, bodies);
     Ok(())
+}
+
+#[tokio::test]
+async fn trigger_config_changed_ignores_runtime_fields_and_detects_budget_stop_or_delete() {
+    let env = DocumentViewEnv::new("trigger-config-filter").await;
+    seed_automation(
+        &env.access,
+        vec![(
+            Collection::Task,
+            serde_json::json!({
+                "node_did": env.node_did(),
+                "task_id": "task-trigger-filter",
+                "agent_did": env.agent_did,
+                "prompt_template": "run",
+            }),
+        )],
+    )
+    .await;
+    create_schedule_with_concurrency(
+        &env.access,
+        env.node_did(),
+        "trigger-filter",
+        "task-trigger-filter",
+        "schedule-filter",
+        60,
+        "serial",
+    )
+    .await;
+
+    let view = env.load_view().await;
+    let trigger_doc_id = view.triggers["trigger-filter"].doc_id.clone();
+    let doc_ids = rapidhash::RapidHashSet::from_iter([trigger_doc_id.clone()]);
+
+    assert!(
+        !super::trigger_config_changed(&env.node, env.node_did(), env.node_did(), &doc_ids, &view,)
+            .await
+            .unwrap(),
+        "unchanged trigger must not trigger reload"
+    );
+
+    let runtime_patch = serde_json::json!({
+        "next_run_at": "2026-11-28T18:00:00Z",
+        "last_attempt_at": "2026-11-28T17:00:00Z",
+        "last_fired_source_doc_id": "doc-1",
+        "last_status": "fired",
+        "last_error": null,
+        "fire_count": 1,
+        "last_run": {
+            "run_id": "run-1",
+            "state": "succeeded",
+            "exit_code": 0,
+            "output_tail": "ok",
+            "started_at": "2026-11-28T17:00:00Z",
+            "finished_at": "2026-11-28T17:00:01Z"
+        }
+    });
+    env.access
+        .transact_write("test.trigger.runtime_fields", |txn| {
+            let doc_id = trigger_doc_id.clone();
+            let input = runtime_patch.clone();
+            Box::pin(async move {
+                txn.execute_client_signed_update(
+                    "mutation($id: ID!, $input: TriggerMutationInputArg!) { update_Trigger(docID: $id, input: $input) { _docID } }",
+                    &serde_json::json!({"id": doc_id, "input": input}),
+                    gents_protocol::schemas::TRIGGER,
+                )
+                .await
+                .map(|_| ())
+            })
+        })
+        .await
+        .unwrap();
+
+    assert!(
+        !super::trigger_config_changed(&env.node, env.node_did(), env.node_did(), &doc_ids, &view,)
+            .await
+            .unwrap(),
+        "runtime-only Trigger writes must not trigger control reload"
+    );
+
+    env.access
+        .transact_write("test.trigger.budget_stop", |txn| {
+            let doc_id = trigger_doc_id.clone();
+            Box::pin(async move {
+                txn.execute_client_signed_update(
+                    "mutation($id: ID!, $input: TriggerMutationInputArg!) { update_Trigger(docID: $id, input: $input) { _docID } }",
+                    &serde_json::json!({
+                        "id": doc_id,
+                        "input": {
+                            "enabled": false,
+                            "last_status": gents_documents::BUDGET_EXHAUSTED_STATUS,
+                            "last_error": "hourly fire budget reached"
+                        }
+                    }),
+                    gents_protocol::schemas::TRIGGER,
+                )
+                .await
+                .map(|_| ())
+            })
+        })
+        .await
+        .unwrap();
+
+    assert!(
+        super::trigger_config_changed(&env.node, env.node_did(), env.node_did(), &doc_ids, &view,)
+            .await
+            .unwrap(),
+        "stop_trigger_for_budget (enabled: false) must trigger control reload"
+    );
 }

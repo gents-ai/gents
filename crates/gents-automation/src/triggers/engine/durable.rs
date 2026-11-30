@@ -851,11 +851,13 @@ async fn stage_task_delivery_with_receipt(
     expected_event_source: Option<&serde_json::Value>,
 ) -> Result<TaskDeliveryAdmission> {
     if fresh {
-        if create.caused_by_trigger_kind.as_deref() == Some("event") {
+        if create.caused_by_trigger_kind.as_deref() == Some("event") || fire.queued_serial {
             anyhow::ensure!(
                 create.caused_by_trigger_id.as_deref() == Some(fire.identity.trigger_id.as_str()),
-                "event request and receipt trigger identity disagree"
+                "request and receipt trigger identity disagree"
             );
+        }
+        if create.caused_by_trigger_kind.as_deref() == Some("event") {
             let generation = expected_event_source
                 .context("event source generation is required for admission")?;
             gents_documents::event_consumer::validate_event_admission(txn, fire, generation)

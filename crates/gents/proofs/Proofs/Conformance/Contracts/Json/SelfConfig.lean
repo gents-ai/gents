@@ -320,7 +320,6 @@ structure ScopeOutput where
   groups : List GroupOutput
   scope : List String
   engineer : PresetOutput
-  yolo : PresetOutput
   deriving Lean.ToJson
 
 private def sortedNames (names : List String) : List String :=
@@ -337,7 +336,7 @@ def presetOutput (group : SelfConfig.SelfConfigGroup) : PresetOutput :=
 
 /-- Self-config edit authority by category and scope, the effective categories
 of a group, whose configuration an edit touches, the category vocabulary and the
-bundled Engineer and yolo presets, replayed as one table. -/
+bundled Engineer preset, replayed as one table. -/
 @[conformance_family]
 def selfConfigScope : Family ScopeInput ScopeOutput where
   inputs :=
@@ -349,7 +348,7 @@ def selfConfigScope : Family ScopeInput ScopeOutput where
     let documents := ["agent", "tools", "profile", "backend", "automation", "policy"]
     let groups : List (String × SelfConfig.SelfConfigGroup) :=
       [("created", SelfConfig.createdGroup), ("clone-of-engineer", SelfConfig.cloneGroup SelfConfig.engineerGroup),
-       ("engineer", SelfConfig.engineerGroup), ("yolo", SelfConfig.yoloGroup),
+       ("engineer", SelfConfig.engineerGroup),
        ("enabled-default", ⟨true, none⟩),
        ("disabled-with-list", ⟨false, some ["node", "tools"]⟩),
        ("enabled-catalog", ⟨true, some ["node"]⟩)]
@@ -371,7 +370,6 @@ def selfConfigScope : Family ScopeInput ScopeOutput where
         let effective := SelfConfig.effectiveCategories ⟨g.enabled, g.categories⟩
         { effective := sortedNames effective, mayCreateAgent := SelfConfig.mayCreateAgent effective }
       scope := i.scopeOf.map fun c => scopeName (SelfConfig.scopeOf c.invokingAgent c.targetAgent c.shared)
-      engineer := presetOutput SelfConfig.engineerGroup
-      yolo := presetOutput SelfConfig.yoloGroup }
+      engineer := presetOutput SelfConfig.engineerGroup }
 
 end Conformance.Contracts

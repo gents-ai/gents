@@ -292,3 +292,37 @@ pub async fn approve_verified_client(
     );
     Ok(Some(decided))
 }
+
+/// Deny or revoke an enrollment as the home's User through the one
+/// standing-checked handler every surface runs (`decide_enrollment`): ACP
+/// verifies that the User administers this Node before the runtime signs and
+/// publishes the operator command.
+pub async fn decide_verified_client(
+    home: &std::path::Path,
+    endpoint: gents_store::config_client::GraphqlEndpoint,
+    request_id: &str,
+    action: EnrollmentOperatorAction,
+) -> Result<serde_json::Value> {
+    let request_id = request_id.trim();
+    anyhow::ensure!(!request_id.is_empty(), "request_id must not be empty");
+    anyhow::ensure!(
+        action != EnrollmentOperatorAction::Approve,
+        "use approve_verified_client for enrollment approvals"
+    );
+    let runtime = resolve_home_identity(Some(home))?;
+    let graphql = endpoint.url().to_owned();
+    let decider = gents_store::config_client::ConfigAccess::Graphql(endpoint);
+    gents_store::identity::decide_enrollment(
+        gents_store::identity::EnrollmentStanding {
+            decider: &decider,
+            node: runtime.as_ref(),
+        },
+        || async {
+            submit_enrollment_decision(home, &graphql, request_id, action, 0)
+                .await
+                .map_err(anyhow::Error::reallocate_into_boxed_dyn_error_without_backtrace)
+        },
+    )
+    .await
+    .map_err(anyhow::Error::from)
+}

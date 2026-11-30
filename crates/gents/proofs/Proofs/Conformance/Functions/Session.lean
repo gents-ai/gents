@@ -5,6 +5,7 @@ import Proofs.Session.Client.Types
 import Proofs.Session.CommandPolicy.ArtifactAuthority
 import Proofs.Session.CommandPolicy.Sandbox
 import Proofs.Session.DurableLineage
+import Proofs.Session.Enrollment.RequestInput
 import Proofs.Session.ManagedExec.Ownership
 import Proofs.Session.Operations
 import Proofs.Session.PromptAssembly.ClaudeCache
@@ -38,9 +39,15 @@ namespace CommandPolicy
 
 deriving instance Lean.ToJson for ExecutionMode
 
-attribute [conformance_function] ExecutionMode.meet protectsCredentials
+attribute [conformance_function] ExecutionMode.meet protectsCredentials effectiveModeForRun
 
 end CommandPolicy
+
+namespace Enrollment
+
+attribute [conformance_function] unrestrictedRunAdmitted
+
+end Enrollment
 
 namespace ManagedExec
 

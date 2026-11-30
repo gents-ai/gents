@@ -10,6 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::Result;
 use async_trait::async_trait;
+use rapidhash::{RapidHashMap, RapidHashSet};
 use serde::Deserialize;
 
 use super::{DiffOp, PairingApplied, PairingDesired};
@@ -125,6 +126,21 @@ pub struct LoadedPairingApplied {
     pub enrollment: EnrollmentMaterialization,
 }
 
+#[derive(Debug, Default)]
+pub struct PairingSweepSnapshot {
+    pub peer_ids: BTreeSet<String>,
+    pub applied: BTreeMap<String, LoadedPairingApplied>,
+    pub doc_peers: RapidHashMap<String, String>,
+    pub data_plane_doc_peers: Option<RapidHashMap<String, String>>,
+}
+
+#[derive(Debug, Default)]
+pub struct PairingChangedDocPeers {
+    pub matched: RapidHashMap<String, String>,
+    pub data_plane_matched: RapidHashMap<String, String>,
+    pub ignored_doc_ids: RapidHashSet<String>,
+}
+
 #[async_trait]
 pub trait PairingStateStore: Send + Sync {
     async fn load_desired(&self, peer_id: &str) -> Result<Option<PairingDesired>>;
@@ -160,6 +176,35 @@ pub trait PairingStateStore: Send + Sync {
         Ok(applied)
     }
 
+    async fn load_sweep_snapshot(&self) -> Result<PairingSweepSnapshot> {
+        let peer_ids = self.list_peer_ids().await?;
+        let applied = self.load_applied_many(&peer_ids).await?;
+        let mut doc_peers = RapidHashMap::default();
+        for (peer_id, row) in &applied {
+            if let Some(doc_id) = &row.doc_id {
+                doc_peers.insert(doc_id.clone(), peer_id.clone());
+            }
+            for doc_id in &row.duplicate_doc_ids {
+                doc_peers.insert(doc_id.clone(), peer_id.clone());
+            }
+        }
+        Ok(PairingSweepSnapshot {
+            peer_ids,
+            applied,
+            doc_peers,
+            data_plane_doc_peers: None,
+        })
+    }
+
+    async fn lookup_changed_doc_peers(
+        &self,
+        _peer_desired_docs: &[String],
+        _data_plane_docs: &[String],
+        _applied_docs: &[String],
+    ) -> Result<Option<PairingChangedDocPeers>> {
+        Ok(None)
+    }
+
     async fn persist_applied(&self, peer_id: &str, applied: &LoadedPairingApplied) -> Result<()>;
 
     async fn list_peer_ids(&self) -> Result<BTreeSet<String>>;
@@ -167,6 +212,8 @@ pub trait PairingStateStore: Send + Sync {
     async fn begin_sweep(&self) -> Result<()> {
         Ok(())
     }
+
+    async fn end_sweep(&self) {}
 }
 
 #[cfg(test)]

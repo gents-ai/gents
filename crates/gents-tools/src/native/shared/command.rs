@@ -62,11 +62,15 @@ pub(crate) fn effective_command_policy(
     if policy.mode == CommandExecutionMode::ArtifactWrite {
         return policy.clone();
     }
+    let mut effective = policy.clone();
+    effective.mode = effective
+        .mode
+        .effective_for_run(crate::runtime_context::host(call).unrestricted_run);
     match crate::runtime_context::tool_runtime_context(call)
         .and_then(|scope| scope.workspace_authority)
     {
-        Some(authority) => apply_workspace_authority(policy, authority),
-        None => policy.clone(),
+        Some(authority) => apply_workspace_authority(&effective, authority),
+        None => effective,
     }
 }
 
@@ -320,3 +324,106 @@ mod command_read_only_tests;
 #[cfg(test)]
 #[path = "command_network_disclosure_tests.rs"]
 mod network_enforcement_disclosure_tests;
+
+#[cfg(test)]
+mod unrestricted_run_conformance {
+    use super::*;
+
+    #[test]
+    fn effective_mode_for_run_matches_lean() {
+        gents_lean_vocab::families::command_policy_effective_mode_for_run::replay::<
+            CommandExecutionMode,
+        >(|case| {
+            let call = crate::runtime_context::ToolHostContext {
+                unrestricted_run: case.unrestricted_run,
+                ..Default::default()
+            }
+            .call();
+            let policy = CommandExecutionPolicy::write_capable().with_mode(case.mode);
+            let effective = effective_command_policy(&call, &policy);
+            assert_eq!(
+                effective.mode,
+                case.mode.effective_for_run(case.unrestricted_run)
+            );
+            effective.mode
+        });
+    }
+
+    #[tokio::test]
+    async fn unrestricted_run_disables_workspace_write_sandbox_at_launch() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let policy =
+            CommandExecutionPolicy::write_capable().with_mode(CommandExecutionMode::WorkspaceWrite);
+        let yolo_call = crate::runtime_context::ToolHostContext {
+            unrestricted_run: true,
+            ..Default::default()
+        }
+        .call();
+        let effective = effective_command_policy(&yolo_call, &policy);
+        assert_eq!(effective.mode, CommandExecutionMode::Unrestricted);
+        let launch = prepare_command_launch(&yolo_call, &root, "/bin/sh", &[], &effective)
+            .await
+            .expect("unsandboxed launch succeeds");
+        assert_eq!(launch.sandbox, "unsandboxed_unrestricted");
+        assert!(launch.linux_sandbox.is_none());
+
+        let normal_call = crate::runtime_context::ToolHostContext::default().call();
+        let normal_effective = effective_command_policy(&normal_call, &policy);
+        assert_eq!(normal_effective.mode, CommandExecutionMode::WorkspaceWrite);
+        if workspace_write_sandbox_enforced() {
+            let launch =
+                prepare_command_launch(&normal_call, &root, "/bin/sh", &[], &normal_effective)
+                    .await
+                    .expect("sandboxed launch succeeds");
+            assert_ne!(launch.sandbox, "unsandboxed_unrestricted");
+        }
+    }
+
+    #[test]
+    fn unrestricted_run_respects_workspace_authority_sandbox() {
+        let base = crate::runtime_context::ToolHostContext {
+            unrestricted_run: true,
+            ..Default::default()
+        }
+        .call();
+        let entry = || gents_loop::tool_call_lifecycle::runtime::ToolScopeEntry {
+            identity: None,
+            deadline_at: None,
+            cancellation_token: tokio_util::sync::CancellationToken::new(),
+            workspace_cwd: None,
+            live_output: None,
+            session_id: None,
+            correlation: None,
+            source_fields: Default::default(),
+            background: false,
+        };
+        let policy =
+            CommandExecutionPolicy::write_capable().with_mode(CommandExecutionMode::WorkspaceWrite);
+        for (authority, expected_mode) in [
+            (
+                WorkspaceAuthority::ReadWrite,
+                CommandExecutionMode::WorkspaceWrite,
+            ),
+            (WorkspaceAuthority::ReadOnly, CommandExecutionMode::ReadOnly),
+            (
+                WorkspaceAuthority::Integrate,
+                CommandExecutionMode::ReadOnly,
+            ),
+        ] {
+            let call = crate::runtime_context::entered_with_workspace_overlay(
+                &base,
+                crate::runtime_context::ToolWorkspaceScope {
+                    workspace_authority: Some(authority),
+                    ..Default::default()
+                },
+                entry(),
+            );
+            let effective = effective_command_policy(&call, &policy);
+            assert_eq!(
+                effective.mode, expected_mode,
+                "unrestricted_run must not lift {authority:?} past {expected_mode:?}"
+            );
+        }
+    }
+}

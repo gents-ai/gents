@@ -1,8 +1,6 @@
 use super::collection_roots::{root, Root};
 use super::*;
 use futures::future::BoxFuture;
-use gents_documents::views::config::NodeList;
-use gents_documents::views::tasks::TriggerList;
 use gents_session::views::requests::{RequestOrder, RequestRows};
 use gents_session::views::transcript::Scope;
 use gents_store::config_client::ConfigAccess;
@@ -271,7 +269,7 @@ pub async fn read_node_snapshot_root<'a>(
         datastore_tool_surfaces,
     ) = access
         .read_views(&(
-            NodeList::new(node_did),
+            root::Nodes::view(node_did),
             root::DefaultAgentSelections::view(node_did),
             root::Agents::view(node_did),
             root::Runtimes::view(node_did),
@@ -289,7 +287,7 @@ pub async fn read_node_snapshot_root<'a>(
             root::Tools::view(node_did),
             root::Contexts::view(node_did),
             root::Compactions::view(node_did),
-            TriggerList::new(node_did),
+            root::Triggers::view(node_did),
             root::Tasks::view(node_did),
             root::Schedules::view(node_did),
             root::Skills::view(node_did),
@@ -307,11 +305,11 @@ pub async fn read_node_snapshot_root<'a>(
         .map_err(anyhow::Error::from)?;
     selected_node_root(!nodes.is_empty())?;
     let mut rows = ClientStoreRows {
-        nodes: nodes.into_iter().map(|row| row.document).collect(),
         sessions: sessions.into_iter().map(|row| row.session).collect(),
         operator_config_authoritative_node_dids: [node_did.to_owned()].into_iter().collect(),
         ..Default::default()
     };
+    root::Nodes::store(nodes, &mut rows)?;
     root::DefaultAgentSelections::store(default_agent_selections, &mut rows)?;
     root::Agents::store(agents, &mut rows)?;
     root::Runtimes::store(runtimes, &mut rows)?;
@@ -333,12 +331,7 @@ pub async fn read_node_snapshot_root<'a>(
     root::EventSources::store(event_sources, &mut rows)?;
     root::AgentTargets::store(agent_targets, &mut rows)?;
     root::DatastoreToolSurfaces::store(datastore_tool_surfaces, &mut rows)?;
-    for row in trigger_rows {
-        let (trigger, observation, schedule) = row.into_parts();
-        rows.triggers.push(trigger);
-        rows.trigger_observations.push(observation);
-        rows.schedule_observations.push(schedule);
-    }
+    root::Triggers::store(trigger_rows, &mut rows)?;
     Ok(NodeSnapshotRoot {
         access,
         node_did,
@@ -353,7 +346,7 @@ pub async fn load_inference_configuration(
 ) -> Result<ClientStore> {
     let (nodes, selections, agents, backends, observations, profiles) = access
         .read_views(&(
-            NodeList::new(node_did),
+            root::Nodes::view(node_did),
             root::DefaultAgentSelections::view(node_did),
             root::Agents::view(node_did),
             root::InferenceBackends::view(node_did),
@@ -362,10 +355,10 @@ pub async fn load_inference_configuration(
         ))
         .await?;
     let mut rows = ClientStoreRows {
-        nodes: nodes.into_iter().map(|row| row.document).collect(),
         operator_config_authoritative_node_dids: [node_did.to_owned()].into_iter().collect(),
         ..Default::default()
     };
+    root::Nodes::store(nodes, &mut rows)?;
     root::DefaultAgentSelections::store(selections, &mut rows)?;
     root::Agents::store(agents, &mut rows)?;
     root::InferenceBackends::store(backends, &mut rows)?;

@@ -57,7 +57,11 @@ impl AppliedStateRow {
 
 #[derive(Deserialize)]
 pub(super) struct PeerIdRow {
+    #[serde(default, rename = "_docID")]
+    pub(super) doc_id: Option<String>,
     pub(super) peer_id: String,
+    #[serde(default)]
+    pub(super) node_did: Option<String>,
 }
 
 pub(super) fn graphql_nullable_filter_literal(filter: &PairingFilters) -> String {

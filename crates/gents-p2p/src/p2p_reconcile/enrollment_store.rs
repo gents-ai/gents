@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};
 
 use anyhow::{Context, Result};
@@ -25,6 +26,21 @@ pub use projection::{
 };
 
 use graphql::{NetworkRow, ENROLLMENT_DOCUMENT_QUERY};
+
+#[derive(Default)]
+struct EnrollmentProjectionEpoch(Arc<AtomicU64>);
+
+pub(in crate::p2p_reconcile) fn enrollment_projection_epoch(
+    node: &Arc<EmbeddedNode>,
+) -> Arc<AtomicU64> {
+    Arc::clone(
+        &gents_store::node_extension::attached_or_default::<EnrollmentProjectionEpoch>(node).0,
+    )
+}
+
+pub(in crate::p2p_reconcile) fn bump_enrollment_projection_epoch(node: &Arc<EmbeddedNode>) {
+    enrollment_projection_epoch(node).fetch_add(1, Ordering::Release);
+}
 
 #[derive(Clone)]
 pub struct GraphqlEnrollmentStore {
@@ -114,7 +130,7 @@ impl GraphqlEnrollmentStore {
         let runtime = identity::Did::new(self.identity.did())?;
         let reader = identity::Did::new(recipient)?;
         let access = ConfigAccess::local_as(self.node.clone(), runtime.clone());
-        access
+        let result = access
             .transact_write(operation, |txn| {
                 let runtime = &runtime;
                 let reader = &reader;
@@ -156,7 +172,9 @@ impl GraphqlEnrollmentStore {
                     Ok::<_, anyhow::Error>(response)
                 })
             })
-            .await
+            .await;
+        bump_enrollment_projection_epoch(&self.node);
+        result
     }
 
     pub async fn load_projection(&self) -> Result<EnrollmentProjection> {

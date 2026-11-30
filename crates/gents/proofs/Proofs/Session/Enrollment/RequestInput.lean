@@ -95,6 +95,7 @@ structure RequestInput where
   capturedContext : List CapturedContext := []
   attachments : List RequestAttachment := []
   goalAssignment : Option GoalAssignmentInput := none
+  unrestrictedRun : Bool := false
   deriving DecidableEq, Repr
 
 /-- User submission and queue replacement may contain only selected skills or typed captures.
@@ -119,10 +120,14 @@ def goalAssignmentCompatible (input : RequestInput) (runtimeVersion : Option Nat
 
 /-- Retry and queue replacement publish a fresh physical request in the same
 session. The opening request's self sentinel must still name its original
-physical document; all other captured invocation facts retain their owner. -/
+physical document; per-run unrestricted execution is cleared so retrying or
+editing a queued request from a normal session never silently re-runs
+unrestricted; all other captured invocation facts retain their owner. -/
 def reissuedInput (source : RequestInput) (sourceDocId : String) : RequestInput :=
-  { source with goalAssignment := source.goalAssignment.map fun reference =>
-      { reference with rootRequestDocId := some (reference.rootRequestDocId.getD sourceDocId) } }
+  { source with
+    goalAssignment := source.goalAssignment.map fun reference =>
+      { reference with rootRequestDocId := some (reference.rootRequestDocId.getD sourceDocId) }
+    unrestrictedRun := false }
 
 theorem reissued_input_preserves_attachments (source : RequestInput) (sourceDocId : String) :
     (reissuedInput source sourceDocId).attachments = source.attachments := rfl
@@ -130,9 +135,13 @@ theorem reissued_input_preserves_attachments (source : RequestInput) (sourceDocI
 theorem reissued_input_preserves_captures (source : RequestInput) (sourceDocId : String) :
     (reissuedInput source sourceDocId).capturedContext = source.capturedContext := rfl
 
+theorem reissued_input_clears_unrestricted_run (source : RequestInput) (sourceDocId : String) :
+    (reissuedInput source sourceDocId).unrestrictedRun = false := rfl
+
 /-- An edit replaces authored input. The queue owner supplies the replacement
 position and delivery, and the original request retains its execution directory
-and goal lineage. A replacement does not repeat the original title intent. -/
+and goal lineage. A replacement does not repeat the original title intent or
+per-run unrestricted flag. -/
 def editedInput (source authored : RequestInput) (sourceDocId : String)
     (queue : RequestQueue) : RequestInput :=
   { reissuedInput source sourceDocId with
@@ -141,6 +150,10 @@ def editedInput (source authored : RequestInput) (sourceDocId : String)
     attachments := authored.attachments
     initialTitle := none
     queue := some queue }
+
+theorem edited_input_clears_unrestricted_run (source authored : RequestInput) (sourceDocId : String)
+    (queue : RequestQueue) :
+    (editedInput source authored sourceDocId queue).unrestrictedRun = false := rfl
 
 def editDirectoryCompatible (source replacement : RequestInput) : Bool :=
   source.cwd == replacement.cwd
@@ -181,19 +194,31 @@ theorem reissued_input_does_not_join_an_assignment (source : RequestInput) (sour
   simp [reissuedInput, unassigned]
 
 def freshSessionInput (source : RequestInput) : RequestInput :=
-  {source with queue := none, goalContinuation := none, goalAssignment := none}
+  { source with
+    queue := none
+    goalContinuation := none
+    goalAssignment := none
+    unrestrictedRun := false }
 
 theorem fresh_session_preserves_attachments (source : RequestInput) :
     (freshSessionInput source).attachments = source.attachments := rfl
 
+theorem fresh_session_clears_unrestricted_run (source : RequestInput) :
+    (freshSessionInput source).unrestrictedRun = false := rfl
+
 /-- Runtime continuations remain in their parent's invocation directory. They
-do not replay the parent's title intent, queue position, captured context, or goal issuance facts.
-The executing host still validates the inherited directory against its policy. -/
+do not replay the parent's title intent, queue position, captured context,
+goal issuance facts, or per-run unrestricted flag. The executing host still
+validates the inherited directory against its policy. -/
 def continuationInput (parent : RequestInput) (queue : RequestQueue)
     (goal : Option GoalContinuationInput) (parentDocId : String) : RequestInput :=
   { cwd := parent.cwd, queue := some queue, goalContinuation := goal
     goalAssignment := parent.goalAssignment.map fun reference =>
       { reference with rootRequestDocId := some (reference.rootRequestDocId.getD parentDocId) } }
+
+theorem continuation_does_not_inherit_unrestricted_run (parent : RequestInput)
+    (queue : RequestQueue) (goal : Option GoalContinuationInput) (parentDocId : String) :
+    (continuationInput parent queue goal parentDocId).unrestrictedRun = false := rfl
 
 theorem continuation_preserves_directory (parent : RequestInput) (queue : RequestQueue)
     (goal : Option GoalContinuationInput) (parentDocId : String) :
@@ -264,6 +289,10 @@ def goalAssignmentFields : Option GoalAssignmentInput → List String
   | some reference => ["goal-assignment", reference.goalId] ++
       optionFields (fun s => [s]) reference.rootRequestDocId
 
+/-- Absent (`false`) retains the existing signed request bytes. -/
+def unrestrictedRunFields (unrestrictedRun : Bool) : List String :=
+  if unrestrictedRun then ["unrestricted-run-v1"] else []
+
 def requestInputFields (input : RequestInput) : CanonicalFields :=
   textFieldsToBytes <|
     [toString input.selectedSkillIds.length] ++ input.selectedSkillIds ++
@@ -271,7 +300,47 @@ def requestInputFields (input : RequestInput) : CanonicalFields :=
     optionFields titleFields input.initialTitle ++ optionFields queueFields input.queue ++
     optionFields (fun goal => [toString goal.sequence, toString goal.wrapup]) input.goalContinuation ++
     capturedContextExtensionFields input.capturedContext ++ goalAssignmentFields input.goalAssignment ++
-    attachmentFields input.attachments
+    attachmentFields input.attachments ++ unrestrictedRunFields input.unrestrictedRun
+
+theorem default_unrestricted_run_has_no_encoding_extension :
+    unrestrictedRunFields false = [] := rfl
+
+theorem unrestricted_run_changes_signed_encoding :
+    requestInputFields {} ≠ requestInputFields { unrestrictedRun := true } := by decide
+
+/-- Whether a request carrying `unrestrictedRun` (run-level approval and
+command-sandbox bypass, `gents --yolo`) is admitted.
+
+Decision (gents#3629): `--yolo` reuses the node's default Agent (the Engineer)
+itself and changes only the approval and sandbox policy for that run. Only a
+direct User-signed `Client` request — never an agent-to-agent message, trigger,
+enrollment/peer request, local-self request, or runtime-internal continuation —
+targeting the node's default Agent by an actor holding administrative ACP
+standing (`session_admin` on the Agent: Node owner/admin or Agent admin, never
+mere `session_writer` / `invoke`, `executor`, or `config_writer`) may set
+`unrestrictedRun`. Ordinary requests (`requested = false`) are never refused
+by this check. -/
+def unrestrictedRunAdmitted
+    (requested : Bool)
+    (isDirectClient : Bool)
+    (targetsDefaultAgent : Bool)
+    (hasAdminStanding : Bool) : Bool :=
+  !requested || (isDirectClient && targetsDefaultAgent && hasAdminStanding)
+
+theorem ordinary_request_never_refused_by_unrestricted_run_gate
+    (isDirectClient targetsDefaultAgent hasAdminStanding : Bool) :
+    unrestrictedRunAdmitted false isDirectClient targetsDefaultAgent hasAdminStanding = true := rfl
+
+theorem unrestricted_run_requires_direct_client (targetsDefaultAgent hasAdminStanding : Bool) :
+    unrestrictedRunAdmitted true false targetsDefaultAgent hasAdminStanding = false := rfl
+
+theorem unrestricted_run_requires_default_agent (isDirectClient hasAdminStanding : Bool) :
+    unrestrictedRunAdmitted true isDirectClient false hasAdminStanding = false := by
+  cases isDirectClient <;> rfl
+
+theorem unrestricted_run_requires_admin_standing (isDirectClient targetsDefaultAgent : Bool) :
+    unrestrictedRunAdmitted true isDirectClient targetsDefaultAgent false = false := by
+  cases isDirectClient <;> cases targetsDefaultAgent <;> rfl
 
 theorem default_queue_has_no_encoding_extension (queue : RequestQueue) :
     queueExtensionFields {queue with delivery := .queue, position := none} = [] := by

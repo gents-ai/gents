@@ -514,7 +514,7 @@ pub async fn session_rows(
         .find(|session| session.session_id == session_id && session.node_did == node_did)
         .map(|session| session.requester_did.clone());
     if let Some(requester) = requester {
-        crate::snapshot::attach_context_history_rows(
+        crate::snapshot::attach_page_context_markers(
             provenance_access,
             &session_id,
             &node_did,

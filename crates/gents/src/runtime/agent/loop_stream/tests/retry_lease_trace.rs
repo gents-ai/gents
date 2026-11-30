@@ -156,7 +156,9 @@ async fn replay(trace: Trace) {
                 );
                 assert_eq!(backend.observed_requests(marker), 1);
             }
-            "DrivePollStep" => processor.validate_execution().await.unwrap(),
+            "OwnershipLostStep" => {
+                assert!(processor.validate_execution().await.is_err());
+            }
             "FixtureRead" => observation = Some(read().await),
             "FixtureWrite" => {
                 let observed = observation.take().unwrap();

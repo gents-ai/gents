@@ -193,8 +193,9 @@ pub async fn reconcile_directory_tick(
 }
 
 /// The source rows a directory sweep projects; its own NodeDirectoryEntry
-/// writes must not wake it again.
-const DIRECTORY_SOURCE_COLLECTIONS: [&str; 3] = ["Node", "NodeReadiness", "Agent"];
+/// writes must not wake it again, and `NodeReadiness` is ignored because
+/// directory projection is retraction-only.
+const DIRECTORY_SOURCE_COLLECTIONS: [&str; 2] = ["Node", "Agent"];
 
 pub async fn run_directory_projection(
     node: Arc<EmbeddedNode>,
@@ -675,5 +676,75 @@ mod tests {
             "a node with no default agent must derive an empty default_agent_did"
         );
         assert_eq!(b.runtime_state, "");
+    }
+
+    #[tokio::test]
+    async fn directory_source_subscription_ignores_node_readiness_while_retracting_entries(
+    ) -> Result<()> {
+        assert_eq!(DIRECTORY_SOURCE_COLLECTIONS, ["Node", "Agent"]);
+        let dir = tempfile::tempdir()?;
+        let node = acp_node(dir.path()).await?;
+        gents_store::schema::ensure_runtime_schemas(&node).await?;
+        let node_collection_id = node
+            .get_collection("Node")?
+            .expect("Node schema installed")
+            .collection_id;
+        let mut subscription = gents_store::subscription_source::subscribe_collections(
+            &node,
+            DIRECTORY_SOURCE_COLLECTIONS,
+        )?;
+        let local = gents_store::config_client::ConfigAccess::local_as(
+            node.clone(),
+            ::identity::Did::new(node.node_identity_did().expect("node did"))?,
+        );
+        local
+            .write(
+                "test.directory.node_readiness",
+                r#"mutation { create_NodeReadiness(input: { node_did: "did:key:readiness", node_doc_id: "node-1", parent_linked: false, snapshot_json: "{}" }) { _docID } }"#,
+            )
+            .await?;
+        assert!(
+            matches!(subscription.try_recv(), Err(events::TryRecvError::Empty)),
+            "NodeReadiness writes must not enqueue directory projection wakes"
+        );
+        local
+            .write(
+                "test.directory.node",
+                r#"mutation { create_Node(input: { node_did: "did:key:node-wake" }) { _docID } }"#,
+            )
+            .await?;
+        let batch = tokio::time::timeout(std::time::Duration::from_secs(5), subscription.recv())
+            .await
+            .expect("Node write wakes directory subscription")
+            .expect("subscription open");
+        assert!(
+            !batch.changes.is_empty()
+                && batch
+                    .changes
+                    .iter()
+                    .all(|change| change.collection_id == node_collection_id),
+            "only Node changes should arrive: {batch:?}"
+        );
+
+        let store = GraphqlDirectoryStore::new(node.clone());
+        let source_did = node.node_identity_did().expect("node did").to_string();
+        let entry = DirectoryEntry {
+            directory_key: directory_entry_key(&source_did, "did:key:stale"),
+            node_did: "did:key:stale".into(),
+            source_did: source_did.clone(),
+            display_name: "stale".into(),
+            ..DirectoryEntry::default()
+        };
+        store.upsert_directory_entry(&entry).await?;
+        assert_eq!(store.list_directory_entries(&source_did).await?.len(), 1);
+        let outcome = reconcile_directory_tick(&store, &source_did).await?;
+        assert_eq!(
+            outcome.retracted,
+            BTreeSet::from(["did:key:stale".to_string()])
+        );
+        assert!(store.list_directory_entries(&source_did).await?.is_empty());
+
+        node.shutdown().await?;
+        Ok(())
     }
 }

@@ -988,9 +988,9 @@ async fn first_seen_source_create_materializes_owner_invocation() {
 
     let mut projection = binding();
     projection.input_fields.clear();
-    let mut cache = super::scan::SourceSchemaCache::default();
+    let cache = super::scan::SourceSchemaCache::default();
     let empty =
-        super::scan::fetch_source_doc(&node, &mut cache, "WorkUnit", &doc_id, None, &projection)
+        super::scan::fetch_source_doc(&node, &cache, "WorkUnit", &doc_id, None, &projection)
             .await
             .unwrap();
     assert_eq!(empty, json!({}), "empty input_fields grants no source data");
@@ -1001,7 +1001,7 @@ async fn first_seen_source_create_materializes_owner_invocation() {
         "branch".into(),
     ];
     let narrow =
-        super::scan::fetch_source_doc(&node, &mut cache, "WorkUnit", &doc_id, None, &projection)
+        super::scan::fetch_source_doc(&node, &cache, "WorkUnit", &doc_id, None, &projection)
             .await
             .unwrap();
     assert!(narrow.get("owned_files").is_none());
@@ -1011,7 +1011,7 @@ async fn first_seen_source_create_materializes_owner_invocation() {
     );
     projection.input_fields.push("owned_files".into());
     let admitted =
-        super::scan::fetch_source_doc(&node, &mut cache, "WorkUnit", &doc_id, None, &projection)
+        super::scan::fetch_source_doc(&node, &cache, "WorkUnit", &doc_id, None, &projection)
             .await
             .unwrap();
     assert!(emit_plan_from_source(&callback(), &admitted).is_ok());
@@ -3188,5 +3188,310 @@ async fn callback_recovery_skips_disabled_agents_and_caches_non_retryable_failur
     );
     engine.clear_non_retryable_failed();
     assert!(!engine.is_non_retryable_failed(&key));
+    node.shutdown().await.expect("node shutdown");
+}
+
+#[tokio::test]
+async fn repair_unlinked_children_paginates_keyset_load_cursor_readonly_and_scoped_recovery() {
+    let db = test_node("callback-cursor-repair-scoped").await;
+    let node = db.node.clone();
+    let owner = db.node_identity.did();
+    super::seed_test_agent(&node, owner).await;
+    let access = fixture_agent_access(&node, FIXTURE_AGENT_NONCE);
+    let agent_did = fixture_agent_did(FIXTURE_AGENT_NONCE);
+
+    super::seed_test_configuration(
+        &node,
+        owner,
+        vec![
+            (
+                gents_store::collection::Collection::Callback,
+                json!({"callback_id":"cb-1","handler":{"kind":"built_in","emitter":"create_workspace"},"capabilities":["create_workspace"],"enabled":true}),
+            ),
+            (
+                gents_store::collection::Collection::EventSource,
+                json!({"event_source_id":"events-cursor","source_collection":"WorkUnit","event_kind":"created"}),
+            ),
+            (
+                gents_store::collection::Collection::CallbackBinding,
+                json!({"binding_id":"bind-1","agent_did":agent_did,"event_source_id":"events-cursor","callback_id":"cb-1","input_fields":["work_unit_id"],"enabled":true}),
+            ),
+        ],
+    )
+    .await;
+    let source_doc = super::documents::load_event_source(&node, "events-cursor", owner)
+        .await
+        .unwrap()
+        .unwrap();
+    let cancel_cursor = tokio_util::sync::CancellationToken::new();
+    let mut engine_cursor =
+        super::CallbackEngine::new(node.clone(), owner.to_owned(), None, cancel_cursor);
+    engine_cursor.snapshots = Some(super::test_snapshot());
+    let mut cursor_binding = binding();
+    cursor_binding.node_did = owner.to_owned();
+    cursor_binding.event_source_id = "events-cursor".to_owned();
+    let initial_cursor = engine_cursor
+        .load_cursor(&cursor_binding, &source_doc)
+        .await
+        .expect("seed cursor");
+    assert!(!initial_cursor.is_empty());
+    let cached_cursor = engine_cursor
+        .load_cursor(&cursor_binding, &source_doc)
+        .await
+        .expect("readonly cursor read");
+    assert_eq!(cached_cursor, initial_cursor);
+
+    let parents = access.execute("{ Agent { _docID } }").await.unwrap();
+    let agent_doc_id = parents["data"]["Agent"][0]["_docID"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    let mut inv_inputs = Vec::new();
+    let mut res_inputs = Vec::new();
+    for i in 0..72 {
+        let linked = i >= 70;
+        let ts = format!("2026-10-01T00:01:{:02}Z", i % 60);
+        inv_inputs.push(json!({
+            "invocation_id": format!("inv-repair-{i:03}"),
+            "owner_node_did": owner,
+            "agent_did": agent_did,
+            "agent_doc_id": agent_doc_id,
+            "callback_id": "cb-1",
+            "input": {},
+            "origin": {
+                "kind": "event",
+                "binding_id": "bind-1",
+                "source_collection": "WorkUnit",
+                "source_doc_id": format!("src-{i:03}"),
+                "source_version": "created",
+            },
+            "idempotency_key": format!("bind-1:src-{i:03}:created"),
+            "lifecycle_state": LIFECYCLE_SUCCEEDED,
+            "attempts": 0,
+            "parent_linked": linked,
+            "created_at": ts,
+        }));
+        res_inputs.push(json!({
+            "result_id": format!("res-repair-{i:03}"),
+            "invocation_id": format!("inv-repair-{i:03}"),
+            "owner_node_did": owner,
+            "agent_did": agent_did,
+            "agent_doc_id": agent_doc_id,
+            "parent_linked": linked,
+            "created_at": ts,
+        }));
+    }
+    let inv_batch =
+        gents_protocol::graphql::graphql_input_literal(&serde_json::Value::Array(inv_inputs))
+            .unwrap();
+    let res_batch =
+        gents_protocol::graphql::graphql_input_literal(&serde_json::Value::Array(res_inputs))
+            .unwrap();
+    access
+        .write(
+            "test.seed_unlinked_invocations",
+            &format!("mutation {{ create_CallbackInvocation(input: {inv_batch}) {{ _docID }} }}"),
+        )
+        .await
+        .unwrap();
+    access
+        .write(
+            "test.seed_unlinked_results",
+            &format!("mutation {{ create_CallbackResult(input: {res_batch}) {{ _docID }} }}"),
+        )
+        .await
+        .unwrap();
+
+    super::documents::repair_unlinked_children(
+        &node,
+        &access,
+        owner,
+        &agent_did,
+        "CallbackInvocation",
+    )
+    .await
+    .expect("repair_unlinked_children invocations across multiple keyset pages");
+    super::documents::repair_unlinked_children(&node, &access, owner, &agent_did, "CallbackResult")
+        .await
+        .expect("repair_unlinked_children results across multiple keyset pages");
+
+    let unlinked_invs = access
+        .execute("{ CallbackInvocation(filter: { parent_linked: { _eq: false } }) { _docID } }")
+        .await
+        .unwrap();
+    assert!(
+        unlinked_invs["data"]["CallbackInvocation"]
+            .as_array()
+            .unwrap()
+            .is_empty(),
+        "all unlinked invocations across keyset pages must be repaired: {unlinked_invs}"
+    );
+    let unlinked_res = access
+        .execute("{ CallbackResult(filter: { parent_linked: { _eq: false } }) { _docID } }")
+        .await
+        .unwrap();
+    assert!(
+        unlinked_res["data"]["CallbackResult"]
+            .as_array()
+            .unwrap()
+            .is_empty(),
+        "all unlinked results across keyset pages must be repaired: {unlinked_res}"
+    );
+
+    let mut target_inv = sample_invocation("inv-scoped-target", owner, "src-target");
+    target_inv = super::create_pending_invocation(&node, &access, &target_inv)
+        .await
+        .unwrap();
+    target_inv.lifecycle_state = LIFECYCLE_FAILED.to_owned();
+    target_inv.attempts = Some(3);
+    assert!(
+        super::update_invocation(&access, &target_inv, Some(LIFECYCLE_PENDING))
+            .await
+            .unwrap()
+    );
+
+    let mut untouched_inv = sample_invocation("inv-scoped-untouched", owner, "src-untouched");
+    untouched_inv = super::create_pending_invocation(&node, &access, &untouched_inv)
+        .await
+        .unwrap();
+    untouched_inv.lifecycle_state = LIFECYCLE_FAILED.to_owned();
+    untouched_inv.attempts = Some(3);
+    assert!(
+        super::update_invocation(&access, &untouched_inv, Some(LIFECYCLE_PENDING))
+            .await
+            .unwrap()
+    );
+
+    let target_doc_resp = access
+        .execute(r#"{ CallbackInvocation(filter: { invocation_id: { _eq: "inv-scoped-target" } }) { _docID } }"#)
+        .await
+        .unwrap();
+    let target_doc_id = target_doc_resp["data"]["CallbackInvocation"][0]["_docID"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    let cancel = tokio_util::sync::CancellationToken::new();
+    let mut engine = super::CallbackEngine::new(node.clone(), owner.to_owned(), None, cancel);
+    engine.snapshots = Some(super::test_snapshot());
+    let plugins = Arc::new(gents_toolcalls::plugin::executor::PluginExecutor::default());
+    let changed_ids = vec![target_doc_id];
+    let outcome = super::run::recover_changed_invocations(
+        &node,
+        owner,
+        None,
+        &plugins,
+        &mut engine,
+        &changed_ids,
+        &[],
+    )
+    .await
+    .expect("scoped recovery succeeds");
+    assert!(!outcome.has_open_work);
+    assert!(
+        engine.is_non_retryable_failed(&(
+            "inv-scoped-target".to_owned(),
+            3i64,
+            LIFECYCLE_FAILED.to_owned(),
+        )),
+        "changed invocation must be inspected by scoped recovery"
+    );
+    assert!(
+        !engine.is_non_retryable_failed(&(
+            "inv-scoped-untouched".to_owned(),
+            3i64,
+            LIFECYCLE_FAILED.to_owned(),
+        )),
+        "unrelated failed invocation must not be scanned by scoped recovery"
+    );
+
+    node.shutdown().await.expect("node shutdown");
+}
+
+#[tokio::test]
+async fn unsaturated_lifecycle_batch_stays_scoped_and_skips_unrelated_invocations() {
+    let db = test_node("callback-lifecycle-scoped").await;
+    let node = db.node.clone();
+    let owner = db.node_identity.did();
+    super::seed_test_agent(&node, owner).await;
+    let access = fixture_agent_access(&node, FIXTURE_AGENT_NONCE);
+
+    let mut target_inv = sample_invocation("inv-target", owner, "src-target");
+    target_inv = super::create_pending_invocation(&node, &access, &target_inv)
+        .await
+        .unwrap();
+    target_inv.lifecycle_state = LIFECYCLE_FAILED.to_owned();
+    target_inv.attempts = Some(3);
+    assert!(
+        super::update_invocation(&access, &target_inv, Some(LIFECYCLE_PENDING))
+            .await
+            .unwrap()
+    );
+
+    let mut untouched_inv = sample_invocation("inv-untouched", owner, "src-untouched");
+    untouched_inv = super::create_pending_invocation(&node, &access, &untouched_inv)
+        .await
+        .unwrap();
+    untouched_inv.lifecycle_state = LIFECYCLE_FAILED.to_owned();
+    untouched_inv.attempts = Some(3);
+    assert!(
+        super::update_invocation(&access, &untouched_inv, Some(LIFECYCLE_PENDING))
+            .await
+            .unwrap()
+    );
+
+    let target_doc_resp = access
+        .execute(r#"{ CallbackInvocation(filter: { invocation_id: { _eq: "inv-target" } }) { _docID } }"#)
+        .await
+        .unwrap();
+    let target_doc_id = target_doc_resp["data"]["CallbackInvocation"][0]["_docID"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    let cancel = tokio_util::sync::CancellationToken::new();
+    let mut engine =
+        super::CallbackEngine::new(node.clone(), owner.to_owned(), None, cancel.clone());
+    engine.snapshots = Some(super::test_snapshot());
+    let workers = super::workers::CallbackWorkers::new(2, cancel);
+    assert!(!workers.is_saturated());
+    engine.slot_freed = Some(workers.subscribe_slot_freed());
+    engine.workers = Some(workers);
+    engine.ensure_lifecycle_subscription();
+
+    let invocation_collection_id = engine
+        .invocation_collection_id
+        .clone()
+        .expect("CallbackInvocation collection id");
+    let batch = events::DocumentChangeBatch {
+        resync_required: false,
+        updates: 1,
+        changes: vec![events::DocumentChange {
+            collection_id: invocation_collection_id,
+            doc_id: target_doc_id,
+            has_local_write: true,
+        }],
+    };
+    super::handle_lifecycle_batch(&mut engine, batch).await;
+
+    assert!(
+        engine.is_non_retryable_failed(&(
+            "inv-target".to_owned(),
+            3i64,
+            LIFECYCLE_FAILED.to_owned(),
+        )),
+        "changed invocation in lifecycle batch must be inspected"
+    );
+    assert!(
+        !engine.is_non_retryable_failed(&(
+            "inv-untouched".to_owned(),
+            3i64,
+            LIFECYCLE_FAILED.to_owned(),
+        )),
+        "unrelated failed invocation must stay skipped by unsaturated lifecycle batch"
+    );
+
+    engine.workers.as_ref().unwrap().drain().await;
     node.shutdown().await.expect("node shutdown");
 }

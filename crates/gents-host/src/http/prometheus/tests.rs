@@ -11,8 +11,9 @@ use super::inference::{
     InferenceRequestMetricKey, InferenceTokenMetricKey, INFERENCE_METRICS_WINDOW_SECS,
 };
 use super::inference_query::{
-    inference_metrics_ended_lower_bound, inference_metrics_query, InferenceAgentRow,
-    InferenceCallMetricRow, InferenceMetricsPageData, InferenceNodeRow,
+    inference_metrics_ended_lower_bound, inference_metrics_query,
+    load_inference_metrics_query_data_with_page_size, InferenceAgentRow, InferenceCallMetricRow,
+    InferenceMetricsPageData, InferenceNodeRow,
 };
 use super::p2p::{render_p2p_metrics, P2pMetricsSnapshot};
 use super::p2p_sync;
@@ -927,6 +928,7 @@ fn inference_metrics_group_by_agent_backend_model_and_status() {
         }],
         calls: vec![
             InferenceCallMetricRow {
+                call_id: "call-1".to_string(),
                 node_did: "did:key:zAgent".to_string(),
                 agent_did: "agent_config-1".to_string(),
                 backend_id: "backend-1".to_string(),
@@ -941,6 +943,7 @@ fn inference_metrics_group_by_agent_backend_model_and_status() {
                 },
             },
             InferenceCallMetricRow {
+                call_id: "call-2".to_string(),
                 node_did: "did:key:zAgent".to_string(),
                 agent_did: "agent_config-1".to_string(),
                 backend_id: "backend-1".to_string(),
@@ -955,6 +958,7 @@ fn inference_metrics_group_by_agent_backend_model_and_status() {
                 },
             },
             InferenceCallMetricRow {
+                call_id: "call-3".to_string(),
                 node_did: "did:key:zAgent".to_string(),
                 agent_did: "agent_config-1".to_string(),
                 backend_id: "backend-1".to_string(),
@@ -969,6 +973,7 @@ fn inference_metrics_group_by_agent_backend_model_and_status() {
                 },
             },
             InferenceCallMetricRow {
+                call_id: "call-4".to_string(),
                 node_did: "did:key:zAgent".to_string(),
                 agent_did: "agent_config-1".to_string(),
                 backend_id: "backend-1".to_string(),
@@ -1025,8 +1030,136 @@ fn inference_metrics_query_reads_only_the_scrape_window() {
     let inside = (start + Duration::milliseconds(1)).to_rfc3339();
     assert!(bound.as_str() <= inside.as_str());
     assert!(bound.as_str() <= "2026-10-22T21:15:00+00:00");
-    let query = inference_metrics_query(500, 0, false, &start);
-    assert!(query.contains(r#"ended_at: { _ge: "2026-10-22T21:15:00" }"#));
+    let first_page = inference_metrics_query(500, None, true, &start);
+    assert!(first_page.contains(r#"ended_at: { _ge: "2026-10-22T21:15:00" }"#));
+    assert!(first_page.contains("call_id"));
+    assert!(!first_page.contains("offset:"));
+    assert!(!first_page.contains("_or:"));
+
+    let next_page = inference_metrics_query(
+        500,
+        Some(("2026-10-22T21:18:00+00:00", "call-42")),
+        false,
+        &start,
+    );
+    assert!(next_page
+        .contains(r#"ended_at: { _ge: "2026-10-22T21:15:00", _le: "2026-10-22T21:18:00+00:00" }"#));
+    assert!(next_page.contains(
+        r#"_or: [{ ended_at: { _lt: "2026-10-22T21:18:00+00:00" } }, { ended_at: { _eq: "2026-10-22T21:18:00+00:00" }, call_id: { _lt: "call-42" } }]"#
+    ));
+    assert!(!next_page.contains("Node {"));
+    assert!(!next_page.contains("offset:"));
+}
+
+#[tokio::test]
+async fn inference_metrics_keyset_pagination_walks_timestamp_ties_without_duplicates() {
+    use axum::{routing::post, Json, Router};
+    use std::sync::{Arc, Mutex};
+
+    let now = Utc::now();
+    let tied_ts = (now - Duration::seconds(20)).to_rfc3339();
+    let older_ts = (now - Duration::seconds(40)).to_rfc3339();
+    let rows = Arc::new(vec![
+        serde_json::json!({
+            "call_id": "call-3",
+            "node_did": "did:key:n1",
+            "agent_did": "agent-1",
+            "backend_id": "b1",
+            "call_state": "completed",
+            "ended_at": tied_ts,
+            "model_name": "m1",
+            "call_kind": "inference",
+        }),
+        serde_json::json!({
+            "call_id": "call-2",
+            "node_did": "did:key:n1",
+            "agent_did": "agent-1",
+            "backend_id": "b1",
+            "call_state": "completed",
+            "ended_at": tied_ts,
+            "model_name": "m1",
+            "call_kind": "inference",
+        }),
+        serde_json::json!({
+            "call_id": "call-1",
+            "node_did": "did:key:n1",
+            "agent_did": "agent-1",
+            "backend_id": "b1",
+            "call_state": "completed",
+            "ended_at": tied_ts,
+            "model_name": "m1",
+            "call_kind": "inference",
+        }),
+        serde_json::json!({
+            "call_id": "call-0",
+            "node_did": "did:key:n1",
+            "agent_did": "agent-1",
+            "backend_id": "b1",
+            "call_state": "completed",
+            "ended_at": older_ts,
+            "model_name": "m1",
+            "call_kind": "inference",
+        }),
+    ]);
+    let seen_queries = Arc::new(Mutex::new(Vec::<String>::new()));
+
+    let app_rows = rows.clone();
+    let app_queries = seen_queries.clone();
+    let router = Router::new().route(
+        "/api/v0/graphql",
+        post(move |Json(body): Json<serde_json::Value>| {
+            let rows = app_rows.clone();
+            let queries = app_queries.clone();
+            async move {
+                let query = body["query"].as_str().unwrap_or_default().to_owned();
+                let page_index = {
+                    let mut guard = queries.lock().unwrap();
+                    guard.push(query.clone());
+                    guard.len() - 1
+                };
+                let slice = match page_index {
+                    0 => rows[0..2].to_vec(),
+                    1 => rows[2..4].to_vec(),
+                    _ => Vec::new(),
+                };
+                let mut data = serde_json::Map::new();
+                if query.contains("Node {") {
+                    data.insert(
+                        "Node".to_string(),
+                        serde_json::json!([{ "node_did": "did:key:n1", "display_name": "node" }]),
+                    );
+                    data.insert("Agent".to_string(), serde_json::json!([]));
+                }
+                data.insert("InferenceCall".to_string(), serde_json::Value::Array(slice));
+                Json(serde_json::json!({ "data": data }))
+            }
+        }),
+    );
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let endpoint = format!("http://{}/api/v0/graphql", listener.local_addr().unwrap());
+    let _server = tokio_util::task::AbortOnDropHandle::new(tokio::spawn(async move {
+        let _ = axum::serve(listener, router).await;
+    }));
+    let graphql = gents_store::config_client::GraphqlEndpoint::anonymous(endpoint);
+
+    let data = load_inference_metrics_query_data_with_page_size(&graphql, 2)
+        .await
+        .unwrap();
+    let call_ids = data
+        .calls
+        .iter()
+        .map(|call| call.call_id.as_str())
+        .collect::<Vec<_>>();
+    assert_eq!(call_ids, ["call-3", "call-2", "call-1", "call-0"]);
+
+    let queries = seen_queries.lock().unwrap();
+    assert_eq!(queries.len(), 3);
+    assert!(!queries[0].contains("_or:"));
+    assert!(queries[1].contains(&format!(r#"_le: "{tied_ts}""#)));
+    assert!(queries[1].contains(r#"call_id: { _lt: "call-2" }"#));
+    assert!(queries[2].contains(&format!(r#"_le: "{older_ts}""#)));
+    assert!(queries[2].contains(r#"call_id: { _lt: "call-0" }"#));
 }
 
 #[test]
@@ -1039,6 +1172,7 @@ fn render_inference_metrics_emits_windowed_gauge_families() {
             display_name: "agent \"friendly\"".to_string(),
         }],
         calls: vec![InferenceCallMetricRow {
+            call_id: "call-1".to_string(),
             node_did: "did:key:zAgent".to_string(),
             agent_did: "agent-1".to_string(),
             backend_id: "backend-1".to_string(),
@@ -1071,4 +1205,33 @@ fn render_inference_metrics_emits_windowed_gauge_families() {
     assert!(body.contains(
         "gents_inference_completion_tokens_window_sum{agent=\"agent \\\"friendly\\\"\",node_did=\"did:key:zAgent\",backend_id=\"backend-1\",model=\"model\\none\",call_kind=\"inference\"} 3"
     ));
+}
+
+#[tokio::test]
+async fn render_prometheus_metrics_succeeds_with_null_node_and_agent_display_names() {
+    let home = gents::client_test_support::ServedRuntimeHome::start().await;
+    home.publish_chat_agent().await;
+    home.runtime_access()
+        .write(
+            "test.prometheus.node_runtime_null_fields",
+            &format!(
+                r#"mutation {{ create_NodeRuntime(input: {{ node_did: "{}" }}) {{ _docID }} }}"#,
+                gents_store::graphql::escape_graphql_string(home.node_did())
+            ),
+        )
+        .await
+        .unwrap();
+
+    let rendered = super::render_prometheus_metrics(
+        &home.user_endpoint(),
+        home.node_did(),
+        &RapidHashMap::default(),
+        None,
+        None,
+    )
+    .await
+    .expect("Prometheus scrape must succeed when Node/Agent display_name and NodeRuntime fields are null");
+
+    assert!(rendered.contains("gents_up 1"));
+    assert_valid_exposition(&rendered, false);
 }

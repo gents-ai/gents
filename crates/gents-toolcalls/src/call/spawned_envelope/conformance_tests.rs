@@ -107,6 +107,7 @@ impl World {
                 workspace: Default::default(),
                 interactive: input.interactive,
                 approval: input.approval.then(|| self.approval.clone()),
+                unrestricted_run: input.unrestricted_run,
             });
         if input.recorder {
             with_process_recorder(envelope, ProcessRecorder::new(|_| {}))
@@ -258,6 +259,7 @@ impl World {
             dispatcher,
             interactive: host.interactive,
             approval: host.approval.is_some(),
+            unrestricted_run: host.unrestricted_run,
             recorder,
         })
     }

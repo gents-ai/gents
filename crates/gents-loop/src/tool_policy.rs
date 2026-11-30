@@ -72,6 +72,14 @@ impl CommandExecutionMode {
     pub fn protects_credentials(self) -> bool {
         !matches!(self, Self::Unrestricted)
     }
+
+    /// Lean `CommandPolicy.effectiveModeForRun`.
+    pub fn effective_for_run(self, unrestricted_run: bool) -> Self {
+        match (self, unrestricted_run) {
+            (Self::WorkspaceWrite, true) => Self::Unrestricted,
+            (mode, _) => mode,
+        }
+    }
 }
 
 /// Request `workspace_authority`. ReadWrite meets command mode to WorkspaceWrite,
