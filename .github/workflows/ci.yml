@@ -1101,20 +1101,23 @@ jobs:
       (github.event_name != 'pull_request' ||
       github.event.pull_request.head.repo.full_name == github.repository) &&
       contains(fromJSON(needs.plan.outputs.jobs), 'ios-simulator')
-    runs-on: ${{ fromJSON(needs.plan.outputs.plan).runs_on.macos }}
+    runs-on: ${{ fromJSON(needs.plan.outputs.plan).runs_on.ios }}
     timeout-minutes: 120
     env:
       GATE_PLAN: ${{ needs.plan.outputs.plan }}
-      GENTS_REQUIRE_IOS_SDK: '1'
+      CARGO_BUILD_JOBS: "3"
+      RUSTC_WRAPPER: ""
+      GENTS_DEVELOPER_DIR: /Applications/Xcode_26.5.app/Contents/Developer
     steps:
-      - *checkout-self-hosted-macos
       - *checkout-elsewhere
-      - name: Record the host's live Gents node
-        if: runner.os == 'macOS' && runner.environment == 'self-hosted'
-        run: .github/scripts/host-runtime-service.sh record
-      - uses: ./.github/actions/rust-runner
-        with:
-          role: macos
+      - name: Select Xcode with the preinstalled iOS runtime
+        run: .github/scripts/setup-macos-rust-toolchain.sh
+      - name: Verify the iOS SDK and simulator runtime
+        shell: bash
+        run: |
+          xcrun --sdk iphonesimulator --show-sdk-version
+          xcrun simctl list runtimes available --json |
+            jq -e 'any(.runtimes[]; .isAvailable and (.name | startswith("iOS")))'
       - name: Install iOS simulator target
         run: .github/scripts/setup-rust.sh aarch64-apple-ios-sim
       - uses: actions/setup-node@v7
@@ -1125,9 +1128,6 @@ jobs:
       - run: npm ci
       - name: Build the iOS simulator app
         run: make gate-run JOB=ios-simulator
-      - name: Check the host's live Gents node
-        if: always() && runner.os == 'macOS' && runner.environment == 'self-hosted'
-        run: .github/scripts/host-runtime-service.sh verify
       - name: Record the pass
         if: success()
         uses: ./.github/actions/gate-record

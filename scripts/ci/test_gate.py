@@ -82,6 +82,12 @@ class Selection(unittest.TestCase):
             self.assertIn("ios-simulator", select(path)["jobs"])
         self.assertNotIn("ios-simulator", select("crates/gents/proofs/Proofs/Session/PromptAssembly/ClaudeMap.lean")["jobs"])
 
+    def test_ios_simulator_uses_the_hosted_arm64_image(self):
+        selection = select("apps/gents-desktop/src-tauri/src/lib.rs")
+        unit = next(unit for unit in gate.reuse_units(selection)
+                    if unit["job"] == "ios-simulator")
+        self.assertEqual(unit["runs_on"], "macos-26")
+
     def test_every_member_has_one_group(self):
         gate.check_groups(MEMBERS)
 
