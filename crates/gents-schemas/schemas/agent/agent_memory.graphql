@@ -22,5 +22,6 @@ type AgentMemory
     source_memory_key: String
     created_at: DateTime @index(direction: DESC)
     last_used_at: DateTime
+    forgotten_at: DateTime
     metadata: JSON
 }

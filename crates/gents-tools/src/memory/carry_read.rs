@@ -381,10 +381,25 @@ fn source_aliases_query(
     )
 }
 
+fn source_facts_filter(source: &str, source_doc: &str, after: Option<&str>) -> String {
+    let scoped = format!(
+        "{{agent_did: {{_eq: \"{}\"}}}}, {{agent_doc_id: {{_eq: \"{}\"}}}}",
+        escape(source),
+        escape(source_doc),
+    );
+    match after.filter(|after| *after != EXHAUSTED) {
+        Some(after) => format!(
+            "{{_and: [{scoped}, {{memory_key: {{_gt: \"{}\"}}}}, {{forgotten_at: {{_eq: null}}}}]}}",
+            escape(after),
+        ),
+        None => format!("{{_and: [{scoped}, {{forgotten_at: {{_eq: null}}}}]}}"),
+    }
+}
+
 fn source_facts_query(source: &str, source_doc: &str, limit: usize, after: Option<&str>) -> String {
     format!(
         "{{{MEMORY_COLLECTION}(filter: {}, order: [{{memory_key: ASC}}], limit: {limit}) {{ memory_key text kind source metadata created_at }}}}",
-        source_filter(source, source_doc, after, "memory_key"),
+        source_facts_filter(source, source_doc, after),
     )
 }
 

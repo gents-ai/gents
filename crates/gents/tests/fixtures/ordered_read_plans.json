@@ -701,12 +701,12 @@
     },
     "bindings": [
       {
-        "0": "{_and: [{agent_did: {_eq: \"probe\"}}, {agent_doc_id: {_eq: \"probe\"}}]}",
+        "0": "{_and: [{agent_did: {_eq: \"probe\"}}, {agent_doc_id: {_eq: \"probe\"}}, {forgotten_at: {_eq: null}}]}",
         "MEMORY_COLLECTION": "AgentMemory",
         "limit": "10"
       },
       {
-        "0": "{_and: [{agent_did: {_eq: \"probe\"}}, {agent_doc_id: {_eq: \"probe\"}}, {memory_key: {_gt: \"probe\"}}]}",
+        "0": "{_and: [{agent_did: {_eq: \"probe\"}}, {agent_doc_id: {_eq: \"probe\"}}, {memory_key: {_gt: \"probe\"}}, {forgotten_at: {_eq: null}}]}",
         "MEMORY_COLLECTION": "AgentMemory",
         "limit": "10"
       }
@@ -762,7 +762,7 @@
     "read": {
       "path": "crates/gents-tools/src/memory/facts.rs",
       "collection": "AgentMemory",
-      "arguments": "filter: {_and: [{agent_did: {_eq: \"$GENTS_agent$\"}}, {agent_doc_id: {_eq: \"$GENTS_doc$\"}}]}, order: [{created_at: DESC}], limit: $GENTS_limit$"
+      "arguments": "filter: {_and: [{agent_did: {_eq: \"$GENTS_agent$\"}}, {agent_doc_id: {_eq: \"$GENTS_doc$\"}}, {forgotten_at: {_eq: null}}]}, order: [{created_at: DESC}], limit: $GENTS_limit$"
     },
     "bindings": [
       {

@@ -284,9 +284,6 @@ impl ToolPolicySurface {
         if self.session_history {
             emit("session-history", &[NodePermission::DocumentRead]);
         }
-        if self.memory {
-            emit("memory", &[NodePermission::DocumentDelete]);
-        }
         if self.include_goal_tools() {
             emit(
                 "goal",

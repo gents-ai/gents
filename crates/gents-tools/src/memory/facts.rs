@@ -1,7 +1,7 @@
 use chrono::Utc;
 use gents_memory_embed::{DIMENSIONS, MODEL_ID};
 use gents_protocol::document_query::{
-    fields::agent_memory, Create, Delete, Input, Query, Selection,
+    fields::agent_memory, Create, Filter, Input, Query, Selection, Update,
 };
 use gents_protocol::message::Message;
 use rapidhash::RapidHashMap;
@@ -13,7 +13,7 @@ use super::experience_store::RecallPage;
 use super::query::{keyed, scoped};
 use super::{agent_doc_id, content_hash, embedder, refuse, MemoryStore, MEMORY_COLLECTION};
 
-const FACT_FIELDS: &str = "_docID memory_key text kind source carried_from created_at";
+const FACT_FIELDS: &str = "_docID memory_key text kind source carried_from created_at forgotten_at";
 
 pub(crate) const DEFAULT_TOP_K: usize = 8;
 pub(crate) const MAX_TOP_K: usize = 50;
@@ -115,8 +115,11 @@ impl MemoryStore<'_> {
             )));
         }
         let content_hash = content_hash(self.agent_did, text);
-        if let Some(hit) = self.existing_memory(&content_hash).await? {
-            return Ok((hit, false));
+        if let Some((hit, forgotten)) = self.existing_memory(&content_hash).await? {
+            if forgotten {
+                self.restore(&hit.doc_id).await?;
+            }
+            return Ok((hit, forgotten));
         }
         let vector = self
             .embedder
@@ -161,8 +164,11 @@ impl MemoryStore<'_> {
         {
             Ok(doc_id) => doc_id,
             Err(error) => {
-                if let Some(hit) = self.existing_memory(&content_hash).await? {
-                    return Ok((hit, false));
+                if let Some((hit, forgotten)) = self.existing_memory(&content_hash).await? {
+                    if forgotten {
+                        self.restore(&hit.doc_id).await?;
+                    }
+                    return Ok((hit, forgotten));
                 }
                 return Err(error);
             }
@@ -184,7 +190,10 @@ impl MemoryStore<'_> {
         ))
     }
 
-    async fn existing_memory(&self, content_hash: &str) -> anyhow::Result<Option<SearchHit>> {
+    async fn existing_memory(
+        &self,
+        content_hash: &str,
+    ) -> anyhow::Result<Option<(SearchHit, bool)>> {
         let existing = self
             .read(
                 &Query::select(Selection::owned(FACT_FIELDS))
@@ -201,21 +210,39 @@ impl MemoryStore<'_> {
                     .render(),
             )
             .await?;
-        Ok(existing
-            .pointer("/data/AgentMemory/0")
-            .and_then(parse_row)
-            .map(|hit| SearchHit {
-                doc_id: hit.doc_id,
-                memory_key: hit.memory_key,
-                text: hit.text,
-                kind: hit.kind,
-                source: hit.source,
-                carried_from: hit.carried_from,
-                created_at: hit.created_at,
-                score: 1.0,
-                bm25_rank: None,
-                dense_rank: None,
-            }))
+        let Some(row) = existing.pointer("/data/AgentMemory/0") else {
+            return Ok(None);
+        };
+        let forgotten = row
+            .get("forgotten_at")
+            .is_some_and(|value| !value.is_null());
+        Ok(parse_row(row).map(|hit| {
+            (
+                SearchHit {
+                    doc_id: hit.doc_id,
+                    memory_key: hit.memory_key,
+                    text: hit.text,
+                    kind: hit.kind,
+                    source: hit.source,
+                    carried_from: hit.carried_from,
+                    created_at: hit.created_at,
+                    score: 1.0,
+                    bm25_rank: None,
+                    dense_rank: None,
+                },
+                forgotten,
+            )
+        }))
+    }
+
+    async fn restore(&self, doc_id: &str) -> anyhow::Result<()> {
+        self.write(
+            &Update::doc(doc_id, Input::new().set_null(agent_memory::FORGOTTEN_AT))
+                .returning(Selection::owned("_docID"))
+                .render(),
+        )
+        .await?;
+        Ok(())
     }
 
     pub(crate) async fn search(&self, query: &str, limit: usize) -> anyhow::Result<SearchOutcome> {
@@ -225,7 +252,7 @@ impl MemoryStore<'_> {
         }
         let limit = limit.clamp(1, MAX_TOP_K);
         let filter = format!(
-            "{{_and: [{{agent_did: {{_eq: \"{agent}\"}}}}, {{agent_doc_id: {{_eq: \"{doc}\"}}}}]}}",
+            "{{_and: [{{agent_did: {{_eq: \"{agent}\"}}}}, {{agent_doc_id: {{_eq: \"{doc}\"}}}}, {{forgotten_at: {{_eq: null}}}}]}}",
             agent = gents_store::graphql::escape_graphql_string(self.agent_did),
             doc = gents_store::graphql::escape_graphql_string(&self.agent_doc_id),
         );
@@ -293,7 +320,7 @@ impl MemoryStore<'_> {
         let limit = limit.clamp(1, MAX_TOP_K);
         let value = self
             .read_document(&format!(
-                "{{AgentMemory(filter: {{_and: [{{agent_did: {{_eq: \"{agent}\"}}}}, {{agent_doc_id: {{_eq: \"{doc}\"}}}}]}}, order: [{{created_at: DESC}}], limit: {limit}) {{ _docID memory_key text kind source carried_from created_at }}}}",
+                "{{AgentMemory(filter: {{_and: [{{agent_did: {{_eq: \"{agent}\"}}}}, {{agent_doc_id: {{_eq: \"{doc}\"}}}}, {{forgotten_at: {{_eq: null}}}}]}}, order: [{{created_at: DESC}}], limit: {limit}) {{ _docID memory_key text kind source carried_from created_at }}}}",
                 agent = gents_store::graphql::escape_graphql_string(self.agent_did),
                 doc = gents_store::graphql::escape_graphql_string(&self.agent_doc_id),
             ))
@@ -316,22 +343,26 @@ impl MemoryStore<'_> {
     }
 
     pub(crate) async fn forget(&self, memory_key: &str) -> anyhow::Result<usize> {
+        let forgotten_at = Utc::now().to_rfc3339();
         let value = self
             .write(
-                &Delete::matching(
+                &Update::matching(
                     scoped(
                         agent_memory::AGENT_DID,
                         agent_memory::AGENT_DOC_ID,
                         self.agent_did,
                         &self.agent_doc_id,
                     )
-                    .and(keyed(agent_memory::MEMORY_KEY, memory_key)),
+                    .and(keyed(agent_memory::MEMORY_KEY, memory_key))
+                    .and(Filter::is_null(agent_memory::FORGOTTEN_AT)),
+                    Input::new().set(agent_memory::FORGOTTEN_AT, &forgotten_at),
                 )
+                .returning(Selection::owned("_docID"))
                 .render(),
             )
             .await?;
         Ok(value
-            .pointer("/data/delete_AgentMemory")
+            .pointer("/data/update_AgentMemory")
             .and_then(Value::as_array)
             .map(Vec::len)
             .unwrap_or(0))

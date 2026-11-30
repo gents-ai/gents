@@ -13,17 +13,6 @@ use gents_tools::memory::RecallSetting;
 use serde_json::{json, Value};
 use tokio_util::sync::CancellationToken;
 
-async fn grant_agent_delete(db: &AgentHome) {
-    let agent = identity::Did::new(db.agent_did()).expect("agent did");
-    db.user_access
-        .grant_node_permission(
-            &agent,
-            gents_store::config_client::NodePermission::DocumentDelete,
-        )
-        .await
-        .expect("the operator grants the agent document delete");
-}
-
 async fn memory_tool(db: &AgentHome) -> Box<dyn ToolDyn> {
     gents_tools::memory::build_memory_tool(
         db.node.clone(),
@@ -430,7 +419,6 @@ async fn merge_keeps_every_attempt_and_refuses_cycles() {
 #[tokio::test]
 async fn facts_are_remembered_searched_parented_and_forgotten() {
     let db = AgentHome::start("memory-facts").await;
-    grant_agent_delete(&db).await;
     let tool = memory_tool(&db).await;
     let request = ClaimedRequest::client_signed(&db.home, &db.binding)
         .ids("request-memory-facts", "session-memory-facts")
@@ -495,12 +483,12 @@ async fn facts_are_remembered_searched_parented_and_forgotten() {
         Some(runtime.clone()),
     )
     .await;
-    assert_eq!(forgotten["deleted"], 1);
+    assert_eq!(forgotten["forgotten"], 1);
 
     let after = call(
         tool.as_ref(),
         json!({"action": "search", "query": query}),
-        Some(runtime),
+        Some(runtime.clone()),
     )
     .await;
     assert!(
@@ -510,6 +498,29 @@ async fn facts_are_remembered_searched_parented_and_forgotten() {
             .iter()
             .all(|hit| hit["memory_key"].as_str() != Some(memory_key.as_str())),
         "the forgotten rule is gone: {after}"
+    );
+
+    let restored = call(
+        tool.as_ref(),
+        json!({"action": "remember", "text": text, "kind": "rule"}),
+        Some(runtime.clone()),
+    )
+    .await;
+    assert_eq!(restored["stored"][0]["memory_key"], memory_key);
+
+    let found_again = call(
+        tool.as_ref(),
+        json!({"action": "search", "query": query}),
+        Some(runtime),
+    )
+    .await;
+    assert!(
+        found_again["hits"]
+            .as_array()
+            .expect("hits")
+            .iter()
+            .any(|hit| hit["memory_key"].as_str() == Some(memory_key.as_str())),
+        "the restored rule is found again: {found_again}"
     );
 }
 
