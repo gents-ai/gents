@@ -1,5 +1,9 @@
 use chrono::Utc;
 use gents_memory_embed::{DIMENSIONS, MODEL_ID};
+use gents_protocol::document_query::{
+    fields::{agent_memory, agent_message},
+    Create, Delete, Direction, Filter, Input, Query, Selection,
+};
 use gents_protocol::message::Message;
 use rapidhash::RapidHashMap;
 use serde::Serialize;
@@ -7,7 +11,10 @@ use serde_json::Value;
 
 use super::experience::{recall, Current};
 use super::experience_store::RecallPage;
+use super::query::{keyed, scoped};
 use super::{agent_doc_id, content_hash, embedder, MemoryStore, MEMORY_COLLECTION};
+
+const FACT_FIELDS: &str = "_docID memory_key text kind source carried_from created_at";
 
 pub(crate) const DEFAULT_TOP_K: usize = 8;
 pub(crate) const MAX_TOP_K: usize = 50;
@@ -102,29 +109,33 @@ impl MemoryStore<'_> {
             );
         }
         let memory_key = format!("{}:{}", self.agent_did, content_hash);
-        let metadata = metadata
-            .map(|value| value.to_string())
-            .unwrap_or_else(|| "null".to_owned());
-        let request_doc_id = super::nullable_string(request_doc_id);
-        let requester_did = super::nullable_string(requester_did);
-        let vector = super::vector_literal(&vector);
         let created_at = Utc::now().to_rfc3339();
-        let mutation = format!(
-            "mutation {{ add_AgentMemory(input: {{ memory_key: \"{memory_key}\", node_did: \"{node_did}\", agent_did: \"{agent_did}\", agent_doc_id: \"{agent_doc_id}\", session_id: \"{session_id}\", session_doc_id: \"{session_doc_id}\", request_doc_id: {request_doc_id}, requester_did: {requester_did}, creator_did: \"{agent_did}\", source: \"{source}\", kind: \"{kind}\", text: \"{text}\", embedding: [{vector}], content_hash: \"{content_hash}\", embed_model_id: \"{embed_model_id}\", created_at: \"{created_at}\", metadata: {metadata} }}) {{ _docID }} }}",
-            memory_key = gents_store::graphql::escape_graphql_string(&memory_key),
-            node_did = gents_store::graphql::escape_graphql_string(self.node_did),
-            agent_did = gents_store::graphql::escape_graphql_string(self.agent_did),
-            agent_doc_id = gents_store::graphql::escape_graphql_string(&self.agent_doc_id),
-            session_id = gents_store::graphql::escape_graphql_string(session_id),
-            session_doc_id = gents_store::graphql::escape_graphql_string(session_doc_id),
-            source = gents_store::graphql::escape_graphql_string(source),
-            kind = gents_store::graphql::escape_graphql_string(kind),
-            text = gents_store::graphql::escape_graphql_string(text),
-            content_hash = gents_store::graphql::escape_graphql_string(&content_hash),
-            embed_model_id = gents_store::graphql::escape_graphql_string(MODEL_ID),
-        );
+        let mut input = Input::new()
+            .set(agent_memory::MEMORY_KEY, &memory_key)
+            .set(agent_memory::NODE_DID, self.node_did)
+            .set(agent_memory::AGENT_DID, self.agent_did)
+            .set(agent_memory::AGENT_DOC_ID, &self.agent_doc_id)
+            .set(agent_memory::SESSION_ID, session_id)
+            .set(agent_memory::SESSION_DOC_ID, session_doc_id)
+            .set_optional(agent_memory::REQUEST_DOC_ID, request_doc_id)
+            .set_optional(agent_memory::REQUESTER_DID, requester_did)
+            .set(agent_memory::CREATOR_DID, self.agent_did)
+            .set(agent_memory::SOURCE, source)
+            .set(agent_memory::KIND, kind)
+            .set(agent_memory::TEXT, text)
+            .set(agent_memory::EMBEDDING, vector)
+            .set(agent_memory::CONTENT_HASH, &content_hash)
+            .set(agent_memory::EMBED_MODEL_ID, MODEL_ID)
+            .set(agent_memory::CREATED_AT, &created_at);
+        if let Some(metadata) = metadata {
+            input = input.set(agent_memory::METADATA, metadata);
+        }
         let doc_id = match self
-            .create(MEMORY_COLLECTION, &mutation, "tool.memory.remember")
+            .create(
+                MEMORY_COLLECTION,
+                &Create::new(input).render(),
+                "tool.memory.remember",
+            )
             .await
         {
             Ok(doc_id) => doc_id,
@@ -154,12 +165,20 @@ impl MemoryStore<'_> {
 
     async fn existing_memory(&self, content_hash: &str) -> anyhow::Result<Option<SearchHit>> {
         let existing = self
-            .read(&format!(
-                "{{AgentMemory(filter: {{_and: [{{agent_did: {{_eq: \"{agent}\"}}}}, {{agent_doc_id: {{_eq: \"{doc}\"}}}}, {{content_hash: {{_eq: \"{hash}\"}}}}]}}, limit: 1) {{ _docID memory_key text kind source carried_from created_at }}}}",
-                agent = gents_store::graphql::escape_graphql_string(self.agent_did),
-                doc = gents_store::graphql::escape_graphql_string(&self.agent_doc_id),
-                hash = gents_store::graphql::escape_graphql_string(content_hash),
-            ))
+            .read(
+                &Query::select(Selection::owned(FACT_FIELDS))
+                    .filter(
+                        scoped(
+                            agent_memory::AGENT_DID,
+                            agent_memory::AGENT_DOC_ID,
+                            self.agent_did,
+                            &self.agent_doc_id,
+                        )
+                        .and(keyed(agent_memory::CONTENT_HASH, content_hash)),
+                    )
+                    .limit(1)
+                    .render(),
+            )
             .await?;
         Ok(existing
             .pointer("/data/AgentMemory/0")
@@ -206,11 +225,14 @@ impl MemoryStore<'_> {
                 let dense_query = format!(
                     "{{AgentMemory(filter: {filter}, limit: {limit}, order: [{{_alias: {{_score: DESC}}}}]) {{ _docID memory_key text kind source carried_from created_at _score: SIMILARITY(embedding: {{vector: [{literal}]}}) }}}}",
                 );
-                let (bm25, dense) = tokio::join!(self.read(&bm25_query), self.read(&dense_query));
+                let (bm25, dense) = tokio::join!(
+                    self.read_document(&bm25_query),
+                    self.read_document(&dense_query)
+                );
                 (bm25, dense)
             }
             None => (
-                self.read(&bm25_query).await,
+                self.read_document(&bm25_query).await,
                 Err(anyhow::anyhow!("no embedder")),
             ),
         };
@@ -249,11 +271,18 @@ impl MemoryStore<'_> {
     pub(crate) async fn list(&self, limit: usize) -> anyhow::Result<Vec<SearchHit>> {
         let limit = limit.clamp(1, MAX_TOP_K);
         let value = self
-            .read(&format!(
-                "{{AgentMemory(filter: {{_and: [{{agent_did: {{_eq: \"{agent}\"}}}}, {{agent_doc_id: {{_eq: \"{doc}\"}}}}]}}, order: [{{created_at: DESC}}], limit: {limit}) {{ _docID memory_key text kind source carried_from created_at }}}}",
-                agent = gents_store::graphql::escape_graphql_string(self.agent_did),
-                doc = gents_store::graphql::escape_graphql_string(&self.agent_doc_id),
-            ))
+            .read(
+                &Query::select(Selection::owned(FACT_FIELDS))
+                    .filter(scoped(
+                        agent_memory::AGENT_DID,
+                        agent_memory::AGENT_DOC_ID,
+                        self.agent_did,
+                        &self.agent_doc_id,
+                    ))
+                    .order_by(agent_memory::CREATED_AT, Direction::Desc)
+                    .limit(limit as u64)
+                    .render(),
+            )
             .await?;
         Ok(parse_rows(&value)
             .into_iter()
@@ -274,12 +303,18 @@ impl MemoryStore<'_> {
 
     pub(crate) async fn forget(&self, memory_key: &str) -> anyhow::Result<usize> {
         let value = self
-            .write(&format!(
-                "mutation {{ delete_AgentMemory(filter: {{_and: [{{agent_did: {{_eq: \"{agent}\"}}}}, {{agent_doc_id: {{_eq: \"{doc}\"}}}}, {{memory_key: {{_eq: \"{key}\"}}}}]}}) {{ _docID }} }}",
-                agent = gents_store::graphql::escape_graphql_string(self.agent_did),
-                doc = gents_store::graphql::escape_graphql_string(&self.agent_doc_id),
-                key = gents_store::graphql::escape_graphql_string(memory_key),
-            ))
+            .write(
+                &Delete::matching(
+                    scoped(
+                        agent_memory::AGENT_DID,
+                        agent_memory::AGENT_DOC_ID,
+                        self.agent_did,
+                        &self.agent_doc_id,
+                    )
+                    .and(keyed(agent_memory::MEMORY_KEY, memory_key)),
+                )
+                .render(),
+            )
             .await?;
         Ok(value
             .pointer("/data/delete_AgentMemory")
@@ -297,11 +332,17 @@ impl MemoryStore<'_> {
     ) -> anyhow::Result<(usize, Option<usize>)> {
         let limit = limit.clamp(1, MAX_INGEST_LIMIT);
         let value = self
-            .read(&format!(
-                "{{AgentMessage(filter: {{session_id: {{_eq: \"{}\"}}, node_did: {{_eq: \"{}\"}}}}, order: [{{sequence: ASC}}], limit: {limit}, offset: {offset}) {{ message_key sequence blocks }}}}",
-                gents_store::graphql::escape_graphql_string(session_id),
-                gents_store::graphql::escape_graphql_string(self.node_did),
-            ))
+            .read(
+                &Query::select(Selection::owned("message_key sequence blocks"))
+                    .filter(Filter::all([
+                        Filter::eq(agent_message::SESSION_ID, session_id),
+                        Filter::eq(agent_message::NODE_DID, self.node_did),
+                    ]))
+                    .order_by(agent_message::SEQUENCE, Direction::Asc)
+                    .limit(limit as u64)
+                    .offset(offset as u64)
+                    .render(),
+            )
             .await?;
         let rows = value
             .pointer("/data/AgentMessage")

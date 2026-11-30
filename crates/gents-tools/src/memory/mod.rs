@@ -14,6 +14,10 @@ use gents_loop::tool::ToolDefinition;
 use gents_loop::tool::ToolDyn;
 use gents_loop::tool::{Tool, ToolCallEnvelope};
 use gents_memory_embed::{EmbedError, StaticEmbedder};
+use gents_protocol::document_query::{
+    fields::{agent_request, agent_session},
+    Filter, Query, Selection,
+};
 use gents_protocol::tool_names::MEMORY_TOOL_NAME;
 use gents_store::collection::Collection;
 use gents_store::config_client::ConfigAccess;
@@ -27,6 +31,7 @@ mod experience_rows;
 mod experience_store;
 mod experience_write;
 mod facts;
+mod query;
 
 pub use experience::{fold, lands_on, merge_admitted, normalize, recall, resolve, MergeDecision};
 pub(crate) use experience_write::{stage_attempt_in_txn, AttemptContext};
@@ -418,10 +423,28 @@ pub(crate) async fn agent_doc_id(
 }
 
 impl<'a> MemoryStore<'a> {
-    // vertexia: memory queries are escaped GraphQL strings, following
-    // session_history; move to gents_protocol::document_query once these
-    // collections have typed fields.
-    pub(crate) async fn read(&self, query: &str) -> anyhow::Result<Value> {
+    /// One snapshot read of a typed document. Only the ranked searches keep an
+    /// escaped document, because `BM25` and `SIMILARITY` orderings have no
+    /// typed form.
+    pub(crate) async fn read(
+        &self,
+        query: &gents_protocol::document_query::Rendered,
+    ) -> anyhow::Result<Value> {
+        let query = query.clone();
+        ConfigAccess::transact_local_readonly(
+            self.node,
+            Some(self.actor.clone()),
+            "tool.memory.read",
+            move |txn| {
+                let query = query.clone();
+                Box::pin(async move { txn.run(&query).await })
+            },
+        )
+        .await
+        .map_err(anyhow::Error::from)
+    }
+
+    pub(crate) async fn read_document(&self, query: &str) -> anyhow::Result<Value> {
         let query = query.to_owned();
         ConfigAccess::transact_local_readonly(
             self.node,
@@ -436,9 +459,12 @@ impl<'a> MemoryStore<'a> {
         .map_err(anyhow::Error::from)
     }
 
-    pub(crate) async fn write(&self, mutation: &str) -> anyhow::Result<Value> {
+    pub(crate) async fn write(
+        &self,
+        mutation: &gents_protocol::document_query::Rendered,
+    ) -> anyhow::Result<Value> {
         self.access
-            .write("tool.memory.write", mutation)
+            .write_rendered("tool.memory.write", mutation)
             .await
             .map_err(anyhow::Error::from)
     }
@@ -446,19 +472,15 @@ impl<'a> MemoryStore<'a> {
     pub(crate) async fn create(
         &self,
         collection: &str,
-        mutation: &str,
+        mutation: &gents_protocol::document_query::Rendered,
         operation: &'static str,
     ) -> anyhow::Result<String> {
         let created = self
             .access
-            .write(operation, mutation)
+            .write_rendered(operation, mutation)
             .await
             .map_err(anyhow::Error::from)?;
-        created
-            .pointer(&format!("/data/add_{collection}/0/_docID"))
-            .and_then(Value::as_str)
-            .map(str::to_owned)
-            .ok_or_else(|| anyhow::anyhow!("{collection} write returned no document id"))
+        gents_store::graphql::created_doc_id(&created, collection).map_err(anyhow::Error::from)
     }
 
     pub(crate) async fn session_scope(
@@ -475,10 +497,12 @@ impl<'a> MemoryStore<'a> {
                 )
             })?;
         let value = self
-            .read(&format!(
-                "{{AgentSession(filter: {{session_id: {{_eq: \"{}\"}}}}, limit: 1) {{ _docID session_id }}}}",
-                gents_store::graphql::escape_graphql_string(&session_id),
-            ))
+            .read(
+                &Query::select(Selection::owned("_docID session_id"))
+                    .filter(Filter::eq(agent_session::SESSION_ID, &session_id))
+                    .limit(1)
+                    .render(),
+            )
             .await?;
         if let Some(doc_id) = value
             .pointer("/data/AgentSession/0/_docID")
@@ -488,10 +512,12 @@ impl<'a> MemoryStore<'a> {
         }
         if let Some(request_id) = runtime.and_then(|runtime| runtime.request_id.as_deref()) {
             let value = self
-                .read(&format!(
-                    "{{AgentRequest(filter: {{request_id: {{_eq: \"{}\"}}}}, limit: 1) {{ session_doc_id session_id }}}}",
-                    gents_store::graphql::escape_graphql_string(request_id),
-                ))
+                .read(
+                    &Query::select(Selection::owned("session_doc_id session_id"))
+                        .filter(Filter::eq(agent_request::REQUEST_ID, request_id))
+                        .limit(1)
+                        .render(),
+                )
                 .await?;
             if let Some(row) = value.pointer("/data/AgentRequest/0") {
                 if let Some(doc_id) = row.get("session_doc_id").and_then(Value::as_str) {
@@ -533,20 +559,6 @@ pub(crate) fn vector_literal(vector: &[f32]) -> String {
         .map(|value| value.to_string())
         .collect::<Vec<_>>()
         .join(",")
-}
-
-pub(crate) fn nullable_string_list(items: &[String]) -> String {
-    if items.is_empty() {
-        "null".to_owned()
-    } else {
-        experience_rows::string_list(items)
-    }
-}
-
-pub(crate) fn nullable_string(value: Option<&str>) -> String {
-    value
-        .map(|value| format!("\"{}\"", gents_store::graphql::escape_graphql_string(value)))
-        .unwrap_or_else(|| "null".to_owned())
 }
 
 pub struct MemoryTool {

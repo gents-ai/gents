@@ -3,19 +3,24 @@ use std::collections::{BTreeMap, BTreeSet};
 use base64::Engine as _;
 use chrono::Utc;
 use gents_memory_embed::{DIMENSIONS, MODEL_ID};
+use gents_protocol::document_query::{
+    fields::{
+        agent_memory, agent_memory_alias, agent_memory_attempt, agent_memory_outcome,
+        agent_memory_problem,
+    },
+    Create, Direction, Field, Filter, Input, Query, Rendered, Selection,
+};
 use gents_store::config_client::TransactionFailure;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use super::experience::{normalize, problem_key, MergeDecision};
 use super::experience_rows::{
-    string_list, ALIAS_COLLECTION, ATTEMPT_COLLECTION, OUTCOME_COLLECTION, PROBLEM_COLLECTION,
+    ALIAS_COLLECTION, ATTEMPT_COLLECTION, OUTCOME_COLLECTION, PROBLEM_COLLECTION,
 };
 use super::experience_write::admit_alias_in_txn;
-use super::{
-    content_hash, digest_key, nullable_string, vector_literal, MemoryParams, MemoryStore, MAX_PAGE,
-    MEMORY_COLLECTION,
-};
+use super::query::scoped;
+use super::{content_hash, digest_key, MemoryParams, MemoryStore, MAX_PAGE, MEMORY_COLLECTION};
 
 const DEFAULT_CARRY_LIMIT: usize = 25;
 const EXHAUSTED: &str = "~";
@@ -231,12 +236,6 @@ fn optional_string(row: &Value, field: &str) -> Option<String> {
         .map(str::to_owned)
 }
 
-fn nullable_int(value: Option<i64>) -> String {
-    value
-        .map(|value| value.to_string())
-        .unwrap_or_else(|| "null".to_owned())
-}
-
 fn field(row: &Value, name: &str) -> Value {
     row.get(name).cloned().unwrap_or(Value::Null)
 }
@@ -257,35 +256,22 @@ fn parse_array<T>(value: &Value, collection: &str, parse: impl Fn(&Value) -> Opt
         .unwrap_or_default()
 }
 
-fn escape(value: &str) -> String {
-    gents_store::graphql::escape_graphql_string(value)
-}
-
 fn limit(args: &MemoryParams) -> usize {
     args.limit.unwrap_or(DEFAULT_CARRY_LIMIT).clamp(1, MAX_PAGE)
 }
 
-fn source_clauses(source: &str, source_doc: &str) -> String {
-    format!(
-        "{{agent_did: {{_eq: \"{}\"}}}}, {{agent_doc_id: {{_eq: \"{}\"}}}}",
-        escape(source),
-        escape(source_doc),
-    )
-}
-
-fn source_filter(source: &str, source_doc: &str, after: Option<&str>, key_field: &str) -> String {
+fn page_filter<C>(
+    agent: Field<C, gents_protocol::document_query::kind::Str>,
+    doc: Field<C, gents_protocol::document_query::kind::Str>,
+    key: Field<C, gents_protocol::document_query::kind::Str>,
+    source: &str,
+    source_doc: &str,
+    after: Option<&str>,
+) -> Filter<C> {
+    let base = scoped(agent, doc, source, source_doc);
     match after.filter(|after| *after != EXHAUSTED) {
-        Some(after) => format!(
-            "{{_and: [{{agent_did: {{_eq: \"{}\"}}}}, {{agent_doc_id: {{_eq: \"{}\"}}}}, {{{key_field}: {{_gt: \"{}\"}}}}]}}",
-            escape(source),
-            escape(source_doc),
-            escape(after),
-        ),
-        None => format!(
-            "{{_and: [{{agent_did: {{_eq: \"{}\"}}}}, {{agent_doc_id: {{_eq: \"{}\"}}}}]}}",
-            escape(source),
-            escape(source_doc),
-        ),
+        Some(after) => base.and(Filter::gt(key, after)),
+        None => base,
     }
 }
 
@@ -294,11 +280,21 @@ fn source_problems_query(
     source_doc: &str,
     limit: usize,
     after: Option<&str>,
-) -> String {
-    format!(
-        "{{AgentMemoryProblem(filter: {}, order: [{{problem_key: ASC}}], limit: {limit}) {{ problem_key name provenance opened_request_id opened_session_id created_at }}}}",
-        source_filter(source, source_doc, after, "problem_key"),
-    )
+) -> Rendered {
+    Query::select(Selection::owned(
+        "problem_key name provenance opened_request_id opened_session_id created_at",
+    ))
+    .filter(page_filter(
+        agent_memory_problem::AGENT_DID,
+        agent_memory_problem::AGENT_DOC_ID,
+        agent_memory_problem::PROBLEM_KEY,
+        source,
+        source_doc,
+        after,
+    ))
+    .order_by(agent_memory_problem::PROBLEM_KEY, Direction::Asc)
+    .limit(limit as u64)
+    .render()
 }
 
 fn source_attempts_query(
@@ -306,11 +302,21 @@ fn source_attempts_query(
     source_doc: &str,
     limit: usize,
     after: Option<&str>,
-) -> String {
-    format!(
-        "{{AgentMemoryAttempt(filter: {}, order: [{{attempt_key: ASC}}], limit: {limit}) {{ attempt_key problem_key what rationale targets predicted accepted provenance request_id session_id created_at }}}}",
-        source_filter(source, source_doc, after, "attempt_key"),
-    )
+) -> Rendered {
+    Query::select(Selection::owned(
+        "attempt_key problem_key what rationale targets predicted accepted provenance request_id session_id created_at",
+    ))
+    .filter(page_filter(
+        agent_memory_attempt::AGENT_DID,
+        agent_memory_attempt::AGENT_DOC_ID,
+        agent_memory_attempt::ATTEMPT_KEY,
+        source,
+        source_doc,
+        after,
+    ))
+    .order_by(agent_memory_attempt::ATTEMPT_KEY, Direction::Asc)
+    .limit(limit as u64)
+    .render()
 }
 
 fn source_outcomes_query(
@@ -318,11 +324,21 @@ fn source_outcomes_query(
     source_doc: &str,
     limit: usize,
     after: Option<&str>,
-) -> String {
-    format!(
-        "{{AgentMemoryOutcome(filter: {}, order: [{{outcome_key: ASC}}], limit: {limit}) {{ outcome_key attempt_key fixed missed passed total note provenance request_id created_at }}}}",
-        source_filter(source, source_doc, after, "outcome_key"),
-    )
+) -> Rendered {
+    Query::select(Selection::owned(
+        "outcome_key attempt_key fixed missed passed total note provenance request_id created_at",
+    ))
+    .filter(page_filter(
+        agent_memory_outcome::AGENT_DID,
+        agent_memory_outcome::AGENT_DOC_ID,
+        agent_memory_outcome::OUTCOME_KEY,
+        source,
+        source_doc,
+        after,
+    ))
+    .order_by(agent_memory_outcome::OUTCOME_KEY, Direction::Asc)
+    .limit(limit as u64)
+    .render()
 }
 
 fn source_aliases_query(
@@ -330,40 +346,67 @@ fn source_aliases_query(
     source_doc: &str,
     limit: usize,
     after: Option<&str>,
-) -> String {
-    format!(
-        "{{AgentMemoryAlias(filter: {}, order: [{{from_problem_key: ASC}}], limit: {limit}) {{ from_problem_key to_problem_key request_id created_at }}}}",
-        source_filter(source, source_doc, after, "from_problem_key"),
-    )
+) -> Rendered {
+    Query::select(Selection::owned(
+        "from_problem_key to_problem_key request_id created_at",
+    ))
+    .filter(page_filter(
+        agent_memory_alias::AGENT_DID,
+        agent_memory_alias::AGENT_DOC_ID,
+        agent_memory_alias::FROM_PROBLEM_KEY,
+        source,
+        source_doc,
+        after,
+    ))
+    .order_by(agent_memory_alias::FROM_PROBLEM_KEY, Direction::Asc)
+    .limit(limit as u64)
+    .render()
 }
 
-fn source_facts_query(source: &str, source_doc: &str, limit: usize, after: Option<&str>) -> String {
-    format!(
-        "{{{MEMORY_COLLECTION}(filter: {}, order: [{{memory_key: ASC}}], limit: {limit}) {{ memory_key text kind source metadata created_at }}}}",
-        source_filter(source, source_doc, after, "memory_key"),
-    )
+fn source_facts_query(
+    source: &str,
+    source_doc: &str,
+    limit: usize,
+    after: Option<&str>,
+) -> Rendered {
+    Query::select(Selection::owned(
+        "memory_key text kind source metadata created_at",
+    ))
+    .filter(page_filter(
+        agent_memory::AGENT_DID,
+        agent_memory::AGENT_DOC_ID,
+        agent_memory::MEMORY_KEY,
+        source,
+        source_doc,
+        after,
+    ))
+    .order_by(agent_memory::MEMORY_KEY, Direction::Asc)
+    .limit(limit as u64)
+    .render()
 }
 
-fn source_names_query(source: &str, source_doc: &str, keys: &[String]) -> String {
-    format!(
-        "{{AgentMemoryProblem(filter: {{_and: [{}, {{problem_key: {{_in: {}}}}}]}}) {{ problem_key name }}}}",
-        source_clauses(source, source_doc),
-        string_list(keys),
-    )
-}
-
-fn json_literal(value: &Value) -> anyhow::Result<String> {
-    Ok(gents_protocol::graphql::graphql_input_literal(value)?)
+fn source_names_query(source: &str, source_doc: &str, keys: &[String]) -> Rendered {
+    Query::select(Selection::owned("problem_key name"))
+        .filter(
+            scoped(
+                agent_memory_problem::AGENT_DID,
+                agent_memory_problem::AGENT_DOC_ID,
+                source,
+                source_doc,
+            )
+            .and(Filter::any_of(agent_memory_problem::PROBLEM_KEY, keys)),
+        )
+        .render()
 }
 
 async fn execute_unless_exhausted(
     txn: &gents_store::config_client::ConfigApplyTxn<'_>,
     position: Option<&str>,
-    query: String,
+    query: Rendered,
 ) -> anyhow::Result<Value> {
     match position {
         Some(EXHAUSTED) => Ok(Value::Null),
-        _ => txn.execute(&query).await.map_err(anyhow::Error::from),
+        _ => txn.run(&query).await.map_err(anyhow::Error::from),
     }
 }
 
@@ -476,7 +519,7 @@ async fn translation(
     if !needed.is_empty() {
         let keys: Vec<String> = needed.into_iter().collect();
         let value = txn
-            .execute(&source_names_query(source, source_doc, &keys))
+            .run(&source_names_query(source, source_doc, &keys))
             .await?;
         for problem in parse_array(&value, PROBLEM_COLLECTION, SourceProblem::parse) {
             translated.insert(problem.problem_key, problem_key(caller, &problem.name));
@@ -504,46 +547,46 @@ fn carried_problem_key(caller: &str, source_key: &str) -> String {
     content_hash(caller, &format!("carried-problem:{source_key}"))
 }
 
-async fn existing_keys(
+async fn existing_keys<C: gents_protocol::document_query::Collection>(
     txn: &gents_store::config_client::ConfigApplyTxn<'_>,
-    collection: &str,
+    agent: Field<C, gents_protocol::document_query::kind::Str>,
+    doc: Field<C, gents_protocol::document_query::kind::Str>,
+    key: Field<C, gents_protocol::document_query::kind::Str>,
     caller: &str,
     caller_doc: &str,
-    field: &str,
     keys: &[String],
 ) -> anyhow::Result<BTreeSet<String>> {
     if keys.is_empty() {
         return Ok(BTreeSet::new());
     }
     let value = txn
-        .execute(&format!(
-            "{{{collection}(filter: {{_and: [{{agent_did: {{_eq: \"{}\"}}}}, {{agent_doc_id: {{_eq: \"{}\"}}}}, {{{field}: {{_in: {}}}}}]}}) {{{field}}}}}",
-            escape(caller),
-            escape(caller_doc),
-            string_list(keys),
-        ))
+        .run(
+            &Query::select(Selection::new().field(key))
+                .filter(scoped(agent, doc, caller, caller_doc).and(Filter::any_of(key, keys)))
+                .render(),
+        )
         .await?;
     Ok(value
-        .pointer(&format!("/data/{collection}"))
+        .pointer(&format!("/data/{}", C::NAME))
         .and_then(Value::as_array)
         .map(|rows| {
             rows.iter()
-                .filter_map(|row| row.get(field).and_then(Value::as_str).map(str::to_owned))
+                .filter_map(|row| {
+                    row.get(key.name())
+                        .and_then(Value::as_str)
+                        .map(str::to_owned)
+                })
                 .collect()
         })
         .unwrap_or_default())
 }
 
-async fn insert(
+async fn insert<C: gents_protocol::document_query::Collection>(
     txn: &gents_store::config_client::ConfigApplyTxn<'_>,
-    collection: &str,
-    mutation: &str,
+    input: Input<C>,
 ) -> anyhow::Result<()> {
-    let created = txn.execute(mutation).await?;
-    created
-        .pointer(&format!("/data/add_{collection}/0/_docID"))
-        .and_then(Value::as_str)
-        .ok_or_else(|| anyhow::anyhow!("{collection} carry write returned no document id"))?;
+    let created = txn.run(&Create::new(input).render()).await?;
+    gents_store::graphql::created_doc_id(&created, C::NAME)?;
     Ok(())
 }
 
@@ -567,10 +610,11 @@ async fn copy_problems(
     let keys: Vec<String> = wanted.keys().cloned().collect();
     let existing = existing_keys(
         txn,
-        PROBLEM_COLLECTION,
+        agent_memory_problem::AGENT_DID,
+        agent_memory_problem::AGENT_DOC_ID,
+        agent_memory_problem::PROBLEM_KEY,
         caller,
         caller_doc,
-        "problem_key",
         &keys,
     )
     .await?;
@@ -600,23 +644,33 @@ async fn copy_problems(
             "embedding width {} does not match the collection's {DIMENSIONS}",
             vector.len()
         );
-        let mutation = format!(
-            "mutation {{ add_AgentMemoryProblem(input: {{ problem_key: \"{key}\", agent_did: \"{caller}\", agent_doc_id: \"{caller_doc}\", name: \"{name}\", normalized_name: \"{normalized}\", embedding: [{vector}], embed_model_id: \"{model}\", opened_request_id: {request}, opened_session_id: {session}, provenance: {provenance}, carried_from: \"{source}\", source_problem_key: \"{source_key}\", created_at: \"{created_at}\" }}) {{ _docID }} }}",
-            key = escape(&key),
-            caller = escape(caller),
-            caller_doc = escape(caller_doc),
-            name = escape(&problem.name),
-            normalized = escape(&normalize(&problem.name)),
-            vector = vector_literal(&vector),
-            model = escape(MODEL_ID),
-            request = nullable_string(problem.opened_request_id.as_deref()),
-            session = nullable_string(problem.opened_session_id.as_deref()),
-            provenance = json_literal(&problem.provenance)?,
-            source = escape(source),
-            source_key = escape(&problem.problem_key),
-            created_at = escape(&problem.created_at),
-        );
-        insert(txn, PROBLEM_COLLECTION, &mutation).await?;
+        let input = Input::new()
+            .set(agent_memory_problem::PROBLEM_KEY, &key)
+            .set(agent_memory_problem::AGENT_DID, caller)
+            .set(agent_memory_problem::AGENT_DOC_ID, caller_doc)
+            .set(agent_memory_problem::NAME, &problem.name)
+            .set(
+                agent_memory_problem::NORMALIZED_NAME,
+                normalize(&problem.name),
+            )
+            .set(agent_memory_problem::EMBEDDING, vector)
+            .set(agent_memory_problem::EMBED_MODEL_ID, MODEL_ID)
+            .set_optional(
+                agent_memory_problem::OPENED_REQUEST_ID,
+                problem.opened_request_id.as_deref(),
+            )
+            .set_optional(
+                agent_memory_problem::OPENED_SESSION_ID,
+                problem.opened_session_id.as_deref(),
+            )
+            .set(agent_memory_problem::PROVENANCE, &problem.provenance)
+            .set(agent_memory_problem::CARRIED_FROM, source)
+            .set(
+                agent_memory_problem::SOURCE_PROBLEM_KEY,
+                &problem.problem_key,
+            )
+            .set(agent_memory_problem::CREATED_AT, &problem.created_at);
+        insert(txn, input).await?;
         stored += 1;
     }
     Ok(stored)
@@ -644,10 +698,11 @@ async fn copy_attempts(
     let keys: Vec<String> = rows.iter().map(|(key, _, _)| key.clone()).collect();
     let existing = existing_keys(
         txn,
-        ATTEMPT_COLLECTION,
+        agent_memory_attempt::AGENT_DID,
+        agent_memory_attempt::AGENT_DOC_ID,
+        agent_memory_attempt::ATTEMPT_KEY,
         caller,
         caller_doc,
-        "attempt_key",
         &keys,
     )
     .await?;
@@ -656,25 +711,32 @@ async fn copy_attempts(
         if existing.contains(&key) {
             continue;
         }
-        let mutation = format!(
-            "mutation {{ add_AgentMemoryAttempt(input: {{ attempt_key: \"{key}\", agent_did: \"{caller}\", agent_doc_id: \"{caller_doc}\", problem_key: \"{problem}\", what: \"{what}\", rationale: \"{rationale}\", targets: {targets}, predicted: {predicted}, accepted: {accepted}, provenance: {provenance}, carried_from: \"{source}\", source_attempt_key: \"{source_key}\", request_id: {request}, session_id: {session}, created_at: \"{created_at}\" }}) {{ _docID }} }}",
-            key = escape(&key),
-            caller = escape(caller),
-            caller_doc = escape(caller_doc),
-            problem = escape(&problem),
-            what = escape(&attempt.what),
-            rationale = escape(&attempt.rationale),
-            targets = json_literal(&attempt.targets)?,
-            predicted = json_literal(&attempt.predicted)?,
-            accepted = attempt.accepted,
-            provenance = json_literal(&attempt.provenance)?,
-            source = escape(source),
-            source_key = escape(&attempt.attempt_key),
-            request = nullable_string(attempt.request_id.as_deref()),
-            session = nullable_string(attempt.session_id.as_deref()),
-            created_at = escape(&attempt.created_at),
-        );
-        insert(txn, ATTEMPT_COLLECTION, &mutation).await?;
+        let input = Input::new()
+            .set(agent_memory_attempt::ATTEMPT_KEY, &key)
+            .set(agent_memory_attempt::AGENT_DID, caller)
+            .set(agent_memory_attempt::AGENT_DOC_ID, caller_doc)
+            .set(agent_memory_attempt::PROBLEM_KEY, &problem)
+            .set(agent_memory_attempt::WHAT, &attempt.what)
+            .set(agent_memory_attempt::RATIONALE, &attempt.rationale)
+            .set(agent_memory_attempt::TARGETS, &attempt.targets)
+            .set(agent_memory_attempt::PREDICTED, &attempt.predicted)
+            .set(agent_memory_attempt::ACCEPTED, attempt.accepted)
+            .set(agent_memory_attempt::PROVENANCE, &attempt.provenance)
+            .set(agent_memory_attempt::CARRIED_FROM, source)
+            .set(
+                agent_memory_attempt::SOURCE_ATTEMPT_KEY,
+                &attempt.attempt_key,
+            )
+            .set_optional(
+                agent_memory_attempt::REQUEST_ID,
+                attempt.request_id.as_deref(),
+            )
+            .set_optional(
+                agent_memory_attempt::SESSION_ID,
+                attempt.session_id.as_deref(),
+            )
+            .set(agent_memory_attempt::CREATED_AT, &attempt.created_at);
+        insert(txn, input).await?;
         stored += 1;
     }
     Ok(stored)
@@ -696,10 +758,11 @@ async fn copy_outcomes(
     let keys: Vec<String> = rows.iter().map(|(key, _, _)| key.clone()).collect();
     let existing = existing_keys(
         txn,
-        OUTCOME_COLLECTION,
+        agent_memory_outcome::AGENT_DID,
+        agent_memory_outcome::AGENT_DOC_ID,
+        agent_memory_outcome::OUTCOME_KEY,
         caller,
         caller_doc,
-        "outcome_key",
         &keys,
     )
     .await?;
@@ -708,24 +771,28 @@ async fn copy_outcomes(
         if existing.contains(&key) {
             continue;
         }
-        let mutation = format!(
-            "mutation {{ add_AgentMemoryOutcome(input: {{ outcome_key: \"{key}\", agent_did: \"{caller}\", agent_doc_id: \"{caller_doc}\", attempt_key: \"{attempt}\", fixed: {fixed}, missed: {missed}, passed: {passed}, total: {total}, note: \"{note}\", provenance: {provenance}, carried_from: \"{source}\", source_outcome_key: \"{source_key}\", request_id: {request}, created_at: \"{created_at}\" }}) {{ _docID }} }}",
-            key = escape(&key),
-            caller = escape(caller),
-            caller_doc = escape(caller_doc),
-            attempt = escape(&attempt),
-            fixed = json_literal(&outcome.fixed)?,
-            missed = json_literal(&outcome.missed)?,
-            passed = nullable_int(outcome.passed),
-            total = nullable_int(outcome.total),
-            note = escape(&outcome.note),
-            provenance = json_literal(&outcome.provenance)?,
-            source = escape(source),
-            source_key = escape(&outcome.outcome_key),
-            request = nullable_string(outcome.request_id.as_deref()),
-            created_at = escape(&outcome.created_at),
-        );
-        insert(txn, OUTCOME_COLLECTION, &mutation).await?;
+        let input = Input::new()
+            .set(agent_memory_outcome::OUTCOME_KEY, &key)
+            .set(agent_memory_outcome::AGENT_DID, caller)
+            .set(agent_memory_outcome::AGENT_DOC_ID, caller_doc)
+            .set(agent_memory_outcome::ATTEMPT_KEY, &attempt)
+            .set(agent_memory_outcome::FIXED, &outcome.fixed)
+            .set(agent_memory_outcome::MISSED, &outcome.missed)
+            .set_optional(agent_memory_outcome::PASSED, outcome.passed)
+            .set_optional(agent_memory_outcome::TOTAL, outcome.total)
+            .set(agent_memory_outcome::NOTE, &outcome.note)
+            .set(agent_memory_outcome::PROVENANCE, &outcome.provenance)
+            .set(agent_memory_outcome::CARRIED_FROM, source)
+            .set(
+                agent_memory_outcome::SOURCE_OUTCOME_KEY,
+                &outcome.outcome_key,
+            )
+            .set_optional(
+                agent_memory_outcome::REQUEST_ID,
+                outcome.request_id.as_deref(),
+            )
+            .set(agent_memory_outcome::CREATED_AT, &outcome.created_at);
+        insert(txn, input).await?;
         stored += 1;
     }
     Ok(stored)
@@ -750,10 +817,11 @@ async fn copy_facts(
     let hashes: Vec<String> = rows.iter().map(|(hash, _)| hash.clone()).collect();
     let existing = existing_keys(
         txn,
-        MEMORY_COLLECTION,
+        agent_memory::AGENT_DID,
+        agent_memory::AGENT_DOC_ID,
+        agent_memory::CONTENT_HASH,
         caller,
         caller_doc,
-        "content_hash",
         &hashes,
     )
     .await?;
@@ -785,24 +853,23 @@ async fn copy_facts(
             vector.len()
         );
         let memory_key = format!("{caller}:{hash}");
-        let mutation = format!(
-            "mutation {{ add_AgentMemory(input: {{ memory_key: \"{key}\", node_did: \"{node}\", agent_did: \"{caller}\", agent_doc_id: \"{caller_doc}\", session_id: null, session_doc_id: null, request_doc_id: null, requester_did: null, creator_did: \"{caller}\", source: \"{source}\", kind: \"{kind}\", text: \"{text}\", embedding: [{vector}], content_hash: \"{hash}\", embed_model_id: \"{model}\", carried_from: \"{origin}\", source_memory_key: \"{origin_key}\", created_at: \"{created_at}\", metadata: {metadata} }}) {{ _docID }} }}",
-            key = escape(&memory_key),
-            origin = escape(source),
-            origin_key = escape(&fact.memory_key),
-            node = escape(node_did),
-            caller = escape(caller),
-            caller_doc = escape(caller_doc),
-            source = escape(&fact.source),
-            kind = escape(&fact.kind),
-            text = escape(&fact.text),
-            vector = vector_literal(&vector),
-            hash = escape(&hash),
-            model = escape(MODEL_ID),
-            created_at = escape(&fact.created_at),
-            metadata = json_literal(&fact.metadata)?,
-        );
-        insert(txn, MEMORY_COLLECTION, &mutation).await?;
+        let input = Input::new()
+            .set(agent_memory::MEMORY_KEY, &memory_key)
+            .set(agent_memory::NODE_DID, node_did)
+            .set(agent_memory::AGENT_DID, caller)
+            .set(agent_memory::AGENT_DOC_ID, caller_doc)
+            .set(agent_memory::CREATOR_DID, caller)
+            .set(agent_memory::SOURCE, &fact.source)
+            .set(agent_memory::KIND, &fact.kind)
+            .set(agent_memory::TEXT, &fact.text)
+            .set(agent_memory::EMBEDDING, vector)
+            .set(agent_memory::CONTENT_HASH, &hash)
+            .set(agent_memory::EMBED_MODEL_ID, MODEL_ID)
+            .set(agent_memory::CARRIED_FROM, source)
+            .set(agent_memory::SOURCE_MEMORY_KEY, &fact.memory_key)
+            .set(agent_memory::CREATED_AT, &fact.created_at)
+            .set(agent_memory::METADATA, &fact.metadata);
+        insert(txn, input).await?;
         stored += 1;
     }
     Ok(stored)

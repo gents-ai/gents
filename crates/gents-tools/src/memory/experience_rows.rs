@@ -1,13 +1,15 @@
+use gents_protocol::document_query::{fields::agent_memory_alias, Query, Selection};
 use serde_json::Value;
 
 use super::created_at_millis;
 use super::experience::{score_admitted, AttemptRow, OutcomeRow, ProblemRow};
+use super::query::{keyed, scoped};
 
 pub(super) struct CallerContext {
     pub(super) request_id: Option<String>,
     pub(super) session_id: Option<String>,
     pub(super) executed_model_name: Option<String>,
-    pub(super) provenance: String,
+    pub(super) provenance: Value,
 }
 
 #[derive(Clone)]
@@ -53,12 +55,20 @@ pub(super) async fn next_alias_in_txn(
     key: &str,
 ) -> anyhow::Result<Option<String>> {
     let value = txn
-        .execute(&format!(
-            "{{AgentMemoryAlias(filter: {{_and: [{{agent_did: {{_eq: \"{agent}\"}}}}, {{agent_doc_id: {{_eq: \"{doc}\"}}}}, {{from_problem_key: {{_eq: \"{key}\"}}}}]}}, limit: 1) {{ to_problem_key }}}}",
-            agent = gents_store::graphql::escape_graphql_string(agent_did),
-            doc = gents_store::graphql::escape_graphql_string(agent_doc_id),
-            key = gents_store::graphql::escape_graphql_string(key),
-        ))
+        .run(
+            &Query::select(Selection::owned("to_problem_key"))
+                .filter(
+                    scoped(
+                        agent_memory_alias::AGENT_DID,
+                        agent_memory_alias::AGENT_DOC_ID,
+                        agent_did,
+                        agent_doc_id,
+                    )
+                    .and(keyed(agent_memory_alias::FROM_PROBLEM_KEY, key)),
+                )
+                .limit(1)
+                .render(),
+        )
         .await?;
     Ok(value
         .pointer("/data/AgentMemoryAlias/0/to_problem_key")
@@ -211,17 +221,6 @@ fn parse_string_list(value: Option<&Value>) -> Vec<String> {
                 .collect()
         })
         .unwrap_or_default()
-}
-
-pub(super) fn string_list(items: &[String]) -> String {
-    format!(
-        "[{}]",
-        items
-            .iter()
-            .map(|item| format!("\"{}\"", gents_store::graphql::escape_graphql_string(item)))
-            .collect::<Vec<_>>()
-            .join(",")
-    )
 }
 
 pub(crate) const PROBLEM_COLLECTION: &str = gents_protocol::schemas::AGENT_MEMORY_PROBLEM_NAME;

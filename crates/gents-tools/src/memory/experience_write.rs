@@ -1,4 +1,11 @@
 use chrono::Utc;
+use gents_protocol::document_query::{
+    fields::{
+        agent_memory_alias, agent_memory_alias_guard, agent_memory_attempt, agent_memory_outcome,
+        agent_memory_problem,
+    },
+    Create, Filter, Input, Query, Selection, Update,
+};
 use serde_json::{json, Value};
 
 use super::experience::{
@@ -6,9 +13,10 @@ use super::experience::{
 };
 use super::experience_rows::{alias_chain_in_txn, ATTEMPT_COLLECTION, OUTCOME_COLLECTION};
 use super::experience_store::{caller_context_in_txn, ensure_problem_in_txn, NewProblem};
+use super::query::{keyed, scoped};
 use super::{
-    agent_doc_id_in_txn, digest_key, nullable_string, nullable_string_list, ExperienceArgs,
-    ExperienceTarget, MemoryParams, MemoryStore, StagedAttempt,
+    agent_doc_id_in_txn, digest_key, ExperienceArgs, ExperienceTarget, MemoryParams, MemoryStore,
+    StagedAttempt,
 };
 
 /// The facts one attempt is staged with: the agent whose memory it joins, the
@@ -175,12 +183,20 @@ pub(crate) async fn stage_attempt_in_txn(
         .await?;
     } else {
         let existing = txn
-            .execute(&format!(
-                "{{AgentMemoryProblem(filter: {{_and: [{{agent_did: {{_eq: \"{agent}\"}}}}, {{agent_doc_id: {{_eq: \"{doc}\"}}}}, {{problem_key: {{_eq: \"{key}\"}}}}]}}, limit: 1) {{ problem_key }}}}",
-                agent = gents_store::graphql::escape_graphql_string(agent_did),
-                doc = gents_store::graphql::escape_graphql_string(&agent_doc_id),
-                key = gents_store::graphql::escape_graphql_string(&problem_key),
-            ))
+            .run(
+                &Query::select(Selection::owned("problem_key"))
+                    .filter(
+                        scoped(
+                            agent_memory_problem::AGENT_DID,
+                            agent_memory_problem::AGENT_DOC_ID,
+                            agent_did,
+                            &agent_doc_id,
+                        )
+                        .and(keyed(agent_memory_problem::PROBLEM_KEY, &problem_key)),
+                    )
+                    .limit(1)
+                    .render(),
+            )
             .await?;
         if existing
             .pointer("/data/AgentMemoryProblem/0/problem_key")
@@ -194,12 +210,20 @@ pub(crate) async fn stage_attempt_in_txn(
     let content = attempt_content(experience, accepted, summary, targets);
     let attempt_key = attempt_key(agent_did, request_id, correlation, item_index, &content);
     let existing = txn
-        .execute(&format!(
-            "{{AgentMemoryAttempt(filter: {{_and: [{{agent_did: {{_eq: \"{agent}\"}}}}, {{agent_doc_id: {{_eq: \"{doc}\"}}}}, {{attempt_key: {{_eq: \"{attempt}\"}}}}]}}, limit: 1) {{ attempt_key }}}}",
-            agent = gents_store::graphql::escape_graphql_string(agent_did),
-            doc = gents_store::graphql::escape_graphql_string(&agent_doc_id),
-            attempt = gents_store::graphql::escape_graphql_string(&attempt_key),
-        ))
+        .run(
+            &Query::select(Selection::owned("attempt_key"))
+                .filter(
+                    scoped(
+                        agent_memory_attempt::AGENT_DID,
+                        agent_memory_attempt::AGENT_DOC_ID,
+                        agent_did,
+                        &agent_doc_id,
+                    )
+                    .and(keyed(agent_memory_attempt::ATTEMPT_KEY, &attempt_key)),
+                )
+                .limit(1)
+                .render(),
+        )
         .await?;
     if existing
         .pointer("/data/AgentMemoryAttempt/0/attempt_key")
@@ -210,28 +234,29 @@ pub(crate) async fn stage_attempt_in_txn(
             problem_key,
         });
     }
-    let targets = gents_protocol::graphql::graphql_input_literal(
-        &serde_json::to_value(targets).map_err(anyhow::Error::from)?,
-    )?;
-    let mutation = format!(
-        "mutation {{ add_AgentMemoryAttempt(input: {{ attempt_key: \"{attempt_key}\", agent_did: \"{agent}\", agent_doc_id: \"{agent_doc_id}\", problem_key: \"{problem}\", what: \"{what}\", rationale: \"{rationale}\", targets: {targets}, predicted: {predicted}, accepted: {accepted}, provenance: {provenance}, request_id: \"{request}\", session_id: {session_id}, created_at: \"{created_at}\" }}) {{ _docID }} }}",
-        attempt_key = gents_store::graphql::escape_graphql_string(&attempt_key),
-        agent = gents_store::graphql::escape_graphql_string(agent_did),
-        agent_doc_id = gents_store::graphql::escape_graphql_string(&agent_doc_id),
-        problem = gents_store::graphql::escape_graphql_string(&problem_key),
-        what = gents_store::graphql::escape_graphql_string(&what),
-        rationale = gents_store::graphql::escape_graphql_string(&rationale),
-        predicted = nullable_string_list(&experience.predicted),
-        request = gents_store::graphql::escape_graphql_string(request_id),
-        session_id = nullable_string(session_id.as_deref()),
-        provenance = context.provenance,
-        created_at = gents_store::graphql::escape_graphql_string(&Utc::now().to_rfc3339()),
-    );
-    let created = txn.execute(&mutation).await?;
-    created
-        .pointer(&format!("/data/add_{ATTEMPT_COLLECTION}/0/_docID"))
-        .and_then(Value::as_str)
-        .ok_or_else(|| anyhow::anyhow!("attempt write returned no document id"))?;
+    let targets = serde_json::to_value(targets).map_err(anyhow::Error::from)?;
+    let predicted = if experience.predicted.is_empty() {
+        Value::Null
+    } else {
+        json!(experience.predicted)
+    };
+    let created_at = Utc::now().to_rfc3339();
+    let input = Input::new()
+        .set(agent_memory_attempt::ATTEMPT_KEY, &attempt_key)
+        .set(agent_memory_attempt::AGENT_DID, agent_did)
+        .set(agent_memory_attempt::AGENT_DOC_ID, &agent_doc_id)
+        .set(agent_memory_attempt::PROBLEM_KEY, &problem_key)
+        .set(agent_memory_attempt::WHAT, &what)
+        .set(agent_memory_attempt::RATIONALE, &rationale)
+        .set(agent_memory_attempt::TARGETS, targets)
+        .set(agent_memory_attempt::PREDICTED, predicted)
+        .set(agent_memory_attempt::ACCEPTED, accepted)
+        .set(agent_memory_attempt::PROVENANCE, &context.provenance)
+        .set(agent_memory_attempt::REQUEST_ID, request_id)
+        .set_optional(agent_memory_attempt::SESSION_ID, session_id.as_deref())
+        .set(agent_memory_attempt::CREATED_AT, created_at);
+    let created = txn.run(&Create::new(input).render()).await?;
+    gents_store::graphql::created_doc_id(&created, ATTEMPT_COLLECTION)?;
     Ok(StagedAttempt {
         attempt_key,
         problem_key,
@@ -259,13 +284,22 @@ pub(super) async fn admit_alias_in_txn(
     created_at: &str,
 ) -> anyhow::Result<AliasAdmission> {
     let problems_value = txn
-        .execute(&format!(
-            "{{AgentMemoryProblem(filter: {{_and: [{{agent_did: {{_eq: \"{agent}\"}}}}, {{agent_doc_id: {{_eq: \"{doc}\"}}}}, {{problem_key: {{_in: [\"{from}\", \"{to}\"]}}}}]}}) {{ problem_key }}}}",
-            agent = gents_store::graphql::escape_graphql_string(agent_did),
-            doc = gents_store::graphql::escape_graphql_string(agent_doc_id),
-            from = gents_store::graphql::escape_graphql_string(from),
-            to = gents_store::graphql::escape_graphql_string(to),
-        ))
+        .run(
+            &Query::select(Selection::owned("problem_key"))
+                .filter(
+                    scoped(
+                        agent_memory_problem::AGENT_DID,
+                        agent_memory_problem::AGENT_DOC_ID,
+                        agent_did,
+                        agent_doc_id,
+                    )
+                    .and(Filter::any_of(
+                        agent_memory_problem::PROBLEM_KEY,
+                        [from, to],
+                    )),
+                )
+                .render(),
+        )
         .await?;
     let problems: Vec<String> = problems_value
         .pointer("/data/AgentMemoryProblem")
@@ -290,11 +324,17 @@ pub(super) async fn admit_alias_in_txn(
         });
     }
     let guard_value = txn
-        .execute(&format!(
-            "{{AgentMemoryAliasGuard(filter: {{_and: [{{agent_did: {{_eq: \"{agent}\"}}}}, {{agent_doc_id: {{_eq: \"{doc}\"}}}}]}}, limit: 1) {{ _docID merges }}}}",
-            agent = gents_store::graphql::escape_graphql_string(agent_did),
-            doc = gents_store::graphql::escape_graphql_string(agent_doc_id),
-        ))
+        .run(
+            &Query::select(Selection::owned("_docID merges"))
+                .filter(scoped(
+                    agent_memory_alias_guard::AGENT_DID,
+                    agent_memory_alias_guard::AGENT_DOC_ID,
+                    agent_did,
+                    agent_doc_id,
+                ))
+                .limit(1)
+                .render(),
+        )
         .await?;
     let guard = guard_value.pointer("/data/AgentMemoryAliasGuard/0");
     let guard_doc_id = guard
@@ -306,33 +346,28 @@ pub(super) async fn admit_alias_in_txn(
         .and_then(Value::as_i64)
         .unwrap_or(0)
         + 1;
-    let alias_mutation = format!(
-        "mutation {{ add_AgentMemoryAlias(input: {{ from_problem_key: \"{from}\", agent_did: \"{agent}\", agent_doc_id: \"{agent_doc_id}\", to_problem_key: \"{to}\", request_id: {request}, created_at: \"{created_at}\" }}) {{ _docID }} }}",
-        from = gents_store::graphql::escape_graphql_string(from),
-        agent = gents_store::graphql::escape_graphql_string(agent_did),
-        agent_doc_id = gents_store::graphql::escape_graphql_string(agent_doc_id),
-        to = gents_store::graphql::escape_graphql_string(to),
-        request = nullable_string(request),
-        created_at = gents_store::graphql::escape_graphql_string(created_at),
-    );
-    txn.execute(&alias_mutation).await?;
+    let alias_input = Input::new()
+        .set(agent_memory_alias::FROM_PROBLEM_KEY, from)
+        .set(agent_memory_alias::AGENT_DID, agent_did)
+        .set(agent_memory_alias::AGENT_DOC_ID, agent_doc_id)
+        .set(agent_memory_alias::TO_PROBLEM_KEY, to)
+        .set_optional(agent_memory_alias::REQUEST_ID, request)
+        .set(agent_memory_alias::CREATED_AT, created_at);
+    txn.run(&Create::new(alias_input).render()).await?;
     match guard_doc_id {
         Some(doc_id) => {
-            txn.execute(&format!(
-                "mutation {{ update_AgentMemoryAliasGuard(filter: {{ _docID: {{ _eq: \"{}\" }} }}, input: {{ merges: {merges}, updated_at: \"{updated_at}\" }}) {{ _docID }} }}",
-                gents_store::graphql::escape_graphql_string(&doc_id),
-                updated_at = gents_store::graphql::escape_graphql_string(created_at),
-            ))
-            .await?;
+            let guard_input = Input::new()
+                .set(agent_memory_alias_guard::MERGES, merges)
+                .set(agent_memory_alias_guard::UPDATED_AT, created_at);
+            txn.run(&Update::doc(doc_id, guard_input).render()).await?;
         }
         None => {
-            let guard_mutation = format!(
-                "mutation {{ add_AgentMemoryAliasGuard(input: {{ agent_did: \"{agent}\", agent_doc_id: \"{agent_doc_id}\", merges: 1, updated_at: \"{updated_at}\" }}) {{ _docID }} }}",
-                agent = gents_store::graphql::escape_graphql_string(agent_did),
-                agent_doc_id = gents_store::graphql::escape_graphql_string(agent_doc_id),
-                updated_at = gents_store::graphql::escape_graphql_string(created_at),
-            );
-            txn.execute(&guard_mutation).await?;
+            let guard_input = Input::new()
+                .set(agent_memory_alias_guard::AGENT_DID, agent_did)
+                .set(agent_memory_alias_guard::AGENT_DOC_ID, agent_doc_id)
+                .set(agent_memory_alias_guard::MERGES, 1)
+                .set(agent_memory_alias_guard::UPDATED_AT, created_at);
+            txn.run(&Create::new(guard_input).render()).await?;
         }
     }
     Ok(AliasAdmission { decision, merges })
@@ -432,8 +467,8 @@ impl MemoryStore<'_> {
             ),
         }
         let (passed, total) = match admission.score {
-            Some(score) => (score.passed.to_string(), score.total.to_string()),
-            None => ("null".to_owned(), "null".to_owned()),
+            Some(score) => (Some(score.passed as i64), Some(score.total as i64)),
+            None => (None, None),
         };
         let note = args.note.clone().unwrap_or_default();
         let request_id = runtime.and_then(|runtime| runtime.request_id.as_deref());
@@ -446,18 +481,22 @@ impl MemoryStore<'_> {
         let node_did = self.node_did.to_owned();
         let provenance = context.provenance.clone();
         let request_id_owned = context.request_id.clone();
-        let fixed_literal = nullable_string_list(&fixed);
-        let missed_literal = nullable_string_list(&missed);
-        let passed_literal = passed.clone();
-        let total_literal = total.clone();
+        let fixed = if fixed.is_empty() {
+            Value::Null
+        } else {
+            json!(fixed)
+        };
+        let missed = if missed.is_empty() {
+            Value::Null
+        } else {
+            json!(missed)
+        };
         let created_at = Utc::now().to_rfc3339();
-        let content = digest_key(&[
-            &fixed.join("\n"),
-            &missed.join("\n"),
-            &passed,
-            &total,
-            &note,
-        ]);
+        let fixed_text = fixed.to_string();
+        let missed_text = missed.to_string();
+        let passed_text = passed.map(|value| value.to_string()).unwrap_or_default();
+        let total_text = total.map(|value| value.to_string()).unwrap_or_default();
+        let content = digest_key(&[&fixed_text, &missed_text, &passed_text, &total_text, &note]);
         let outcome_key = self
             .access
             .transact_write("tool.memory.outcome", move |txn| {
@@ -465,10 +504,8 @@ impl MemoryStore<'_> {
                 let node_did = node_did.clone();
                 let attempt_key = attempt_key.clone();
                 let provenance = provenance.clone();
-                let fixed = fixed_literal.clone();
-                let missed = missed_literal.clone();
-                let passed = passed_literal.clone();
-                let total = total_literal.clone();
+                let fixed = fixed.clone();
+                let missed = missed.clone();
                 let note = note.clone();
                 let created_at = created_at.clone();
                 let request_id = request_id_owned.clone();
@@ -477,12 +514,20 @@ impl MemoryStore<'_> {
                 Box::pin(async move {
                     let agent_doc_id = agent_doc_id_in_txn(txn, &node_did, &agent_did).await?;
                     let attempt = txn
-                        .execute(&format!(
-                            "{{AgentMemoryAttempt(filter: {{_and: [{{agent_did: {{_eq: \"{agent}\"}}}}, {{agent_doc_id: {{_eq: \"{doc}\"}}}}, {{attempt_key: {{_eq: \"{attempt}\"}}}}]}}, limit: 1) {{ attempt_key }}}}",
-                            agent = gents_store::graphql::escape_graphql_string(&agent_did),
-                            doc = gents_store::graphql::escape_graphql_string(&agent_doc_id),
-                            attempt = gents_store::graphql::escape_graphql_string(&attempt_key),
-                        ))
+                        .run(
+                            &Query::select(Selection::owned("attempt_key"))
+                                .filter(
+                                    scoped(
+                                        agent_memory_attempt::AGENT_DID,
+                                        agent_memory_attempt::AGENT_DOC_ID,
+                                        &agent_did,
+                                        &agent_doc_id,
+                                    )
+                                    .and(keyed(agent_memory_attempt::ATTEMPT_KEY, &attempt_key)),
+                                )
+                                .limit(1)
+                                .render(),
+                        )
                         .await?;
                     if attempt
                         .pointer("/data/AgentMemoryAttempt/0/attempt_key")
@@ -501,12 +546,20 @@ impl MemoryStore<'_> {
                         &content,
                     );
                     let existing = txn
-                        .execute(&format!(
-                            "{{AgentMemoryOutcome(filter: {{_and: [{{agent_did: {{_eq: \"{agent}\"}}}}, {{agent_doc_id: {{_eq: \"{doc}\"}}}}, {{outcome_key: {{_eq: \"{outcome}\"}}}}]}}, limit: 1) {{ outcome_key }}}}",
-                            agent = gents_store::graphql::escape_graphql_string(&agent_did),
-                            doc = gents_store::graphql::escape_graphql_string(&agent_doc_id),
-                            outcome = gents_store::graphql::escape_graphql_string(&outcome_key),
-                        ))
+                        .run(
+                            &Query::select(Selection::owned("outcome_key"))
+                                .filter(
+                                    scoped(
+                                        agent_memory_outcome::AGENT_DID,
+                                        agent_memory_outcome::AGENT_DOC_ID,
+                                        &agent_did,
+                                        &agent_doc_id,
+                                    )
+                                    .and(keyed(agent_memory_outcome::OUTCOME_KEY, &outcome_key)),
+                                )
+                                .limit(1)
+                                .render(),
+                        )
                         .await?;
                     if existing
                         .pointer("/data/AgentMemoryOutcome/0/outcome_key")
@@ -514,21 +567,24 @@ impl MemoryStore<'_> {
                     {
                         return Ok::<String, anyhow::Error>(outcome_key);
                     }
-                    let mutation = format!(
-                        "mutation {{ add_AgentMemoryOutcome(input: {{ outcome_key: \"{outcome_key}\", agent_did: \"{agent}\", agent_doc_id: \"{agent_doc_id}\", attempt_key: \"{attempt}\", fixed: {fixed}, missed: {missed}, passed: {passed}, total: {total}, note: \"{note}\", provenance: {provenance}, request_id: {request}, created_at: \"{created_at}\" }}) {{ _docID }} }}",
-                        outcome_key = gents_store::graphql::escape_graphql_string(&outcome_key),
-                        agent = gents_store::graphql::escape_graphql_string(&agent_did),
-                        agent_doc_id = gents_store::graphql::escape_graphql_string(&agent_doc_id),
-                        attempt = gents_store::graphql::escape_graphql_string(&attempt_key),
-                        note = gents_store::graphql::escape_graphql_string(&note),
-                        request = nullable_string(request_id.as_deref()),
-                        created_at = gents_store::graphql::escape_graphql_string(&created_at),
-                    );
-                    let created = txn.execute(&mutation).await?;
-                    created
-                        .pointer(&format!("/data/add_{OUTCOME_COLLECTION}/0/_docID"))
-                        .and_then(Value::as_str)
-                        .ok_or_else(|| anyhow::anyhow!("outcome write returned no document id"))?;
+                    let input = Input::new()
+                        .set(agent_memory_outcome::OUTCOME_KEY, &outcome_key)
+                        .set(agent_memory_outcome::AGENT_DID, &agent_did)
+                        .set(agent_memory_outcome::AGENT_DOC_ID, &agent_doc_id)
+                        .set(agent_memory_outcome::ATTEMPT_KEY, &attempt_key)
+                        .set(agent_memory_outcome::FIXED, &fixed)
+                        .set(agent_memory_outcome::MISSED, &missed)
+                        .set_optional(agent_memory_outcome::PASSED, passed)
+                        .set_optional(agent_memory_outcome::TOTAL, total)
+                        .set(agent_memory_outcome::NOTE, &note)
+                        .set(agent_memory_outcome::PROVENANCE, &provenance)
+                        .set_optional(
+                            agent_memory_outcome::REQUEST_ID,
+                            request_id.as_deref(),
+                        )
+                        .set(agent_memory_outcome::CREATED_AT, &created_at);
+                    let created = txn.run(&Create::new(input).render()).await?;
+                    gents_store::graphql::created_doc_id(&created, OUTCOME_COLLECTION)?;
                     Ok::<String, anyhow::Error>(outcome_key)
                 })
             })
