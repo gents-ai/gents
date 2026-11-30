@@ -6,6 +6,51 @@ source consistency checks, not a separate runtime compatibility version.
 
 ## Unreleased
 
+## 1.0.0-rc3 - 2026-11-30
+
+- Embedded core packs ship with the runtime: `pack_builder`, `web`,
+  `dynamic_workflows`, `charts`, `data_tables` and `script` build with the
+  release and embed in `gents`, so `gents init` installs them offline without
+  the registry; pack archives declare their `gents_version` compatibility floor
+  (#3744).
+- Pack-declared collection ownership and lifecycle: pack manifests own the
+  DefraDB collections they declare, with pre-validated schema patches, rollback
+  on failed installs, and clean teardown on uninstall (#3572).
+- Pack-declared application ACP policies and managed-agent callback ACP: packs
+  can declare document access policies for their collections (applied through
+  the Node actor), and callback and event-source dispatch enforces
+  managed-agent ACP reads (#1048).
+- Plugin retirement: completed the plugin retirement lifecycle so retiring a
+  plugin stops dispatch cleanly and surfaces explicit recovery guidance (#3691).
+- `gents --yolo` reuses the Engineer Agent with per-request approval and
+  sandbox bypass instead of provisioning a separate agent, with hardened
+  `unrestricted_run` admission, workspace sandboxing and steering isolation
+  (#3629).
+- Enrollment `deny` and `revoke` enforce ACP Node-administrator standing across
+  every surface, and revoking a membership withdraws every generation's grant
+  (#3681).
+- CLI command grouping: grouped subcommands consistently across help text and
+  Lean-backed `next_call` recovery hints (#3545).
+- Registry `yank` POST requests now send an explicit `Content-Length: 0` header
+  so proxies and registries that reject bodyless POSTs without it accept yanks
+  (#4375).
+- Linux command execution gains a Landlock and Seccomp sandbox for agent-run
+  commands, paired with the `engineer_plugin_authoring` eval suite (#4334).
+- Updated DefraDB (`b16f9c57`) and Vera (`faf4a4f`) pins, including scoped
+  transactions, install-order shared collection ID derivation, and certified
+  transport and denial checks (#4328).
+- Runtime and store performance: eliminated event-stream and polling query
+  amplification (#4354), bounded repeated source scans when appending tool
+  output (#4355), removed quadratic Zanzibar reads, full-table child scans and
+  unindexed tool-call queries (#4364), removed hot-path scans in session
+  watchers, lease renewal and request claims (#4365), eliminated control
+  watcher, EventSource and callback query storms (#4367), and eliminated
+  observer, desktop bridge, P2P sweep and host query storms (#4368).
+- Closed the remaining v1 Lean and TLA+ formal-model blockers, including
+  immutable `CompactionEntry` source message version pinning, the 1.0 store
+  migration contract, selected-Agent actor authority on private session paths,
+  reasoning-block completion conformance, and partial-output terminal drain
+  replay (#4338, #4342).
 - Breaking: the harness pauses a Goal after 3 consecutive goal turns without
   progress, judged from what its Agent did, never its text: a turn makes
   progress when it changes the Goal or makes a tool call (name, canonical
