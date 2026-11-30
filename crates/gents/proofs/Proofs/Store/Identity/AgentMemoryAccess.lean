@@ -342,11 +342,14 @@ theorem allowedIn_through_parent {definitions : List ResourceDefinition} {fuel :
     simp at hdefinition
   · simp at h
 
-/-- Document ACP bounds the memory tool's node-wide `delete-document`
-(`Configuration.memory_grants_only_delete_document`): a memory row, experience
-or fact, is deleted only by its native owner or by whoever holds
-`session_admin` on an object the row names as parent, which is an Agent
-(`memory_parent_is_an_agent`). -/
+/-- Document ACP decides every delete of a memory row, experience or fact: only
+its native owner or whoever holds `session_admin` on an object the row names as
+parent, which is an Agent (`memory_parent_is_an_agent`). Decision (operator):
+the memory tool deletes nothing and adds no node operation
+(`Configuration.memory_adds_no_operation_source`). `forget` is a tombstone, an
+update of `forgotten_at` on a fact the Agent owns
+(`the_agent_controls_its_memory`), so deleting memory rows stays with the
+Agent's `session_admin` holders, such as the Node's owner and administrators. -/
 theorem memory_delete_is_owner_or_session_admin (fuel : Nat) (state : State)
     (actor resource id : String)
     (hresource : resource = "agent_memory" ∨ resource = "agent_memory_facts")

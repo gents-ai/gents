@@ -150,8 +150,12 @@ whoever may change memory through `session_admin` also reads it. Decision
 `memory_fact_reader`, an `administrator`, and the Node's delete; only an
 `administrator` manages `memory_fact_reader`, so an Agent shares its experience
 on its own but never its facts. Updates and deletes of both are the Agent's
-`session_admin`. Sharing is one relationship on the Agent document, never one
-per row, and grants nothing else (`memory_reader_grants_only_memory_read`,
+`session_admin`. Decision (operator): `forget` is a tombstone, not a delete:
+the Agent sets `forgotten_at` on a fact it owns and search, list and recall
+skip it; the memory tool carries no `delete-document`, so deleting memory rows
+stays with the Agent's `session_admin` holders. Sharing is one relationship on
+the Agent document, never one per row, and grants nothing else
+(`memory_reader_grants_only_memory_read`,
 `memory_fact_reader_grants_only_memory_fact_read`). Decision (operator, Q2):
 `administrator` manages `memory_reader`, and so does `executor`, so an Agent
 may share its own experience; an executor manages no other relation, and only

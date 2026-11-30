@@ -59,8 +59,9 @@ structure Surface where
   /-- Mutations also require read authority. -/
   p2pMutate : Bool
   sessionHistory : Bool
-  /-- The `memory` tool: flat facts and experience records. Its delete is the
-  tool's only node permission, because `forget` retires a fact the Agent owns. -/
+  /-- The `memory` tool: flat facts and experience records. It carries no node
+  permission: `forget` is a tombstone update of a fact the Agent owns
+  (`Identity.Configuration.memory_adds_no_operation_source`). -/
   memory : Bool
   contextBudget : Bool
   /-- The agents tool group (`AgentTools.enabled`): `agent_new` over the
