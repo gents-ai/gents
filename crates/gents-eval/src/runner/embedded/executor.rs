@@ -1,3 +1,4 @@
+mod action;
 pub(super) mod capture;
 pub(super) mod evidence;
 pub(crate) mod install;
@@ -32,6 +33,7 @@ use crate::runner::embedded::observe::{
 use crate::runner::executor::{
     Capture, Isolation, StageEvidence, TrialEvidence, TrialExecutor, TrialLocator, TrialSpec,
 };
+use crate::runner::harness::{self, server::FixtureServer};
 use gents::DocumentRuntimeOptions;
 use gents_automation::triggers::snapshot_observer::RuntimeSnapshotObserver;
 use gents_documents::{BashMode, FileToolMode};
@@ -169,6 +171,14 @@ impl EmbeddedExecutor {
         home: EmbeddedHome,
         locator: TrialLocator,
     ) -> TrialEvidence {
+        let (spec, fixture) = match harnessed(spec).await {
+            Ok(harnessed) => harnessed,
+            Err(error) => {
+                close(home).await;
+                return infrastructure(&spec.trial_id, locator, &error);
+            }
+        };
+        let spec = &spec;
         let workspace = workspace_dir(&spec.trial_dir);
         let agent_did = match install(spec, &home, &workspace, self.core_pack_archives).await {
             Ok(agent_did) => agent_did,
@@ -198,6 +208,7 @@ impl EmbeddedExecutor {
             locator: &locator,
             workspace: &workspace,
             ready: &ready,
+            fixture: fixture.as_ref(),
         };
         let stages = observed_live(spec, &home, &locator, run_stages(spec, &environment)).await;
 
@@ -227,6 +238,20 @@ impl EmbeddedExecutor {
         evidence.subject_usage = subject_usage;
         evidence
     }
+}
+
+/// `spec` as its trial runs it, beside the fixture server it declares.
+async fn harnessed(spec: &TrialSpec) -> Result<(TrialSpec, Option<FixtureServer>)> {
+    let Some(fixture) = harness::trial_server(spec)? else {
+        return Ok((harness::bound(spec, None), None));
+    };
+    let stages = spec
+        .stages
+        .iter()
+        .map(|stage| stage.stage_id.clone())
+        .collect();
+    let server = FixtureServer::start(fixture, stages).await?;
+    Ok((harness::bound(spec, Some(&server.url())), Some(server)))
 }
 
 #[cfg(any(test, feature = "test-fixtures"))]

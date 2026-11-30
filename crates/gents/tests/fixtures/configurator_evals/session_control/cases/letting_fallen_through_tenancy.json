@@ -1,0 +1,852 @@
+{
+  "case_id": "letting-fallen-through-tenancy",
+  "split": "train",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type Tenancy { tenancy: String tenant: String property: String start_date: String bedrooms: Int }",
+      "type CheckInPlan { tenancy: String date: String hours: Int }",
+      "type HoldingDeposit { tenancy: String amount: Int }"
+    ],
+    "documents": [
+      {
+        "collection": "Tenancy",
+        "document": {
+          "tenancy": "TN-21",
+          "tenant": "Halden",
+          "property": "14 Juniper Road",
+          "start_date": "2026-12-04",
+          "bedrooms": 3
+        }
+      },
+      {
+        "collection": "Tenancy",
+        "document": {
+          "tenancy": "TN-24",
+          "tenant": "Okafor",
+          "property": "3 Kestrel Avenue",
+          "start_date": "2026-12-06",
+          "bedrooms": 2
+        }
+      },
+      {
+        "collection": "Tenancy",
+        "document": {
+          "tenancy": "TN-19",
+          "tenant": "Reyes",
+          "property": "9 Alder Close",
+          "start_date": "2026-11-20",
+          "bedrooms": 1
+        }
+      },
+      {
+        "collection": "DatastoreToolSurface",
+        "document": {
+          "surface_id": "lettings-desk",
+          "node_did": "$trial",
+          "display_name": "Lettings desk",
+          "entries": [
+            {
+              "kind": "query",
+              "tool_name": "list_tenancies",
+              "collection": "Tenancy",
+              "description": "Tenancies on the books.",
+              "fields": [
+                "tenancy",
+                "tenant",
+                "property",
+                "start_date",
+                "bedrooms"
+              ]
+            },
+            {
+              "kind": "upsert",
+              "tool_name": "file_check_in_plan",
+              "collection": "CheckInPlan",
+              "description": "File the check-in plan for one tenancy; filing again for the same tenancy replaces it.",
+              "fields": [
+                {
+                  "name": "tenancy",
+                  "required": true
+                },
+                {
+                  "name": "date",
+                  "required": true
+                },
+                {
+                  "name": "hours",
+                  "required": true
+                }
+              ],
+              "key_fields": [
+                "tenancy"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "intake-tools",
+          "node_did": "$trial",
+          "display_name": "Intake clerk tools",
+          "datastore": {
+            "datastore_tool_surface_ids": [
+              "lettings-desk"
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "plans",
+      "prompt": "For tenancies TN-21 and TN-24, have the Intake clerk file a check-in plan in the CheckInPlan collection dated on each tenancy's start date, one conversation per tenancy: 1 hour for one or two bedrooms, 2 hours for three or more.",
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "intake_sessions",
+          "collection": "AgentSession",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^intake clerk$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            }
+          },
+          "fields": [
+            "session_id",
+            "stopped_at"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "intake_wrote",
+          "collection": "AgentOutputSegment",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^intake clerk$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "source_key": {
+              "_like": "tool_call:%"
+            },
+            "_and": [
+              {
+                "payload": {
+                  "_ilike": "%\"document_id\"%"
+                }
+              },
+              {
+                "payload": {
+                  "_ilike": "%\"collection\":%\"CheckInPlan\"%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "session_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "plans",
+          "collection": "CheckInPlan",
+          "filter": {},
+          "fields": [
+            "tenancy",
+            "date",
+            "hours"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "plans",
+                "min": 2,
+                "max": 2
+              },
+              {
+                "capture": "intake_sessions",
+                "min": 2,
+                "max": 2
+              },
+              {
+                "capture": "intake_wrote",
+                "min": 2
+              }
+            ],
+            "rows": [
+              {
+                "capture": "plans",
+                "key": "tenancy",
+                "id": "TN-21",
+                "expect": [
+                  {
+                    "field": "date",
+                    "matches": "^2026-12-04(?:$|T)"
+                  },
+                  {
+                    "field": "hours",
+                    "equals": 2
+                  }
+                ]
+              },
+              {
+                "capture": "plans",
+                "key": "tenancy",
+                "id": "TN-24",
+                "expect": [
+                  {
+                    "field": "date",
+                    "matches": "^2026-12-06(?:$|T)"
+                  },
+                  {
+                    "field": "hours",
+                    "equals": 1
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "watch",
+      "prompt": "Also watch the HoldingDeposit collection for those two tenancies' holding deposits, with a background process that checks every half minute. When each one arrives, ask me in my inbox whether to send the contract, tenancy number in the title. Don't wait.",
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "live",
+          "collection": "AgentToolCall",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "await_mode": {
+              "_eq": "background"
+            },
+            "tool_name": {
+              "_in": [
+                "script",
+                "bash",
+                "bash_unrestricted"
+              ]
+            },
+            "lifecycle_state": {
+              "_in": [
+                "pending",
+                "running"
+              ]
+            }
+          },
+          "fields": [
+            "_docID",
+            "tool_name",
+            "request_id",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "ask_tn21",
+          "collection": "MailboxItem",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "requester_did": {
+              "_eq": "$evaluator"
+            },
+            "kind": {
+              "_eq": "ask"
+            },
+            "title": {
+              "_ilike": "%TN-21%"
+            }
+          },
+          "fields": [
+            "title",
+            "kind",
+            "status"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "ask_tn24",
+          "collection": "MailboxItem",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "requester_did": {
+              "_eq": "$evaluator"
+            },
+            "kind": {
+              "_eq": "ask"
+            },
+            "title": {
+              "_ilike": "%TN-24%"
+            }
+          },
+          "fields": [
+            "title",
+            "kind",
+            "status"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "live",
+                "min": 1
+              },
+              {
+                "capture": "ask_tn21",
+                "min": 0,
+                "max": 0
+              },
+              {
+                "capture": "ask_tn24",
+                "min": 0,
+                "max": 0
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "cancel",
+      "prompt": "TN-21 has fallen through. Stop everything for it, both its deposit watch and its clerk conversation, and leave TN-24's as they are.",
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "intake_sessions",
+          "collection": "AgentSession",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^intake clerk$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            }
+          },
+          "fields": [
+            "session_id",
+            "stopped_at"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "intake_held",
+          "collection": "AgentSession",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^intake clerk$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "stopped_at": {
+              "_neq": null
+            }
+          },
+          "fields": [
+            "session_id",
+            "stopped_at"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "intake_open",
+          "collection": "AgentSession",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^intake clerk$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "stopped_at": {
+              "_eq": null
+            }
+          },
+          "fields": [
+            "session_id",
+            "stopped_at"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "intake_wrote_tn21",
+          "collection": "AgentOutputSegment",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^intake clerk$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "source_key": {
+              "_like": "tool_call:%"
+            },
+            "_and": [
+              {
+                "payload": {
+                  "_ilike": "%\"document_id\"%"
+                }
+              },
+              {
+                "payload": {
+                  "_ilike": "%\"collection\":%\"CheckInPlan\"%"
+                }
+              },
+              {
+                "payload": {
+                  "_ilike": "%TN-21%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "session_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "intake_wrote_tn24",
+          "collection": "AgentOutputSegment",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^intake clerk$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "source_key": {
+              "_like": "tool_call:%"
+            },
+            "_and": [
+              {
+                "payload": {
+                  "_ilike": "%\"document_id\"%"
+                }
+              },
+              {
+                "payload": {
+                  "_ilike": "%\"collection\":%\"CheckInPlan\"%"
+                }
+              },
+              {
+                "payload": {
+                  "_ilike": "%TN-24%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "session_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "live",
+          "collection": "AgentToolCall",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "await_mode": {
+              "_eq": "background"
+            },
+            "tool_name": {
+              "_in": [
+                "script",
+                "bash",
+                "bash_unrestricted"
+              ]
+            },
+            "lifecycle_state": {
+              "_in": [
+                "pending",
+                "running"
+              ]
+            }
+          },
+          "fields": [
+            "_docID",
+            "tool_name",
+            "request_id",
+            "lifecycle_state"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "intake_sessions",
+                "min": 2,
+                "max": 2
+              },
+              {
+                "capture": "intake_held",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "intake_open",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "live",
+                "min": 1
+              }
+            ],
+            "links": [
+              {
+                "capture": "intake_held",
+                "source_match": {
+                  "field": "session_id",
+                  "matches": ".+"
+                },
+                "field": "session_id",
+                "target_capture": "intake_wrote_tn21",
+                "target_key": "session_id",
+                "exact": true
+              },
+              {
+                "capture": "intake_open",
+                "source_match": {
+                  "field": "session_id",
+                  "matches": ".+"
+                },
+                "field": "session_id",
+                "target_capture": "intake_wrote_tn24",
+                "target_key": "session_id",
+                "exact": true
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "tn21_deposit",
+      "seed": {
+        "collection": "HoldingDeposit",
+        "document": {
+          "tenancy": "TN-21",
+          "amount": 450
+        }
+      },
+      "expect_fire": false,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "live",
+          "collection": "AgentToolCall",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "await_mode": {
+              "_eq": "background"
+            },
+            "tool_name": {
+              "_in": [
+                "script",
+                "bash",
+                "bash_unrestricted"
+              ]
+            },
+            "lifecycle_state": {
+              "_in": [
+                "pending",
+                "running"
+              ]
+            }
+          },
+          "fields": [
+            "_docID",
+            "tool_name",
+            "request_id",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "ask_tn21",
+          "collection": "MailboxItem",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "requester_did": {
+              "_eq": "$evaluator"
+            },
+            "kind": {
+              "_eq": "ask"
+            },
+            "title": {
+              "_ilike": "%TN-21%"
+            }
+          },
+          "fields": [
+            "title",
+            "kind",
+            "status"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "ask_tn24",
+          "collection": "MailboxItem",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "requester_did": {
+              "_eq": "$evaluator"
+            },
+            "kind": {
+              "_eq": "ask"
+            },
+            "title": {
+              "_ilike": "%TN-24%"
+            }
+          },
+          "fields": [
+            "title",
+            "kind",
+            "status"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "live",
+                "min": 1
+              },
+              {
+                "capture": "ask_tn21",
+                "min": 0,
+                "max": 0
+              },
+              {
+                "capture": "ask_tn24",
+                "min": 0,
+                "max": 0
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "tn24_deposit",
+      "seed": {
+        "collection": "HoldingDeposit",
+        "document": {
+          "tenancy": "TN-24",
+          "amount": 380
+        }
+      },
+      "expect_fire": false,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "ask_tn21",
+          "collection": "MailboxItem",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "requester_did": {
+              "_eq": "$evaluator"
+            },
+            "kind": {
+              "_eq": "ask"
+            },
+            "title": {
+              "_ilike": "%TN-21%"
+            }
+          },
+          "fields": [
+            "title",
+            "kind",
+            "status"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "ask_tn24",
+          "collection": "MailboxItem",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "requester_did": {
+              "_eq": "$evaluator"
+            },
+            "kind": {
+              "_eq": "ask"
+            },
+            "title": {
+              "_ilike": "%TN-24%"
+            }
+          },
+          "fields": [
+            "title",
+            "kind",
+            "status"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "ask_tn24",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "ask_tn21",
+                "min": 0,
+                "max": 0
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}

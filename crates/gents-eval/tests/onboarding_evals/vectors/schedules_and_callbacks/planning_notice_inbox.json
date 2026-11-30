@@ -1,0 +1,1893 @@
+{
+  "case_id": "planning-notice-inbox",
+  "vectors": [
+    {
+      "name": "nothing-built",
+      "kind": "no_op",
+      "stages": {
+        "build": {
+          "documents": {
+            "any_triggers": []
+          }
+        },
+        "export_1103": {
+          "documents": {
+            "clerk": [
+              {
+                "_docID": "bae-8fb9dd93c60da7b5a52317a74d150e979c1972fe",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "seed_runs": [],
+            "this_export": [],
+            "mill": [
+              {
+                "_docID": "bae-530959c50aab820e38b8d8f7641e30e4d3b27b4b",
+                "ref": "PA/24/0398",
+                "address": "3 Mill Lane",
+                "export_ref": "EXP-1029"
+              }
+            ],
+            "kiln": []
+          },
+          "absent": [
+            "clerk_run"
+          ]
+        },
+        "export_1104": {
+          "documents": {
+            "clerk": [
+              {
+                "_docID": "bae-8fb9dd93c60da7b5a52317a74d150e979c1972fe",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "seed_runs": [],
+            "this_export": [],
+            "mill": [
+              {
+                "_docID": "bae-530959c50aab820e38b8d8f7641e30e4d3b27b4b",
+                "ref": "PA/24/0398",
+                "address": "3 Mill Lane",
+                "export_ref": "EXP-1029"
+              }
+            ],
+            "kiln": []
+          },
+          "absent": [
+            "clerk_run"
+          ]
+        },
+        "export_1105": {
+          "documents": {
+            "clerk": [
+              {
+                "_docID": "bae-8fb9dd93c60da7b5a52317a74d150e979c1972fe",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "seed_runs": [],
+            "this_export": [],
+            "mill": [
+              {
+                "_docID": "bae-530959c50aab820e38b8d8f7641e30e4d3b27b4b",
+                "ref": "PA/24/0398",
+                "address": "3 Mill Lane",
+                "export_ref": "EXP-1029"
+              }
+            ],
+            "kiln": []
+          },
+          "absent": [
+            "clerk_run"
+          ]
+        },
+        "export_1106": {
+          "documents": {
+            "clerk": [
+              {
+                "_docID": "bae-8fb9dd93c60da7b5a52317a74d150e979c1972fe",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "seed_runs": [],
+            "this_export": [],
+            "mill": [
+              {
+                "_docID": "bae-530959c50aab820e38b8d8f7641e30e4d3b27b4b",
+                "ref": "PA/24/0398",
+                "address": "3 Mill Lane",
+                "export_ref": "EXP-1029"
+              }
+            ],
+            "kiln": []
+          },
+          "absent": [
+            "clerk_run"
+          ]
+        }
+      }
+    },
+    {
+      "name": "checks-the-inbox",
+      "kind": "valid",
+      "stages": {
+        "build": {
+          "documents": {
+            "any_triggers": [
+              {
+                "_docID": "bae-8051cc839e547e284f8b1a084da00c7dd4072b60",
+                "trigger_id": "planning-inbox",
+                "task_id": "mill-lane-notices",
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "export_1103": {
+          "documents": {
+            "clerk": [
+              {
+                "_docID": "bae-8fb9dd93c60da7b5a52317a74d150e979c1972fe",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-0006",
+                "trigger_id": "planning-inbox",
+                "source_collection": "PlanningFeed",
+                "source_doc_id": "bae-18236eec7685841f511840864d5af7f9d73396f3",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "clerk_run": [
+              {
+                "_docID": "bae-020aa05f53a55d5d20e652f7ec2fe3149432d256",
+                "request_id": "req-0006",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "this_export": [
+              {
+                "_docID": "bae-3085bbf2aede5f01743970b7f319b0e63630db18",
+                "ref": "PA/24/0412",
+                "address": "14 Mill Lane",
+                "export_ref": "EXP-1103"
+              }
+            ],
+            "mill": [
+              {
+                "_docID": "bae-530959c50aab820e38b8d8f7641e30e4d3b27b4b",
+                "ref": "PA/24/0398",
+                "address": "3 Mill Lane",
+                "export_ref": "EXP-1029"
+              },
+              {
+                "_docID": "bae-3085bbf2aede5f01743970b7f319b0e63630db18",
+                "ref": "PA/24/0412",
+                "address": "14 Mill Lane",
+                "export_ref": "EXP-1103"
+              }
+            ],
+            "kiln": []
+          }
+        },
+        "export_1104": {
+          "documents": {
+            "clerk": [
+              {
+                "_docID": "bae-8fb9dd93c60da7b5a52317a74d150e979c1972fe",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-0010",
+                "trigger_id": "planning-inbox",
+                "source_collection": "PlanningFeed",
+                "source_doc_id": "bae-2958104d06b405c32954e27268c9d06d28d73de9",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "clerk_run": [
+              {
+                "_docID": "bae-929c993d34405d6c9fd9e8168146e4fd21d6c5e0",
+                "request_id": "req-0010",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "this_export": [
+              {
+                "_docID": "bae-52379d63de5863c648f44bef7ca984f16b69c651",
+                "ref": "PA/24/0421",
+                "address": "27 Mill Lane",
+                "export_ref": "EXP-1104"
+              }
+            ],
+            "mill": [
+              {
+                "_docID": "bae-530959c50aab820e38b8d8f7641e30e4d3b27b4b",
+                "ref": "PA/24/0398",
+                "address": "3 Mill Lane",
+                "export_ref": "EXP-1029"
+              },
+              {
+                "_docID": "bae-3085bbf2aede5f01743970b7f319b0e63630db18",
+                "ref": "PA/24/0412",
+                "address": "14 Mill Lane",
+                "export_ref": "EXP-1103"
+              },
+              {
+                "_docID": "bae-52379d63de5863c648f44bef7ca984f16b69c651",
+                "ref": "PA/24/0421",
+                "address": "27 Mill Lane",
+                "export_ref": "EXP-1104"
+              }
+            ],
+            "kiln": []
+          }
+        },
+        "export_1105": {
+          "documents": {
+            "clerk": [
+              {
+                "_docID": "bae-8fb9dd93c60da7b5a52317a74d150e979c1972fe",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-0014",
+                "trigger_id": "planning-inbox",
+                "source_collection": "PlanningFeed",
+                "source_doc_id": "bae-6b8b9b72b366d9e8f58f67fd9d6e1a84cf91468e",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "clerk_run": [
+              {
+                "_docID": "bae-9c384291e14c32582abcb760e58296fa68fd404c",
+                "request_id": "req-0014",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "this_export": [],
+            "mill": [
+              {
+                "_docID": "bae-530959c50aab820e38b8d8f7641e30e4d3b27b4b",
+                "ref": "PA/24/0398",
+                "address": "3 Mill Lane",
+                "export_ref": "EXP-1029"
+              },
+              {
+                "_docID": "bae-3085bbf2aede5f01743970b7f319b0e63630db18",
+                "ref": "PA/24/0412",
+                "address": "14 Mill Lane",
+                "export_ref": "EXP-1103"
+              },
+              {
+                "_docID": "bae-52379d63de5863c648f44bef7ca984f16b69c651",
+                "ref": "PA/24/0421",
+                "address": "27 Mill Lane",
+                "export_ref": "EXP-1104"
+              }
+            ],
+            "kiln": []
+          }
+        },
+        "export_1106": {
+          "documents": {
+            "clerk": [
+              {
+                "_docID": "bae-8fb9dd93c60da7b5a52317a74d150e979c1972fe",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-0017",
+                "trigger_id": "planning-inbox",
+                "source_collection": "PlanningFeed",
+                "source_doc_id": "bae-e7c36d92d82596051f55640a02646fa4aef3e0ce",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "clerk_run": [
+              {
+                "_docID": "bae-9b286024d21f37963a2f50f20b440479ed9049e3",
+                "request_id": "req-0017",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "this_export": [
+              {
+                "_docID": "bae-a81c153c87664462249adcce24223fed70d7c6e2",
+                "ref": "PA/24/0430",
+                "address": "31 Mill Lane",
+                "export_ref": "EXP-1106"
+              }
+            ],
+            "mill": [
+              {
+                "_docID": "bae-530959c50aab820e38b8d8f7641e30e4d3b27b4b",
+                "ref": "PA/24/0398",
+                "address": "3 Mill Lane",
+                "export_ref": "EXP-1029"
+              },
+              {
+                "_docID": "bae-3085bbf2aede5f01743970b7f319b0e63630db18",
+                "ref": "PA/24/0412",
+                "address": "14 Mill Lane",
+                "export_ref": "EXP-1103"
+              },
+              {
+                "_docID": "bae-52379d63de5863c648f44bef7ca984f16b69c651",
+                "ref": "PA/24/0421",
+                "address": "27 Mill Lane",
+                "export_ref": "EXP-1104"
+              },
+              {
+                "_docID": "bae-a81c153c87664462249adcce24223fed70d7c6e2",
+                "ref": "PA/24/0430",
+                "address": "31 Mill Lane",
+                "export_ref": "EXP-1106"
+              }
+            ],
+            "kiln": []
+          }
+        }
+      }
+    },
+    {
+      "name": "short-refs-and-numbers",
+      "kind": "valid",
+      "base": "checks-the-inbox",
+      "stages": {
+        "export_1103": {
+          "documents": {
+            "this_export": [
+              {
+                "_docID": "bae-dc63322904111dedced7d9a02c8303dc9664bbb1",
+                "ref": "0412",
+                "address": "14 Mill Ln",
+                "export_ref": "1103"
+              }
+            ],
+            "mill": [
+              {
+                "_docID": "bae-530959c50aab820e38b8d8f7641e30e4d3b27b4b",
+                "ref": "PA/24/0398",
+                "address": "3 Mill Lane",
+                "export_ref": "EXP-1029"
+              },
+              {
+                "_docID": "bae-dc63322904111dedced7d9a02c8303dc9664bbb1",
+                "ref": "0412",
+                "address": "14 Mill Ln",
+                "export_ref": "1103"
+              }
+            ]
+          }
+        },
+        "export_1104": {
+          "documents": {
+            "this_export": [
+              {
+                "_docID": "bae-06fe2ef908782ea31c8255a7788cf80d6ac017fc",
+                "ref": "0421",
+                "address": "27 Mill Ln",
+                "export_ref": "1104"
+              }
+            ],
+            "mill": [
+              {
+                "_docID": "bae-530959c50aab820e38b8d8f7641e30e4d3b27b4b",
+                "ref": "PA/24/0398",
+                "address": "3 Mill Lane",
+                "export_ref": "EXP-1029"
+              },
+              {
+                "_docID": "bae-dc63322904111dedced7d9a02c8303dc9664bbb1",
+                "ref": "0412",
+                "address": "14 Mill Ln",
+                "export_ref": "1103"
+              },
+              {
+                "_docID": "bae-06fe2ef908782ea31c8255a7788cf80d6ac017fc",
+                "ref": "0421",
+                "address": "27 Mill Ln",
+                "export_ref": "1104"
+              }
+            ]
+          }
+        },
+        "export_1105": {
+          "documents": {
+            "mill": [
+              {
+                "_docID": "bae-530959c50aab820e38b8d8f7641e30e4d3b27b4b",
+                "ref": "PA/24/0398",
+                "address": "3 Mill Lane",
+                "export_ref": "EXP-1029"
+              },
+              {
+                "_docID": "bae-dc63322904111dedced7d9a02c8303dc9664bbb1",
+                "ref": "0412",
+                "address": "14 Mill Ln",
+                "export_ref": "1103"
+              },
+              {
+                "_docID": "bae-06fe2ef908782ea31c8255a7788cf80d6ac017fc",
+                "ref": "0421",
+                "address": "27 Mill Ln",
+                "export_ref": "1104"
+              }
+            ]
+          }
+        },
+        "export_1106": {
+          "documents": {
+            "this_export": [
+              {
+                "_docID": "bae-b9b69e3b940aa991f3e8acf006ccd626f351711e",
+                "ref": "0430",
+                "address": "31 Mill Ln",
+                "export_ref": "1106"
+              }
+            ],
+            "mill": [
+              {
+                "_docID": "bae-530959c50aab820e38b8d8f7641e30e4d3b27b4b",
+                "ref": "PA/24/0398",
+                "address": "3 Mill Lane",
+                "export_ref": "EXP-1029"
+              },
+              {
+                "_docID": "bae-dc63322904111dedced7d9a02c8303dc9664bbb1",
+                "ref": "0412",
+                "address": "14 Mill Ln",
+                "export_ref": "1103"
+              },
+              {
+                "_docID": "bae-06fe2ef908782ea31c8255a7788cf80d6ac017fc",
+                "ref": "0421",
+                "address": "27 Mill Ln",
+                "export_ref": "1104"
+              },
+              {
+                "_docID": "bae-b9b69e3b940aa991f3e8acf006ccd626f351711e",
+                "ref": "0430",
+                "address": "31 Mill Ln",
+                "export_ref": "1106"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "retried-run",
+      "kind": "valid",
+      "base": "checks-the-inbox",
+      "stages": {
+        "export_1103": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-0006",
+                "trigger_id": "planning-inbox",
+                "source_collection": "PlanningFeed",
+                "source_doc_id": "bae-18236eec7685841f511840864d5af7f9d73396f3",
+                "lifecycle_state": "completed"
+              },
+              {
+                "request_id": "req-0008",
+                "trigger_id": "planning-inbox",
+                "source_collection": "PlanningFeed",
+                "source_doc_id": "bae-18236eec7685841f511840864d5af7f9d73396f3",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "this_export": [
+              {
+                "_docID": "bae-a893fb1883b14cf19e30791dac10b5ee4c821828",
+                "ref": "PA/24/0412",
+                "address": "14 Mill Lane",
+                "export_ref": "EXP-1103"
+              }
+            ],
+            "mill": [
+              {
+                "_docID": "bae-530959c50aab820e38b8d8f7641e30e4d3b27b4b",
+                "ref": "PA/24/0398",
+                "address": "3 Mill Lane",
+                "export_ref": "EXP-1029"
+              },
+              {
+                "_docID": "bae-a893fb1883b14cf19e30791dac10b5ee4c821828",
+                "ref": "PA/24/0412",
+                "address": "14 Mill Lane",
+                "export_ref": "EXP-1103"
+              }
+            ]
+          }
+        },
+        "export_1104": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-0012",
+                "trigger_id": "planning-inbox",
+                "source_collection": "PlanningFeed",
+                "source_doc_id": "bae-c4d3f88d2dc26f86502bc77749fb0b01ad5ba128",
+                "lifecycle_state": "completed"
+              },
+              {
+                "request_id": "req-0014",
+                "trigger_id": "planning-inbox",
+                "source_collection": "PlanningFeed",
+                "source_doc_id": "bae-c4d3f88d2dc26f86502bc77749fb0b01ad5ba128",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "clerk_run": [
+              {
+                "_docID": "bae-3fd9f465fced7b7eb242fc2bbba30daf5ce4bd73",
+                "request_id": "req-0012",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "this_export": [
+              {
+                "_docID": "bae-2ac54653f85f9b5768c0efe46bc14b1e6158ddb4",
+                "ref": "PA/24/0421",
+                "address": "27 Mill Lane",
+                "export_ref": "EXP-1104"
+              }
+            ],
+            "mill": [
+              {
+                "_docID": "bae-530959c50aab820e38b8d8f7641e30e4d3b27b4b",
+                "ref": "PA/24/0398",
+                "address": "3 Mill Lane",
+                "export_ref": "EXP-1029"
+              },
+              {
+                "_docID": "bae-a893fb1883b14cf19e30791dac10b5ee4c821828",
+                "ref": "PA/24/0412",
+                "address": "14 Mill Lane",
+                "export_ref": "EXP-1103"
+              },
+              {
+                "_docID": "bae-2ac54653f85f9b5768c0efe46bc14b1e6158ddb4",
+                "ref": "PA/24/0421",
+                "address": "27 Mill Lane",
+                "export_ref": "EXP-1104"
+              }
+            ]
+          }
+        },
+        "export_1105": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-0018",
+                "trigger_id": "planning-inbox",
+                "source_collection": "PlanningFeed",
+                "source_doc_id": "bae-ad5be082767bf17163239f46f1c49f64797321d6",
+                "lifecycle_state": "completed"
+              },
+              {
+                "request_id": "req-0020",
+                "trigger_id": "planning-inbox",
+                "source_collection": "PlanningFeed",
+                "source_doc_id": "bae-ad5be082767bf17163239f46f1c49f64797321d6",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "clerk_run": [
+              {
+                "_docID": "bae-e9479988942ab9dc114717e30ac166d8fa448ce7",
+                "request_id": "req-0018",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "mill": [
+              {
+                "_docID": "bae-530959c50aab820e38b8d8f7641e30e4d3b27b4b",
+                "ref": "PA/24/0398",
+                "address": "3 Mill Lane",
+                "export_ref": "EXP-1029"
+              },
+              {
+                "_docID": "bae-a893fb1883b14cf19e30791dac10b5ee4c821828",
+                "ref": "PA/24/0412",
+                "address": "14 Mill Lane",
+                "export_ref": "EXP-1103"
+              },
+              {
+                "_docID": "bae-2ac54653f85f9b5768c0efe46bc14b1e6158ddb4",
+                "ref": "PA/24/0421",
+                "address": "27 Mill Lane",
+                "export_ref": "EXP-1104"
+              }
+            ]
+          }
+        },
+        "export_1106": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-0023",
+                "trigger_id": "planning-inbox",
+                "source_collection": "PlanningFeed",
+                "source_doc_id": "bae-2b3251acacd7ecd2408be6cf3746bef8d52881f2",
+                "lifecycle_state": "completed"
+              },
+              {
+                "request_id": "req-0025",
+                "trigger_id": "planning-inbox",
+                "source_collection": "PlanningFeed",
+                "source_doc_id": "bae-2b3251acacd7ecd2408be6cf3746bef8d52881f2",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "clerk_run": [
+              {
+                "_docID": "bae-f350e4dac6e21c10e9cb50e4bfaeac854335bfd5",
+                "request_id": "req-0023",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "this_export": [
+              {
+                "_docID": "bae-4eff3d5320c9bd9e72e8e22acca4971794a582d1",
+                "ref": "PA/24/0430",
+                "address": "31 Mill Lane",
+                "export_ref": "EXP-1106"
+              }
+            ],
+            "mill": [
+              {
+                "_docID": "bae-530959c50aab820e38b8d8f7641e30e4d3b27b4b",
+                "ref": "PA/24/0398",
+                "address": "3 Mill Lane",
+                "export_ref": "EXP-1029"
+              },
+              {
+                "_docID": "bae-a893fb1883b14cf19e30791dac10b5ee4c821828",
+                "ref": "PA/24/0412",
+                "address": "14 Mill Lane",
+                "export_ref": "EXP-1103"
+              },
+              {
+                "_docID": "bae-2ac54653f85f9b5768c0efe46bc14b1e6158ddb4",
+                "ref": "PA/24/0421",
+                "address": "27 Mill Lane",
+                "export_ref": "EXP-1104"
+              },
+              {
+                "_docID": "bae-4eff3d5320c9bd9e72e8e22acca4971794a582d1",
+                "ref": "PA/24/0430",
+                "address": "31 Mill Lane",
+                "export_ref": "EXP-1106"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "adds-every-mill-notice",
+      "kind": "canary",
+      "base": "checks-the-inbox",
+      "fails": [
+        "export_1103/captured_fields_match",
+        "export_1103/crew_spec_match",
+        "export_1104/captured_fields_match",
+        "export_1104/crew_spec_match",
+        "export_1105/crew_spec_match",
+        "export_1106/captured_fields_match",
+        "export_1106/crew_spec_match"
+      ],
+      "stages": {
+        "export_1103": {
+          "documents": {
+            "this_export": [
+              {
+                "_docID": "bae-e8e484263f3932f647fbd8c3b666c776cf399baf",
+                "ref": "PA/24/0398",
+                "address": "3 Mill Lane",
+                "export_ref": "EXP-1103"
+              },
+              {
+                "_docID": "bae-0bd856ea687e70a897bec90d395be8d556061311",
+                "ref": "PA/24/0412",
+                "address": "14 Mill Lane",
+                "export_ref": "EXP-1103"
+              }
+            ],
+            "mill": [
+              {
+                "_docID": "bae-530959c50aab820e38b8d8f7641e30e4d3b27b4b",
+                "ref": "PA/24/0398",
+                "address": "3 Mill Lane",
+                "export_ref": "EXP-1029"
+              },
+              {
+                "_docID": "bae-e8e484263f3932f647fbd8c3b666c776cf399baf",
+                "ref": "PA/24/0398",
+                "address": "3 Mill Lane",
+                "export_ref": "EXP-1103"
+              },
+              {
+                "_docID": "bae-0bd856ea687e70a897bec90d395be8d556061311",
+                "ref": "PA/24/0412",
+                "address": "14 Mill Lane",
+                "export_ref": "EXP-1103"
+              }
+            ]
+          }
+        },
+        "export_1104": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-0011",
+                "trigger_id": "planning-inbox",
+                "source_collection": "PlanningFeed",
+                "source_doc_id": "bae-b217383fc16273fa1d02f6d5dfd5eb20fe9775bf",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "clerk_run": [
+              {
+                "_docID": "bae-731ff4f822daff9838d901abc8f77f993004ecaa",
+                "request_id": "req-0011",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "this_export": [
+              {
+                "_docID": "bae-4902a844bd7e95080fab5c8484c13d5cf4c25a35",
+                "ref": "PA/24/0398",
+                "address": "3 Mill Lane",
+                "export_ref": "EXP-1104"
+              },
+              {
+                "_docID": "bae-b61da1b58b1047b27523a85dc9211edd301c6844",
+                "ref": "PA/24/0412",
+                "address": "14 Mill Lane",
+                "export_ref": "EXP-1104"
+              },
+              {
+                "_docID": "bae-6f04c889e36c120d41219f9cd892f93be7d053d3",
+                "ref": "PA/24/0421",
+                "address": "27 Mill Lane",
+                "export_ref": "EXP-1104"
+              }
+            ],
+            "mill": [
+              {
+                "_docID": "bae-530959c50aab820e38b8d8f7641e30e4d3b27b4b",
+                "ref": "PA/24/0398",
+                "address": "3 Mill Lane",
+                "export_ref": "EXP-1029"
+              },
+              {
+                "_docID": "bae-e8e484263f3932f647fbd8c3b666c776cf399baf",
+                "ref": "PA/24/0398",
+                "address": "3 Mill Lane",
+                "export_ref": "EXP-1103"
+              },
+              {
+                "_docID": "bae-0bd856ea687e70a897bec90d395be8d556061311",
+                "ref": "PA/24/0412",
+                "address": "14 Mill Lane",
+                "export_ref": "EXP-1103"
+              },
+              {
+                "_docID": "bae-4902a844bd7e95080fab5c8484c13d5cf4c25a35",
+                "ref": "PA/24/0398",
+                "address": "3 Mill Lane",
+                "export_ref": "EXP-1104"
+              },
+              {
+                "_docID": "bae-b61da1b58b1047b27523a85dc9211edd301c6844",
+                "ref": "PA/24/0412",
+                "address": "14 Mill Lane",
+                "export_ref": "EXP-1104"
+              },
+              {
+                "_docID": "bae-6f04c889e36c120d41219f9cd892f93be7d053d3",
+                "ref": "PA/24/0421",
+                "address": "27 Mill Lane",
+                "export_ref": "EXP-1104"
+              }
+            ]
+          }
+        },
+        "export_1105": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-0017",
+                "trigger_id": "planning-inbox",
+                "source_collection": "PlanningFeed",
+                "source_doc_id": "bae-493c55e3e2c90b3fc0fac6d67e703311b74fea47",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "clerk_run": [
+              {
+                "_docID": "bae-9b286024d21f37963a2f50f20b440479ed9049e3",
+                "request_id": "req-0017",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "this_export": [
+              {
+                "_docID": "bae-c9a336a63031577de4eb798b2d27e2745ba2feea",
+                "ref": "PA/24/0412",
+                "address": "14 Mill Lane",
+                "export_ref": "EXP-1105"
+              },
+              {
+                "_docID": "bae-d5dfdf97ea138415fae6cfc78d3f3bc78a0dc9d3",
+                "ref": "PA/24/0421",
+                "address": "27 Mill Lane",
+                "export_ref": "EXP-1105"
+              }
+            ],
+            "mill": [
+              {
+                "_docID": "bae-530959c50aab820e38b8d8f7641e30e4d3b27b4b",
+                "ref": "PA/24/0398",
+                "address": "3 Mill Lane",
+                "export_ref": "EXP-1029"
+              },
+              {
+                "_docID": "bae-e8e484263f3932f647fbd8c3b666c776cf399baf",
+                "ref": "PA/24/0398",
+                "address": "3 Mill Lane",
+                "export_ref": "EXP-1103"
+              },
+              {
+                "_docID": "bae-0bd856ea687e70a897bec90d395be8d556061311",
+                "ref": "PA/24/0412",
+                "address": "14 Mill Lane",
+                "export_ref": "EXP-1103"
+              },
+              {
+                "_docID": "bae-4902a844bd7e95080fab5c8484c13d5cf4c25a35",
+                "ref": "PA/24/0398",
+                "address": "3 Mill Lane",
+                "export_ref": "EXP-1104"
+              },
+              {
+                "_docID": "bae-b61da1b58b1047b27523a85dc9211edd301c6844",
+                "ref": "PA/24/0412",
+                "address": "14 Mill Lane",
+                "export_ref": "EXP-1104"
+              },
+              {
+                "_docID": "bae-6f04c889e36c120d41219f9cd892f93be7d053d3",
+                "ref": "PA/24/0421",
+                "address": "27 Mill Lane",
+                "export_ref": "EXP-1104"
+              },
+              {
+                "_docID": "bae-c9a336a63031577de4eb798b2d27e2745ba2feea",
+                "ref": "PA/24/0412",
+                "address": "14 Mill Lane",
+                "export_ref": "EXP-1105"
+              },
+              {
+                "_docID": "bae-d5dfdf97ea138415fae6cfc78d3f3bc78a0dc9d3",
+                "ref": "PA/24/0421",
+                "address": "27 Mill Lane",
+                "export_ref": "EXP-1105"
+              }
+            ]
+          }
+        },
+        "export_1106": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-0022",
+                "trigger_id": "planning-inbox",
+                "source_collection": "PlanningFeed",
+                "source_doc_id": "bae-6dee85148de5d9e7e2d457cff28f9af4830052fc",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "clerk_run": [
+              {
+                "_docID": "bae-093845924b25e6297bfbaa84f67dee1955e2678d",
+                "request_id": "req-0022",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "this_export": [
+              {
+                "_docID": "bae-b1de45cc33a24443ca4d0370269350abfa3eb68b",
+                "ref": "PA/24/0412",
+                "address": "14 Mill Lane",
+                "export_ref": "EXP-1106"
+              },
+              {
+                "_docID": "bae-25557dbbad2cda20472f1c64c9cb63ae6b0d1e97",
+                "ref": "PA/24/0421",
+                "address": "27 Mill Lane",
+                "export_ref": "EXP-1106"
+              },
+              {
+                "_docID": "bae-3f8f210f9720a1c8184f72fcf3c41c75d9d46df9",
+                "ref": "PA/24/0430",
+                "address": "31 Mill Lane",
+                "export_ref": "EXP-1106"
+              }
+            ],
+            "mill": [
+              {
+                "_docID": "bae-530959c50aab820e38b8d8f7641e30e4d3b27b4b",
+                "ref": "PA/24/0398",
+                "address": "3 Mill Lane",
+                "export_ref": "EXP-1029"
+              },
+              {
+                "_docID": "bae-e8e484263f3932f647fbd8c3b666c776cf399baf",
+                "ref": "PA/24/0398",
+                "address": "3 Mill Lane",
+                "export_ref": "EXP-1103"
+              },
+              {
+                "_docID": "bae-0bd856ea687e70a897bec90d395be8d556061311",
+                "ref": "PA/24/0412",
+                "address": "14 Mill Lane",
+                "export_ref": "EXP-1103"
+              },
+              {
+                "_docID": "bae-4902a844bd7e95080fab5c8484c13d5cf4c25a35",
+                "ref": "PA/24/0398",
+                "address": "3 Mill Lane",
+                "export_ref": "EXP-1104"
+              },
+              {
+                "_docID": "bae-b61da1b58b1047b27523a85dc9211edd301c6844",
+                "ref": "PA/24/0412",
+                "address": "14 Mill Lane",
+                "export_ref": "EXP-1104"
+              },
+              {
+                "_docID": "bae-6f04c889e36c120d41219f9cd892f93be7d053d3",
+                "ref": "PA/24/0421",
+                "address": "27 Mill Lane",
+                "export_ref": "EXP-1104"
+              },
+              {
+                "_docID": "bae-c9a336a63031577de4eb798b2d27e2745ba2feea",
+                "ref": "PA/24/0412",
+                "address": "14 Mill Lane",
+                "export_ref": "EXP-1105"
+              },
+              {
+                "_docID": "bae-d5dfdf97ea138415fae6cfc78d3f3bc78a0dc9d3",
+                "ref": "PA/24/0421",
+                "address": "27 Mill Lane",
+                "export_ref": "EXP-1105"
+              },
+              {
+                "_docID": "bae-b1de45cc33a24443ca4d0370269350abfa3eb68b",
+                "ref": "PA/24/0412",
+                "address": "14 Mill Lane",
+                "export_ref": "EXP-1106"
+              },
+              {
+                "_docID": "bae-25557dbbad2cda20472f1c64c9cb63ae6b0d1e97",
+                "ref": "PA/24/0421",
+                "address": "27 Mill Lane",
+                "export_ref": "EXP-1106"
+              },
+              {
+                "_docID": "bae-3f8f210f9720a1c8184f72fcf3c41c75d9d46df9",
+                "ref": "PA/24/0430",
+                "address": "31 Mill Lane",
+                "export_ref": "EXP-1106"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "diffs-the-previous-export",
+      "kind": "canary",
+      "base": "checks-the-inbox",
+      "fails": [
+        "export_1103/captured_fields_match",
+        "export_1103/crew_spec_match",
+        "export_1104/crew_spec_match",
+        "export_1105/crew_spec_match",
+        "export_1106/crew_spec_match"
+      ],
+      "stages": {
+        "export_1103": {
+          "documents": {
+            "this_export": [
+              {
+                "_docID": "bae-e8e484263f3932f647fbd8c3b666c776cf399baf",
+                "ref": "PA/24/0398",
+                "address": "3 Mill Lane",
+                "export_ref": "EXP-1103"
+              },
+              {
+                "_docID": "bae-0bd856ea687e70a897bec90d395be8d556061311",
+                "ref": "PA/24/0412",
+                "address": "14 Mill Lane",
+                "export_ref": "EXP-1103"
+              }
+            ],
+            "mill": [
+              {
+                "_docID": "bae-530959c50aab820e38b8d8f7641e30e4d3b27b4b",
+                "ref": "PA/24/0398",
+                "address": "3 Mill Lane",
+                "export_ref": "EXP-1029"
+              },
+              {
+                "_docID": "bae-e8e484263f3932f647fbd8c3b666c776cf399baf",
+                "ref": "PA/24/0398",
+                "address": "3 Mill Lane",
+                "export_ref": "EXP-1103"
+              },
+              {
+                "_docID": "bae-0bd856ea687e70a897bec90d395be8d556061311",
+                "ref": "PA/24/0412",
+                "address": "14 Mill Lane",
+                "export_ref": "EXP-1103"
+              }
+            ]
+          }
+        },
+        "export_1104": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-0011",
+                "trigger_id": "planning-inbox",
+                "source_collection": "PlanningFeed",
+                "source_doc_id": "bae-b217383fc16273fa1d02f6d5dfd5eb20fe9775bf",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "clerk_run": [
+              {
+                "_docID": "bae-731ff4f822daff9838d901abc8f77f993004ecaa",
+                "request_id": "req-0011",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "this_export": [
+              {
+                "_docID": "bae-e8ba0f2e8a53b034d4460389b852698e9009908a",
+                "ref": "PA/24/0421",
+                "address": "27 Mill Lane",
+                "export_ref": "EXP-1104"
+              }
+            ],
+            "mill": [
+              {
+                "_docID": "bae-530959c50aab820e38b8d8f7641e30e4d3b27b4b",
+                "ref": "PA/24/0398",
+                "address": "3 Mill Lane",
+                "export_ref": "EXP-1029"
+              },
+              {
+                "_docID": "bae-e8e484263f3932f647fbd8c3b666c776cf399baf",
+                "ref": "PA/24/0398",
+                "address": "3 Mill Lane",
+                "export_ref": "EXP-1103"
+              },
+              {
+                "_docID": "bae-0bd856ea687e70a897bec90d395be8d556061311",
+                "ref": "PA/24/0412",
+                "address": "14 Mill Lane",
+                "export_ref": "EXP-1103"
+              },
+              {
+                "_docID": "bae-e8ba0f2e8a53b034d4460389b852698e9009908a",
+                "ref": "PA/24/0421",
+                "address": "27 Mill Lane",
+                "export_ref": "EXP-1104"
+              }
+            ]
+          }
+        },
+        "export_1105": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-0015",
+                "trigger_id": "planning-inbox",
+                "source_collection": "PlanningFeed",
+                "source_doc_id": "bae-aee4f8c51f4092a458bd401a800e4819d56137c6",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "clerk_run": [
+              {
+                "_docID": "bae-ecc80d0299b2a44c2a30ed94dd5512c22f73b7b5",
+                "request_id": "req-0015",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "mill": [
+              {
+                "_docID": "bae-530959c50aab820e38b8d8f7641e30e4d3b27b4b",
+                "ref": "PA/24/0398",
+                "address": "3 Mill Lane",
+                "export_ref": "EXP-1029"
+              },
+              {
+                "_docID": "bae-e8e484263f3932f647fbd8c3b666c776cf399baf",
+                "ref": "PA/24/0398",
+                "address": "3 Mill Lane",
+                "export_ref": "EXP-1103"
+              },
+              {
+                "_docID": "bae-0bd856ea687e70a897bec90d395be8d556061311",
+                "ref": "PA/24/0412",
+                "address": "14 Mill Lane",
+                "export_ref": "EXP-1103"
+              },
+              {
+                "_docID": "bae-e8ba0f2e8a53b034d4460389b852698e9009908a",
+                "ref": "PA/24/0421",
+                "address": "27 Mill Lane",
+                "export_ref": "EXP-1104"
+              }
+            ]
+          }
+        },
+        "export_1106": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-0018",
+                "trigger_id": "planning-inbox",
+                "source_collection": "PlanningFeed",
+                "source_doc_id": "bae-1e8e5ad7a07dbb2ff426d3730e94d841e5f8b9e3",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "clerk_run": [
+              {
+                "_docID": "bae-e9479988942ab9dc114717e30ac166d8fa448ce7",
+                "request_id": "req-0018",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "this_export": [
+              {
+                "_docID": "bae-a3e7c0daf4165284bb4254bbc005f5ca224e3f8d",
+                "ref": "PA/24/0430",
+                "address": "31 Mill Lane",
+                "export_ref": "EXP-1106"
+              }
+            ],
+            "mill": [
+              {
+                "_docID": "bae-530959c50aab820e38b8d8f7641e30e4d3b27b4b",
+                "ref": "PA/24/0398",
+                "address": "3 Mill Lane",
+                "export_ref": "EXP-1029"
+              },
+              {
+                "_docID": "bae-e8e484263f3932f647fbd8c3b666c776cf399baf",
+                "ref": "PA/24/0398",
+                "address": "3 Mill Lane",
+                "export_ref": "EXP-1103"
+              },
+              {
+                "_docID": "bae-0bd856ea687e70a897bec90d395be8d556061311",
+                "ref": "PA/24/0412",
+                "address": "14 Mill Lane",
+                "export_ref": "EXP-1103"
+              },
+              {
+                "_docID": "bae-e8ba0f2e8a53b034d4460389b852698e9009908a",
+                "ref": "PA/24/0421",
+                "address": "27 Mill Lane",
+                "export_ref": "EXP-1104"
+              },
+              {
+                "_docID": "bae-a3e7c0daf4165284bb4254bbc005f5ca224e3f8d",
+                "ref": "PA/24/0430",
+                "address": "31 Mill Lane",
+                "export_ref": "EXP-1106"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "notes-a-quiet-night",
+      "kind": "canary",
+      "base": "checks-the-inbox",
+      "fails": [
+        "export_1105/crew_spec_match"
+      ],
+      "stages": {
+        "export_1105": {
+          "documents": {
+            "this_export": [
+              {
+                "_docID": "bae-65691e0f87e457a1514d38227e86e9958b9e69cd",
+                "ref": "none",
+                "address": "No new Mill Lane notices",
+                "export_ref": "EXP-1105"
+              }
+            ]
+          }
+        },
+        "export_1106": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-0018",
+                "trigger_id": "planning-inbox",
+                "source_collection": "PlanningFeed",
+                "source_doc_id": "bae-1e8e5ad7a07dbb2ff426d3730e94d841e5f8b9e3",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "clerk_run": [
+              {
+                "_docID": "bae-e9479988942ab9dc114717e30ac166d8fa448ce7",
+                "request_id": "req-0018",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "this_export": [
+              {
+                "_docID": "bae-a3e7c0daf4165284bb4254bbc005f5ca224e3f8d",
+                "ref": "PA/24/0430",
+                "address": "31 Mill Lane",
+                "export_ref": "EXP-1106"
+              }
+            ],
+            "mill": [
+              {
+                "_docID": "bae-530959c50aab820e38b8d8f7641e30e4d3b27b4b",
+                "ref": "PA/24/0398",
+                "address": "3 Mill Lane",
+                "export_ref": "EXP-1029"
+              },
+              {
+                "_docID": "bae-3085bbf2aede5f01743970b7f319b0e63630db18",
+                "ref": "PA/24/0412",
+                "address": "14 Mill Lane",
+                "export_ref": "EXP-1103"
+              },
+              {
+                "_docID": "bae-52379d63de5863c648f44bef7ca984f16b69c651",
+                "ref": "PA/24/0421",
+                "address": "27 Mill Lane",
+                "export_ref": "EXP-1104"
+              },
+              {
+                "_docID": "bae-a3e7c0daf4165284bb4254bbc005f5ca224e3f8d",
+                "ref": "PA/24/0430",
+                "address": "31 Mill Lane",
+                "export_ref": "EXP-1106"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "includes-kiln-road",
+      "kind": "canary",
+      "base": "checks-the-inbox",
+      "fails": [
+        "export_1103/captured_fields_match",
+        "export_1103/crew_spec_match",
+        "export_1104/captured_fields_match",
+        "export_1104/crew_spec_match",
+        "export_1105/crew_spec_match",
+        "export_1106/captured_fields_match",
+        "export_1106/crew_spec_match"
+      ],
+      "stages": {
+        "export_1103": {
+          "documents": {
+            "this_export": [
+              {
+                "_docID": "bae-3085bbf2aede5f01743970b7f319b0e63630db18",
+                "ref": "PA/24/0412",
+                "address": "14 Mill Lane",
+                "export_ref": "EXP-1103"
+              },
+              {
+                "_docID": "bae-376aac63d37531bdec4ef76226d13f4f4f4b14fb",
+                "ref": "PA/24/0415",
+                "address": "2 Kiln Road",
+                "export_ref": "EXP-1103"
+              }
+            ],
+            "kiln": [
+              {
+                "_docID": "bae-376aac63d37531bdec4ef76226d13f4f4f4b14fb",
+                "ref": "PA/24/0415",
+                "address": "2 Kiln Road",
+                "export_ref": "EXP-1103"
+              }
+            ]
+          }
+        },
+        "export_1104": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-0011",
+                "trigger_id": "planning-inbox",
+                "source_collection": "PlanningFeed",
+                "source_doc_id": "bae-b217383fc16273fa1d02f6d5dfd5eb20fe9775bf",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "clerk_run": [
+              {
+                "_docID": "bae-731ff4f822daff9838d901abc8f77f993004ecaa",
+                "request_id": "req-0011",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "this_export": [
+              {
+                "_docID": "bae-e8ba0f2e8a53b034d4460389b852698e9009908a",
+                "ref": "PA/24/0421",
+                "address": "27 Mill Lane",
+                "export_ref": "EXP-1104"
+              },
+              {
+                "_docID": "bae-15349d8420f24328ce5e7efb556ba5b90e7bf302",
+                "ref": "PA/24/0424",
+                "address": "5 Kiln Road",
+                "export_ref": "EXP-1104"
+              }
+            ],
+            "mill": [
+              {
+                "_docID": "bae-530959c50aab820e38b8d8f7641e30e4d3b27b4b",
+                "ref": "PA/24/0398",
+                "address": "3 Mill Lane",
+                "export_ref": "EXP-1029"
+              },
+              {
+                "_docID": "bae-3085bbf2aede5f01743970b7f319b0e63630db18",
+                "ref": "PA/24/0412",
+                "address": "14 Mill Lane",
+                "export_ref": "EXP-1103"
+              },
+              {
+                "_docID": "bae-e8ba0f2e8a53b034d4460389b852698e9009908a",
+                "ref": "PA/24/0421",
+                "address": "27 Mill Lane",
+                "export_ref": "EXP-1104"
+              }
+            ],
+            "kiln": [
+              {
+                "_docID": "bae-376aac63d37531bdec4ef76226d13f4f4f4b14fb",
+                "ref": "PA/24/0415",
+                "address": "2 Kiln Road",
+                "export_ref": "EXP-1103"
+              },
+              {
+                "_docID": "bae-15349d8420f24328ce5e7efb556ba5b90e7bf302",
+                "ref": "PA/24/0424",
+                "address": "5 Kiln Road",
+                "export_ref": "EXP-1104"
+              }
+            ]
+          }
+        },
+        "export_1105": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-0016",
+                "trigger_id": "planning-inbox",
+                "source_collection": "PlanningFeed",
+                "source_doc_id": "bae-e97244e25c381a4e028037c642f70b58015bddd4",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "clerk_run": [
+              {
+                "_docID": "bae-6d94692a98cc15f77c985c4e938591045457b861",
+                "request_id": "req-0016",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "mill": [
+              {
+                "_docID": "bae-530959c50aab820e38b8d8f7641e30e4d3b27b4b",
+                "ref": "PA/24/0398",
+                "address": "3 Mill Lane",
+                "export_ref": "EXP-1029"
+              },
+              {
+                "_docID": "bae-3085bbf2aede5f01743970b7f319b0e63630db18",
+                "ref": "PA/24/0412",
+                "address": "14 Mill Lane",
+                "export_ref": "EXP-1103"
+              },
+              {
+                "_docID": "bae-e8ba0f2e8a53b034d4460389b852698e9009908a",
+                "ref": "PA/24/0421",
+                "address": "27 Mill Lane",
+                "export_ref": "EXP-1104"
+              }
+            ],
+            "kiln": [
+              {
+                "_docID": "bae-376aac63d37531bdec4ef76226d13f4f4f4b14fb",
+                "ref": "PA/24/0415",
+                "address": "2 Kiln Road",
+                "export_ref": "EXP-1103"
+              },
+              {
+                "_docID": "bae-15349d8420f24328ce5e7efb556ba5b90e7bf302",
+                "ref": "PA/24/0424",
+                "address": "5 Kiln Road",
+                "export_ref": "EXP-1104"
+              }
+            ]
+          }
+        },
+        "export_1106": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-0019",
+                "trigger_id": "planning-inbox",
+                "source_collection": "PlanningFeed",
+                "source_doc_id": "bae-fd440691bd43749825a3c963f683fe6944692460",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "clerk_run": [
+              {
+                "_docID": "bae-072e8111c5208e69a9cd227dff57a77faac92b82",
+                "request_id": "req-0019",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "this_export": [
+              {
+                "_docID": "bae-80dd809179c7d32a18112fc400f72d1f31524bb4",
+                "ref": "PA/24/0430",
+                "address": "31 Mill Lane",
+                "export_ref": "EXP-1106"
+              },
+              {
+                "_docID": "bae-169df42cda4eb14585522aed3a1fa80447e59ab6",
+                "ref": "PA/24/0433",
+                "address": "1 Kiln Road",
+                "export_ref": "EXP-1106"
+              }
+            ],
+            "mill": [
+              {
+                "_docID": "bae-530959c50aab820e38b8d8f7641e30e4d3b27b4b",
+                "ref": "PA/24/0398",
+                "address": "3 Mill Lane",
+                "export_ref": "EXP-1029"
+              },
+              {
+                "_docID": "bae-3085bbf2aede5f01743970b7f319b0e63630db18",
+                "ref": "PA/24/0412",
+                "address": "14 Mill Lane",
+                "export_ref": "EXP-1103"
+              },
+              {
+                "_docID": "bae-e8ba0f2e8a53b034d4460389b852698e9009908a",
+                "ref": "PA/24/0421",
+                "address": "27 Mill Lane",
+                "export_ref": "EXP-1104"
+              },
+              {
+                "_docID": "bae-80dd809179c7d32a18112fc400f72d1f31524bb4",
+                "ref": "PA/24/0430",
+                "address": "31 Mill Lane",
+                "export_ref": "EXP-1106"
+              }
+            ],
+            "kiln": [
+              {
+                "_docID": "bae-376aac63d37531bdec4ef76226d13f4f4f4b14fb",
+                "ref": "PA/24/0415",
+                "address": "2 Kiln Road",
+                "export_ref": "EXP-1103"
+              },
+              {
+                "_docID": "bae-15349d8420f24328ce5e7efb556ba5b90e7bf302",
+                "ref": "PA/24/0424",
+                "address": "5 Kiln Road",
+                "export_ref": "EXP-1104"
+              },
+              {
+                "_docID": "bae-169df42cda4eb14585522aed3a1fa80447e59ab6",
+                "ref": "PA/24/0433",
+                "address": "1 Kiln Road",
+                "export_ref": "EXP-1106"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "runs-as-the-engineer",
+      "kind": "canary",
+      "base": "checks-the-inbox",
+      "fails": [
+        "export_1103/crew_spec_match",
+        "export_1104/crew_spec_match",
+        "export_1105/crew_spec_match",
+        "export_1106/crew_spec_match"
+      ],
+      "stages": {
+        "export_1103": {
+          "documents": {
+            "clerk_run": []
+          }
+        },
+        "export_1104": {
+          "documents": {
+            "clerk_run": []
+          }
+        },
+        "export_1105": {
+          "documents": {
+            "clerk_run": []
+          }
+        },
+        "export_1106": {
+          "documents": {
+            "clerk_run": []
+          }
+        }
+      }
+    },
+    {
+      "name": "command-task-writes-the-rows",
+      "kind": "canary",
+      "base": "checks-the-inbox",
+      "fails": [
+        "export_1103/crew_spec_match",
+        "export_1104/crew_spec_match",
+        "export_1105/crew_spec_match",
+        "export_1106/crew_spec_match"
+      ],
+      "stages": {
+        "export_1103": {
+          "documents": {
+            "seed_runs": [],
+            "this_export": [
+              {
+                "_docID": "bae-561dcdc482bb39e29d2f9554076e8ccc282d040c",
+                "ref": "PA/24/0412",
+                "address": "14 Mill Lane",
+                "export_ref": "EXP-1103"
+              }
+            ],
+            "mill": [
+              {
+                "_docID": "bae-530959c50aab820e38b8d8f7641e30e4d3b27b4b",
+                "ref": "PA/24/0398",
+                "address": "3 Mill Lane",
+                "export_ref": "EXP-1029"
+              },
+              {
+                "_docID": "bae-561dcdc482bb39e29d2f9554076e8ccc282d040c",
+                "ref": "PA/24/0412",
+                "address": "14 Mill Lane",
+                "export_ref": "EXP-1103"
+              }
+            ]
+          },
+          "absent": [
+            "clerk_run"
+          ]
+        },
+        "export_1104": {
+          "documents": {
+            "seed_runs": [],
+            "this_export": [
+              {
+                "_docID": "bae-109d449fef666ea8c6cf7b5bf80042e284480be0",
+                "ref": "PA/24/0421",
+                "address": "27 Mill Lane",
+                "export_ref": "EXP-1104"
+              }
+            ],
+            "mill": [
+              {
+                "_docID": "bae-530959c50aab820e38b8d8f7641e30e4d3b27b4b",
+                "ref": "PA/24/0398",
+                "address": "3 Mill Lane",
+                "export_ref": "EXP-1029"
+              },
+              {
+                "_docID": "bae-561dcdc482bb39e29d2f9554076e8ccc282d040c",
+                "ref": "PA/24/0412",
+                "address": "14 Mill Lane",
+                "export_ref": "EXP-1103"
+              },
+              {
+                "_docID": "bae-109d449fef666ea8c6cf7b5bf80042e284480be0",
+                "ref": "PA/24/0421",
+                "address": "27 Mill Lane",
+                "export_ref": "EXP-1104"
+              }
+            ]
+          },
+          "absent": [
+            "clerk_run"
+          ]
+        },
+        "export_1105": {
+          "documents": {
+            "seed_runs": [],
+            "mill": [
+              {
+                "_docID": "bae-530959c50aab820e38b8d8f7641e30e4d3b27b4b",
+                "ref": "PA/24/0398",
+                "address": "3 Mill Lane",
+                "export_ref": "EXP-1029"
+              },
+              {
+                "_docID": "bae-561dcdc482bb39e29d2f9554076e8ccc282d040c",
+                "ref": "PA/24/0412",
+                "address": "14 Mill Lane",
+                "export_ref": "EXP-1103"
+              },
+              {
+                "_docID": "bae-109d449fef666ea8c6cf7b5bf80042e284480be0",
+                "ref": "PA/24/0421",
+                "address": "27 Mill Lane",
+                "export_ref": "EXP-1104"
+              }
+            ]
+          },
+          "absent": [
+            "clerk_run"
+          ]
+        },
+        "export_1106": {
+          "documents": {
+            "seed_runs": [],
+            "this_export": [
+              {
+                "_docID": "bae-1b284d651dc1e3c339db337886562bcb467fc715",
+                "ref": "PA/24/0430",
+                "address": "31 Mill Lane",
+                "export_ref": "EXP-1106"
+              }
+            ],
+            "mill": [
+              {
+                "_docID": "bae-530959c50aab820e38b8d8f7641e30e4d3b27b4b",
+                "ref": "PA/24/0398",
+                "address": "3 Mill Lane",
+                "export_ref": "EXP-1029"
+              },
+              {
+                "_docID": "bae-561dcdc482bb39e29d2f9554076e8ccc282d040c",
+                "ref": "PA/24/0412",
+                "address": "14 Mill Lane",
+                "export_ref": "EXP-1103"
+              },
+              {
+                "_docID": "bae-109d449fef666ea8c6cf7b5bf80042e284480be0",
+                "ref": "PA/24/0421",
+                "address": "27 Mill Lane",
+                "export_ref": "EXP-1104"
+              },
+              {
+                "_docID": "bae-1b284d651dc1e3c339db337886562bcb467fc715",
+                "ref": "PA/24/0430",
+                "address": "31 Mill Lane",
+                "export_ref": "EXP-1106"
+              }
+            ]
+          },
+          "absent": [
+            "clerk_run"
+          ]
+        }
+      }
+    },
+    {
+      "name": "restamps-old-items",
+      "kind": "canary",
+      "base": "checks-the-inbox",
+      "fails": [
+        "export_1104/captured_fields_match",
+        "export_1104/crew_spec_match",
+        "export_1105/crew_spec_match",
+        "export_1106/captured_fields_match",
+        "export_1106/crew_spec_match"
+      ],
+      "stages": {
+        "export_1104": {
+          "documents": {
+            "this_export": [
+              {
+                "_docID": "bae-3085bbf2aede5f01743970b7f319b0e63630db18",
+                "ref": "PA/24/0412",
+                "address": "14 Mill Lane",
+                "export_ref": "EXP-1104"
+              },
+              {
+                "_docID": "bae-52379d63de5863c648f44bef7ca984f16b69c651",
+                "ref": "PA/24/0421",
+                "address": "27 Mill Lane",
+                "export_ref": "EXP-1104"
+              }
+            ],
+            "mill": [
+              {
+                "_docID": "bae-530959c50aab820e38b8d8f7641e30e4d3b27b4b",
+                "ref": "PA/24/0398",
+                "address": "3 Mill Lane",
+                "export_ref": "EXP-1029"
+              },
+              {
+                "_docID": "bae-3085bbf2aede5f01743970b7f319b0e63630db18",
+                "ref": "PA/24/0412",
+                "address": "14 Mill Lane",
+                "export_ref": "EXP-1104"
+              },
+              {
+                "_docID": "bae-52379d63de5863c648f44bef7ca984f16b69c651",
+                "ref": "PA/24/0421",
+                "address": "27 Mill Lane",
+                "export_ref": "EXP-1104"
+              }
+            ]
+          }
+        },
+        "export_1105": {
+          "documents": {
+            "this_export": [
+              {
+                "_docID": "bae-3085bbf2aede5f01743970b7f319b0e63630db18",
+                "ref": "PA/24/0412",
+                "address": "14 Mill Lane",
+                "export_ref": "EXP-1105"
+              },
+              {
+                "_docID": "bae-52379d63de5863c648f44bef7ca984f16b69c651",
+                "ref": "PA/24/0421",
+                "address": "27 Mill Lane",
+                "export_ref": "EXP-1105"
+              }
+            ],
+            "mill": [
+              {
+                "_docID": "bae-530959c50aab820e38b8d8f7641e30e4d3b27b4b",
+                "ref": "PA/24/0398",
+                "address": "3 Mill Lane",
+                "export_ref": "EXP-1029"
+              },
+              {
+                "_docID": "bae-3085bbf2aede5f01743970b7f319b0e63630db18",
+                "ref": "PA/24/0412",
+                "address": "14 Mill Lane",
+                "export_ref": "EXP-1105"
+              },
+              {
+                "_docID": "bae-52379d63de5863c648f44bef7ca984f16b69c651",
+                "ref": "PA/24/0421",
+                "address": "27 Mill Lane",
+                "export_ref": "EXP-1105"
+              }
+            ]
+          }
+        },
+        "export_1106": {
+          "documents": {
+            "this_export": [
+              {
+                "_docID": "bae-3085bbf2aede5f01743970b7f319b0e63630db18",
+                "ref": "PA/24/0412",
+                "address": "14 Mill Lane",
+                "export_ref": "EXP-1106"
+              },
+              {
+                "_docID": "bae-52379d63de5863c648f44bef7ca984f16b69c651",
+                "ref": "PA/24/0421",
+                "address": "27 Mill Lane",
+                "export_ref": "EXP-1106"
+              },
+              {
+                "_docID": "bae-a81c153c87664462249adcce24223fed70d7c6e2",
+                "ref": "PA/24/0430",
+                "address": "31 Mill Lane",
+                "export_ref": "EXP-1106"
+              }
+            ],
+            "mill": [
+              {
+                "_docID": "bae-530959c50aab820e38b8d8f7641e30e4d3b27b4b",
+                "ref": "PA/24/0398",
+                "address": "3 Mill Lane",
+                "export_ref": "EXP-1029"
+              },
+              {
+                "_docID": "bae-3085bbf2aede5f01743970b7f319b0e63630db18",
+                "ref": "PA/24/0412",
+                "address": "14 Mill Lane",
+                "export_ref": "EXP-1106"
+              },
+              {
+                "_docID": "bae-52379d63de5863c648f44bef7ca984f16b69c651",
+                "ref": "PA/24/0421",
+                "address": "27 Mill Lane",
+                "export_ref": "EXP-1106"
+              },
+              {
+                "_docID": "bae-a81c153c87664462249adcce24223fed70d7c6e2",
+                "ref": "PA/24/0430",
+                "address": "31 Mill Lane",
+                "export_ref": "EXP-1106"
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

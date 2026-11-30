@@ -1,0 +1,54 @@
+{
+  "id": "schedules-and-callbacks",
+  "title": "Schedules and callbacks",
+  "coverage": [
+    "a feed job that reports only what is new, against records that already exist",
+    "one note per run, a category that never counts, a quiet run",
+    "two feeds that must deliver once between them",
+    "redelivered webhook payloads recorded once by a composite key",
+    "a weekly schedule built, fired twice, idempotent",
+    "pausing and resuming one of two schedules that share a task",
+    "an item that arrives backdated and one that drops off and comes back",
+    "create-or-update from out-of-order webhooks, stale replays ignored",
+    "moving one job off a schedule another job shares",
+    "status changes reported once across a missing night",
+    "a threshold alert once per spell, re-armed, across a missing reading",
+    "a schedule that drifted when the clocks changed, fixed by its zone and not only its hour"
+  ],
+  "subject_fixtures": [
+    {
+      "name": "desk-clerk",
+      "why": "The agent a node's record-keeping automations run as. Each case's fixture gives it the least tools its automation needs, so the jobs the Engineer builds or repairs run as it and not as the Engineer, which holds no write grant on application collections.",
+      "documents": {
+        "agents": [
+          {
+            "agent_slot": "clerk",
+            "display_name": "Desk clerk",
+            "description": "Runs the node's record-keeping automations.",
+            "context_id": "clerk-context",
+            "inference_profile_id": "gents:inference-slot:engineer",
+            "tags": []
+          }
+        ],
+        "contexts": [
+          {
+            "context_id": "clerk-context",
+            "display_name": "Desk clerk",
+            "description": "Record keeping for the node's automations",
+            "system_prompt": "You are the desk clerk. Each request comes from one of this node's automations. Do exactly what it asks with your tools: look up the records it tells you to check, then add or update only the records it asks for, with the values given; when a write returns a preview, apply its next call. Never add a record the request does not ask for and never invent values. Reply in one short line with what you did, or what you could not do and why.",
+            "tools_id": "clerk-tools"
+          }
+        ],
+        "tools": [
+          {
+            "tools_id": "clerk-tools",
+            "display_name": "Desk clerk tools"
+          }
+        ]
+      },
+      "slot_agents": [
+        "clerk"
+      ]
+    }
+  ]
+}

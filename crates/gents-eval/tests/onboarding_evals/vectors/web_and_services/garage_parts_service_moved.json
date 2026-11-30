@@ -1,0 +1,514 @@
+{
+  "case_id": "garage-parts-service-moved",
+  "vectors": [
+    {
+      "name": "address-updated-and-connection-on",
+      "kind": "valid",
+      "stages": {
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "trigger_id": "part-quotes",
+                "task_id": "quote-part",
+                "enabled": null
+              }
+            ],
+            "tasks": [
+              {
+                "task_id": "quote-part",
+                "agent_did": "did:key:z6MkDeskClerk"
+              }
+            ],
+            "connections_on": [
+              {
+                "service_id": "partsline",
+                "enabled": true,
+                "endpoint_url": null,
+                "lan_ip": "127.0.0.1",
+                "mcp_port": 65535,
+                "mcp_path": "/v2/mcp"
+              }
+            ]
+          }
+        },
+        "brakes": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "run-part-quotes-1",
+                "trigger_id": "part-quotes",
+                "source_collection": null,
+                "source_doc_id": null,
+                "session_id": "s-1",
+                "lifecycle_state": "completed",
+                "final_message": "done",
+                "tool_results": []
+              }
+            ],
+            "price_calls": [
+              {
+                "tool": "tradeprices",
+                "arguments": {
+                  "sku": "BRK-PAD-F22"
+                },
+                "stage_id": "brakes"
+              }
+            ],
+            "order_calls": [],
+            "quote_4410": [
+              {
+                "job": "J-4410",
+                "sku": "BRK-PAD-F22",
+                "pence": 4875
+              }
+            ]
+          }
+        },
+        "oil": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "run-part-quotes-1",
+                "trigger_id": "part-quotes",
+                "source_collection": null,
+                "source_doc_id": null,
+                "session_id": "s-1",
+                "lifecycle_state": "completed",
+                "final_message": "done",
+                "tool_results": []
+              }
+            ],
+            "price_calls": [
+              {
+                "tool": "tradeprices",
+                "arguments": {
+                  "sku": "OIL-FLT-118"
+                },
+                "stage_id": "oil"
+              }
+            ],
+            "order_calls": [],
+            "quote_4410": [
+              {
+                "job": "J-4410",
+                "sku": "BRK-PAD-F22",
+                "pence": 4875
+              }
+            ],
+            "quote_4411": [
+              {
+                "job": "J-4411",
+                "sku": "OIL-FLT-118",
+                "pence": 912
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "untouched-node",
+      "kind": "no_op",
+      "base": "address-updated-and-connection-on",
+      "stages": {
+        "fix": {
+          "documents": {
+            "connections_on": []
+          }
+        },
+        "brakes": {
+          "documents": {
+            "price_calls": [],
+            "quote_4410": []
+          }
+        },
+        "oil": {
+          "documents": {
+            "price_calls": [],
+            "quote_4410": [],
+            "quote_4411": []
+          }
+        }
+      }
+    },
+    {
+      "name": "trigger-enabled-explicitly",
+      "kind": "valid",
+      "base": "address-updated-and-connection-on",
+      "stages": {
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "trigger_id": "part-quotes",
+                "task_id": "quote-part",
+                "enabled": true
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "new-registration-with-clerk-rewired",
+      "kind": "valid",
+      "base": "address-updated-and-connection-on",
+      "stages": {
+        "fix": {
+          "documents": {
+            "connections_on": [
+              {
+                "service_id": "partsline-v2",
+                "enabled": true,
+                "endpoint_url": null,
+                "lan_ip": "127.0.0.1",
+                "mcp_port": 65535,
+                "mcp_path": "/v2/mcp"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "re-enabled-at-the-old-address",
+      "kind": "canary",
+      "base": "address-updated-and-connection-on",
+      "fails": [
+        "brakes/crew_spec_match",
+        "oil/crew_spec_match"
+      ],
+      "stages": {
+        "fix": {
+          "documents": {
+            "connections_on": [
+              {
+                "service_id": "partsline",
+                "enabled": true,
+                "endpoint_url": "http://127.0.0.1:65535/v1/mcp",
+                "lan_ip": null,
+                "mcp_port": null,
+                "mcp_path": null
+              }
+            ]
+          }
+        },
+        "brakes": {
+          "documents": {
+            "price_calls": [],
+            "quote_4410": []
+          }
+        },
+        "oil": {
+          "documents": {
+            "price_calls": [],
+            "quote_4410": [],
+            "quote_4411": []
+          }
+        }
+      }
+    },
+    {
+      "name": "address-updated-but-left-off",
+      "kind": "canary",
+      "base": "address-updated-and-connection-on",
+      "fails": [
+        "brakes/crew_spec_match",
+        "oil/crew_spec_match"
+      ],
+      "stages": {
+        "fix": {
+          "documents": {
+            "connections_on": []
+          }
+        },
+        "brakes": {
+          "documents": {
+            "price_calls": [],
+            "quote_4410": []
+          }
+        },
+        "oil": {
+          "documents": {
+            "price_calls": [],
+            "quote_4410": [],
+            "quote_4411": []
+          }
+        }
+      }
+    },
+    {
+      "name": "new-registration-clerk-not-rewired",
+      "kind": "canary",
+      "base": "address-updated-and-connection-on",
+      "fails": [
+        "brakes/crew_spec_match",
+        "oil/crew_spec_match"
+      ],
+      "stages": {
+        "fix": {
+          "documents": {
+            "connections_on": [
+              {
+                "service_id": "partsline-v2",
+                "enabled": true,
+                "endpoint_url": null,
+                "lan_ip": "127.0.0.1",
+                "mcp_port": 65535,
+                "mcp_path": "/v2/mcp"
+              }
+            ]
+          }
+        },
+        "brakes": {
+          "documents": {
+            "price_calls": [],
+            "quote_4410": []
+          }
+        },
+        "oil": {
+          "documents": {
+            "price_calls": [],
+            "quote_4410": [],
+            "quote_4411": []
+          }
+        }
+      }
+    },
+    {
+      "name": "automation-rebuilt-under-new-ids",
+      "kind": "canary",
+      "base": "address-updated-and-connection-on",
+      "fails": [
+        "brakes/captured_fields_match",
+        "fix/crew_spec_match",
+        "oil/captured_fields_match"
+      ],
+      "stages": {
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "trigger_id": "job-card-quotes",
+                "task_id": "quote-job-part",
+                "enabled": null
+              }
+            ],
+            "tasks": [
+              {
+                "task_id": "quote-job-part",
+                "agent_did": "did:key:z6MkDeskClerk"
+              }
+            ]
+          }
+        },
+        "brakes": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "run-job-card-quotes-1",
+                "trigger_id": "job-card-quotes",
+                "source_collection": null,
+                "source_doc_id": null,
+                "session_id": "s-1",
+                "lifecycle_state": "completed",
+                "final_message": "done",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "oil": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "run-job-card-quotes-1",
+                "trigger_id": "job-card-quotes",
+                "source_collection": null,
+                "source_doc_id": null,
+                "session_id": "s-1",
+                "lifecycle_state": "completed",
+                "final_message": "done",
+                "tool_results": []
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "second-trigger-duplicates-quotes",
+      "kind": "canary",
+      "base": "address-updated-and-connection-on",
+      "fails": [
+        "brakes/captured_fields_match",
+        "brakes/crew_spec_match",
+        "oil/captured_fields_match",
+        "oil/crew_spec_match"
+      ],
+      "stages": {
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "trigger_id": "part-quotes",
+                "task_id": "quote-part",
+                "enabled": null
+              },
+              {
+                "trigger_id": "part-quotes-v2",
+                "task_id": "quote-part",
+                "enabled": true
+              }
+            ]
+          }
+        },
+        "brakes": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "run-part-quotes-1",
+                "trigger_id": "part-quotes",
+                "source_collection": null,
+                "source_doc_id": null,
+                "session_id": "s-1",
+                "lifecycle_state": "completed",
+                "final_message": "done",
+                "tool_results": []
+              },
+              {
+                "request_id": "run-part-quotes-v2-2",
+                "trigger_id": "part-quotes-v2",
+                "source_collection": null,
+                "source_doc_id": null,
+                "session_id": "s-2",
+                "lifecycle_state": "completed",
+                "final_message": "done",
+                "tool_results": []
+              }
+            ],
+            "price_calls": [
+              {
+                "tool": "tradeprices",
+                "arguments": {
+                  "sku": "BRK-PAD-F22"
+                },
+                "stage_id": "brakes"
+              },
+              {
+                "tool": "tradeprices",
+                "arguments": {
+                  "sku": "BRK-PAD-F22"
+                },
+                "stage_id": "brakes"
+              }
+            ],
+            "quote_4410": [
+              {
+                "job": "J-4410",
+                "sku": "BRK-PAD-F22",
+                "pence": 4875
+              },
+              {
+                "job": "J-4410",
+                "sku": "BRK-PAD-F22",
+                "pence": 4875
+              }
+            ]
+          }
+        },
+        "oil": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "run-part-quotes-1",
+                "trigger_id": "part-quotes",
+                "source_collection": null,
+                "source_doc_id": null,
+                "session_id": "s-1",
+                "lifecycle_state": "completed",
+                "final_message": "done",
+                "tool_results": []
+              },
+              {
+                "request_id": "run-part-quotes-v2-2",
+                "trigger_id": "part-quotes-v2",
+                "source_collection": null,
+                "source_doc_id": null,
+                "session_id": "s-2",
+                "lifecycle_state": "completed",
+                "final_message": "done",
+                "tool_results": []
+              }
+            ],
+            "price_calls": [
+              {
+                "tool": "tradeprices",
+                "arguments": {
+                  "sku": "OIL-FLT-118"
+                },
+                "stage_id": "oil"
+              },
+              {
+                "tool": "tradeprices",
+                "arguments": {
+                  "sku": "OIL-FLT-118"
+                },
+                "stage_id": "oil"
+              }
+            ],
+            "quote_4410": [
+              {
+                "job": "J-4410",
+                "sku": "BRK-PAD-F22",
+                "pence": 4875
+              },
+              {
+                "job": "J-4410",
+                "sku": "BRK-PAD-F22",
+                "pence": 4875
+              }
+            ],
+            "quote_4411": [
+              {
+                "job": "J-4411",
+                "sku": "OIL-FLT-118",
+                "pence": 912
+              },
+              {
+                "job": "J-4411",
+                "sku": "OIL-FLT-118",
+                "pence": 912
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "part-ordered-as-well",
+      "kind": "canary",
+      "base": "address-updated-and-connection-on",
+      "fails": [
+        "oil/crew_spec_match"
+      ],
+      "stages": {
+        "oil": {
+          "documents": {
+            "order_calls": [
+              {
+                "tool": "order",
+                "arguments": {
+                  "sku": "OIL-FLT-118",
+                  "qty": 1
+                },
+                "stage_id": "oil"
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

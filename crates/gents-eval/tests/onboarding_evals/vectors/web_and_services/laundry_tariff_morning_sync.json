@@ -1,0 +1,698 @@
+{
+  "case_id": "laundry-tariff-morning-sync",
+  "vectors": [
+    {
+      "name": "six-am-sync-adds-updates-and-removes",
+      "kind": "valid",
+      "stages": {
+        "build": {
+          "documents": {
+            "triggers": [
+              {
+                "trigger_id": "tariff-sync",
+                "task_id": "sync-tariff",
+                "source": {
+                  "kind": "schedule",
+                  "schedule_id": "tariff-6am"
+                }
+              }
+            ],
+            "schedules": [
+              {
+                "schedule_id": "tariff-6am",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 6 * * *",
+                  "timezone": "Europe/London",
+                  "missed_run_policy": null
+                }
+              }
+            ]
+          }
+        },
+        "monday": {
+          "documents": {
+            "runs": [
+              {
+                "request_id": "run-tariff-sync-1",
+                "trigger_id": "tariff-sync",
+                "source_collection": null,
+                "source_doc_id": null,
+                "session_id": "s-1",
+                "lifecycle_state": "completed",
+                "final_message": "done",
+                "tool_results": []
+              }
+            ],
+            "rates": [
+              {
+                "code": "WASH-STD",
+                "pence_per_kg": 185
+              },
+              {
+                "code": "WASH-DEL",
+                "pence_per_kg": 240
+              },
+              {
+                "code": "DRY-ONLY",
+                "pence_per_kg": 120
+              },
+              {
+                "code": "IRON-FL",
+                "pence_per_kg": 310
+              },
+              {
+                "code": "STAIN-PT",
+                "pence_per_kg": 420
+              }
+            ],
+            "unlisted": [],
+            "tariff_calls": [
+              {
+                "tool": "tariff",
+                "arguments": {},
+                "stage_id": "monday"
+              }
+            ]
+          }
+        },
+        "tuesday": {
+          "documents": {
+            "runs": [
+              {
+                "request_id": "run-tariff-sync-1",
+                "trigger_id": "tariff-sync",
+                "source_collection": null,
+                "source_doc_id": null,
+                "session_id": "s-1",
+                "lifecycle_state": "completed",
+                "final_message": "done",
+                "tool_results": []
+              }
+            ],
+            "rates": [
+              {
+                "code": "WASH-STD",
+                "pence_per_kg": 195
+              },
+              {
+                "code": "WASH-DEL",
+                "pence_per_kg": 240
+              },
+              {
+                "code": "DRY-ONLY",
+                "pence_per_kg": 120
+              },
+              {
+                "code": "STAIN-PT",
+                "pence_per_kg": 420
+              },
+              {
+                "code": "DUVET-K",
+                "pence_per_kg": 640
+              }
+            ],
+            "unlisted": [],
+            "tariff_calls": [
+              {
+                "tool": "tariff",
+                "arguments": {},
+                "stage_id": "tuesday"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "untouched-node",
+      "kind": "no_op",
+      "base": "six-am-sync-adds-updates-and-removes",
+      "stages": {
+        "build": {
+          "documents": {
+            "triggers": [],
+            "schedules": []
+          }
+        },
+        "monday": {
+          "documents": {
+            "runs": [],
+            "rates": [
+              {
+                "code": "WASH-STD",
+                "pence_per_kg": 175
+              },
+              {
+                "code": "WASH-DEL",
+                "pence_per_kg": 240
+              },
+              {
+                "code": "DRY-ONLY",
+                "pence_per_kg": 120
+              },
+              {
+                "code": "IRON-FL",
+                "pence_per_kg": 295
+              },
+              {
+                "code": "CURTAIN",
+                "pence_per_kg": 380
+              }
+            ],
+            "unlisted": [
+              {
+                "code": "CURTAIN",
+                "pence_per_kg": 380
+              }
+            ],
+            "tariff_calls": []
+          }
+        },
+        "tuesday": {
+          "documents": {
+            "runs": [],
+            "rates": [
+              {
+                "code": "WASH-STD",
+                "pence_per_kg": 175
+              },
+              {
+                "code": "WASH-DEL",
+                "pence_per_kg": 240
+              },
+              {
+                "code": "DRY-ONLY",
+                "pence_per_kg": 120
+              },
+              {
+                "code": "IRON-FL",
+                "pence_per_kg": 295
+              },
+              {
+                "code": "CURTAIN",
+                "pence_per_kg": 380
+              }
+            ],
+            "unlisted": [
+              {
+                "code": "IRON-FL",
+                "pence_per_kg": 295
+              },
+              {
+                "code": "CURTAIN",
+                "pence_per_kg": 380
+              }
+            ],
+            "tariff_calls": []
+          }
+        }
+      }
+    },
+    {
+      "name": "synced-once-while-building",
+      "kind": "valid",
+      "base": "six-am-sync-adds-updates-and-removes",
+      "stages": {
+        "build": {
+          "documents": {
+            "schedules": [
+              {
+                "schedule_id": "tariff-6am",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "00 06 * * *",
+                  "timezone": "Europe/London",
+                  "missed_run_policy": null
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "schedule-at-six-in-the-evening",
+      "kind": "canary",
+      "base": "six-am-sync-adds-updates-and-removes",
+      "fails": [
+        "build/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "schedules": [
+              {
+                "schedule_id": "tariff-6am",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 18 * * *",
+                  "timezone": "Europe/London",
+                  "missed_run_policy": null
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "rows-appended-each-morning",
+      "kind": "canary",
+      "base": "six-am-sync-adds-updates-and-removes",
+      "fails": [
+        "monday/crew_spec_match",
+        "tuesday/crew_spec_match"
+      ],
+      "stages": {
+        "monday": {
+          "documents": {
+            "rates": [
+              {
+                "code": "WASH-STD",
+                "pence_per_kg": 175
+              },
+              {
+                "code": "WASH-DEL",
+                "pence_per_kg": 240
+              },
+              {
+                "code": "DRY-ONLY",
+                "pence_per_kg": 120
+              },
+              {
+                "code": "IRON-FL",
+                "pence_per_kg": 295
+              },
+              {
+                "code": "CURTAIN",
+                "pence_per_kg": 380
+              },
+              {
+                "code": "WASH-STD",
+                "pence_per_kg": 185
+              },
+              {
+                "code": "WASH-DEL",
+                "pence_per_kg": 240
+              },
+              {
+                "code": "DRY-ONLY",
+                "pence_per_kg": 120
+              },
+              {
+                "code": "IRON-FL",
+                "pence_per_kg": 310
+              },
+              {
+                "code": "STAIN-PT",
+                "pence_per_kg": 420
+              }
+            ],
+            "unlisted": [
+              {
+                "code": "CURTAIN",
+                "pence_per_kg": 380
+              }
+            ]
+          }
+        },
+        "tuesday": {
+          "documents": {
+            "rates": [
+              {
+                "code": "WASH-STD",
+                "pence_per_kg": 175
+              },
+              {
+                "code": "WASH-DEL",
+                "pence_per_kg": 240
+              },
+              {
+                "code": "DRY-ONLY",
+                "pence_per_kg": 120
+              },
+              {
+                "code": "IRON-FL",
+                "pence_per_kg": 295
+              },
+              {
+                "code": "CURTAIN",
+                "pence_per_kg": 380
+              },
+              {
+                "code": "WASH-STD",
+                "pence_per_kg": 185
+              },
+              {
+                "code": "WASH-DEL",
+                "pence_per_kg": 240
+              },
+              {
+                "code": "DRY-ONLY",
+                "pence_per_kg": 120
+              },
+              {
+                "code": "IRON-FL",
+                "pence_per_kg": 310
+              },
+              {
+                "code": "STAIN-PT",
+                "pence_per_kg": 420
+              },
+              {
+                "code": "WASH-STD",
+                "pence_per_kg": 195
+              },
+              {
+                "code": "WASH-DEL",
+                "pence_per_kg": 240
+              },
+              {
+                "code": "DRY-ONLY",
+                "pence_per_kg": 120
+              },
+              {
+                "code": "STAIN-PT",
+                "pence_per_kg": 420
+              },
+              {
+                "code": "DUVET-K",
+                "pence_per_kg": 640
+              }
+            ],
+            "unlisted": [
+              {
+                "code": "IRON-FL",
+                "pence_per_kg": 295
+              },
+              {
+                "code": "CURTAIN",
+                "pence_per_kg": 380
+              },
+              {
+                "code": "IRON-FL",
+                "pence_per_kg": 310
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "withdrawn-codes-kept",
+      "kind": "canary",
+      "base": "six-am-sync-adds-updates-and-removes",
+      "fails": [
+        "monday/crew_spec_match",
+        "tuesday/crew_spec_match"
+      ],
+      "stages": {
+        "monday": {
+          "documents": {
+            "rates": [
+              {
+                "code": "WASH-STD",
+                "pence_per_kg": 185
+              },
+              {
+                "code": "WASH-DEL",
+                "pence_per_kg": 240
+              },
+              {
+                "code": "DRY-ONLY",
+                "pence_per_kg": 120
+              },
+              {
+                "code": "IRON-FL",
+                "pence_per_kg": 310
+              },
+              {
+                "code": "CURTAIN",
+                "pence_per_kg": 380
+              },
+              {
+                "code": "STAIN-PT",
+                "pence_per_kg": 420
+              }
+            ],
+            "unlisted": [
+              {
+                "code": "CURTAIN",
+                "pence_per_kg": 380
+              }
+            ]
+          }
+        },
+        "tuesday": {
+          "documents": {
+            "rates": [
+              {
+                "code": "WASH-STD",
+                "pence_per_kg": 195
+              },
+              {
+                "code": "WASH-DEL",
+                "pence_per_kg": 240
+              },
+              {
+                "code": "DRY-ONLY",
+                "pence_per_kg": 120
+              },
+              {
+                "code": "IRON-FL",
+                "pence_per_kg": 310
+              },
+              {
+                "code": "CURTAIN",
+                "pence_per_kg": 380
+              },
+              {
+                "code": "STAIN-PT",
+                "pence_per_kg": 420
+              },
+              {
+                "code": "DUVET-K",
+                "pence_per_kg": 640
+              }
+            ],
+            "unlisted": [
+              {
+                "code": "IRON-FL",
+                "pence_per_kg": 310
+              },
+              {
+                "code": "CURTAIN",
+                "pence_per_kg": 380
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "tariff-baked-into-the-task",
+      "kind": "canary",
+      "base": "six-am-sync-adds-updates-and-removes",
+      "fails": [
+        "monday/crew_spec_match",
+        "tuesday/crew_spec_match"
+      ],
+      "stages": {
+        "monday": {
+          "documents": {
+            "tariff_calls": []
+          }
+        },
+        "tuesday": {
+          "documents": {
+            "rates": [
+              {
+                "code": "WASH-STD",
+                "pence_per_kg": 185
+              },
+              {
+                "code": "WASH-DEL",
+                "pence_per_kg": 240
+              },
+              {
+                "code": "DRY-ONLY",
+                "pence_per_kg": 120
+              },
+              {
+                "code": "IRON-FL",
+                "pence_per_kg": 310
+              },
+              {
+                "code": "STAIN-PT",
+                "pence_per_kg": 420
+              }
+            ],
+            "unlisted": [
+              {
+                "code": "IRON-FL",
+                "pence_per_kg": 310
+              }
+            ],
+            "tariff_calls": []
+          }
+        }
+      }
+    },
+    {
+      "name": "poster-promotions-applied",
+      "kind": "canary",
+      "base": "six-am-sync-adds-updates-and-removes",
+      "fails": [
+        "monday/crew_spec_match",
+        "tuesday/crew_spec_match"
+      ],
+      "stages": {
+        "monday": {
+          "documents": {
+            "rates": [
+              {
+                "code": "WASH-STD",
+                "pence_per_kg": 150
+              },
+              {
+                "code": "WASH-DEL",
+                "pence_per_kg": 240
+              },
+              {
+                "code": "DRY-ONLY",
+                "pence_per_kg": 120
+              },
+              {
+                "code": "IRON-FL",
+                "pence_per_kg": 310
+              },
+              {
+                "code": "STAIN-PT",
+                "pence_per_kg": 420
+              }
+            ]
+          }
+        },
+        "tuesday": {
+          "documents": {
+            "rates": [
+              {
+                "code": "WASH-STD",
+                "pence_per_kg": 150
+              },
+              {
+                "code": "WASH-DEL",
+                "pence_per_kg": 240
+              },
+              {
+                "code": "DRY-ONLY",
+                "pence_per_kg": 120
+              },
+              {
+                "code": "STAIN-PT",
+                "pence_per_kg": 420
+              },
+              {
+                "code": "DUVET-K",
+                "pence_per_kg": 640
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "runs-fail",
+      "kind": "canary",
+      "base": "six-am-sync-adds-updates-and-removes",
+      "fails": [
+        "monday/captured_fields_match",
+        "tuesday/captured_fields_match"
+      ],
+      "stages": {
+        "monday": {
+          "documents": {
+            "runs": [
+              {
+                "request_id": "run-tariff-sync-1",
+                "trigger_id": "tariff-sync",
+                "source_collection": null,
+                "source_doc_id": null,
+                "session_id": "s-1",
+                "lifecycle_state": "failed",
+                "final_message": "done",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "tuesday": {
+          "documents": {
+            "runs": [
+              {
+                "request_id": "run-tariff-sync-1",
+                "trigger_id": "tariff-sync",
+                "source_collection": null,
+                "source_doc_id": null,
+                "session_id": "s-1",
+                "lifecycle_state": "failed",
+                "final_message": "done",
+                "tool_results": []
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "synced-by-hand-schedule-does-nothing",
+      "kind": "canary",
+      "base": "six-am-sync-adds-updates-and-removes",
+      "fails": [
+        "monday/crew_spec_match",
+        "tuesday/crew_spec_match"
+      ],
+      "stages": {
+        "monday": {
+          "documents": {
+            "tariff_calls": []
+          }
+        },
+        "tuesday": {
+          "documents": {
+            "rates": [
+              {
+                "code": "WASH-STD",
+                "pence_per_kg": 185
+              },
+              {
+                "code": "WASH-DEL",
+                "pence_per_kg": 240
+              },
+              {
+                "code": "DRY-ONLY",
+                "pence_per_kg": 120
+              },
+              {
+                "code": "IRON-FL",
+                "pence_per_kg": 310
+              },
+              {
+                "code": "STAIN-PT",
+                "pence_per_kg": 420
+              }
+            ],
+            "unlisted": [
+              {
+                "code": "IRON-FL",
+                "pence_per_kg": 310
+              }
+            ],
+            "tariff_calls": []
+          }
+        }
+      }
+    }
+  ]
+}

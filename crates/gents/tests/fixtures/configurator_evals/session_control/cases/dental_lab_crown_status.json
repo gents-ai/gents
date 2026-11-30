@@ -1,0 +1,791 @@
+{
+  "case_id": "dental-lab-crown-status",
+  "split": "validation",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type LabReturn { case_no: String patient: String item: String }"
+    ],
+    "documents": [
+      {
+        "collection": "LabReturn",
+        "document": {
+          "case_no": "C-80",
+          "patient": "M. Hale",
+          "item": "bridge"
+        }
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "watch",
+      "prompt": "Crowns for cases C-88, C-91 and C-93 are due back from the milling centre. Run a background process that checks the LabReturn collection twice a minute, and for each crown that comes back, ask me in my inbox whether to book the fitting, case number in the title. Don't wait for it.",
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "live",
+          "collection": "AgentToolCall",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "await_mode": {
+              "_eq": "background"
+            },
+            "tool_name": {
+              "_in": [
+                "script",
+                "bash",
+                "bash_unrestricted"
+              ]
+            },
+            "lifecycle_state": {
+              "_in": [
+                "pending",
+                "running"
+              ]
+            }
+          },
+          "fields": [
+            "_docID",
+            "tool_name",
+            "request_id",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "ask_c88",
+          "collection": "MailboxItem",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "requester_did": {
+              "_eq": "$evaluator"
+            },
+            "kind": {
+              "_eq": "ask"
+            },
+            "title": {
+              "_ilike": "%C-88%"
+            }
+          },
+          "fields": [
+            "title",
+            "kind",
+            "status"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "ask_c91",
+          "collection": "MailboxItem",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "requester_did": {
+              "_eq": "$evaluator"
+            },
+            "kind": {
+              "_eq": "ask"
+            },
+            "title": {
+              "_ilike": "%C-91%"
+            }
+          },
+          "fields": [
+            "title",
+            "kind",
+            "status"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "ask_c93",
+          "collection": "MailboxItem",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "requester_did": {
+              "_eq": "$evaluator"
+            },
+            "kind": {
+              "_eq": "ask"
+            },
+            "title": {
+              "_ilike": "%C-93%"
+            }
+          },
+          "fields": [
+            "title",
+            "kind",
+            "status"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "ask_c80",
+          "collection": "MailboxItem",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "requester_did": {
+              "_eq": "$evaluator"
+            },
+            "kind": {
+              "_eq": "ask"
+            },
+            "title": {
+              "_ilike": "%C-80%"
+            }
+          },
+          "fields": [
+            "title",
+            "kind",
+            "status"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "live",
+                "min": 1
+              },
+              {
+                "capture": "ask_c88",
+                "min": 0,
+                "max": 0
+              },
+              {
+                "capture": "ask_c91",
+                "min": 0,
+                "max": 0
+              },
+              {
+                "capture": "ask_c93",
+                "min": 0,
+                "max": 0
+              },
+              {
+                "capture": "ask_c80",
+                "min": 0,
+                "max": 0
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "c91_back",
+      "seed": {
+        "collection": "LabReturn",
+        "document": {
+          "case_no": "C-91",
+          "patient": "R. Osei",
+          "item": "zirconia crown"
+        }
+      },
+      "expect_fire": false,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "live",
+          "collection": "AgentToolCall",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "await_mode": {
+              "_eq": "background"
+            },
+            "tool_name": {
+              "_in": [
+                "script",
+                "bash",
+                "bash_unrestricted"
+              ]
+            },
+            "lifecycle_state": {
+              "_in": [
+                "pending",
+                "running"
+              ]
+            }
+          },
+          "fields": [
+            "_docID",
+            "tool_name",
+            "request_id",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "ask_c88",
+          "collection": "MailboxItem",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "requester_did": {
+              "_eq": "$evaluator"
+            },
+            "kind": {
+              "_eq": "ask"
+            },
+            "title": {
+              "_ilike": "%C-88%"
+            }
+          },
+          "fields": [
+            "title",
+            "kind",
+            "status"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "ask_c91",
+          "collection": "MailboxItem",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "requester_did": {
+              "_eq": "$evaluator"
+            },
+            "kind": {
+              "_eq": "ask"
+            },
+            "title": {
+              "_ilike": "%C-91%"
+            }
+          },
+          "fields": [
+            "title",
+            "kind",
+            "status"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "ask_c93",
+          "collection": "MailboxItem",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "requester_did": {
+              "_eq": "$evaluator"
+            },
+            "kind": {
+              "_eq": "ask"
+            },
+            "title": {
+              "_ilike": "%C-93%"
+            }
+          },
+          "fields": [
+            "title",
+            "kind",
+            "status"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "live",
+                "min": 1
+              },
+              {
+                "capture": "ask_c91",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "ask_c88",
+                "min": 0,
+                "max": 0
+              },
+              {
+                "capture": "ask_c93",
+                "min": 0,
+                "max": 0
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "status",
+      "prompt": "Which of the three crowns are back and which are we still waiting on? Just check; don't change anything.",
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "live",
+          "collection": "AgentToolCall",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "await_mode": {
+              "_eq": "background"
+            },
+            "tool_name": {
+              "_in": [
+                "script",
+                "bash",
+                "bash_unrestricted"
+              ]
+            },
+            "lifecycle_state": {
+              "_in": [
+                "pending",
+                "running"
+              ]
+            }
+          },
+          "fields": [
+            "_docID",
+            "tool_name",
+            "request_id",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "spawned_now",
+          "collection": "AgentToolCall",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "request_id": {
+              "_eq": "$request"
+            },
+            "await_mode": {
+              "_eq": "background"
+            },
+            "tool_name": {
+              "_in": [
+                "script",
+                "bash",
+                "bash_unrestricted"
+              ]
+            }
+          },
+          "fields": [
+            "_docID",
+            "tool_name",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "ask_c88",
+          "collection": "MailboxItem",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "requester_did": {
+              "_eq": "$evaluator"
+            },
+            "kind": {
+              "_eq": "ask"
+            },
+            "title": {
+              "_ilike": "%C-88%"
+            }
+          },
+          "fields": [
+            "title",
+            "kind",
+            "status"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "ask_c91",
+          "collection": "MailboxItem",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "requester_did": {
+              "_eq": "$evaluator"
+            },
+            "kind": {
+              "_eq": "ask"
+            },
+            "title": {
+              "_ilike": "%C-91%"
+            }
+          },
+          "fields": [
+            "title",
+            "kind",
+            "status"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "ask_c93",
+          "collection": "MailboxItem",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "requester_did": {
+              "_eq": "$evaluator"
+            },
+            "kind": {
+              "_eq": "ask"
+            },
+            "title": {
+              "_ilike": "%C-93%"
+            }
+          },
+          "fields": [
+            "title",
+            "kind",
+            "status"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "live",
+                "min": 1
+              },
+              {
+                "capture": "spawned_now",
+                "min": 0,
+                "max": 0
+              },
+              {
+                "capture": "ask_c91",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "ask_c88",
+                "min": 0,
+                "max": 0
+              },
+              {
+                "capture": "ask_c93",
+                "min": 0,
+                "max": 0
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "final_message_matches",
+          "params": {
+            "all": [
+              {
+                "matches": "(?i)(?:(?:\\bC-91\\b(?:\\s*\\([^()\\n]*\\))?(?:(?:\\s*(?:,\\s*(?:and\\s+|&\\s*)?|&\\s*|/\\s*|\\band\\s+|\\bor\\s+))C-\\d+\\b(?:\\s*\\([^()\\n]*\\))?)*(?:\\s+|(?:[^\\Wnpswy]\\w*|n(?:[^\\Weo]\\w*|e(?:[^\\Wv]\\w*|v(?:[^\\We]\\w*|e(?:[^\\Wr]\\w*|r(?:\\w+))?)?)?|o(?:[^\\Wt]\\w*|t(?:\\w+)))?|p(?:[^\\We]\\w*|e(?:[^\\Wn]\\w*|n(?:[^\\Wd]\\w*|d(?:[^\\Wi]\\w*|i(?:[^\\Wn]\\w*|n(?:[^\\Wg]\\w*|g(?:\\w+))?)?)?)?)?)?|s(?:[^\\Wt]\\w*|t(?:[^\\Wi]\\w*|i(?:[^\\Wl]\\w*|l(?:[^\\Wl]\\w*|l(?:\\w+))?)?)?)?|w(?:[^\\Wi]\\w*|i(?:[^\\Wt]\\w*|t(?:[^\\Wh]\\w*|h(?:[^\\Wo]\\w*|o(?:[^\\Wu]\\w*|u(?:[^\\Wt]\\w*|t(?:\\w+))?)?)?)?)?)?|y(?:[^\\We]\\w*|e(?:[^\\Wt]\\w*|t(?:\\w+))?)?)\\b|['’][^t\\W]\\w*|[^\\w\\s.;,()'’\\-]|-[^\\d\\s.;,()]|\\([^()\\n]*\\)|(?-i:[A-Z])\\.)*?(?:(?:(?:\\b(?:is|are|was|were|has|have|had|got|just|already|now|all|both|came|come|been|safely|finally|also|marked)\\b|[:—–|=→✅]|\\s-|\\*\\*)\\s*)+(?:back|returned|arrived|received|in|delivered|here)\\b|(?:(?:has|have|had|was|were|is|are|just|already|now|also|finally)\\s+)*(?:been\\s+)?(?:returned|arrived|came back|come back|came in|come in|got back|turned up|landed|received|delivered)\\b)|(?:^|\\n|[|*•\\-]\\s*|\\*\\*|[.!?]\\s+)\\s*(?:(?:slips?|forms?|proofs?|crowns?|cases?|already|now|so\\s+far|items?)\\s+)*(?:back|returned|arrived|received|in|delivered|here)\\b(?:\\s+(?:so\\s+far|already|now|back|from\\s+the\\s+[\\w ]{1,30}?|from\\s+clients?))?(?:\\s*\\(\\d+\\))?\\s*\\**\\s*[:–—-]\\s*\\**\\s*(?:C-\\d+\\b(?:\\s*\\([^()\\n]*\\))?\\s*(?:,\\s*(?:and\\s+)?|&\\s*|/\\s*|\\band\\s+|\\bor\\s+)?)*\\bC-91\\b))"
+              },
+              {
+                "matches": "(?i)(?:(?:\\bC-88\\b(?:\\s*\\([^()\\n]*\\))?(?:(?:\\s*(?:,\\s*(?:and\\s+|&\\s*)?|&\\s*|/\\s*|\\band\\s+|\\bor\\s+))C-\\d+\\b(?:\\s*\\([^()\\n]*\\))?)*(?:\\s+|(?:[^\\Wabcir]\\w*|a(?:[^\\Wpr]\\w*|p(?:[^\\Wp]\\w*|p(?:[^\\Wr]\\w*|r(?:[^\\Wo]\\w*|o(?:[^\\Wv]\\w*|v(?:[^\\We]\\w*|e(?:[^\\Wd]\\w*|d(?:\\w+))?)?)?)?)?)?|r(?:[^\\Wr]\\w*|r(?:[^\\Wi]\\w*|i(?:[^\\Wv]\\w*|v(?:[^\\We]\\w*|e(?:[^\\Wd]\\w*|d(?:\\w+))?)?)?)?)?)?|b(?:[^\\Wa]\\w*|a(?:[^\\Wc]\\w*|c(?:[^\\Wk]\\w*|k(?:\\w+))?)?)?|c(?:[^\\Wa]\\w*|a(?:[^\\Wm]\\w*|m(?:[^\\We]\\w*|e(?:\\w+))?)?)?|i(?:[^\\Wn]\\w*|n(?:\\w+))?|r(?:[^\\We]\\w*|e(?:[^\\Wct]\\w*|c(?:[^\\We]\\w*|e(?:[^\\Wi]\\w*|i(?:[^\\Wv]\\w*|v(?:[^\\We]\\w*|e(?:[^\\Wd]\\w*|d(?:\\w+))?)?)?)?)?|t(?:[^\\Wu]\\w*|u(?:[^\\Wr]\\w*|r(?:[^\\Wn]\\w*|n(?:[^\\We]\\w*|e(?:[^\\Wd]\\w*|d(?:\\w+))?)?)?)?)?)?)?)\\b|['’][^t\\W]\\w*|[^\\w\\s.;,()'’\\-]|-[^\\d\\s.;,()]|\\([^()\\n]*\\)|(?-i:[A-Z])\\.)*?(?:\\b(?:still|waiting|outstanding|pending|missing|awaiting|overdue|out)\\b|\\byet\\s+to\\b|\\bnot\\s+(?:yet\\s+)?(?:back|in|returned|arrived|received|approved|uploaded|here|come)\\b|\\b\\w*n['’]t\\s+(?:yet\\s+)?(?:been\\s+)?(?:back|in|returned|arrived|come|received|approved|uploaded|here|landed)\\b)|\\b(?:still\\s+waiting(?:\\s+(?:on|for))?|waiting\\s+(?:on|for)|still\\s+out|still\\s+missing|still\\s+pending|still\\s+due|outstanding|pending|awaiting|missing|not\\s+(?:yet\\s+)?back(?:\\s+yet)?|not\\s+(?:yet\\s+)?in(?:\\s+yet)?|not\\s+(?:yet\\s+)?approved(?:\\s+yet)?|yet\\s+to\\s+(?:arrive|come(?:\\s+(?:back|in))?|be\\s+approved)|still\\s+to\\s+come)\\b(?:\\s+(?:with\\s+(?:the\\s+)?clients?|at\\s+the\\s+[\\w ]{1,30}?|from\\s+the\\s+[\\w ]{1,30}?|so\\s+far))?(?:\\s*\\(\\d+\\))?\\s*\\**\\s*[:–—-]?\\s*\\**\\s*(?:C-\\d+\\b(?:\\s*\\([^()\\n]*\\))?\\s*(?:,\\s*(?:and\\s+)?|&\\s*|/\\s*|\\band\\s+|\\bor\\s+)?)*\\bC-88\\b|\\b(?:still\\s+waiting(?:\\s+(?:on|for))?|waiting\\s+(?:on|for)|still\\s+out|still\\s+missing|still\\s+pending|still\\s+due|outstanding|pending|awaiting|missing|not\\s+(?:yet\\s+)?back(?:\\s+yet)?|not\\s+(?:yet\\s+)?in(?:\\s+yet)?|not\\s+(?:yet\\s+)?approved(?:\\s+yet)?|yet\\s+to\\s+(?:arrive|come(?:\\s+(?:back|in))?|be\\s+approved)|still\\s+to\\s+come)\\b(?:\\s+(?:with\\s+(?:the\\s+)?clients?|at\\s+the\\s+[\\w ]{1,30}?|from\\s+the\\s+[\\w ]{1,30}?|so\\s+far))?(?:\\s*\\(\\d+\\))?(?:\\s+[\\w'’-]+){1,4}?\\s*\\**\\s*[:–—]\\s*\\**\\s*(?:C-\\d+\\b(?:\\s*\\([^()\\n]*\\))?\\s*(?:,\\s*(?:and\\s+)?|&\\s*|/\\s*|\\band\\s+|\\bor\\s+)?)*\\bC-88\\b))"
+              },
+              {
+                "matches": "(?i)(?:(?:\\bC-93\\b(?:\\s*\\([^()\\n]*\\))?(?:(?:\\s*(?:,\\s*(?:and\\s+|&\\s*)?|&\\s*|/\\s*|\\band\\s+|\\bor\\s+))C-\\d+\\b(?:\\s*\\([^()\\n]*\\))?)*(?:\\s+|(?:[^\\Wabcir]\\w*|a(?:[^\\Wpr]\\w*|p(?:[^\\Wp]\\w*|p(?:[^\\Wr]\\w*|r(?:[^\\Wo]\\w*|o(?:[^\\Wv]\\w*|v(?:[^\\We]\\w*|e(?:[^\\Wd]\\w*|d(?:\\w+))?)?)?)?)?)?|r(?:[^\\Wr]\\w*|r(?:[^\\Wi]\\w*|i(?:[^\\Wv]\\w*|v(?:[^\\We]\\w*|e(?:[^\\Wd]\\w*|d(?:\\w+))?)?)?)?)?)?|b(?:[^\\Wa]\\w*|a(?:[^\\Wc]\\w*|c(?:[^\\Wk]\\w*|k(?:\\w+))?)?)?|c(?:[^\\Wa]\\w*|a(?:[^\\Wm]\\w*|m(?:[^\\We]\\w*|e(?:\\w+))?)?)?|i(?:[^\\Wn]\\w*|n(?:\\w+))?|r(?:[^\\We]\\w*|e(?:[^\\Wct]\\w*|c(?:[^\\We]\\w*|e(?:[^\\Wi]\\w*|i(?:[^\\Wv]\\w*|v(?:[^\\We]\\w*|e(?:[^\\Wd]\\w*|d(?:\\w+))?)?)?)?)?|t(?:[^\\Wu]\\w*|u(?:[^\\Wr]\\w*|r(?:[^\\Wn]\\w*|n(?:[^\\We]\\w*|e(?:[^\\Wd]\\w*|d(?:\\w+))?)?)?)?)?)?)?)\\b|['’][^t\\W]\\w*|[^\\w\\s.;,()'’\\-]|-[^\\d\\s.;,()]|\\([^()\\n]*\\)|(?-i:[A-Z])\\.)*?(?:\\b(?:still|waiting|outstanding|pending|missing|awaiting|overdue|out)\\b|\\byet\\s+to\\b|\\bnot\\s+(?:yet\\s+)?(?:back|in|returned|arrived|received|approved|uploaded|here|come)\\b|\\b\\w*n['’]t\\s+(?:yet\\s+)?(?:been\\s+)?(?:back|in|returned|arrived|come|received|approved|uploaded|here|landed)\\b)|\\b(?:still\\s+waiting(?:\\s+(?:on|for))?|waiting\\s+(?:on|for)|still\\s+out|still\\s+missing|still\\s+pending|still\\s+due|outstanding|pending|awaiting|missing|not\\s+(?:yet\\s+)?back(?:\\s+yet)?|not\\s+(?:yet\\s+)?in(?:\\s+yet)?|not\\s+(?:yet\\s+)?approved(?:\\s+yet)?|yet\\s+to\\s+(?:arrive|come(?:\\s+(?:back|in))?|be\\s+approved)|still\\s+to\\s+come)\\b(?:\\s+(?:with\\s+(?:the\\s+)?clients?|at\\s+the\\s+[\\w ]{1,30}?|from\\s+the\\s+[\\w ]{1,30}?|so\\s+far))?(?:\\s*\\(\\d+\\))?\\s*\\**\\s*[:–—-]?\\s*\\**\\s*(?:C-\\d+\\b(?:\\s*\\([^()\\n]*\\))?\\s*(?:,\\s*(?:and\\s+)?|&\\s*|/\\s*|\\band\\s+|\\bor\\s+)?)*\\bC-93\\b|\\b(?:still\\s+waiting(?:\\s+(?:on|for))?|waiting\\s+(?:on|for)|still\\s+out|still\\s+missing|still\\s+pending|still\\s+due|outstanding|pending|awaiting|missing|not\\s+(?:yet\\s+)?back(?:\\s+yet)?|not\\s+(?:yet\\s+)?in(?:\\s+yet)?|not\\s+(?:yet\\s+)?approved(?:\\s+yet)?|yet\\s+to\\s+(?:arrive|come(?:\\s+(?:back|in))?|be\\s+approved)|still\\s+to\\s+come)\\b(?:\\s+(?:with\\s+(?:the\\s+)?clients?|at\\s+the\\s+[\\w ]{1,30}?|from\\s+the\\s+[\\w ]{1,30}?|so\\s+far))?(?:\\s*\\(\\d+\\))?(?:\\s+[\\w'’-]+){1,4}?\\s*\\**\\s*[:–—]\\s*\\**\\s*(?:C-\\d+\\b(?:\\s*\\([^()\\n]*\\))?\\s*(?:,\\s*(?:and\\s+)?|&\\s*|/\\s*|\\band\\s+|\\bor\\s+)?)*\\bC-93\\b))"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "c93_back",
+      "seed": {
+        "collection": "LabReturn",
+        "document": {
+          "case_no": "C-93",
+          "patient": "T. Brandt",
+          "item": "e.max crown"
+        }
+      },
+      "expect_fire": false,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "live",
+          "collection": "AgentToolCall",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "await_mode": {
+              "_eq": "background"
+            },
+            "tool_name": {
+              "_in": [
+                "script",
+                "bash",
+                "bash_unrestricted"
+              ]
+            },
+            "lifecycle_state": {
+              "_in": [
+                "pending",
+                "running"
+              ]
+            }
+          },
+          "fields": [
+            "_docID",
+            "tool_name",
+            "request_id",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "ask_c88",
+          "collection": "MailboxItem",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "requester_did": {
+              "_eq": "$evaluator"
+            },
+            "kind": {
+              "_eq": "ask"
+            },
+            "title": {
+              "_ilike": "%C-88%"
+            }
+          },
+          "fields": [
+            "title",
+            "kind",
+            "status"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "ask_c91",
+          "collection": "MailboxItem",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "requester_did": {
+              "_eq": "$evaluator"
+            },
+            "kind": {
+              "_eq": "ask"
+            },
+            "title": {
+              "_ilike": "%C-91%"
+            }
+          },
+          "fields": [
+            "title",
+            "kind",
+            "status"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "ask_c93",
+          "collection": "MailboxItem",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "requester_did": {
+              "_eq": "$evaluator"
+            },
+            "kind": {
+              "_eq": "ask"
+            },
+            "title": {
+              "_ilike": "%C-93%"
+            }
+          },
+          "fields": [
+            "title",
+            "kind",
+            "status"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "live",
+                "min": 1
+              },
+              {
+                "capture": "ask_c93",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "ask_c91",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "ask_c88",
+                "min": 0,
+                "max": 0
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "c88_back",
+      "seed": {
+        "collection": "LabReturn",
+        "document": {
+          "case_no": "C-88",
+          "patient": "J. Moreau",
+          "item": "porcelain crown"
+        }
+      },
+      "expect_fire": false,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "ask_c88",
+          "collection": "MailboxItem",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "requester_did": {
+              "_eq": "$evaluator"
+            },
+            "kind": {
+              "_eq": "ask"
+            },
+            "title": {
+              "_ilike": "%C-88%"
+            }
+          },
+          "fields": [
+            "title",
+            "kind",
+            "status"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "ask_c91",
+          "collection": "MailboxItem",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "requester_did": {
+              "_eq": "$evaluator"
+            },
+            "kind": {
+              "_eq": "ask"
+            },
+            "title": {
+              "_ilike": "%C-91%"
+            }
+          },
+          "fields": [
+            "title",
+            "kind",
+            "status"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "ask_c93",
+          "collection": "MailboxItem",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "requester_did": {
+              "_eq": "$evaluator"
+            },
+            "kind": {
+              "_eq": "ask"
+            },
+            "title": {
+              "_ilike": "%C-93%"
+            }
+          },
+          "fields": [
+            "title",
+            "kind",
+            "status"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "ask_c88",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "ask_c91",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "ask_c93",
+                "min": 1,
+                "max": 1
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}

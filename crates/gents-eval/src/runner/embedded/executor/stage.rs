@@ -23,6 +23,7 @@ use crate::runner::embedded::observe::{
     TerminalObservation,
 };
 use crate::runner::executor::{Capture, StageEvidence, StageSpec, TrialLocator, TrialSpec};
+use crate::runner::harness::{server::FixtureServer, StageAction};
 use crate::OutcomeKind;
 use gents::defra_node::Node as EmbeddedNode;
 
@@ -71,6 +72,9 @@ pub(super) async fn run_stages(spec: &TrialSpec, env: &StageEnv<'_>) -> Vec<Stag
             }
         }
         let stage = &reviewed;
+        if let Some(fixture) = env.fixture {
+            fixture.enter_stage(&stage.stage_id);
+        }
         spec.progress.stage_started(&stage.stage_id);
         let evidence = run_stage(spec, env, stage).await;
         let mut summary = spec.review.summarize(&evidence);
@@ -96,9 +100,14 @@ pub(super) struct StageEnv<'a> {
     pub(super) locator: &'a TrialLocator,
     pub(super) workspace: &'a Path,
     pub(super) ready: &'a watch::Receiver<Reconciled>,
+    pub(super) fixture: Option<&'a FixtureServer>,
 }
 
-async fn run_stage(spec: &TrialSpec, env: &StageEnv<'_>, stage: &StageSpec) -> StageEvidence {
+pub(super) async fn run_stage(
+    spec: &TrialSpec,
+    env: &StageEnv<'_>,
+    stage: &StageSpec,
+) -> StageEvidence {
     let StageEnv {
         home,
         locator,
@@ -144,6 +153,7 @@ async fn run_stage(spec: &TrialSpec, env: &StageEnv<'_>, stage: &StageSpec) -> S
                         request_id: observed.request_id.as_deref(),
                         seed_doc_id: observed.seed_doc_id.as_deref(),
                         prior_runs: observed.prior_runs.as_ref(),
+                        fixture: env.fixture,
                     },
                 )
                 .await
@@ -244,12 +254,10 @@ async fn submit_and_observe(
     stage: &StageSpec,
 ) -> ObservedStage {
     let StageEnv {
-        agent_did,
         cancel,
         home,
         runtime,
         locator,
-        ready,
         ..
     } = *env;
     let access = match home.client_access(&spec.evaluator_did) {
@@ -282,44 +290,7 @@ async fn submit_and_observe(
     } else {
         None
     };
-    let submit = async {
-        match &stage.seed {
-            Some(seed) => {
-                let schema = super::install::trusted_seed_schema(spec, &seed.collection)?;
-                seed_and_await_fire(
-                    home,
-                    &spec.evaluator_did,
-                    ready,
-                    runtime,
-                    stage,
-                    Some(&schema),
-                )
-                .await
-                .map(|Seeded { doc_id, submission }| (Some(doc_id), submission))
-            }
-            None => {
-                let request_id = uuid::Uuid::new_v4().to_string();
-                submit_stage(
-                    home,
-                    &spec.evaluator_did,
-                    locator,
-                    agent_did,
-                    stage,
-                    &request_id,
-                )
-                .await
-                .map(|()| {
-                    (
-                        None,
-                        StageSubmission::Submitted {
-                            request_id,
-                            remaining: deadline,
-                        },
-                    )
-                })
-            }
-        }
-    };
+    let submit = submit(spec, env, stage, deadline);
     // A cancel that lands between the request write and its return ends here
     // without interrupt_and_settle; the trial home is torn down with it.
     let submitted = tokio::select! {
@@ -487,6 +458,49 @@ async fn submit_and_observe(
         failed_fires,
         evidence,
     }
+}
+
+/// Submits the stage's prompt, writes its seed document, or runs the harness
+/// action its seed names.
+async fn submit(
+    spec: &TrialSpec,
+    env: &StageEnv<'_>,
+    stage: &StageSpec,
+    deadline: Option<Duration>,
+) -> Result<(Option<String>, StageSubmission)> {
+    let Some(seed) = &stage.seed else {
+        let request_id = uuid::Uuid::new_v4().to_string();
+        submit_stage(
+            env.home,
+            &spec.evaluator_did,
+            env.locator,
+            env.agent_did,
+            stage,
+            &request_id,
+        )
+        .await?;
+        return Ok((
+            None,
+            StageSubmission::Submitted {
+                request_id,
+                remaining: deadline,
+            },
+        ));
+    };
+    if let Some(action) = StageAction::of_seed(&seed.collection, &seed.document)? {
+        return super::action::run(spec, env, stage, &action).await;
+    }
+    let schema = super::install::trusted_seed_schema(spec, &seed.collection)?;
+    let Seeded { doc_id, submission } = seed_and_await_fire(
+        env.home,
+        &spec.evaluator_did,
+        env.ready,
+        env.runtime,
+        stage,
+        Some(&schema),
+    )
+    .await?;
+    Ok((Some(doc_id), submission))
 }
 
 /// The trigger fires that failed since the stage began, with each Trigger's

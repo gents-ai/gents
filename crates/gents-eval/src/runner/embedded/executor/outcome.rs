@@ -181,18 +181,41 @@ pub(super) async fn failed_fires(
     since: &str,
     source_doc_id: Option<&str>,
 ) -> anyhow::Result<FailedFires> {
-    let node_did = escape_graphql_string(node_did);
-    let since = escape_graphql_string(since);
-    let unacknowledged = gents_automation::triggers::UNACKNOWLEDGED_STATUS;
-    let budget_exhausted = gents_documents::BUDGET_EXHAUSTED_STATUS;
     let source_filter = source_doc_id.map_or_else(String::new, |doc_id| {
         format!(
             r#", last_fired_source_doc_id: {{ _eq: "{}" }}"#,
             escape_graphql_string(doc_id)
         )
     });
+    failed_fires_where(node, node_did, since, &source_filter).await
+}
+
+/// The failed fires of one Trigger since a stage began.
+pub(super) async fn failed_fires_of_trigger(
+    node: &EmbeddedNode,
+    node_did: &str,
+    since: &str,
+    trigger_id: &str,
+) -> anyhow::Result<FailedFires> {
+    let trigger_filter = format!(
+        r#", trigger_id: {{ _eq: "{}" }}"#,
+        escape_graphql_string(trigger_id)
+    );
+    failed_fires_where(node, node_did, since, &trigger_filter).await
+}
+
+async fn failed_fires_where(
+    node: &EmbeddedNode,
+    node_did: &str,
+    since: &str,
+    narrowed: &str,
+) -> anyhow::Result<FailedFires> {
+    let node_did = escape_graphql_string(node_did);
+    let since = escape_graphql_string(since);
+    let unacknowledged = gents_automation::triggers::UNACKNOWLEDGED_STATUS;
+    let budget_exhausted = gents_documents::BUDGET_EXHAUSTED_STATUS;
     let query = format!(
-        r#"{{ Trigger(filter: {{ node_did: {{ _eq: "{node_did}" }}, last_status: {{ _in: ["error", "{unacknowledged}", "{budget_exhausted}"] }}, last_attempt_at: {{ _geq: "{since}" }}{source_filter} }}) {{ trigger_id last_attempt_at last_fired_source_doc_id last_status last_error }} }}"#
+        r#"{{ Trigger(filter: {{ node_did: {{ _eq: "{node_did}" }}, last_status: {{ _in: ["error", "{unacknowledged}", "{budget_exhausted}"] }}, last_attempt_at: {{ _geq: "{since}" }}{narrowed} }}) {{ trigger_id last_attempt_at last_fired_source_doc_id last_status last_error }} }}"#
     );
     let response =
         graphql_with_transaction_retry(node, &query, "eval trial trigger status").await?;

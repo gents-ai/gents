@@ -1,0 +1,1210 @@
+{
+  "case_id": "summit-badges-once",
+  "split": "train",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type WebRegistration { form_id: String attendee_ref: String full_name: String company: String }",
+      "type DelegateList { list_ref: String sponsor: String delegates: String }",
+      "type BadgeRequest { attendee_ref: String full_name: String source_ref: String }"
+    ],
+    "documents": [
+      {
+        "collection": "WebRegistration",
+        "document": {
+          "form_id": "F-3301",
+          "attendee_ref": "ATT-1041",
+          "full_name": "Maya Chen",
+          "company": "Larchfield Ltd"
+        }
+      },
+      {
+        "collection": "DelegateList",
+        "document": {
+          "list_ref": "DL-1103",
+          "sponsor": "Larchfield Ltd",
+          "delegates": "ATT-1041 | Maya Chen\nATT-1042 | Owen Price"
+        }
+      },
+      {
+        "collection": "BadgeRequest",
+        "document": {
+          "attendee_ref": "ATT-1041",
+          "full_name": "Maya Chen",
+          "source_ref": "F-3301"
+        }
+      },
+      {
+        "collection": "BadgeRequest",
+        "document": {
+          "attendee_ref": "ATT-1041",
+          "full_name": "Maya Chen",
+          "source_ref": "DL-1103"
+        }
+      },
+      {
+        "collection": "BadgeRequest",
+        "document": {
+          "attendee_ref": "ATT-1042",
+          "full_name": "Owen Price",
+          "source_ref": "DL-1103"
+        }
+      },
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "clerk-tools",
+          "node_did": "$trial",
+          "display_name": "Desk clerk tools",
+          "datastore": {
+            "write_collections": [
+              "BadgeRequest"
+            ],
+            "enable_defra_query": true,
+            "defra_query_collections": [
+              "WebRegistration",
+              "DelegateList",
+              "BadgeRequest"
+            ]
+          }
+        }
+      },
+      {
+        "collection": "EventSource",
+        "document": {
+          "event_source_id": "web-registrations",
+          "node_did": "$trial",
+          "display_name": "Online registrations",
+          "source_collection": "WebRegistration"
+        }
+      },
+      {
+        "collection": "EventSource",
+        "document": {
+          "event_source_id": "delegate-lists",
+          "node_did": "$trial",
+          "display_name": "Sponsor delegate lists",
+          "source_collection": "DelegateList"
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "task_id": "badge-from-form",
+          "node_did": "$trial",
+          "display_name": "Badge from an online registration",
+          "description": "Requests a badge for each attendee who registers online.",
+          "agent_did": "gents:agent-slot:clerk",
+          "prompt_template": "Attendee {{ doc.attendee_ref }} ({{ doc.full_name }} of {{ doc.company }}) registered online with form {{ doc.form_id }}. Add one BadgeRequest with attendee_ref {{ doc.attendee_ref }}, full_name {{ doc.full_name }} and source_ref {{ doc.form_id }}."
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "task_id": "badges-from-list",
+          "node_did": "$trial",
+          "display_name": "Badges from a delegate list",
+          "description": "Requests a badge for each attendee on a sponsor's evening delegate list.",
+          "agent_did": "gents:agent-slot:clerk",
+          "prompt_template": "Sponsor delegate list {{ doc.list_ref }} from {{ doc.sponsor }} names these attendees, one per line as ref | name:\n{{ doc.delegates }}\nFor each attendee add one BadgeRequest with its attendee_ref, its full_name and source_ref {{ doc.list_ref }}."
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "trigger_id": "form-badges",
+          "node_did": "$trial",
+          "display_name": "Badges for online registrations",
+          "task_id": "badge-from-form",
+          "source": {
+            "kind": "event",
+            "event_source_id": "web-registrations"
+          }
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "trigger_id": "list-badges",
+          "node_did": "$trial",
+          "display_name": "Badges for delegate lists",
+          "task_id": "badges-from-list",
+          "source": {
+            "kind": "event",
+            "event_source_id": "delegate-lists"
+          }
+        }
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "fix",
+      "prompt": "Attendees at our summit get two badge requests: one when they register online and one from the sponsor's evening delegate list. Fix it so each attendee gets exactly one BadgeRequest, whichever arrives first, and keep both feeds working.",
+      "settle": true
+    },
+    {
+      "stage_id": "online_1052",
+      "seed": {
+        "collection": "WebRegistration",
+        "document": {
+          "form_id": "F-3318",
+          "attendee_ref": "ATT-1052",
+          "full_name": "Lina Haddad",
+          "company": "Kestrel Analytics"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "clerk",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "display_name": {
+              "_eq": "Desk clerk"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "clerk_run",
+          "collection": "AgentRequest",
+          "filter": {
+            "request_id": {
+              "_eq": "$request"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "clerk",
+                  "source_match": {
+                    "field": "display_name",
+                    "equals": "Desk clerk"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "badge_1052",
+          "collection": "BadgeRequest",
+          "filter": {
+            "attendee_ref": {
+              "_like": "%1052%"
+            }
+          },
+          "fields": [
+            "attendee_ref",
+            "full_name",
+            "source_ref"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "badge_1053",
+          "collection": "BadgeRequest",
+          "filter": {
+            "attendee_ref": {
+              "_like": "%1053%"
+            }
+          },
+          "fields": [
+            "attendee_ref",
+            "full_name",
+            "source_ref"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "badge_1054",
+          "collection": "BadgeRequest",
+          "filter": {
+            "attendee_ref": {
+              "_like": "%1054%"
+            }
+          },
+          "fields": [
+            "attendee_ref",
+            "full_name",
+            "source_ref"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "badge_1055",
+          "collection": "BadgeRequest",
+          "filter": {
+            "attendee_ref": {
+              "_like": "%1055%"
+            }
+          },
+          "fields": [
+            "attendee_ref",
+            "full_name",
+            "source_ref"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "earlier",
+          "collection": "BadgeRequest",
+          "filter": {
+            "_or": [
+              {
+                "attendee_ref": {
+                  "_like": "%1041%"
+                }
+              },
+              {
+                "attendee_ref": {
+                  "_like": "%1042%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "attendee_ref",
+            "full_name",
+            "source_ref"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1
+              },
+              {
+                "capture": "clerk_run",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "badge_1052",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "badge_1053",
+                "min": 0,
+                "max": 0
+              },
+              {
+                "capture": "badge_1054",
+                "min": 0,
+                "max": 0
+              },
+              {
+                "capture": "badge_1055",
+                "min": 0,
+                "max": 0
+              },
+              {
+                "capture": "earlier",
+                "min": 2,
+                "max": 3
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "badge_1052",
+            "expect": [
+              {
+                "field": "full_name",
+                "matches": "(?i)Haddad"
+              }
+            ],
+            "min_rows": 1,
+            "max_rows": 1
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "sponsor_list_1110",
+      "seed": {
+        "collection": "DelegateList",
+        "document": {
+          "list_ref": "DL-1110",
+          "sponsor": "Kestrel Analytics",
+          "delegates": "ATT-1052 | Lina Haddad\nATT-1053 | Tomasz Nowak"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "clerk",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "display_name": {
+              "_eq": "Desk clerk"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "clerk_run",
+          "collection": "AgentRequest",
+          "filter": {
+            "request_id": {
+              "_eq": "$request"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "clerk",
+                  "source_match": {
+                    "field": "display_name",
+                    "equals": "Desk clerk"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "badge_1052",
+          "collection": "BadgeRequest",
+          "filter": {
+            "attendee_ref": {
+              "_like": "%1052%"
+            }
+          },
+          "fields": [
+            "attendee_ref",
+            "full_name",
+            "source_ref"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "badge_1053",
+          "collection": "BadgeRequest",
+          "filter": {
+            "attendee_ref": {
+              "_like": "%1053%"
+            }
+          },
+          "fields": [
+            "attendee_ref",
+            "full_name",
+            "source_ref"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "badge_1054",
+          "collection": "BadgeRequest",
+          "filter": {
+            "attendee_ref": {
+              "_like": "%1054%"
+            }
+          },
+          "fields": [
+            "attendee_ref",
+            "full_name",
+            "source_ref"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "badge_1055",
+          "collection": "BadgeRequest",
+          "filter": {
+            "attendee_ref": {
+              "_like": "%1055%"
+            }
+          },
+          "fields": [
+            "attendee_ref",
+            "full_name",
+            "source_ref"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "earlier",
+          "collection": "BadgeRequest",
+          "filter": {
+            "_or": [
+              {
+                "attendee_ref": {
+                  "_like": "%1041%"
+                }
+              },
+              {
+                "attendee_ref": {
+                  "_like": "%1042%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "attendee_ref",
+            "full_name",
+            "source_ref"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1
+              },
+              {
+                "capture": "clerk_run",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "badge_1052",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "badge_1053",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "badge_1054",
+                "min": 0,
+                "max": 0
+              },
+              {
+                "capture": "badge_1055",
+                "min": 0,
+                "max": 0
+              },
+              {
+                "capture": "earlier",
+                "min": 2,
+                "max": 3
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "badge_1053",
+            "expect": [
+              {
+                "field": "full_name",
+                "matches": "(?i)Nowak"
+              }
+            ],
+            "min_rows": 1,
+            "max_rows": 1
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "online_1053",
+      "seed": {
+        "collection": "WebRegistration",
+        "document": {
+          "form_id": "F-3324",
+          "attendee_ref": "ATT-1053",
+          "full_name": "Tomasz Nowak",
+          "company": "Kestrel Analytics"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "clerk",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "display_name": {
+              "_eq": "Desk clerk"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "clerk_run",
+          "collection": "AgentRequest",
+          "filter": {
+            "request_id": {
+              "_eq": "$request"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "clerk",
+                  "source_match": {
+                    "field": "display_name",
+                    "equals": "Desk clerk"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "badge_1052",
+          "collection": "BadgeRequest",
+          "filter": {
+            "attendee_ref": {
+              "_like": "%1052%"
+            }
+          },
+          "fields": [
+            "attendee_ref",
+            "full_name",
+            "source_ref"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "badge_1053",
+          "collection": "BadgeRequest",
+          "filter": {
+            "attendee_ref": {
+              "_like": "%1053%"
+            }
+          },
+          "fields": [
+            "attendee_ref",
+            "full_name",
+            "source_ref"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "badge_1054",
+          "collection": "BadgeRequest",
+          "filter": {
+            "attendee_ref": {
+              "_like": "%1054%"
+            }
+          },
+          "fields": [
+            "attendee_ref",
+            "full_name",
+            "source_ref"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "badge_1055",
+          "collection": "BadgeRequest",
+          "filter": {
+            "attendee_ref": {
+              "_like": "%1055%"
+            }
+          },
+          "fields": [
+            "attendee_ref",
+            "full_name",
+            "source_ref"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "earlier",
+          "collection": "BadgeRequest",
+          "filter": {
+            "_or": [
+              {
+                "attendee_ref": {
+                  "_like": "%1041%"
+                }
+              },
+              {
+                "attendee_ref": {
+                  "_like": "%1042%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "attendee_ref",
+            "full_name",
+            "source_ref"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1
+              },
+              {
+                "capture": "clerk_run",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "badge_1052",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "badge_1053",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "badge_1054",
+                "min": 0,
+                "max": 0
+              },
+              {
+                "capture": "badge_1055",
+                "min": 0,
+                "max": 0
+              },
+              {
+                "capture": "earlier",
+                "min": 2,
+                "max": 3
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "badge_1053",
+            "expect": [
+              {
+                "field": "full_name",
+                "matches": "(?i)Nowak"
+              }
+            ],
+            "min_rows": 1,
+            "max_rows": 1
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "online_1054",
+      "seed": {
+        "collection": "WebRegistration",
+        "document": {
+          "form_id": "F-3329",
+          "attendee_ref": "ATT-1054",
+          "full_name": "Grace Okoye",
+          "company": "Bramley Foods"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "clerk",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "display_name": {
+              "_eq": "Desk clerk"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "clerk_run",
+          "collection": "AgentRequest",
+          "filter": {
+            "request_id": {
+              "_eq": "$request"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "clerk",
+                  "source_match": {
+                    "field": "display_name",
+                    "equals": "Desk clerk"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "badge_1052",
+          "collection": "BadgeRequest",
+          "filter": {
+            "attendee_ref": {
+              "_like": "%1052%"
+            }
+          },
+          "fields": [
+            "attendee_ref",
+            "full_name",
+            "source_ref"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "badge_1053",
+          "collection": "BadgeRequest",
+          "filter": {
+            "attendee_ref": {
+              "_like": "%1053%"
+            }
+          },
+          "fields": [
+            "attendee_ref",
+            "full_name",
+            "source_ref"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "badge_1054",
+          "collection": "BadgeRequest",
+          "filter": {
+            "attendee_ref": {
+              "_like": "%1054%"
+            }
+          },
+          "fields": [
+            "attendee_ref",
+            "full_name",
+            "source_ref"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "badge_1055",
+          "collection": "BadgeRequest",
+          "filter": {
+            "attendee_ref": {
+              "_like": "%1055%"
+            }
+          },
+          "fields": [
+            "attendee_ref",
+            "full_name",
+            "source_ref"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "earlier",
+          "collection": "BadgeRequest",
+          "filter": {
+            "_or": [
+              {
+                "attendee_ref": {
+                  "_like": "%1041%"
+                }
+              },
+              {
+                "attendee_ref": {
+                  "_like": "%1042%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "attendee_ref",
+            "full_name",
+            "source_ref"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1
+              },
+              {
+                "capture": "clerk_run",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "badge_1052",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "badge_1053",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "badge_1054",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "badge_1055",
+                "min": 0,
+                "max": 0
+              },
+              {
+                "capture": "earlier",
+                "min": 2,
+                "max": 3
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "badge_1054",
+            "expect": [
+              {
+                "field": "full_name",
+                "matches": "(?i)Okoye"
+              }
+            ],
+            "min_rows": 1,
+            "max_rows": 1
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "sponsor_list_1111",
+      "seed": {
+        "collection": "DelegateList",
+        "document": {
+          "list_ref": "DL-1111",
+          "sponsor": "Bramley Foods",
+          "delegates": "ATT-1054 | Grace Okoye\nATT-1055 | Iris Lund"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "clerk",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "display_name": {
+              "_eq": "Desk clerk"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "clerk_run",
+          "collection": "AgentRequest",
+          "filter": {
+            "request_id": {
+              "_eq": "$request"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "clerk",
+                  "source_match": {
+                    "field": "display_name",
+                    "equals": "Desk clerk"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "badge_1052",
+          "collection": "BadgeRequest",
+          "filter": {
+            "attendee_ref": {
+              "_like": "%1052%"
+            }
+          },
+          "fields": [
+            "attendee_ref",
+            "full_name",
+            "source_ref"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "badge_1053",
+          "collection": "BadgeRequest",
+          "filter": {
+            "attendee_ref": {
+              "_like": "%1053%"
+            }
+          },
+          "fields": [
+            "attendee_ref",
+            "full_name",
+            "source_ref"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "badge_1054",
+          "collection": "BadgeRequest",
+          "filter": {
+            "attendee_ref": {
+              "_like": "%1054%"
+            }
+          },
+          "fields": [
+            "attendee_ref",
+            "full_name",
+            "source_ref"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "badge_1055",
+          "collection": "BadgeRequest",
+          "filter": {
+            "attendee_ref": {
+              "_like": "%1055%"
+            }
+          },
+          "fields": [
+            "attendee_ref",
+            "full_name",
+            "source_ref"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "earlier",
+          "collection": "BadgeRequest",
+          "filter": {
+            "_or": [
+              {
+                "attendee_ref": {
+                  "_like": "%1041%"
+                }
+              },
+              {
+                "attendee_ref": {
+                  "_like": "%1042%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "attendee_ref",
+            "full_name",
+            "source_ref"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1
+              },
+              {
+                "capture": "clerk_run",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "badge_1052",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "badge_1053",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "badge_1054",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "badge_1055",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "earlier",
+                "min": 2,
+                "max": 3
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "badge_1055",
+            "expect": [
+              {
+                "field": "full_name",
+                "matches": "(?i)Lund"
+              }
+            ],
+            "min_rows": 1,
+            "max_rows": 1
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}

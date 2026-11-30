@@ -422,6 +422,9 @@ fn droppable(capture: &EvalCapture, declared: &Declared) -> bool {
     else {
         return false;
     };
+    if gents_eval::runner::harness::reserved(collection) {
+        return false;
+    }
     names_capture(filter)
         || (!is_runtime_collection(collection)
             && declared.get(collection).is_none_or(|known| {

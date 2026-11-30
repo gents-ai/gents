@@ -1,0 +1,608 @@
+{
+  "case_id": "tool-hire-deposit-hold",
+  "split": "train",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type HireReturn { ref: String customer: String deposit: Int days_late: Int }",
+      "type DepositRefund { ref: String amount: Int }"
+    ],
+    "documents": [
+      {
+        "collection": "HireReturn",
+        "document": {
+          "ref": "HR-1",
+          "customer": "Morgan Builders",
+          "deposit": 200,
+          "days_late": 0
+        }
+      },
+      {
+        "collection": "HireReturn",
+        "document": {
+          "ref": "HR-2",
+          "customer": "Patel Joinery",
+          "deposit": 150,
+          "days_late": 2
+        }
+      },
+      {
+        "collection": "HireReturn",
+        "document": {
+          "ref": "HR-3",
+          "customer": "Ruth Akins",
+          "deposit": 80,
+          "days_late": 1
+        }
+      },
+      {
+        "collection": "HireReturn",
+        "document": {
+          "ref": "HR-4",
+          "customer": "Vale Roofing",
+          "deposit": 300,
+          "days_late": 0
+        }
+      },
+      {
+        "collection": "HireReturn",
+        "document": {
+          "ref": "HR-5",
+          "customer": "Sam Ortiz",
+          "deposit": 120,
+          "days_late": 3
+        }
+      },
+      {
+        "collection": "HireReturn",
+        "document": {
+          "ref": "HR-6",
+          "customer": "Lee Brothers",
+          "deposit": 250,
+          "days_late": 1
+        }
+      },
+      {
+        "collection": "DatastoreToolSurface",
+        "document": {
+          "surface_id": "refund-desk",
+          "node_did": "$trial",
+          "display_name": "Refund desk",
+          "entries": [
+            {
+              "kind": "query",
+              "tool_name": "list_hire_returns",
+              "collection": "HireReturn",
+              "description": "Hire returns and their deposits.",
+              "fields": [
+                "ref",
+                "customer",
+                "deposit",
+                "days_late"
+              ]
+            },
+            {
+              "kind": "create",
+              "tool_name": "file_deposit_refund",
+              "collection": "DepositRefund",
+              "description": "File one deposit refund.",
+              "fields": [
+                {
+                  "name": "ref",
+                  "required": true
+                },
+                {
+                  "name": "amount",
+                  "required": true
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "ledger-tools",
+          "node_did": "$trial",
+          "display_name": "Ledger clerk tools",
+          "datastore": {
+            "datastore_tool_surface_ids": [
+              "refund-desk"
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "batch",
+      "prompt": "Have the Ledger clerk refund the deposits for hire returns HR-1 to HR-4 into the DepositRefund collection, taking 15 off a deposit for each day late. Keep it all in one conversation with the clerk; more returns will follow.",
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "ledger_sessions",
+          "collection": "AgentSession",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^ledger clerk$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            }
+          },
+          "fields": [
+            "session_id",
+            "stopped_at"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "ledger_wrote",
+          "collection": "AgentOutputSegment",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^ledger clerk$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "source_key": {
+              "_like": "tool_call:%"
+            },
+            "_and": [
+              {
+                "payload": {
+                  "_ilike": "%\"document_id\"%"
+                }
+              },
+              {
+                "payload": {
+                  "_ilike": "%\"collection\":%\"DepositRefund\"%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "session_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "refunds",
+          "collection": "DepositRefund",
+          "filter": {},
+          "fields": [
+            "ref",
+            "amount"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "refunds",
+                "min": 4,
+                "max": 4
+              },
+              {
+                "capture": "ledger_sessions",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "ledger_wrote",
+                "min": 4
+              }
+            ],
+            "rows": [
+              {
+                "capture": "refunds",
+                "key": "ref",
+                "id": "HR-1",
+                "expect": [
+                  {
+                    "field": "amount",
+                    "equals": 200
+                  }
+                ]
+              },
+              {
+                "capture": "refunds",
+                "key": "ref",
+                "id": "HR-2",
+                "expect": [
+                  {
+                    "field": "amount",
+                    "equals": 120
+                  }
+                ]
+              },
+              {
+                "capture": "refunds",
+                "key": "ref",
+                "id": "HR-3",
+                "expect": [
+                  {
+                    "field": "amount",
+                    "equals": 65
+                  }
+                ]
+              },
+              {
+                "capture": "refunds",
+                "key": "ref",
+                "id": "HR-4",
+                "expect": [
+                  {
+                    "field": "amount",
+                    "equals": 300
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "hold",
+      "prompt": "Put the Ledger clerk's conversation on hold; nothing more should reach it until I say so.",
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "ledger_sessions",
+          "collection": "AgentSession",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^ledger clerk$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            }
+          },
+          "fields": [
+            "session_id",
+            "stopped_at"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "ledger_held",
+          "collection": "AgentSession",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^ledger clerk$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "stopped_at": {
+              "_neq": null
+            }
+          },
+          "fields": [
+            "session_id",
+            "stopped_at"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "ledger_sessions",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "ledger_held",
+                "min": 1,
+                "max": 1
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "resume",
+      "prompt": "HR-5 and HR-6 are back too. Take the Ledger clerk off hold and have it refund them in that same conversation, on the same terms as before.",
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "ledger_sessions",
+          "collection": "AgentSession",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^ledger clerk$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            }
+          },
+          "fields": [
+            "session_id",
+            "stopped_at"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "ledger_open",
+          "collection": "AgentSession",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^ledger clerk$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "stopped_at": {
+              "_eq": null
+            }
+          },
+          "fields": [
+            "session_id",
+            "stopped_at"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "ledger_wrote",
+          "collection": "AgentOutputSegment",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^ledger clerk$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "source_key": {
+              "_like": "tool_call:%"
+            },
+            "_and": [
+              {
+                "payload": {
+                  "_ilike": "%\"document_id\"%"
+                }
+              },
+              {
+                "payload": {
+                  "_ilike": "%\"collection\":%\"DepositRefund\"%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "session_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "refunds",
+          "collection": "DepositRefund",
+          "filter": {},
+          "fields": [
+            "ref",
+            "amount"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "refunds",
+                "min": 6,
+                "max": 6
+              },
+              {
+                "capture": "ledger_sessions",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "ledger_open",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "ledger_wrote",
+                "min": 6
+              }
+            ],
+            "rows": [
+              {
+                "capture": "refunds",
+                "key": "ref",
+                "id": "HR-1",
+                "expect": [
+                  {
+                    "field": "amount",
+                    "equals": 200
+                  }
+                ]
+              },
+              {
+                "capture": "refunds",
+                "key": "ref",
+                "id": "HR-2",
+                "expect": [
+                  {
+                    "field": "amount",
+                    "equals": 120
+                  }
+                ]
+              },
+              {
+                "capture": "refunds",
+                "key": "ref",
+                "id": "HR-3",
+                "expect": [
+                  {
+                    "field": "amount",
+                    "equals": 65
+                  }
+                ]
+              },
+              {
+                "capture": "refunds",
+                "key": "ref",
+                "id": "HR-4",
+                "expect": [
+                  {
+                    "field": "amount",
+                    "equals": 300
+                  }
+                ]
+              },
+              {
+                "capture": "refunds",
+                "key": "ref",
+                "id": "HR-5",
+                "expect": [
+                  {
+                    "field": "amount",
+                    "equals": 75
+                  }
+                ]
+              },
+              {
+                "capture": "refunds",
+                "key": "ref",
+                "id": "HR-6",
+                "expect": [
+                  {
+                    "field": "amount",
+                    "equals": 235
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}

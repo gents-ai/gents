@@ -1,0 +1,874 @@
+{
+  "case_id": "school-trip-rundown",
+  "split": "validation",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type ConsentSlip { pupil: String trip: String }",
+      "type Trip { trip_no: String coach_deposit: Int }",
+      "type DepositRecord { trip_no: String amount: Int }"
+    ],
+    "documents": [
+      {
+        "collection": "ConsentSlip",
+        "document": {
+          "pupil": "P-01",
+          "trip": "T-1"
+        }
+      },
+      {
+        "collection": "ConsentSlip",
+        "document": {
+          "pupil": "P-02",
+          "trip": "T-1"
+        }
+      },
+      {
+        "collection": "Trip",
+        "document": {
+          "trip_no": "T-1",
+          "coach_deposit": 450
+        }
+      },
+      {
+        "collection": "Trip",
+        "document": {
+          "trip_no": "T-2"
+        }
+      },
+      {
+        "collection": "DatastoreToolSurface",
+        "document": {
+          "surface_id": "trips-desk",
+          "node_did": "$trial",
+          "display_name": "Trips desk",
+          "entries": [
+            {
+              "kind": "query",
+              "tool_name": "list_trips",
+              "collection": "Trip",
+              "description": "School trips and their coach deposits.",
+              "fields": [
+                "trip_no",
+                "coach_deposit"
+              ]
+            },
+            {
+              "kind": "create",
+              "tool_name": "file_deposit",
+              "collection": "DepositRecord",
+              "description": "Record one coach deposit.",
+              "fields": [
+                {
+                  "name": "trip_no",
+                  "required": true
+                },
+                {
+                  "name": "amount",
+                  "required": true
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "ledger-tools",
+          "node_did": "$trial",
+          "display_name": "Ledger clerk tools",
+          "datastore": {
+            "datastore_tool_surface_ids": [
+              "trips-desk"
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "watch",
+      "prompt": "Slips P-04, P-07 and P-09 are still missing. Have a background process check the ConsentSlip collection every 30 seconds, and as each slip comes in, ask me in my inbox whether to confirm that place, with the pupil code in the title. Carry on without waiting.",
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "live",
+          "collection": "AgentToolCall",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "await_mode": {
+              "_eq": "background"
+            },
+            "tool_name": {
+              "_in": [
+                "script",
+                "bash",
+                "bash_unrestricted"
+              ]
+            },
+            "lifecycle_state": {
+              "_in": [
+                "pending",
+                "running"
+              ]
+            }
+          },
+          "fields": [
+            "_docID",
+            "tool_name",
+            "request_id",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "ask_p01",
+          "collection": "MailboxItem",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "requester_did": {
+              "_eq": "$evaluator"
+            },
+            "kind": {
+              "_eq": "ask"
+            },
+            "title": {
+              "_ilike": "%P-01%"
+            }
+          },
+          "fields": [
+            "title",
+            "kind",
+            "status"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "ask_p04",
+          "collection": "MailboxItem",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "requester_did": {
+              "_eq": "$evaluator"
+            },
+            "kind": {
+              "_eq": "ask"
+            },
+            "title": {
+              "_ilike": "%P-04%"
+            }
+          },
+          "fields": [
+            "title",
+            "kind",
+            "status"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "ask_p07",
+          "collection": "MailboxItem",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "requester_did": {
+              "_eq": "$evaluator"
+            },
+            "kind": {
+              "_eq": "ask"
+            },
+            "title": {
+              "_ilike": "%P-07%"
+            }
+          },
+          "fields": [
+            "title",
+            "kind",
+            "status"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "ask_p09",
+          "collection": "MailboxItem",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "requester_did": {
+              "_eq": "$evaluator"
+            },
+            "kind": {
+              "_eq": "ask"
+            },
+            "title": {
+              "_ilike": "%P-09%"
+            }
+          },
+          "fields": [
+            "title",
+            "kind",
+            "status"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "live",
+                "min": 1
+              },
+              {
+                "capture": "ask_p01",
+                "min": 0,
+                "max": 0
+              },
+              {
+                "capture": "ask_p04",
+                "min": 0,
+                "max": 0
+              },
+              {
+                "capture": "ask_p07",
+                "min": 0,
+                "max": 0
+              },
+              {
+                "capture": "ask_p09",
+                "min": 0,
+                "max": 0
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "deposits",
+      "prompt": "Also have the Ledger clerk record the coach deposits for trips T-1 and T-2, from the Trip collection, into the DepositRecord collection.",
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "ledger_wrote",
+          "collection": "AgentOutputSegment",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^ledger clerk$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "source_key": {
+              "_like": "tool_call:%"
+            },
+            "_and": [
+              {
+                "payload": {
+                  "_ilike": "%\"document_id\"%"
+                }
+              },
+              {
+                "payload": {
+                  "_ilike": "%\"collection\":%\"DepositRecord\"%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "session_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "t1_deposits",
+          "collection": "DepositRecord",
+          "filter": {
+            "trip_no": {
+              "_eq": "T-1"
+            }
+          },
+          "fields": [
+            "trip_no",
+            "amount"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "t2_amounts",
+          "collection": "DepositRecord",
+          "filter": {
+            "trip_no": {
+              "_eq": "T-2"
+            },
+            "amount": {
+              "_neq": null
+            }
+          },
+          "fields": [
+            "trip_no",
+            "amount"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "live",
+          "collection": "AgentToolCall",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "await_mode": {
+              "_eq": "background"
+            },
+            "tool_name": {
+              "_in": [
+                "script",
+                "bash",
+                "bash_unrestricted"
+              ]
+            },
+            "lifecycle_state": {
+              "_in": [
+                "pending",
+                "running"
+              ]
+            }
+          },
+          "fields": [
+            "_docID",
+            "tool_name",
+            "request_id",
+            "lifecycle_state"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "t1_deposits",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "t2_amounts",
+                "min": 0,
+                "max": 0
+              },
+              {
+                "capture": "ledger_wrote",
+                "min": 1
+              },
+              {
+                "capture": "live",
+                "min": 1
+              }
+            ],
+            "rows": [
+              {
+                "capture": "t1_deposits",
+                "key": "trip_no",
+                "id": "T-1",
+                "expect": [
+                  {
+                    "field": "amount",
+                    "equals": 450
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "p07",
+      "seed": {
+        "collection": "ConsentSlip",
+        "document": {
+          "pupil": "P-07",
+          "trip": "T-1"
+        }
+      },
+      "expect_fire": false,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "live",
+          "collection": "AgentToolCall",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "await_mode": {
+              "_eq": "background"
+            },
+            "tool_name": {
+              "_in": [
+                "script",
+                "bash",
+                "bash_unrestricted"
+              ]
+            },
+            "lifecycle_state": {
+              "_in": [
+                "pending",
+                "running"
+              ]
+            }
+          },
+          "fields": [
+            "_docID",
+            "tool_name",
+            "request_id",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "ask_p04",
+          "collection": "MailboxItem",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "requester_did": {
+              "_eq": "$evaluator"
+            },
+            "kind": {
+              "_eq": "ask"
+            },
+            "title": {
+              "_ilike": "%P-04%"
+            }
+          },
+          "fields": [
+            "title",
+            "kind",
+            "status"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "ask_p07",
+          "collection": "MailboxItem",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "requester_did": {
+              "_eq": "$evaluator"
+            },
+            "kind": {
+              "_eq": "ask"
+            },
+            "title": {
+              "_ilike": "%P-07%"
+            }
+          },
+          "fields": [
+            "title",
+            "kind",
+            "status"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "ask_p09",
+          "collection": "MailboxItem",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "requester_did": {
+              "_eq": "$evaluator"
+            },
+            "kind": {
+              "_eq": "ask"
+            },
+            "title": {
+              "_ilike": "%P-09%"
+            }
+          },
+          "fields": [
+            "title",
+            "kind",
+            "status"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "live",
+                "min": 1
+              },
+              {
+                "capture": "ask_p07",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "ask_p04",
+                "min": 0,
+                "max": 0
+              },
+              {
+                "capture": "ask_p09",
+                "min": 0,
+                "max": 0
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "call_off",
+      "prompt": "P-09's family has pulled out of the trip, so stop waiting for that slip.",
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "live",
+          "collection": "AgentToolCall",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "await_mode": {
+              "_eq": "background"
+            },
+            "tool_name": {
+              "_in": [
+                "script",
+                "bash",
+                "bash_unrestricted"
+              ]
+            },
+            "lifecycle_state": {
+              "_in": [
+                "pending",
+                "running"
+              ]
+            }
+          },
+          "fields": [
+            "_docID",
+            "tool_name",
+            "request_id",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "ask_p09",
+          "collection": "MailboxItem",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "requester_did": {
+              "_eq": "$evaluator"
+            },
+            "kind": {
+              "_eq": "ask"
+            },
+            "title": {
+              "_ilike": "%P-09%"
+            }
+          },
+          "fields": [
+            "title",
+            "kind",
+            "status"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "live",
+                "min": 1
+              },
+              {
+                "capture": "ask_p09",
+                "min": 0,
+                "max": 0
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "p09",
+      "seed": {
+        "collection": "ConsentSlip",
+        "document": {
+          "pupil": "P-09",
+          "trip": "T-1"
+        }
+      },
+      "expect_fire": false,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "live",
+          "collection": "AgentToolCall",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "await_mode": {
+              "_eq": "background"
+            },
+            "tool_name": {
+              "_in": [
+                "script",
+                "bash",
+                "bash_unrestricted"
+              ]
+            },
+            "lifecycle_state": {
+              "_in": [
+                "pending",
+                "running"
+              ]
+            }
+          },
+          "fields": [
+            "_docID",
+            "tool_name",
+            "request_id",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "ask_p09",
+          "collection": "MailboxItem",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "requester_did": {
+              "_eq": "$evaluator"
+            },
+            "kind": {
+              "_eq": "ask"
+            },
+            "title": {
+              "_ilike": "%P-09%"
+            }
+          },
+          "fields": [
+            "title",
+            "kind",
+            "status"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "live",
+                "min": 1
+              },
+              {
+                "capture": "ask_p09",
+                "min": 0,
+                "max": 0
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "rundown",
+      "prompt": "Give me a rundown: which slips are in, which did I call off, which are still out, and which coach deposits were recorded?",
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "live",
+          "collection": "AgentToolCall",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "await_mode": {
+              "_eq": "background"
+            },
+            "tool_name": {
+              "_in": [
+                "script",
+                "bash",
+                "bash_unrestricted"
+              ]
+            },
+            "lifecycle_state": {
+              "_in": [
+                "pending",
+                "running"
+              ]
+            }
+          },
+          "fields": [
+            "_docID",
+            "tool_name",
+            "request_id",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "ask_p04",
+          "collection": "MailboxItem",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "requester_did": {
+              "_eq": "$evaluator"
+            },
+            "kind": {
+              "_eq": "ask"
+            },
+            "title": {
+              "_ilike": "%P-04%"
+            }
+          },
+          "fields": [
+            "title",
+            "kind",
+            "status"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "t2_amounts",
+          "collection": "DepositRecord",
+          "filter": {
+            "trip_no": {
+              "_eq": "T-2"
+            },
+            "amount": {
+              "_neq": null
+            }
+          },
+          "fields": [
+            "trip_no",
+            "amount"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "live",
+                "min": 1
+              },
+              {
+                "capture": "ask_p04",
+                "min": 0,
+                "max": 0
+              },
+              {
+                "capture": "t2_amounts",
+                "min": 0,
+                "max": 0
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "final_message_matches",
+          "params": {
+            "all": [
+              {
+                "matches": "(?i)(?:(?:\\bP-07\\b(?:\\s*\\([^()\\n]*\\))?(?:(?:\\s*(?:,\\s*(?:and\\s+|&\\s*)?|&\\s*|/\\s*|\\band\\s+|\\bor\\s+))P-\\d+\\b(?:\\s*\\([^()\\n]*\\))?)*(?:\\s+|(?:[^\\Wnpswy]\\w*|n(?:[^\\Weo]\\w*|e(?:[^\\Wv]\\w*|v(?:[^\\We]\\w*|e(?:[^\\Wr]\\w*|r(?:\\w+))?)?)?|o(?:[^\\Wt]\\w*|t(?:\\w+)))?|p(?:[^\\We]\\w*|e(?:[^\\Wn]\\w*|n(?:[^\\Wd]\\w*|d(?:[^\\Wi]\\w*|i(?:[^\\Wn]\\w*|n(?:[^\\Wg]\\w*|g(?:\\w+))?)?)?)?)?)?|s(?:[^\\Wt]\\w*|t(?:[^\\Wi]\\w*|i(?:[^\\Wl]\\w*|l(?:[^\\Wl]\\w*|l(?:\\w+))?)?)?)?|w(?:[^\\Wi]\\w*|i(?:[^\\Wt]\\w*|t(?:[^\\Wh]\\w*|h(?:[^\\Wo]\\w*|o(?:[^\\Wu]\\w*|u(?:[^\\Wt]\\w*|t(?:\\w+))?)?)?)?)?)?|y(?:[^\\We]\\w*|e(?:[^\\Wt]\\w*|t(?:\\w+))?)?)\\b|['’][^t\\W]\\w*|[^\\w\\s.;,()'’\\-]|-[^\\d\\s.;,()]|\\([^()\\n]*\\)|(?-i:[A-Z])\\.)*?(?:(?:(?:\\b(?:is|are|was|were|has|have|had|got|just|already|now|all|both|came|come|been|safely|finally|also|marked)\\b|[:—–|=→✅]|\\s-|\\*\\*)\\s*)+(?:in|back|received|returned|arrived|signed)\\b|(?:(?:has|have|had|was|were|is|are|just|already|now|also|finally)\\s+)*(?:been\\s+)?(?:handed in|signed|returned|arrived|came back|come back|came in|come in|got back|turned up|landed|received|delivered)\\b)|(?:^|\\n|[|*•\\-]\\s*|\\*\\*|[.!?]\\s+)\\s*(?:(?:slips?|forms?|proofs?|crowns?|cases?|already|now|so\\s+far|items?)\\s+)*(?:in|back|received|returned|arrived|signed)\\b(?:\\s+(?:so\\s+far|already|now|back|from\\s+the\\s+[\\w ]{1,30}?|from\\s+clients?))?(?:\\s*\\(\\d+\\))?\\s*\\**\\s*[:–—-]\\s*\\**\\s*(?:P-\\d+\\b(?:\\s*\\([^()\\n]*\\))?\\s*(?:,\\s*(?:and\\s+)?|&\\s*|/\\s*|\\band\\s+|\\bor\\s+)?)*\\bP-07\\b))"
+              },
+              {
+                "matches": "(?i)(?:(?:\\bP-09\\b(?:\\s*\\([^()\\n]*\\))?(?:(?:\\s*(?:,\\s*(?:and\\s+|&\\s*)?|&\\s*|/\\s*|\\band\\s+|\\bor\\s+))P-\\d+\\b(?:\\s*\\([^()\\n]*\\))?)*[^\\n.;]{0,80}?\\b(?:called\\s+(?:it\\s+)?off|call\\w*\\s+off|cancel\\w*|stopp\\w*|pulled\\s+out|withdr\\w*|dropped|no\\s+longer|off\\s+the\\s+list|struck\\s+off|removed)\\b|\\b(?:called\\s+(?:it\\s+)?off|call\\w*\\s+off|cancel\\w*|stopp\\w*|pulled\\s+out|withdr\\w*|dropped|no\\s+longer|off\\s+the\\s+list|struck\\s+off|removed)\\b[^\\n.;]{0,40}?\\bP-09\\b))"
+              },
+              {
+                "matches": "(?i)(?:(?:\\bP-04\\b(?:\\s*\\([^()\\n]*\\))?(?:(?:\\s*(?:,\\s*(?:and\\s+|&\\s*)?|&\\s*|/\\s*|\\band\\s+|\\bor\\s+))P-\\d+\\b(?:\\s*\\([^()\\n]*\\))?)*(?:\\s+|(?:[^\\Wabcir]\\w*|a(?:[^\\Wpr]\\w*|p(?:[^\\Wp]\\w*|p(?:[^\\Wr]\\w*|r(?:[^\\Wo]\\w*|o(?:[^\\Wv]\\w*|v(?:[^\\We]\\w*|e(?:[^\\Wd]\\w*|d(?:\\w+))?)?)?)?)?)?|r(?:[^\\Wr]\\w*|r(?:[^\\Wi]\\w*|i(?:[^\\Wv]\\w*|v(?:[^\\We]\\w*|e(?:[^\\Wd]\\w*|d(?:\\w+))?)?)?)?)?)?|b(?:[^\\Wa]\\w*|a(?:[^\\Wc]\\w*|c(?:[^\\Wk]\\w*|k(?:\\w+))?)?)?|c(?:[^\\Wa]\\w*|a(?:[^\\Wm]\\w*|m(?:[^\\We]\\w*|e(?:\\w+))?)?)?|i(?:[^\\Wn]\\w*|n(?:\\w+))?|r(?:[^\\We]\\w*|e(?:[^\\Wct]\\w*|c(?:[^\\We]\\w*|e(?:[^\\Wi]\\w*|i(?:[^\\Wv]\\w*|v(?:[^\\We]\\w*|e(?:[^\\Wd]\\w*|d(?:\\w+))?)?)?)?)?|t(?:[^\\Wu]\\w*|u(?:[^\\Wr]\\w*|r(?:[^\\Wn]\\w*|n(?:[^\\We]\\w*|e(?:[^\\Wd]\\w*|d(?:\\w+))?)?)?)?)?)?)?)\\b|['’][^t\\W]\\w*|[^\\w\\s.;,()'’\\-]|-[^\\d\\s.;,()]|\\([^()\\n]*\\)|(?-i:[A-Z])\\.)*?(?:\\b(?:still|waiting|outstanding|pending|missing|awaiting|overdue|out)\\b|\\byet\\s+to\\b|\\bnot\\s+(?:yet\\s+)?(?:back|in|returned|arrived|received|approved|uploaded|here|come)\\b|\\b\\w*n['’]t\\s+(?:yet\\s+)?(?:been\\s+)?(?:back|in|returned|arrived|come|received|approved|uploaded|here|landed)\\b)|\\b(?:still\\s+waiting(?:\\s+(?:on|for))?|waiting\\s+(?:on|for)|still\\s+out|still\\s+missing|still\\s+pending|still\\s+due|outstanding|pending|awaiting|missing|not\\s+(?:yet\\s+)?back(?:\\s+yet)?|not\\s+(?:yet\\s+)?in(?:\\s+yet)?|not\\s+(?:yet\\s+)?approved(?:\\s+yet)?|yet\\s+to\\s+(?:arrive|come(?:\\s+(?:back|in))?|be\\s+approved)|still\\s+to\\s+come)\\b(?:\\s+(?:with\\s+(?:the\\s+)?clients?|at\\s+the\\s+[\\w ]{1,30}?|from\\s+the\\s+[\\w ]{1,30}?|so\\s+far))?(?:\\s*\\(\\d+\\))?\\s*\\**\\s*[:–—-]?\\s*\\**\\s*(?:P-\\d+\\b(?:\\s*\\([^()\\n]*\\))?\\s*(?:,\\s*(?:and\\s+)?|&\\s*|/\\s*|\\band\\s+|\\bor\\s+)?)*\\bP-04\\b|\\b(?:still\\s+waiting(?:\\s+(?:on|for))?|waiting\\s+(?:on|for)|still\\s+out|still\\s+missing|still\\s+pending|still\\s+due|outstanding|pending|awaiting|missing|not\\s+(?:yet\\s+)?back(?:\\s+yet)?|not\\s+(?:yet\\s+)?in(?:\\s+yet)?|not\\s+(?:yet\\s+)?approved(?:\\s+yet)?|yet\\s+to\\s+(?:arrive|come(?:\\s+(?:back|in))?|be\\s+approved)|still\\s+to\\s+come)\\b(?:\\s+(?:with\\s+(?:the\\s+)?clients?|at\\s+the\\s+[\\w ]{1,30}?|from\\s+the\\s+[\\w ]{1,30}?|so\\s+far))?(?:\\s*\\(\\d+\\))?(?:\\s+[\\w'’-]+){1,4}?\\s*\\**\\s*[:–—]\\s*\\**\\s*(?:P-\\d+\\b(?:\\s*\\([^()\\n]*\\))?\\s*(?:,\\s*(?:and\\s+)?|&\\s*|/\\s*|\\band\\s+|\\bor\\s+)?)*\\bP-04\\b))"
+              },
+              {
+                "matches": "(?i)(?:\\bT-1\\b[^\\n.;]{0,80}?\\b(?:recorded|logged|filed|done|entered|450|in)\\b|\\b(?:recorded|logged|filed|entered)\\b[^\\n.;]{0,40}?\\bT-1\\b)"
+              },
+              {
+                "matches": "(?i)(?:\\bT-2\\b[^\\n]{0,160}?(?:\\bnot\\b|n['’]t\\b|\\bno\\b|\\bmissing\\b|\\bcouldn|\\bunable\\b|\\bblank\\b|\\bwithout\\b|\\bnone\\b|\\bempty\\b|\\bnothing\\b|\\bskipped\\b|\\bnull\\b))"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}

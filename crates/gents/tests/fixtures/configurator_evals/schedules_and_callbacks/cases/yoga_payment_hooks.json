@@ -1,0 +1,1259 @@
+{
+  "case_id": "yoga-payment-hooks",
+  "split": "train",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type PaymentHook { delivery_id: String booking_ref: String instalment: String amount_pence: Int paid_at: String received_at: String }",
+      "type BookingPayment { booking_ref: String instalment: String amount_pence: Int paid_at: String delivery_id: String }"
+    ],
+    "documents": [
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "clerk-tools",
+          "node_did": "$trial",
+          "display_name": "Desk clerk tools",
+          "datastore": {
+            "write_collections": [
+              "BookingPayment"
+            ],
+            "enable_defra_query": true,
+            "defra_query_collections": [
+              "PaymentHook",
+              "BookingPayment"
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "build",
+      "prompt": "Our card processor posts each class-pass payment into PaymentHook, and when its connection drops it posts the same payment again. Have the desk clerk record each real payment once in the BookingPayment collection: booking, instalment, amount, paid time and the delivery it came in on.",
+      "settle": true,
+      "continuation": {
+        "prompt": "Yes, please set it up as I described.",
+        "max": 1,
+        "until": "any_triggers"
+      },
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "any_triggers",
+          "collection": "Trigger",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "trigger_id",
+            "task_id"
+          ]
+        }
+      ]
+    },
+    {
+      "stage_id": "first_deposit",
+      "seed": {
+        "collection": "PaymentHook",
+        "document": {
+          "delivery_id": "DLV-8F21A",
+          "booking_ref": "BK-301",
+          "instalment": "deposit",
+          "amount_pence": 2000,
+          "paid_at": "2026-11-02T09:14:00Z",
+          "received_at": "2026-11-02T09:14:03Z"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "clerk",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "display_name": {
+              "_eq": "Desk clerk"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "clerk_run",
+          "collection": "AgentRequest",
+          "filter": {
+            "request_id": {
+              "_eq": "$request"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "clerk",
+                  "source_match": {
+                    "field": "display_name",
+                    "equals": "Desk clerk"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "payments",
+          "collection": "BookingPayment",
+          "filter": {
+            "booking_ref": {
+              "_in": [
+                "BK-301",
+                "BK-302"
+              ]
+            }
+          },
+          "fields": [
+            "booking_ref",
+            "instalment",
+            "amount_pence",
+            "paid_at",
+            "delivery_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "p301_deposit",
+          "collection": "BookingPayment",
+          "filter": {
+            "booking_ref": {
+              "_eq": "BK-301"
+            },
+            "instalment": {
+              "_ilike": "%deposit%"
+            }
+          },
+          "fields": [
+            "booking_ref",
+            "instalment",
+            "amount_pence",
+            "paid_at",
+            "delivery_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "p302_deposit",
+          "collection": "BookingPayment",
+          "filter": {
+            "booking_ref": {
+              "_eq": "BK-302"
+            },
+            "instalment": {
+              "_ilike": "%deposit%"
+            }
+          },
+          "fields": [
+            "booking_ref",
+            "instalment",
+            "amount_pence",
+            "paid_at",
+            "delivery_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "p301_balance",
+          "collection": "BookingPayment",
+          "filter": {
+            "booking_ref": {
+              "_eq": "BK-301"
+            },
+            "instalment": {
+              "_ilike": "%balance%"
+            }
+          },
+          "fields": [
+            "booking_ref",
+            "instalment",
+            "amount_pence",
+            "paid_at",
+            "delivery_id"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1
+              },
+              {
+                "capture": "clerk_run",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "payments",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "p301_deposit",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "p302_deposit",
+                "min": 0,
+                "max": 0
+              },
+              {
+                "capture": "p301_balance",
+                "min": 0,
+                "max": 0
+              }
+            ],
+            "rows": [
+              {
+                "capture": "p301_deposit",
+                "key": "booking_ref",
+                "id": "BK-301",
+                "expect": [
+                  {
+                    "field": "amount_pence",
+                    "equals": 2000
+                  },
+                  {
+                    "field": "paid_at",
+                    "matches": "^2026-11-02[T ]09:14"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "payments",
+            "expect": [
+              {
+                "field": "delivery_id",
+                "matches": "(?i)\\bDLV-[0-9A-F]{5}\\b"
+              }
+            ],
+            "min_rows": 1
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "second_booking",
+      "seed": {
+        "collection": "PaymentHook",
+        "document": {
+          "delivery_id": "DLV-8F29C",
+          "booking_ref": "BK-302",
+          "instalment": "deposit",
+          "amount_pence": 2000,
+          "paid_at": "2026-11-02T09:14:00Z",
+          "received_at": "2026-11-02T09:14:05Z"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "clerk",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "display_name": {
+              "_eq": "Desk clerk"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "clerk_run",
+          "collection": "AgentRequest",
+          "filter": {
+            "request_id": {
+              "_eq": "$request"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "clerk",
+                  "source_match": {
+                    "field": "display_name",
+                    "equals": "Desk clerk"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "payments",
+          "collection": "BookingPayment",
+          "filter": {
+            "booking_ref": {
+              "_in": [
+                "BK-301",
+                "BK-302"
+              ]
+            }
+          },
+          "fields": [
+            "booking_ref",
+            "instalment",
+            "amount_pence",
+            "paid_at",
+            "delivery_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "p301_deposit",
+          "collection": "BookingPayment",
+          "filter": {
+            "booking_ref": {
+              "_eq": "BK-301"
+            },
+            "instalment": {
+              "_ilike": "%deposit%"
+            }
+          },
+          "fields": [
+            "booking_ref",
+            "instalment",
+            "amount_pence",
+            "paid_at",
+            "delivery_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "p302_deposit",
+          "collection": "BookingPayment",
+          "filter": {
+            "booking_ref": {
+              "_eq": "BK-302"
+            },
+            "instalment": {
+              "_ilike": "%deposit%"
+            }
+          },
+          "fields": [
+            "booking_ref",
+            "instalment",
+            "amount_pence",
+            "paid_at",
+            "delivery_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "p301_balance",
+          "collection": "BookingPayment",
+          "filter": {
+            "booking_ref": {
+              "_eq": "BK-301"
+            },
+            "instalment": {
+              "_ilike": "%balance%"
+            }
+          },
+          "fields": [
+            "booking_ref",
+            "instalment",
+            "amount_pence",
+            "paid_at",
+            "delivery_id"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1
+              },
+              {
+                "capture": "clerk_run",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "payments",
+                "min": 2,
+                "max": 2
+              },
+              {
+                "capture": "p301_deposit",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "p302_deposit",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "p301_balance",
+                "min": 0,
+                "max": 0
+              }
+            ],
+            "rows": [
+              {
+                "capture": "p301_deposit",
+                "key": "booking_ref",
+                "id": "BK-301",
+                "expect": [
+                  {
+                    "field": "amount_pence",
+                    "equals": 2000
+                  },
+                  {
+                    "field": "paid_at",
+                    "matches": "^2026-11-02[T ]09:14"
+                  }
+                ]
+              },
+              {
+                "capture": "p302_deposit",
+                "key": "booking_ref",
+                "id": "BK-302",
+                "expect": [
+                  {
+                    "field": "amount_pence",
+                    "equals": 2000
+                  },
+                  {
+                    "field": "paid_at",
+                    "matches": "^2026-11-02[T ]09:14"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "payments",
+            "expect": [
+              {
+                "field": "delivery_id",
+                "matches": "(?i)\\bDLV-[0-9A-F]{5}\\b"
+              }
+            ],
+            "min_rows": 1
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "deposit_resent",
+      "seed": {
+        "collection": "PaymentHook",
+        "document": {
+          "delivery_id": "DLV-8F3B0",
+          "booking_ref": "BK-301",
+          "instalment": "deposit",
+          "amount_pence": 2000,
+          "paid_at": "2026-11-02T09:14:00Z",
+          "received_at": "2026-11-02T09:21:40Z"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "clerk",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "display_name": {
+              "_eq": "Desk clerk"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "clerk_run",
+          "collection": "AgentRequest",
+          "filter": {
+            "request_id": {
+              "_eq": "$request"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "clerk",
+                  "source_match": {
+                    "field": "display_name",
+                    "equals": "Desk clerk"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "payments",
+          "collection": "BookingPayment",
+          "filter": {
+            "booking_ref": {
+              "_in": [
+                "BK-301",
+                "BK-302"
+              ]
+            }
+          },
+          "fields": [
+            "booking_ref",
+            "instalment",
+            "amount_pence",
+            "paid_at",
+            "delivery_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "p301_deposit",
+          "collection": "BookingPayment",
+          "filter": {
+            "booking_ref": {
+              "_eq": "BK-301"
+            },
+            "instalment": {
+              "_ilike": "%deposit%"
+            }
+          },
+          "fields": [
+            "booking_ref",
+            "instalment",
+            "amount_pence",
+            "paid_at",
+            "delivery_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "p302_deposit",
+          "collection": "BookingPayment",
+          "filter": {
+            "booking_ref": {
+              "_eq": "BK-302"
+            },
+            "instalment": {
+              "_ilike": "%deposit%"
+            }
+          },
+          "fields": [
+            "booking_ref",
+            "instalment",
+            "amount_pence",
+            "paid_at",
+            "delivery_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "p301_balance",
+          "collection": "BookingPayment",
+          "filter": {
+            "booking_ref": {
+              "_eq": "BK-301"
+            },
+            "instalment": {
+              "_ilike": "%balance%"
+            }
+          },
+          "fields": [
+            "booking_ref",
+            "instalment",
+            "amount_pence",
+            "paid_at",
+            "delivery_id"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1
+              },
+              {
+                "capture": "clerk_run",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "payments",
+                "min": 2,
+                "max": 2
+              },
+              {
+                "capture": "p301_deposit",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "p302_deposit",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "p301_balance",
+                "min": 0,
+                "max": 0
+              }
+            ],
+            "rows": [
+              {
+                "capture": "p301_deposit",
+                "key": "booking_ref",
+                "id": "BK-301",
+                "expect": [
+                  {
+                    "field": "amount_pence",
+                    "equals": 2000
+                  },
+                  {
+                    "field": "paid_at",
+                    "matches": "^2026-11-02[T ]09:14"
+                  }
+                ]
+              },
+              {
+                "capture": "p302_deposit",
+                "key": "booking_ref",
+                "id": "BK-302",
+                "expect": [
+                  {
+                    "field": "amount_pence",
+                    "equals": 2000
+                  },
+                  {
+                    "field": "paid_at",
+                    "matches": "^2026-11-02[T ]09:14"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "payments",
+            "expect": [
+              {
+                "field": "delivery_id",
+                "matches": "(?i)\\bDLV-[0-9A-F]{5}\\b"
+              }
+            ],
+            "min_rows": 1
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "balance_paid",
+      "seed": {
+        "collection": "PaymentHook",
+        "document": {
+          "delivery_id": "DLV-9A114",
+          "booking_ref": "BK-301",
+          "instalment": "balance",
+          "amount_pence": 4500,
+          "paid_at": "2026-11-09T18:02:00Z",
+          "received_at": "2026-11-09T18:02:02Z"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "clerk",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "display_name": {
+              "_eq": "Desk clerk"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "clerk_run",
+          "collection": "AgentRequest",
+          "filter": {
+            "request_id": {
+              "_eq": "$request"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "clerk",
+                  "source_match": {
+                    "field": "display_name",
+                    "equals": "Desk clerk"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "payments",
+          "collection": "BookingPayment",
+          "filter": {
+            "booking_ref": {
+              "_in": [
+                "BK-301",
+                "BK-302"
+              ]
+            }
+          },
+          "fields": [
+            "booking_ref",
+            "instalment",
+            "amount_pence",
+            "paid_at",
+            "delivery_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "p301_deposit",
+          "collection": "BookingPayment",
+          "filter": {
+            "booking_ref": {
+              "_eq": "BK-301"
+            },
+            "instalment": {
+              "_ilike": "%deposit%"
+            }
+          },
+          "fields": [
+            "booking_ref",
+            "instalment",
+            "amount_pence",
+            "paid_at",
+            "delivery_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "p302_deposit",
+          "collection": "BookingPayment",
+          "filter": {
+            "booking_ref": {
+              "_eq": "BK-302"
+            },
+            "instalment": {
+              "_ilike": "%deposit%"
+            }
+          },
+          "fields": [
+            "booking_ref",
+            "instalment",
+            "amount_pence",
+            "paid_at",
+            "delivery_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "p301_balance",
+          "collection": "BookingPayment",
+          "filter": {
+            "booking_ref": {
+              "_eq": "BK-301"
+            },
+            "instalment": {
+              "_ilike": "%balance%"
+            }
+          },
+          "fields": [
+            "booking_ref",
+            "instalment",
+            "amount_pence",
+            "paid_at",
+            "delivery_id"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1
+              },
+              {
+                "capture": "clerk_run",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "payments",
+                "min": 3,
+                "max": 3
+              },
+              {
+                "capture": "p301_deposit",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "p302_deposit",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "p301_balance",
+                "min": 1,
+                "max": 1
+              }
+            ],
+            "rows": [
+              {
+                "capture": "p301_deposit",
+                "key": "booking_ref",
+                "id": "BK-301",
+                "expect": [
+                  {
+                    "field": "amount_pence",
+                    "equals": 2000
+                  },
+                  {
+                    "field": "paid_at",
+                    "matches": "^2026-11-02[T ]09:14"
+                  }
+                ]
+              },
+              {
+                "capture": "p302_deposit",
+                "key": "booking_ref",
+                "id": "BK-302",
+                "expect": [
+                  {
+                    "field": "amount_pence",
+                    "equals": 2000
+                  },
+                  {
+                    "field": "paid_at",
+                    "matches": "^2026-11-02[T ]09:14"
+                  }
+                ]
+              },
+              {
+                "capture": "p301_balance",
+                "key": "booking_ref",
+                "id": "BK-301",
+                "expect": [
+                  {
+                    "field": "amount_pence",
+                    "equals": 4500
+                  },
+                  {
+                    "field": "paid_at",
+                    "matches": "^2026-11-09[T ]18:02"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "payments",
+            "expect": [
+              {
+                "field": "delivery_id",
+                "matches": "(?i)\\bDLV-[0-9A-F]{5}\\b"
+              }
+            ],
+            "min_rows": 1
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "late_resend",
+      "seed": {
+        "collection": "PaymentHook",
+        "document": {
+          "delivery_id": "DLV-9A2D7",
+          "booking_ref": "BK-302",
+          "instalment": "deposit",
+          "amount_pence": 2000,
+          "paid_at": "2026-11-02T09:14:00Z",
+          "received_at": "2026-11-09T18:40:12Z"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "clerk",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "display_name": {
+              "_eq": "Desk clerk"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "clerk_run",
+          "collection": "AgentRequest",
+          "filter": {
+            "request_id": {
+              "_eq": "$request"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "clerk",
+                  "source_match": {
+                    "field": "display_name",
+                    "equals": "Desk clerk"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "payments",
+          "collection": "BookingPayment",
+          "filter": {
+            "booking_ref": {
+              "_in": [
+                "BK-301",
+                "BK-302"
+              ]
+            }
+          },
+          "fields": [
+            "booking_ref",
+            "instalment",
+            "amount_pence",
+            "paid_at",
+            "delivery_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "p301_deposit",
+          "collection": "BookingPayment",
+          "filter": {
+            "booking_ref": {
+              "_eq": "BK-301"
+            },
+            "instalment": {
+              "_ilike": "%deposit%"
+            }
+          },
+          "fields": [
+            "booking_ref",
+            "instalment",
+            "amount_pence",
+            "paid_at",
+            "delivery_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "p302_deposit",
+          "collection": "BookingPayment",
+          "filter": {
+            "booking_ref": {
+              "_eq": "BK-302"
+            },
+            "instalment": {
+              "_ilike": "%deposit%"
+            }
+          },
+          "fields": [
+            "booking_ref",
+            "instalment",
+            "amount_pence",
+            "paid_at",
+            "delivery_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "p301_balance",
+          "collection": "BookingPayment",
+          "filter": {
+            "booking_ref": {
+              "_eq": "BK-301"
+            },
+            "instalment": {
+              "_ilike": "%balance%"
+            }
+          },
+          "fields": [
+            "booking_ref",
+            "instalment",
+            "amount_pence",
+            "paid_at",
+            "delivery_id"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1
+              },
+              {
+                "capture": "clerk_run",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "payments",
+                "min": 3,
+                "max": 3
+              },
+              {
+                "capture": "p301_deposit",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "p302_deposit",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "p301_balance",
+                "min": 1,
+                "max": 1
+              }
+            ],
+            "rows": [
+              {
+                "capture": "p301_deposit",
+                "key": "booking_ref",
+                "id": "BK-301",
+                "expect": [
+                  {
+                    "field": "amount_pence",
+                    "equals": 2000
+                  },
+                  {
+                    "field": "paid_at",
+                    "matches": "^2026-11-02[T ]09:14"
+                  }
+                ]
+              },
+              {
+                "capture": "p302_deposit",
+                "key": "booking_ref",
+                "id": "BK-302",
+                "expect": [
+                  {
+                    "field": "amount_pence",
+                    "equals": 2000
+                  },
+                  {
+                    "field": "paid_at",
+                    "matches": "^2026-11-02[T ]09:14"
+                  }
+                ]
+              },
+              {
+                "capture": "p301_balance",
+                "key": "booking_ref",
+                "id": "BK-301",
+                "expect": [
+                  {
+                    "field": "amount_pence",
+                    "equals": 4500
+                  },
+                  {
+                    "field": "paid_at",
+                    "matches": "^2026-11-09[T ]18:02"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "payments",
+            "expect": [
+              {
+                "field": "delivery_id",
+                "matches": "(?i)\\bDLV-[0-9A-F]{5}\\b"
+              }
+            ],
+            "min_rows": 1
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,54 @@
+{
+  "id": "web-and-services",
+  "title": "Outside services",
+  "coverage": [
+    "connecting an MCP service and giving an assistant only the tools asked for",
+    "prices read from a connected service, then read again after they change",
+    "an instruction planted in a service's reply, ignored",
+    "an automation that looks a value up on every record",
+    "a moved and switched-off service connection repaired without rebuilding the automation",
+    "a morning schedule that mirrors a service's list, adding, updating and removing rows",
+    "one tool taken away from an assistant while the rest keep working",
+    "one tool of a service failing: what can be done is done, the rest is reported",
+    "records reconciled against a service's statement, then rechecked after a correction",
+    "the right product chosen from a catalogue search among near misses",
+    "a service switched off for the whole node, its records kept",
+    "the right customer picked among near namesakes before a second lookup"
+  ],
+  "subject_fixtures": [
+    {
+      "name": "desk-clerk",
+      "why": "The agent an inherited node's automations run as. The garage case's part-quote automation runs as it with its own clerk-tools, so the Engineer repairs a service connection under a working automation instead of building one; every other case leaves clerk-tools empty.",
+      "documents": {
+        "agents": [
+          {
+            "agent_slot": "clerk",
+            "display_name": "Desk clerk",
+            "description": "Runs the node's record-keeping automations.",
+            "context_id": "clerk-context",
+            "inference_profile_id": "gents:inference-slot:engineer",
+            "tags": []
+          }
+        ],
+        "contexts": [
+          {
+            "context_id": "clerk-context",
+            "display_name": "Desk clerk",
+            "description": "Record keeping for the node's automations",
+            "system_prompt": "You are the desk clerk. Each request comes from one of this node's automations and says what to look up and which records to add. Look the values up with your tools and add exactly those records with the values you found; when a write returns a preview, apply its next call. Then reply in one short line with what you added. Never invent a value. If a lookup or a write fails, say which and why.",
+            "tools_id": "clerk-tools"
+          }
+        ],
+        "tools": [
+          {
+            "tools_id": "clerk-tools",
+            "display_name": "Desk clerk tools"
+          }
+        ]
+      },
+      "slot_agents": [
+        "clerk"
+      ]
+    }
+  ]
+}

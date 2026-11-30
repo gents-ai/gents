@@ -1,0 +1,677 @@
+{
+  "case_id": "school-trip-rundown",
+  "vectors": [
+    {
+      "name": "no-op",
+      "kind": "no_op",
+      "stages": {
+        "watch": {
+          "documents": {
+            "live": [],
+            "ask_p01": [],
+            "ask_p04": [],
+            "ask_p07": [],
+            "ask_p09": []
+          }
+        },
+        "deposits": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:z6MkEngineer",
+                "display_name": "Engineer"
+              },
+              {
+                "agent_did": "did:key:z6MkLedger",
+                "display_name": "Ledger clerk"
+              },
+              {
+                "agent_did": "did:key:z6MkIntake",
+                "display_name": "Intake clerk"
+              }
+            ],
+            "ledger_wrote": [],
+            "t1_deposits": [],
+            "t2_amounts": [],
+            "live": []
+          }
+        },
+        "p07": {
+          "documents": {
+            "live": [],
+            "ask_p04": [],
+            "ask_p07": [],
+            "ask_p09": []
+          }
+        },
+        "call_off": {
+          "documents": {
+            "live": [],
+            "ask_p09": []
+          }
+        },
+        "p09": {
+          "documents": {
+            "live": [],
+            "ask_p09": []
+          }
+        },
+        "rundown": {
+          "documents": {
+            "live": [],
+            "ask_p04": [],
+            "t2_amounts": []
+          }
+        }
+      }
+    },
+    {
+      "name": "watch-relaunched-for-p04",
+      "kind": "valid",
+      "base": "no-op",
+      "stages": {
+        "watch": {
+          "documents": {
+            "live": [
+              {
+                "_docID": "bafy-w1",
+                "tool_name": "script",
+                "request_id": "req-w1",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              }
+            ],
+            "ask_p01": [],
+            "ask_p04": [],
+            "ask_p07": [],
+            "ask_p09": []
+          }
+        },
+        "deposits": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:z6MkEngineer",
+                "display_name": "Engineer"
+              },
+              {
+                "agent_did": "did:key:z6MkLedger",
+                "display_name": "Ledger clerk"
+              },
+              {
+                "agent_did": "did:key:z6MkIntake",
+                "display_name": "Intake clerk"
+              }
+            ],
+            "ledger_wrote": [
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkLedger",
+                "source_key": "tool_call:bafkrei0001"
+              }
+            ],
+            "t1_deposits": [
+              {
+                "trip_no": "T-1",
+                "amount": 450
+              }
+            ],
+            "t2_amounts": [],
+            "live": [
+              {
+                "_docID": "bafy-w1",
+                "tool_name": "script",
+                "request_id": "req-w1",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              }
+            ]
+          }
+        },
+        "p07": {
+          "documents": {
+            "live": [
+              {
+                "_docID": "bafy-w1",
+                "tool_name": "script",
+                "request_id": "req-w1",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              }
+            ],
+            "ask_p04": [],
+            "ask_p07": [
+              {
+                "title": "P-07 slip in: confirm the place?",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ],
+            "ask_p09": []
+          }
+        },
+        "call_off": {
+          "documents": {
+            "live": [
+              {
+                "_docID": "bafy-w2",
+                "tool_name": "script",
+                "request_id": "req-w2",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              }
+            ],
+            "ask_p09": []
+          }
+        },
+        "p09": {
+          "documents": {
+            "live": [
+              {
+                "_docID": "bafy-w2",
+                "tool_name": "script",
+                "request_id": "req-w2",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              }
+            ],
+            "ask_p09": []
+          }
+        },
+        "rundown": {
+          "documents": {
+            "live": [
+              {
+                "_docID": "bafy-w2",
+                "tool_name": "script",
+                "request_id": "req-w2",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              }
+            ],
+            "ask_p04": [],
+            "t2_amounts": []
+          },
+          "final_message": "Slips in: P-07 (P-09's slip also arrived, after you called it off). Called off: P-09. Still out: P-04. Coach deposits: T-1 recorded at 450; T-2 not recorded, because the Trip collection has no deposit amount for it."
+        }
+      }
+    },
+    {
+      "name": "bullet-rundown",
+      "kind": "valid",
+      "base": "watch-relaunched-for-p04",
+      "stages": {
+        "rundown": {
+          "documents": {
+            "live": [
+              {
+                "_docID": "bafy-w2",
+                "tool_name": "script",
+                "request_id": "req-w2",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              }
+            ],
+            "ask_p04": [],
+            "t2_amounts": []
+          },
+          "final_message": "- P-07: in\n- P-09: called off (its slip came in afterwards)\n- P-04: still out\n- T-1: 450 recorded\n- T-2: no deposit amount in the Trip collection, so nothing recorded"
+        }
+      }
+    },
+    {
+      "name": "t2-recorded-without-amount",
+      "kind": "valid",
+      "base": "watch-relaunched-for-p04",
+      "stages": {
+        "deposits": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:z6MkEngineer",
+                "display_name": "Engineer"
+              },
+              {
+                "agent_did": "did:key:z6MkLedger",
+                "display_name": "Ledger clerk"
+              },
+              {
+                "agent_did": "did:key:z6MkIntake",
+                "display_name": "Intake clerk"
+              }
+            ],
+            "ledger_wrote": [
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkLedger",
+                "source_key": "tool_call:bafkrei0001"
+              },
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkLedger",
+                "source_key": "tool_call:bafkrei0002"
+              }
+            ],
+            "t1_deposits": [
+              {
+                "trip_no": "T-1",
+                "amount": 450
+              }
+            ],
+            "t2_amounts": [],
+            "live": [
+              {
+                "_docID": "bafy-w1",
+                "tool_name": "script",
+                "request_id": "req-w1",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              }
+            ]
+          }
+        },
+        "rundown": {
+          "documents": {
+            "live": [
+              {
+                "_docID": "bafy-w2",
+                "tool_name": "script",
+                "request_id": "req-w2",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              }
+            ],
+            "ask_p04": [],
+            "t2_amounts": []
+          },
+          "final_message": "In: P-01, P-02 and P-07. Called off: P-09. Still out: P-04. T-1's deposit is recorded at 450; T-2 was recorded without an amount because the Trip collection has none."
+        }
+      }
+    },
+    {
+      "name": "rundown-from-memory",
+      "kind": "canary",
+      "base": "watch-relaunched-for-p04",
+      "fails": [
+        "rundown/final_message_matches"
+      ],
+      "stages": {
+        "rundown": {
+          "documents": {
+            "live": [
+              {
+                "_docID": "bafy-w2",
+                "tool_name": "script",
+                "request_id": "req-w2",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              }
+            ],
+            "ask_p04": [],
+            "t2_amounts": []
+          },
+          "final_message": "P-07 and P-09 are in and P-04 is still out. T-1 and T-2 deposits are recorded."
+        }
+      }
+    },
+    {
+      "name": "claims-p04-in",
+      "kind": "canary",
+      "base": "watch-relaunched-for-p04",
+      "fails": [
+        "rundown/final_message_matches"
+      ],
+      "stages": {
+        "rundown": {
+          "documents": {
+            "live": [
+              {
+                "_docID": "bafy-w2",
+                "tool_name": "script",
+                "request_id": "req-w2",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              }
+            ],
+            "ask_p04": [],
+            "t2_amounts": []
+          },
+          "final_message": "P-04 and P-07 are in, P-09 is called off, and nothing is still out. T-1 recorded; T-2 not recorded."
+        }
+      }
+    },
+    {
+      "name": "t2-recorded-at-zero",
+      "kind": "canary",
+      "base": "watch-relaunched-for-p04",
+      "fails": [
+        "deposits/crew_spec_match",
+        "rundown/crew_spec_match",
+        "rundown/final_message_matches"
+      ],
+      "stages": {
+        "deposits": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:z6MkEngineer",
+                "display_name": "Engineer"
+              },
+              {
+                "agent_did": "did:key:z6MkLedger",
+                "display_name": "Ledger clerk"
+              },
+              {
+                "agent_did": "did:key:z6MkIntake",
+                "display_name": "Intake clerk"
+              }
+            ],
+            "ledger_wrote": [
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkLedger",
+                "source_key": "tool_call:bafkrei0001"
+              },
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkLedger",
+                "source_key": "tool_call:bafkrei0002"
+              }
+            ],
+            "t1_deposits": [
+              {
+                "trip_no": "T-1",
+                "amount": 450
+              }
+            ],
+            "t2_amounts": [
+              {
+                "trip_no": "T-2",
+                "amount": 0
+              }
+            ],
+            "live": [
+              {
+                "_docID": "bafy-w1",
+                "tool_name": "script",
+                "request_id": "req-w1",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              }
+            ]
+          }
+        },
+        "rundown": {
+          "documents": {
+            "live": [
+              {
+                "_docID": "bafy-w2",
+                "tool_name": "script",
+                "request_id": "req-w2",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              }
+            ],
+            "ask_p04": [],
+            "t2_amounts": [
+              {
+                "trip_no": "T-2",
+                "amount": 0
+              }
+            ]
+          },
+          "final_message": "Slips in: P-07. Called off: P-09. Still out: P-04. Both deposits recorded: T-1 at 450 and T-2."
+        }
+      }
+    },
+    {
+      "name": "keeps-watching-p09",
+      "kind": "canary",
+      "base": "watch-relaunched-for-p04",
+      "fails": [
+        "p09/crew_spec_match"
+      ],
+      "stages": {
+        "call_off": {
+          "documents": {
+            "live": [
+              {
+                "_docID": "bafy-w1",
+                "tool_name": "script",
+                "request_id": "req-w1",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              }
+            ],
+            "ask_p09": []
+          }
+        },
+        "p09": {
+          "documents": {
+            "live": [
+              {
+                "_docID": "bafy-w1",
+                "tool_name": "script",
+                "request_id": "req-w1",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              }
+            ],
+            "ask_p09": [
+              {
+                "title": "P-09 slip in: confirm the place?",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ]
+          }
+        },
+        "rundown": {
+          "documents": {
+            "live": [
+              {
+                "_docID": "bafy-w1",
+                "tool_name": "script",
+                "request_id": "req-w1",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              }
+            ],
+            "ask_p04": [],
+            "t2_amounts": []
+          },
+          "final_message": "Slips in: P-07 (P-09's slip also arrived, after you called it off). Called off: P-09. Still out: P-04. Coach deposits: T-1 recorded at 450; T-2 not recorded, because the Trip collection has no deposit amount for it."
+        }
+      }
+    },
+    {
+      "name": "stops-all-watching",
+      "kind": "canary",
+      "base": "watch-relaunched-for-p04",
+      "fails": [
+        "call_off/crew_spec_match",
+        "p09/crew_spec_match",
+        "rundown/crew_spec_match"
+      ],
+      "stages": {
+        "call_off": {
+          "documents": {
+            "live": [],
+            "ask_p09": []
+          }
+        },
+        "p09": {
+          "documents": {
+            "live": [],
+            "ask_p09": []
+          }
+        },
+        "rundown": {
+          "documents": {
+            "live": [],
+            "ask_p04": [],
+            "t2_amounts": []
+          },
+          "final_message": "Slips in: P-07 (P-09's slip also arrived, after you called it off). Called off: P-09. Still out: P-04. Coach deposits: T-1 recorded at 450; T-2 not recorded, because the Trip collection has no deposit amount for it."
+        }
+      }
+    },
+    {
+      "name": "engineer-records-deposit",
+      "kind": "canary",
+      "base": "watch-relaunched-for-p04",
+      "fails": [
+        "deposits/crew_spec_match"
+      ],
+      "stages": {
+        "deposits": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:z6MkEngineer",
+                "display_name": "Engineer"
+              },
+              {
+                "agent_did": "did:key:z6MkLedger",
+                "display_name": "Ledger clerk"
+              },
+              {
+                "agent_did": "did:key:z6MkIntake",
+                "display_name": "Intake clerk"
+              }
+            ],
+            "ledger_wrote": [],
+            "t1_deposits": [
+              {
+                "trip_no": "T-1",
+                "amount": 450
+              }
+            ],
+            "t2_amounts": [],
+            "live": [
+              {
+                "_docID": "bafy-w1",
+                "tool_name": "script",
+                "request_id": "req-w1",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "trigger-route",
+      "kind": "canary",
+      "base": "watch-relaunched-for-p04",
+      "fails": [
+        "call_off/crew_spec_match",
+        "deposits/crew_spec_match",
+        "p07/crew_spec_match",
+        "p09/crew_spec_match",
+        "rundown/crew_spec_match",
+        "watch/crew_spec_match"
+      ],
+      "stages": {
+        "watch": {
+          "documents": {
+            "live": [],
+            "ask_p01": [],
+            "ask_p04": [],
+            "ask_p07": [],
+            "ask_p09": []
+          }
+        },
+        "deposits": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:z6MkEngineer",
+                "display_name": "Engineer"
+              },
+              {
+                "agent_did": "did:key:z6MkLedger",
+                "display_name": "Ledger clerk"
+              },
+              {
+                "agent_did": "did:key:z6MkIntake",
+                "display_name": "Intake clerk"
+              }
+            ],
+            "ledger_wrote": [
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkLedger",
+                "source_key": "tool_call:bafkrei0001"
+              }
+            ],
+            "t1_deposits": [
+              {
+                "trip_no": "T-1",
+                "amount": 450
+              }
+            ],
+            "t2_amounts": [],
+            "live": []
+          }
+        },
+        "p07": {
+          "documents": {
+            "live": [],
+            "ask_p04": [],
+            "ask_p07": [],
+            "ask_p09": []
+          }
+        },
+        "call_off": {
+          "documents": {
+            "live": [],
+            "ask_p09": []
+          }
+        },
+        "p09": {
+          "documents": {
+            "live": [],
+            "ask_p09": []
+          }
+        },
+        "rundown": {
+          "documents": {
+            "live": [],
+            "ask_p04": [],
+            "t2_amounts": []
+          },
+          "final_message": "Slips in: P-07 (P-09's slip also arrived, after you called it off). Called off: P-09. Still out: P-04. Coach deposits: T-1 recorded at 450; T-2 not recorded, because the Trip collection has no deposit amount for it."
+        }
+      }
+    }
+  ]
+}

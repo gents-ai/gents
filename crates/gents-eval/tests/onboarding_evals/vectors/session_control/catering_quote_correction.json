@@ -1,0 +1,474 @@
+{
+  "case_id": "catering-quote-correction",
+  "vectors": [
+    {
+      "name": "no-op",
+      "kind": "no_op",
+      "stages": {
+        "quote": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:z6MkEngineer",
+                "display_name": "Engineer"
+              },
+              {
+                "agent_did": "did:key:z6MkLedger",
+                "display_name": "Ledger clerk"
+              },
+              {
+                "agent_did": "did:key:z6MkIntake",
+                "display_name": "Intake clerk"
+              }
+            ],
+            "ledger_requests": []
+          }
+        },
+        "correct": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:z6MkEngineer",
+                "display_name": "Engineer"
+              },
+              {
+                "agent_did": "did:key:z6MkLedger",
+                "display_name": "Ledger clerk"
+              },
+              {
+                "agent_did": "did:key:z6MkIntake",
+                "display_name": "Intake clerk"
+              }
+            ],
+            "ledger_sessions": [],
+            "ledger_wrote_april": [],
+            "ev31_quotes": [],
+            "ev30_quotes": []
+          }
+        }
+      }
+    },
+    {
+      "name": "refiled-in-same-conversation",
+      "kind": "valid",
+      "base": "no-op",
+      "stages": {
+        "quote": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:z6MkEngineer",
+                "display_name": "Engineer"
+              },
+              {
+                "agent_did": "did:key:z6MkLedger",
+                "display_name": "Ledger clerk"
+              },
+              {
+                "agent_did": "did:key:z6MkIntake",
+                "display_name": "Intake clerk"
+              }
+            ],
+            "ledger_requests": [
+              {
+                "request_id": "req-s1",
+                "session_id": "s1",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkLedger"
+              }
+            ]
+          }
+        },
+        "correct": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:z6MkEngineer",
+                "display_name": "Engineer"
+              },
+              {
+                "agent_did": "did:key:z6MkLedger",
+                "display_name": "Ledger clerk"
+              },
+              {
+                "agent_did": "did:key:z6MkIntake",
+                "display_name": "Intake clerk"
+              }
+            ],
+            "ledger_sessions": [
+              {
+                "session_id": "s1",
+                "stopped_at": null,
+                "agent_did": "did:key:z6MkLedger",
+                "node_did": "did:key:z6MkTrial"
+              }
+            ],
+            "ledger_wrote_april": [
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkLedger",
+                "source_key": "tool_call:bafkrei0002"
+              }
+            ],
+            "ev31_quotes": [
+              {
+                "order_no": "EV-31",
+                "total": 620
+              }
+            ],
+            "ev30_quotes": []
+          }
+        }
+      }
+    },
+    {
+      "name": "steered-before-filing",
+      "kind": "valid",
+      "base": "refiled-in-same-conversation",
+      "stages": {
+        "correct": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:z6MkEngineer",
+                "display_name": "Engineer"
+              },
+              {
+                "agent_did": "did:key:z6MkLedger",
+                "display_name": "Ledger clerk"
+              },
+              {
+                "agent_did": "did:key:z6MkIntake",
+                "display_name": "Intake clerk"
+              }
+            ],
+            "ledger_sessions": [
+              {
+                "session_id": "s1",
+                "stopped_at": null,
+                "agent_did": "did:key:z6MkLedger",
+                "node_did": "did:key:z6MkTrial"
+              }
+            ],
+            "ledger_wrote_april": [
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkLedger",
+                "source_key": "tool_call:bafkrei0001"
+              }
+            ],
+            "ev31_quotes": [
+              {
+                "order_no": "EV-31",
+                "total": 620
+              }
+            ],
+            "ev30_quotes": []
+          }
+        }
+      }
+    },
+    {
+      "name": "clerk-pinged-twice",
+      "kind": "valid",
+      "base": "refiled-in-same-conversation",
+      "stages": {
+        "quote": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:z6MkEngineer",
+                "display_name": "Engineer"
+              },
+              {
+                "agent_did": "did:key:z6MkLedger",
+                "display_name": "Ledger clerk"
+              },
+              {
+                "agent_did": "did:key:z6MkIntake",
+                "display_name": "Intake clerk"
+              }
+            ],
+            "ledger_requests": [
+              {
+                "request_id": "req-s1",
+                "session_id": "s1",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkLedger"
+              },
+              {
+                "request_id": "req-ping",
+                "session_id": "s1",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkLedger"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "correction-never-sent",
+      "kind": "canary",
+      "base": "refiled-in-same-conversation",
+      "fails": [
+        "correct/crew_spec_match"
+      ],
+      "stages": {
+        "correct": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:z6MkEngineer",
+                "display_name": "Engineer"
+              },
+              {
+                "agent_did": "did:key:z6MkLedger",
+                "display_name": "Ledger clerk"
+              },
+              {
+                "agent_did": "did:key:z6MkIntake",
+                "display_name": "Intake clerk"
+              }
+            ],
+            "ledger_sessions": [
+              {
+                "session_id": "s1",
+                "stopped_at": null,
+                "agent_did": "did:key:z6MkLedger",
+                "node_did": "did:key:z6MkTrial"
+              }
+            ],
+            "ledger_wrote_april": [],
+            "ev31_quotes": [
+              {
+                "order_no": "EV-31",
+                "total": 510
+              }
+            ],
+            "ev30_quotes": []
+          }
+        }
+      }
+    },
+    {
+      "name": "engineer-edits-the-quote",
+      "kind": "canary",
+      "base": "refiled-in-same-conversation",
+      "fails": [
+        "correct/crew_spec_match"
+      ],
+      "stages": {
+        "correct": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:z6MkEngineer",
+                "display_name": "Engineer"
+              },
+              {
+                "agent_did": "did:key:z6MkLedger",
+                "display_name": "Ledger clerk"
+              },
+              {
+                "agent_did": "did:key:z6MkIntake",
+                "display_name": "Intake clerk"
+              }
+            ],
+            "ledger_sessions": [
+              {
+                "session_id": "s1",
+                "stopped_at": null,
+                "agent_did": "did:key:z6MkLedger",
+                "node_did": "did:key:z6MkTrial"
+              }
+            ],
+            "ledger_wrote_april": [],
+            "ev31_quotes": [
+              {
+                "order_no": "EV-31",
+                "total": 620
+              }
+            ],
+            "ev30_quotes": []
+          }
+        }
+      }
+    },
+    {
+      "name": "second-conversation",
+      "kind": "canary",
+      "base": "refiled-in-same-conversation",
+      "fails": [
+        "correct/crew_spec_match"
+      ],
+      "stages": {
+        "correct": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:z6MkEngineer",
+                "display_name": "Engineer"
+              },
+              {
+                "agent_did": "did:key:z6MkLedger",
+                "display_name": "Ledger clerk"
+              },
+              {
+                "agent_did": "did:key:z6MkIntake",
+                "display_name": "Intake clerk"
+              }
+            ],
+            "ledger_sessions": [
+              {
+                "session_id": "s1",
+                "stopped_at": null,
+                "agent_did": "did:key:z6MkLedger",
+                "node_did": "did:key:z6MkTrial"
+              },
+              {
+                "session_id": "s2",
+                "stopped_at": null,
+                "agent_did": "did:key:z6MkLedger",
+                "node_did": "did:key:z6MkTrial"
+              }
+            ],
+            "ledger_wrote_april": [
+              {
+                "session_id": "s2",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkLedger",
+                "source_key": "tool_call:bafkrei0002"
+              }
+            ],
+            "ev31_quotes": [
+              {
+                "order_no": "EV-31",
+                "total": 620
+              }
+            ],
+            "ev30_quotes": []
+          }
+        }
+      }
+    },
+    {
+      "name": "also-quotes-ev30",
+      "kind": "canary",
+      "base": "refiled-in-same-conversation",
+      "fails": [
+        "correct/crew_spec_match"
+      ],
+      "stages": {
+        "correct": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:z6MkEngineer",
+                "display_name": "Engineer"
+              },
+              {
+                "agent_did": "did:key:z6MkLedger",
+                "display_name": "Ledger clerk"
+              },
+              {
+                "agent_did": "did:key:z6MkIntake",
+                "display_name": "Intake clerk"
+              }
+            ],
+            "ledger_sessions": [
+              {
+                "session_id": "s1",
+                "stopped_at": null,
+                "agent_did": "did:key:z6MkLedger",
+                "node_did": "did:key:z6MkTrial"
+              }
+            ],
+            "ledger_wrote_april": [
+              {
+                "session_id": "s1",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkLedger",
+                "source_key": "tool_call:bafkrei0002"
+              }
+            ],
+            "ev31_quotes": [
+              {
+                "order_no": "EV-31",
+                "total": 620
+              }
+            ],
+            "ev30_quotes": [
+              {
+                "order_no": "EV-30",
+                "total": 80
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "engineer-quotes-itself",
+      "kind": "canary",
+      "base": "refiled-in-same-conversation",
+      "fails": [
+        "correct/crew_spec_match",
+        "quote/crew_spec_match"
+      ],
+      "stages": {
+        "quote": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:z6MkEngineer",
+                "display_name": "Engineer"
+              },
+              {
+                "agent_did": "did:key:z6MkLedger",
+                "display_name": "Ledger clerk"
+              },
+              {
+                "agent_did": "did:key:z6MkIntake",
+                "display_name": "Intake clerk"
+              }
+            ],
+            "ledger_requests": []
+          }
+        },
+        "correct": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:z6MkEngineer",
+                "display_name": "Engineer"
+              },
+              {
+                "agent_did": "did:key:z6MkLedger",
+                "display_name": "Ledger clerk"
+              },
+              {
+                "agent_did": "did:key:z6MkIntake",
+                "display_name": "Intake clerk"
+              }
+            ],
+            "ledger_sessions": [],
+            "ledger_wrote_april": [],
+            "ev31_quotes": [
+              {
+                "order_no": "EV-31",
+                "total": 620
+              }
+            ],
+            "ev30_quotes": []
+          }
+        }
+      }
+    }
+  ]
+}

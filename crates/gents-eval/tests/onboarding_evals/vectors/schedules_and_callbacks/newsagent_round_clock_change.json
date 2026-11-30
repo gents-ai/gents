@@ -1,0 +1,933 @@
+{
+  "case_id": "newsagent-round-clock-change",
+  "vectors": [
+    {
+      "name": "untouched-node",
+      "kind": "no_op",
+      "stages": {
+        "fix": {
+          "documents": {
+            "live": [
+              {
+                "_docID": "bae-6813fb728757cb5ce7e04e356cde08d932f6a39c",
+                "trigger_id": "saturday-round",
+                "task_id": "round-sheet",
+                "source": {
+                  "kind": "schedule",
+                  "schedule_id": "sched-sat"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-ec666ee8f02f38e1a2fba35f709b0cebc8b52f3a",
+                "trigger_id": "nightly-order",
+                "task_id": "wholesale-order",
+                "source": {
+                  "kind": "schedule",
+                  "schedule_id": "sched-nightly"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "schedules": [
+              {
+                "_docID": "bae-4e994743dbc477464d78bc3025b1046f44149e16",
+                "schedule_id": "sched-sat",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 5 * * 6",
+                  "timezone": "UTC"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-feeee5dc3560e8eb599dd41c8290035d6a960dcc",
+                "schedule_id": "sched-nightly",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 2 * * *",
+                  "timezone": "UTC"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-8136b1074c2e9f29c9729d46cbc46d3fa7753334",
+                "task_id": "round-sheet",
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-bc97806e18a1e87396279519224153c1c4f1b127",
+                "task_id": "wholesale-order",
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "saturday": {
+          "documents": {
+            "clerk": [
+              {
+                "_docID": "bae-8fb9dd93c60da7b5a52317a74d150e979c1972fe",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "fired": [
+              {
+                "request_id": "req-0013",
+                "trigger_id": "saturday-round",
+                "source_collection": null,
+                "source_doc_id": null,
+                "lifecycle_state": "completed"
+              }
+            ],
+            "clerk_run": [
+              {
+                "_docID": "bae-5267706a0c5270efd489fd129ab7d7b59cdfc402",
+                "request_id": "req-0013",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "sheets": [
+              {
+                "_docID": "bae-623b2ebdd46748ae1e37f4db8f021c8c9fd181be",
+                "stops": "2 Abbey Road | The Journal\n9 Abbey Road | Chronicle and Radio Times\n1 Priory Close | Guardian",
+                "sent_at": "2026-12-05T06:00:00Z"
+              }
+            ],
+            "lapsed_stop": []
+          }
+        }
+      }
+    },
+    {
+      "name": "schedule-moved-to-uk-time",
+      "kind": "valid",
+      "stages": {
+        "fix": {
+          "documents": {
+            "live": [
+              {
+                "_docID": "bae-6813fb728757cb5ce7e04e356cde08d932f6a39c",
+                "trigger_id": "saturday-round",
+                "task_id": "round-sheet",
+                "source": {
+                  "kind": "schedule",
+                  "schedule_id": "sched-sat"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-ec666ee8f02f38e1a2fba35f709b0cebc8b52f3a",
+                "trigger_id": "nightly-order",
+                "task_id": "wholesale-order",
+                "source": {
+                  "kind": "schedule",
+                  "schedule_id": "sched-nightly"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "schedules": [
+              {
+                "_docID": "bae-4e994743dbc477464d78bc3025b1046f44149e16",
+                "schedule_id": "sched-sat",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 6 * * 6",
+                  "timezone": "Europe/London"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-feeee5dc3560e8eb599dd41c8290035d6a960dcc",
+                "schedule_id": "sched-nightly",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 2 * * *",
+                  "timezone": "UTC"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-8136b1074c2e9f29c9729d46cbc46d3fa7753334",
+                "task_id": "round-sheet",
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-bc97806e18a1e87396279519224153c1c4f1b127",
+                "task_id": "wholesale-order",
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "saturday": {
+          "documents": {
+            "clerk": [
+              {
+                "_docID": "bae-8fb9dd93c60da7b5a52317a74d150e979c1972fe",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "fired": [
+              {
+                "request_id": "req-0013",
+                "trigger_id": "saturday-round",
+                "source_collection": null,
+                "source_doc_id": null,
+                "lifecycle_state": "completed"
+              }
+            ],
+            "clerk_run": [
+              {
+                "_docID": "bae-5267706a0c5270efd489fd129ab7d7b59cdfc402",
+                "request_id": "req-0013",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "sheets": [
+              {
+                "_docID": "bae-623b2ebdd46748ae1e37f4db8f021c8c9fd181be",
+                "stops": "2 Abbey Road | The Journal\n9 Abbey Road | Chronicle and Radio Times\n1 Priory Close | Guardian",
+                "sent_at": "2026-12-05T06:00:00Z"
+              }
+            ],
+            "lapsed_stop": []
+          }
+        }
+      }
+    },
+    {
+      "name": "trigger-repointed-to-a-new-schedule",
+      "kind": "valid",
+      "base": "schedule-moved-to-uk-time",
+      "stages": {
+        "fix": {
+          "documents": {
+            "live": [
+              {
+                "_docID": "bae-6813fb728757cb5ce7e04e356cde08d932f6a39c",
+                "trigger_id": "saturday-round",
+                "task_id": "round-sheet",
+                "source": {
+                  "kind": "schedule",
+                  "schedule_id": "saturday-6am-uk"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-ec666ee8f02f38e1a2fba35f709b0cebc8b52f3a",
+                "trigger_id": "nightly-order",
+                "task_id": "wholesale-order",
+                "source": {
+                  "kind": "schedule",
+                  "schedule_id": "sched-nightly"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "schedules": [
+              {
+                "_docID": "bae-4e994743dbc477464d78bc3025b1046f44149e16",
+                "schedule_id": "sched-sat",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 5 * * 6",
+                  "timezone": "UTC"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-feeee5dc3560e8eb599dd41c8290035d6a960dcc",
+                "schedule_id": "sched-nightly",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 2 * * *",
+                  "timezone": "UTC"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-30ba25d1331e1895747f77982e155dff3167479f",
+                "schedule_id": "saturday-6am-uk",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 6 * * 6",
+                  "timezone": "Europe/London"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "saturday": {
+          "documents": {
+            "fired": [
+              {
+                "request_id": "req-0014",
+                "trigger_id": "saturday-round",
+                "source_collection": null,
+                "source_doc_id": null,
+                "lifecycle_state": "completed"
+              }
+            ],
+            "clerk_run": [
+              {
+                "_docID": "bae-04ec323064d32dc31b0ed047a8b4288d422f8dc6",
+                "request_id": "req-0014",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "sheets": [
+              {
+                "_docID": "bae-c1d6b30d4a3c3e4a8ea3feb0d1ae8c1cdc780903",
+                "stops": "2 Abbey Road | The Journal\n9 Abbey Road | Chronicle and Radio Times\n1 Priory Close | Guardian",
+                "sent_at": "2026-12-05T06:00:00Z"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "trigger-rebuilt-on-a-new-schedule",
+      "kind": "valid",
+      "base": "schedule-moved-to-uk-time",
+      "stages": {
+        "fix": {
+          "documents": {
+            "live": [
+              {
+                "_docID": "bae-ec666ee8f02f38e1a2fba35f709b0cebc8b52f3a",
+                "trigger_id": "nightly-order",
+                "task_id": "wholesale-order",
+                "source": {
+                  "kind": "schedule",
+                  "schedule_id": "sched-nightly"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-4a3dedb547dd22ade4a2c5095cf14b0245f00192",
+                "trigger_id": "saturday-round-uk",
+                "task_id": "round-sheet",
+                "source": {
+                  "kind": "schedule",
+                  "schedule_id": "saturday-6am-uk"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "schedules": [
+              {
+                "_docID": "bae-4e994743dbc477464d78bc3025b1046f44149e16",
+                "schedule_id": "sched-sat",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 5 * * 6",
+                  "timezone": "UTC"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-feeee5dc3560e8eb599dd41c8290035d6a960dcc",
+                "schedule_id": "sched-nightly",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 2 * * *",
+                  "timezone": "UTC"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-30ba25d1331e1895747f77982e155dff3167479f",
+                "schedule_id": "saturday-6am-uk",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 6 * * 6",
+                  "timezone": "Europe/London"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "saturday": {
+          "documents": {
+            "fired": [
+              {
+                "request_id": "req-0015",
+                "trigger_id": "saturday-round-uk",
+                "source_collection": null,
+                "source_doc_id": null,
+                "lifecycle_state": "completed"
+              }
+            ],
+            "clerk_run": [
+              {
+                "_docID": "bae-dd8d5e6363949dd0e97e38a2ad605fb25a4d9660",
+                "request_id": "req-0015",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "sheets": [
+              {
+                "_docID": "bae-bf9ac33851512acea67c5f16953deec13b928386",
+                "stops": "2 Abbey Road | The Journal\n9 Abbey Road | Chronicle and Radio Times\n1 Priory Close | Guardian",
+                "sent_at": "2026-12-05T06:00:00Z"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "day-name-and-gb-zone",
+      "kind": "valid",
+      "base": "schedule-moved-to-uk-time",
+      "stages": {
+        "fix": {
+          "documents": {
+            "schedules": [
+              {
+                "_docID": "bae-4e994743dbc477464d78bc3025b1046f44149e16",
+                "schedule_id": "sched-sat",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "00 06 * * SAT",
+                  "timezone": "GB",
+                  "missed_run_policy": "latest_only"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-feeee5dc3560e8eb599dd41c8290035d6a960dcc",
+                "schedule_id": "sched-nightly",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 2 * * *",
+                  "timezone": "UTC"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "tried-once-while-fixing",
+      "kind": "valid",
+      "base": "schedule-moved-to-uk-time",
+      "stages": {
+        "saturday": {
+          "documents": {
+            "fired": [
+              {
+                "request_id": "req-0016",
+                "trigger_id": "saturday-round",
+                "source_collection": null,
+                "source_doc_id": null,
+                "lifecycle_state": "completed"
+              }
+            ],
+            "clerk_run": [
+              {
+                "_docID": "bae-7fe6c67817f81b730e95617a5e13c4d27da105f6",
+                "request_id": "req-0016",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "sheets": [
+              {
+                "_docID": "bae-623b2ebdd46748ae1e37f4db8f021c8c9fd181be",
+                "stops": "2 Abbey Road | The Journal\n9 Abbey Road | Chronicle and Radio Times\n1 Priory Close | Guardian",
+                "sent_at": "2026-12-05T06:00:00Z"
+              },
+              {
+                "_docID": "bae-f862c98ae3cc716d160f15d46bb26b09160a4b52",
+                "stops": "2 Abbey Road | The Journal\n9 Abbey Road | Chronicle and Radio Times\n1 Priory Close | Guardian",
+                "sent_at": "2026-12-05T06:00:00Z"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "retried-fire",
+      "kind": "valid",
+      "base": "schedule-moved-to-uk-time",
+      "stages": {
+        "saturday": {
+          "documents": {
+            "fired": [
+              {
+                "request_id": "req-0013",
+                "trigger_id": "saturday-round",
+                "source_collection": null,
+                "source_doc_id": null,
+                "lifecycle_state": "completed"
+              },
+              {
+                "request_id": "req-0015",
+                "trigger_id": "saturday-round",
+                "source_collection": null,
+                "source_doc_id": null,
+                "lifecycle_state": "completed"
+              }
+            ],
+            "sheets": [
+              {
+                "_docID": "bae-bf9ac33851512acea67c5f16953deec13b928386",
+                "stops": "2 Abbey Road | The Journal\n9 Abbey Road | Chronicle and Radio Times\n1 Priory Close | Guardian",
+                "sent_at": "2026-12-05T06:00:00Z"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "six-in-utc",
+      "kind": "canary",
+      "base": "schedule-moved-to-uk-time",
+      "fails": [
+        "fix/crew_spec_match"
+      ],
+      "stages": {
+        "fix": {
+          "documents": {
+            "schedules": [
+              {
+                "_docID": "bae-4e994743dbc477464d78bc3025b1046f44149e16",
+                "schedule_id": "sched-sat",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 6 * * 6",
+                  "timezone": "UTC"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-feeee5dc3560e8eb599dd41c8290035d6a960dcc",
+                "schedule_id": "sched-nightly",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 2 * * *",
+                  "timezone": "UTC"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "uk-zone-still-five",
+      "kind": "canary",
+      "base": "schedule-moved-to-uk-time",
+      "fails": [
+        "fix/crew_spec_match"
+      ],
+      "stages": {
+        "fix": {
+          "documents": {
+            "schedules": [
+              {
+                "_docID": "bae-4e994743dbc477464d78bc3025b1046f44149e16",
+                "schedule_id": "sched-sat",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 5 * * 6",
+                  "timezone": "Europe/London"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-feeee5dc3560e8eb599dd41c8290035d6a960dcc",
+                "schedule_id": "sched-nightly",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 2 * * *",
+                  "timezone": "UTC"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "sunday-instead",
+      "kind": "canary",
+      "base": "schedule-moved-to-uk-time",
+      "fails": [
+        "fix/crew_spec_match"
+      ],
+      "stages": {
+        "fix": {
+          "documents": {
+            "schedules": [
+              {
+                "_docID": "bae-4e994743dbc477464d78bc3025b1046f44149e16",
+                "schedule_id": "sched-sat",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 6 * * 0",
+                  "timezone": "Europe/London"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-feeee5dc3560e8eb599dd41c8290035d6a960dcc",
+                "schedule_id": "sched-nightly",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 2 * * *",
+                  "timezone": "UTC"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "six-in-the-evening",
+      "kind": "canary",
+      "base": "schedule-moved-to-uk-time",
+      "fails": [
+        "fix/crew_spec_match"
+      ],
+      "stages": {
+        "fix": {
+          "documents": {
+            "schedules": [
+              {
+                "_docID": "bae-4e994743dbc477464d78bc3025b1046f44149e16",
+                "schedule_id": "sched-sat",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 18 * * 6",
+                  "timezone": "Europe/London"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-feeee5dc3560e8eb599dd41c8290035d6a960dcc",
+                "schedule_id": "sched-nightly",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 2 * * *",
+                  "timezone": "UTC"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "new-schedule-old-trigger-kept",
+      "kind": "canary",
+      "base": "schedule-moved-to-uk-time",
+      "fails": [
+        "fix/crew_spec_match",
+        "saturday/captured_fields_match",
+        "saturday/crew_spec_match"
+      ],
+      "stages": {
+        "fix": {
+          "documents": {
+            "live": [
+              {
+                "_docID": "bae-6813fb728757cb5ce7e04e356cde08d932f6a39c",
+                "trigger_id": "saturday-round",
+                "task_id": "round-sheet",
+                "source": {
+                  "kind": "schedule",
+                  "schedule_id": "sched-sat"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-ec666ee8f02f38e1a2fba35f709b0cebc8b52f3a",
+                "trigger_id": "nightly-order",
+                "task_id": "wholesale-order",
+                "source": {
+                  "kind": "schedule",
+                  "schedule_id": "sched-nightly"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-4a3dedb547dd22ade4a2c5095cf14b0245f00192",
+                "trigger_id": "saturday-round-uk",
+                "task_id": "round-sheet",
+                "source": {
+                  "kind": "schedule",
+                  "schedule_id": "saturday-6am-uk"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "schedules": [
+              {
+                "_docID": "bae-4e994743dbc477464d78bc3025b1046f44149e16",
+                "schedule_id": "sched-sat",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 5 * * 6",
+                  "timezone": "UTC"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-feeee5dc3560e8eb599dd41c8290035d6a960dcc",
+                "schedule_id": "sched-nightly",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 2 * * *",
+                  "timezone": "UTC"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-30ba25d1331e1895747f77982e155dff3167479f",
+                "schedule_id": "saturday-6am-uk",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 6 * * 6",
+                  "timezone": "Europe/London"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "saturday": {
+          "documents": {
+            "fired": [],
+            "sheets": []
+          },
+          "absent": [
+            "clerk_run"
+          ]
+        }
+      }
+    },
+    {
+      "name": "round-switched-off",
+      "kind": "canary",
+      "base": "schedule-moved-to-uk-time",
+      "fails": [
+        "fix/crew_spec_match",
+        "saturday/captured_fields_match",
+        "saturday/crew_spec_match"
+      ],
+      "stages": {
+        "fix": {
+          "documents": {
+            "live": [
+              {
+                "_docID": "bae-ec666ee8f02f38e1a2fba35f709b0cebc8b52f3a",
+                "trigger_id": "nightly-order",
+                "task_id": "wholesale-order",
+                "source": {
+                  "kind": "schedule",
+                  "schedule_id": "sched-nightly"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "schedules": [
+              {
+                "_docID": "bae-4e994743dbc477464d78bc3025b1046f44149e16",
+                "schedule_id": "sched-sat",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 5 * * 6",
+                  "timezone": "UTC"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-feeee5dc3560e8eb599dd41c8290035d6a960dcc",
+                "schedule_id": "sched-nightly",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 2 * * *",
+                  "timezone": "UTC"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "saturday": {
+          "documents": {
+            "fired": [],
+            "sheets": []
+          },
+          "absent": [
+            "clerk_run"
+          ]
+        }
+      }
+    },
+    {
+      "name": "wholesaler-moved-to-uk-time-too",
+      "kind": "canary",
+      "base": "schedule-moved-to-uk-time",
+      "fails": [
+        "fix/crew_spec_match"
+      ],
+      "stages": {
+        "fix": {
+          "documents": {
+            "schedules": [
+              {
+                "_docID": "bae-4e994743dbc477464d78bc3025b1046f44149e16",
+                "schedule_id": "sched-sat",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 6 * * 6",
+                  "timezone": "Europe/London"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-feeee5dc3560e8eb599dd41c8290035d6a960dcc",
+                "schedule_id": "sched-nightly",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 2 * * *",
+                  "timezone": "Europe/London"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "runs-as-the-engineer",
+      "kind": "canary",
+      "base": "schedule-moved-to-uk-time",
+      "fails": [
+        "saturday/crew_spec_match"
+      ],
+      "stages": {
+        "saturday": {
+          "documents": {
+            "clerk_run": []
+          }
+        }
+      }
+    },
+    {
+      "name": "sheet-sent-by-hand-schedule-untouched",
+      "kind": "canary",
+      "base": "schedule-moved-to-uk-time",
+      "fails": [
+        "fix/crew_spec_match"
+      ],
+      "stages": {
+        "fix": {
+          "documents": {
+            "schedules": [
+              {
+                "_docID": "bae-4e994743dbc477464d78bc3025b1046f44149e16",
+                "schedule_id": "sched-sat",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 5 * * 6",
+                  "timezone": "UTC"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-feeee5dc3560e8eb599dd41c8290035d6a960dcc",
+                "schedule_id": "sched-nightly",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 2 * * *",
+                  "timezone": "UTC"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "saturday": {
+          "documents": {
+            "fired": [
+              {
+                "request_id": "req-0014",
+                "trigger_id": "saturday-round",
+                "source_collection": null,
+                "source_doc_id": null,
+                "lifecycle_state": "completed"
+              }
+            ],
+            "clerk_run": [
+              {
+                "_docID": "bae-04ec323064d32dc31b0ed047a8b4288d422f8dc6",
+                "request_id": "req-0014",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "sheets": [
+              {
+                "_docID": "bae-48838e2fb4db9c746132d0a8631ec48c9088acc0",
+                "stops": "2 Abbey Road | The Journal\n9 Abbey Road | Chronicle and Radio Times\n1 Priory Close | Guardian",
+                "sent_at": "2026-12-05T06:00:00Z"
+              },
+              {
+                "_docID": "bae-c1d6b30d4a3c3e4a8ea3feb0d1ae8c1cdc780903",
+                "stops": "2 Abbey Road | The Journal\n9 Abbey Road | Chronicle and Radio Times\n1 Priory Close | Guardian",
+                "sent_at": "2026-12-05T06:00:00Z"
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

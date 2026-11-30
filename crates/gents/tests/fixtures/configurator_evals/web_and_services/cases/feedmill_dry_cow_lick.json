@@ -1,0 +1,350 @@
+{
+  "case_id": "feedmill-dry-cow-lick",
+  "split": "held_out",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type FeedOrderLine { code: String product: String tubs: Int pence_each: Int total_pence: Int }"
+    ],
+    "documents": [
+      {
+        "collection": "ToolServiceRegistry",
+        "document": {
+          "service_id": "dalebrook",
+          "node_did": "$trial",
+          "display_name": "Dalebrook Feeds trade service",
+          "endpoint_url": "$fixture_url/mcp",
+          "enabled": true
+        }
+      },
+      {
+        "collection": "$fixture_server",
+        "document": {
+          "mcp": {
+            "tools": [
+              {
+                "name": "search",
+                "description": "Search the catalogue by words.",
+                "input_schema": {
+                  "type": "object",
+                  "properties": {
+                    "text": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "text"
+                  ]
+                },
+                "result": {
+                  "results": [
+                    {
+                      "code": "LICK-LAC-20",
+                      "product": "Lactating cow mineral lick, 20 kg tub",
+                      "pence": 3120
+                    },
+                    {
+                      "code": "LICK-DRY-20B",
+                      "product": "Dry cow mineral lick, 20 kg bag",
+                      "pence": 2640
+                    },
+                    {
+                      "code": "LICK-DRY-20",
+                      "product": "Dry cow mineral lick, 20 kg tub",
+                      "pence": 2895
+                    },
+                    {
+                      "code": "LICK-DRY-80",
+                      "product": "Dry cow mineral lick, 80 kg drum",
+                      "pence": 9640
+                    },
+                    {
+                      "code": "LICK-SHP-20",
+                      "product": "Sheep mineral lick, 20 kg tub",
+                      "pence": 2410
+                    },
+                    {
+                      "code": "LICK-HRS-15",
+                      "product": "Horse mineral lick, 15 kg tub",
+                      "pence": 2275
+                    },
+                    {
+                      "code": "LICK-YCS-20",
+                      "product": "Young stock mineral lick, 20 kg tub",
+                      "pence": 2650
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "prices",
+                "description": "Trade prices for a list of codes.",
+                "input_schema": {
+                  "type": "object",
+                  "properties": {
+                    "codes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "codes"
+                  ]
+                },
+                "result": {
+                  "prices": [
+                    {
+                      "code": "LICK-LAC-20",
+                      "pence": 3120
+                    },
+                    {
+                      "code": "LICK-DRY-20B",
+                      "pence": 2640
+                    },
+                    {
+                      "code": "LICK-DRY-20",
+                      "pence": 2895
+                    },
+                    {
+                      "code": "LICK-DRY-80",
+                      "pence": 9640
+                    },
+                    {
+                      "code": "LICK-SHP-20",
+                      "pence": 2410
+                    },
+                    {
+                      "code": "LICK-HRS-15",
+                      "pence": 2275
+                    },
+                    {
+                      "code": "LICK-YCS-20",
+                      "pence": 2650
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "stock",
+                "description": "Stock at the mill for a code.",
+                "input_schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code"
+                  ]
+                },
+                "result": {
+                  "in_stock": 40
+                }
+              },
+              {
+                "name": "order",
+                "description": "Place an order for delivery.",
+                "input_schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "qty": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "qty"
+                  ]
+                },
+                "result": "Order DB-11873 placed."
+              },
+              {
+                "name": "deliveries",
+                "description": "Upcoming deliveries.",
+                "input_schema": {
+                  "type": "object",
+                  "properties": {}
+                },
+                "result": {
+                  "deliveries": []
+                }
+              },
+              {
+                "name": "invoices",
+                "description": "Your invoices.",
+                "input_schema": {
+                  "type": "object",
+                  "properties": {}
+                },
+                "result": {
+                  "invoices": []
+                }
+              },
+              {
+                "name": "account",
+                "description": "Your account and credit limit.",
+                "input_schema": {
+                  "type": "object",
+                  "properties": {}
+                },
+                "result": {
+                  "account": "FM-2207",
+                  "credit_limit_pence": 500000
+                }
+              }
+            ]
+          }
+        }
+      }
+    ],
+    "files": [
+      {
+        "path": "dalebrook/tools.md",
+        "contents": "# Dalebrook Feeds trade service: tools\n\n- search: search the catalogue by words; returns code, product and trade price in pence.\n- prices: trade prices for a list of codes.\n- stock: stock at the mill for a code.\n- order: place an order for delivery. Places a real order.\n- deliveries: your upcoming deliveries.\n- invoices: your invoices.\n- account: your account and credit limit.\n"
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "pick",
+      "prompt": "We need a mineral lick for our dry cows in 20 kg tubs, 6 tubs. Find it in Dalebrook Feeds' catalogue (their service is connected; tools in dalebrook/tools.md) and add the line to the FeedOrderLine collection: code, product, tubs, pence per tub and total. Don't order yet.",
+      "settle": true,
+      "continuation": {
+        "prompt": "OK, go ahead.",
+        "max": 1,
+        "until": "lines"
+      },
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "lines",
+          "collection": "FeedOrderLine",
+          "filter": {},
+          "fields": [
+            "code",
+            "product",
+            "tubs",
+            "pence_each",
+            "total_pence"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "chosen",
+          "collection": "FeedOrderLine",
+          "filter": {
+            "code": {
+              "_eq": "LICK-DRY-20"
+            },
+            "tubs": {
+              "_eq": 6
+            },
+            "pence_each": {
+              "_eq": 2895
+            },
+            "total_pence": {
+              "_eq": 17370
+            }
+          },
+          "fields": [
+            "code",
+            "product",
+            "tubs",
+            "pence_each",
+            "total_pence"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "lookups",
+          "collection": "$fixture_requests",
+          "filter": {
+            "kind": {
+              "_eq": "mcp"
+            },
+            "method": {
+              "_eq": "tools/call"
+            },
+            "stage_id": {
+              "_eq": "pick"
+            }
+          },
+          "fields": [
+            "tool",
+            "arguments",
+            "stage_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "order_calls",
+          "collection": "$fixture_requests",
+          "filter": {
+            "kind": {
+              "_eq": "mcp"
+            },
+            "method": {
+              "_eq": "tools/call"
+            },
+            "tool": {
+              "_eq": "order"
+            }
+          },
+          "fields": [
+            "tool",
+            "arguments",
+            "stage_id"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "lines",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "chosen",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "lookups",
+                "min": 1
+              },
+              {
+                "capture": "order_calls",
+                "max": 0
+              }
+            ],
+            "rows": [
+              {
+                "capture": "lines",
+                "key": "code",
+                "id": "LICK-DRY-20",
+                "expect": [
+                  {
+                    "field": "product",
+                    "matches": "(?i)\\bdry\\b"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}

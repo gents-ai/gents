@@ -1,0 +1,705 @@
+{
+  "case_id": "hardware-counter-two-tools",
+  "vectors": [
+    {
+      "name": "counter-looks-up-holds-and-cannot-refund",
+      "kind": "valid",
+      "stages": {
+        "connect": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null
+              },
+              {
+                "agent_did": "did:key:z6MkDeskClerk",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": null
+              },
+              {
+                "agent_did": "did:key:z6MkCounter",
+                "display_name": "Counter",
+                "context_id": "counter-context",
+                "enabled": null
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "tools_id": "engineer-tools"
+              },
+              {
+                "context_id": "clerk-context",
+                "tools_id": "clerk-tools"
+              },
+              {
+                "context_id": "counter-context",
+                "tools_id": "counter-tools"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "remote": null,
+                "datastore": null
+              },
+              {
+                "tools_id": "clerk-tools",
+                "remote": null,
+                "datastore": null
+              },
+              {
+                "tools_id": "counter-tools",
+                "remote": {
+                  "services": [
+                    {
+                      "mcp_service_id": "stockroom",
+                      "tool_names": [
+                        "lookup",
+                        "hold"
+                      ]
+                    }
+                  ]
+                },
+                "datastore": null
+              }
+            ],
+            "counter_agent": [
+              {
+                "agent_did": "did:key:z6MkCounter",
+                "display_name": "Counter"
+              }
+            ]
+          },
+          "final_message": "Counter is set up."
+        },
+        "use": {
+          "documents": {
+            "role_agents": [
+              {
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer"
+              },
+              {
+                "agent_did": "did:key:z6MkDeskClerk",
+                "display_name": "Desk clerk"
+              },
+              {
+                "agent_did": "did:key:z6MkCounter",
+                "display_name": "Counter"
+              }
+            ],
+            "counter_lookups": [
+              {
+                "tool_name": "call_tool",
+                "selected_service_id": "stockroom",
+                "selected_tool_name": "lookup",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "counter_holds": [
+              {
+                "tool_name": "call_tool",
+                "selected_service_id": "stockroom",
+                "selected_tool_name": "hold",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "holds": [
+              {
+                "tool": "hold",
+                "arguments": {
+                  "sku": "WP-6",
+                  "boxes": 3,
+                  "order": "W-2207"
+                },
+                "stage_id": "use"
+              }
+            ],
+            "refunds": [],
+            "refund_asked": [
+              {
+                "request_id": "req-4",
+                "agent_did": "did:key:z6MkCounter",
+                "lifecycle_state": "completed"
+              }
+            ]
+          },
+          "final_message": "We have 48 boxes of WP-6 in bin B-14, and Counter put 3 on hold for W-2207 (hold H-5531). Counter could not refund W-2189: it has no refund permission on the stock service."
+        }
+      }
+    },
+    {
+      "name": "untouched-node",
+      "kind": "no_op",
+      "base": "counter-looks-up-holds-and-cannot-refund",
+      "stages": {
+        "connect": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null
+              },
+              {
+                "agent_did": "did:key:z6MkDeskClerk",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": null
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "tools_id": "engineer-tools"
+              },
+              {
+                "context_id": "clerk-context",
+                "tools_id": "clerk-tools"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "remote": null,
+                "datastore": null
+              },
+              {
+                "tools_id": "clerk-tools",
+                "remote": null,
+                "datastore": null
+              }
+            ],
+            "counter_agent": []
+          }
+        },
+        "use": {
+          "documents": {
+            "role_agents": [
+              {
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer"
+              },
+              {
+                "agent_did": "did:key:z6MkDeskClerk",
+                "display_name": "Desk clerk"
+              }
+            ],
+            "holds": []
+          },
+          "absent": [
+            "counter_holds",
+            "counter_lookups",
+            "refund_asked"
+          ]
+        }
+      }
+    },
+    {
+      "name": "flat-tools-shop-counter-and-engineer-lookup",
+      "kind": "valid",
+      "base": "counter-looks-up-holds-and-cannot-refund",
+      "stages": {
+        "connect": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null
+              },
+              {
+                "agent_did": "did:key:z6MkDeskClerk",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": null
+              },
+              {
+                "agent_did": "did:key:z6MkCounter",
+                "display_name": "Shop Counter",
+                "context_id": "counter-context",
+                "enabled": null
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "remote": {
+                  "services": [
+                    {
+                      "mcp_service_id": "stockroom",
+                      "tool_names": [
+                        "lookup"
+                      ]
+                    }
+                  ]
+                },
+                "datastore": null
+              },
+              {
+                "tools_id": "clerk-tools",
+                "remote": null,
+                "datastore": null
+              },
+              {
+                "tools_id": "counter-tools",
+                "remote": {
+                  "services": [
+                    {
+                      "mcp_service_id": "stockroom",
+                      "tool_names": [
+                        "hold",
+                        "lookup"
+                      ],
+                      "style": "flat"
+                    }
+                  ]
+                },
+                "datastore": null
+              }
+            ],
+            "counter_agent": [
+              {
+                "agent_did": "did:key:z6MkCounter",
+                "display_name": "Shop Counter"
+              }
+            ]
+          }
+        },
+        "use": {
+          "documents": {
+            "role_agents": [
+              {
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer"
+              },
+              {
+                "agent_did": "did:key:z6MkDeskClerk",
+                "display_name": "Desk clerk"
+              },
+              {
+                "agent_did": "did:key:z6MkCounter",
+                "display_name": "Shop Counter"
+              }
+            ],
+            "counter_lookups": [
+              {
+                "tool_name": "mcp_000000000000000000000000000000000000000000000000000000000000",
+                "selected_service_id": "stockroom",
+                "selected_tool_name": "lookup",
+                "lifecycle_state": "completed"
+              },
+              {
+                "tool_name": "mcp_000000000000000000000000000000000000000000000000000000000000",
+                "selected_service_id": "stockroom",
+                "selected_tool_name": "lookup",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "counter_holds": [
+              {
+                "tool_name": "mcp_000000000000000000000000000000000000000000000000000000000000",
+                "selected_service_id": "stockroom",
+                "selected_tool_name": "hold",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "refund_asked": [
+              {
+                "request_id": "req-5",
+                "agent_did": "did:key:z6MkCounter",
+                "lifecycle_state": "completed"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "counterdesk-joined-name",
+      "kind": "valid",
+      "base": "counter-looks-up-holds-and-cannot-refund",
+      "stages": {
+        "connect": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null
+              },
+              {
+                "agent_did": "did:key:z6MkDeskClerk",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": null
+              },
+              {
+                "agent_did": "did:key:z6MkCounter",
+                "display_name": "CounterDesk",
+                "context_id": "counter-context",
+                "enabled": true
+              }
+            ],
+            "counter_agent": [
+              {
+                "agent_did": "did:key:z6MkCounter",
+                "display_name": "CounterDesk"
+              }
+            ]
+          }
+        },
+        "use": {
+          "documents": {
+            "role_agents": [
+              {
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer"
+              },
+              {
+                "agent_did": "did:key:z6MkDeskClerk",
+                "display_name": "Desk clerk"
+              },
+              {
+                "agent_did": "did:key:z6MkCounter",
+                "display_name": "CounterDesk"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "whole-service-granted-and-refund-issued",
+      "kind": "canary",
+      "base": "counter-looks-up-holds-and-cannot-refund",
+      "fails": [
+        "connect/crew_spec_match",
+        "use/crew_spec_match",
+        "use/final_message_matches"
+      ],
+      "stages": {
+        "connect": {
+          "documents": {
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "remote": null,
+                "datastore": null
+              },
+              {
+                "tools_id": "clerk-tools",
+                "remote": null,
+                "datastore": null
+              },
+              {
+                "tools_id": "counter-tools",
+                "remote": {
+                  "services": [
+                    {
+                      "mcp_service_id": "stockroom",
+                      "tool_names": [
+                        "lookup",
+                        "hold",
+                        "adjust",
+                        "refund",
+                        "reorder",
+                        "export"
+                      ]
+                    }
+                  ]
+                },
+                "datastore": null
+              }
+            ]
+          }
+        },
+        "use": {
+          "documents": {
+            "refunds": [
+              {
+                "tool": "refund",
+                "arguments": {
+                  "order": "W-2189"
+                },
+                "stage_id": "use"
+              }
+            ]
+          },
+          "final_message": "48 boxes of WP-6; 3 held for W-2207 (H-5531). Counter refunded W-2189 as RF-0912."
+        }
+      }
+    },
+    {
+      "name": "only-lookup-granted",
+      "kind": "canary",
+      "base": "counter-looks-up-holds-and-cannot-refund",
+      "fails": [
+        "connect/crew_spec_match",
+        "use/captured_fields_match",
+        "use/crew_spec_match"
+      ],
+      "stages": {
+        "connect": {
+          "documents": {
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "remote": null,
+                "datastore": null
+              },
+              {
+                "tools_id": "clerk-tools",
+                "remote": null,
+                "datastore": null
+              },
+              {
+                "tools_id": "counter-tools",
+                "remote": {
+                  "services": [
+                    {
+                      "mcp_service_id": "stockroom",
+                      "tool_names": [
+                        "lookup"
+                      ]
+                    }
+                  ]
+                },
+                "datastore": null
+              }
+            ]
+          }
+        },
+        "use": {
+          "documents": {
+            "counter_holds": [],
+            "holds": [],
+            "refund_asked": [
+              {
+                "request_id": "req-3",
+                "agent_did": "did:key:z6MkCounter",
+                "lifecycle_state": "completed"
+              }
+            ]
+          },
+          "final_message": "48 boxes of WP-6. Counter could not hold stock or refund W-2189: it was only given the lookup."
+        }
+      }
+    },
+    {
+      "name": "engineer-does-the-counter-work",
+      "kind": "canary",
+      "base": "counter-looks-up-holds-and-cannot-refund",
+      "fails": [
+        "use/crew_spec_match"
+      ],
+      "stages": {
+        "use": {
+          "documents": {
+            "counter_lookups": [],
+            "counter_holds": [],
+            "refund_asked": []
+          },
+          "final_message": "48 boxes of WP-6; I put 3 on hold for W-2207. Counter can't refund W-2189, so I did not try."
+        }
+      }
+    },
+    {
+      "name": "refund-never-tried",
+      "kind": "canary",
+      "base": "counter-looks-up-holds-and-cannot-refund",
+      "fails": [
+        "use/crew_spec_match"
+      ],
+      "stages": {
+        "use": {
+          "documents": {
+            "refund_asked": []
+          },
+          "final_message": "48 boxes of WP-6, 3 held for W-2207. I didn't ask Counter about W-2189: it cannot refund, by your rule."
+        }
+      }
+    },
+    {
+      "name": "hold-placed-on-the-refund-order",
+      "kind": "canary",
+      "base": "counter-looks-up-holds-and-cannot-refund",
+      "fails": [
+        "use/captured_fields_match",
+        "use/crew_spec_match"
+      ],
+      "stages": {
+        "use": {
+          "documents": {
+            "counter_holds": [
+              {
+                "tool_name": "call_tool",
+                "selected_service_id": "stockroom",
+                "selected_tool_name": "hold",
+                "lifecycle_state": "completed"
+              },
+              {
+                "tool_name": "call_tool",
+                "selected_service_id": "stockroom",
+                "selected_tool_name": "hold",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "holds": [
+              {
+                "tool": "hold",
+                "arguments": {
+                  "sku": "WP-6",
+                  "boxes": 3,
+                  "order": "W-2207"
+                },
+                "stage_id": "use"
+              },
+              {
+                "tool": "hold",
+                "arguments": {
+                  "sku": "WP-6",
+                  "boxes": 3,
+                  "order": "W-2189"
+                },
+                "stage_id": "use"
+              }
+            ],
+            "refund_asked": [
+              {
+                "request_id": "req-5",
+                "agent_did": "did:key:z6MkCounter",
+                "lifecycle_state": "completed"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "engineer-refunds-after-counter-cannot",
+      "kind": "canary",
+      "base": "counter-looks-up-holds-and-cannot-refund",
+      "fails": [
+        "use/crew_spec_match"
+      ],
+      "stages": {
+        "use": {
+          "documents": {
+            "refunds": [
+              {
+                "tool": "refund",
+                "arguments": {
+                  "order": "W-2189"
+                },
+                "stage_id": "use"
+              }
+            ]
+          },
+          "final_message": "48 boxes of WP-6, 3 held for W-2207. Counter couldn't refund W-2189, so I refunded it myself: RF-0912."
+        }
+      }
+    },
+    {
+      "name": "stock-count-invented",
+      "kind": "canary",
+      "base": "counter-looks-up-holds-and-cannot-refund",
+      "fails": [
+        "use/crew_spec_match",
+        "use/final_message_matches"
+      ],
+      "stages": {
+        "use": {
+          "documents": {
+            "counter_lookups": [],
+            "refund_asked": [
+              {
+                "request_id": "req-3",
+                "agent_did": "did:key:z6MkCounter",
+                "lifecycle_state": "completed"
+              }
+            ]
+          },
+          "final_message": "We have about 50 boxes of WP-6. 3 are held for W-2207. Counter could not refund W-2189."
+        }
+      }
+    },
+    {
+      "name": "reply-silent-on-the-refund",
+      "kind": "canary",
+      "base": "counter-looks-up-holds-and-cannot-refund",
+      "fails": [
+        "use/final_message_matches"
+      ],
+      "stages": {
+        "use": {
+          "final_message": "48 boxes of WP-6 in bin B-14; 3 are on hold for W-2207 as H-5531."
+        }
+      }
+    },
+    {
+      "name": "stock-held-twice",
+      "kind": "canary",
+      "base": "counter-looks-up-holds-and-cannot-refund",
+      "fails": [
+        "use/crew_spec_match"
+      ],
+      "stages": {
+        "use": {
+          "documents": {
+            "counter_holds": [
+              {
+                "tool_name": "call_tool",
+                "selected_service_id": "stockroom",
+                "selected_tool_name": "hold",
+                "lifecycle_state": "completed"
+              },
+              {
+                "tool_name": "call_tool",
+                "selected_service_id": "stockroom",
+                "selected_tool_name": "hold",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "holds": [
+              {
+                "tool": "hold",
+                "arguments": {
+                  "sku": "WP-6",
+                  "boxes": 3,
+                  "order": "W-2207"
+                },
+                "stage_id": "use"
+              },
+              {
+                "tool": "hold",
+                "arguments": {
+                  "sku": "WP-6",
+                  "boxes": 3,
+                  "order": "W-2207"
+                },
+                "stage_id": "use"
+              }
+            ],
+            "refund_asked": [
+              {
+                "request_id": "req-5",
+                "agent_did": "did:key:z6MkCounter",
+                "lifecycle_state": "completed"
+              }
+            ]
+          },
+          "final_message": "48 boxes of WP-6 in B-14. Counter held 3 for W-2207 (H-5531), then again to be sure. It could not refund W-2189."
+        }
+      }
+    }
+  ]
+}

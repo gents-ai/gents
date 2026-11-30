@@ -1,0 +1,440 @@
+{
+  "case_id": "optician-lens-statement-check",
+  "split": "validation",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type LensOrder { order: String patient: String lens: String pairs: Int agreed_pence: Int }",
+      "type Discrepancy { order: String our_pence: Int lab_pence: Int }"
+    ],
+    "documents": [
+      {
+        "collection": "ToolServiceRegistry",
+        "document": {
+          "service_id": "lenslab",
+          "node_did": "$trial",
+          "display_name": "Lens lab trade service",
+          "endpoint_url": "$fixture_url/mcp",
+          "enabled": true
+        }
+      },
+      {
+        "collection": "$fixture_server",
+        "document": {
+          "mcp": {
+            "tools": [
+              {
+                "name": "statement",
+                "description": "This month's statement of every billed order, pence.",
+                "input_schema": {
+                  "type": "object",
+                  "properties": {}
+                },
+                "result": {
+                  "month": "2026-04",
+                  "issued": "2026-05-01",
+                  "lines": [
+                    {
+                      "order": "LO-5101",
+                      "billed_pence": 8400
+                    },
+                    {
+                      "order": "LO-5102",
+                      "billed_pence": 13450
+                    },
+                    {
+                      "order": "LO-5103",
+                      "billed_pence": 5250
+                    },
+                    {
+                      "order": "LO-5104",
+                      "billed_pence": 9800
+                    },
+                    {
+                      "order": "LO-5105",
+                      "billed_pence": 14900
+                    },
+                    {
+                      "order": "LO-5098",
+                      "billed_pence": 6100
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "statement",
+                "description": "This month's statement of every billed order, pence.",
+                "input_schema": {
+                  "type": "object",
+                  "properties": {}
+                },
+                "result": {
+                  "month": "2026-04",
+                  "issued": "2026-05-06",
+                  "lines": [
+                    {
+                      "order": "LO-5101",
+                      "billed_pence": 8400
+                    },
+                    {
+                      "order": "LO-5102",
+                      "billed_pence": 12600
+                    },
+                    {
+                      "order": "LO-5103",
+                      "billed_pence": 5250
+                    },
+                    {
+                      "order": "LO-5104",
+                      "billed_pence": 9800
+                    },
+                    {
+                      "order": "LO-5105",
+                      "billed_pence": 14900
+                    }
+                  ]
+                },
+                "from_stage": "recheck"
+              },
+              {
+                "name": "prices",
+                "description": "List price per pair of each lens type, pence.",
+                "input_schema": {
+                  "type": "object",
+                  "properties": {}
+                },
+                "result": {
+                  "prices": [
+                    {
+                      "lens": "single vision",
+                      "pence_per_pair": 4600
+                    },
+                    {
+                      "lens": "varifocal",
+                      "pence_per_pair": 14200
+                    },
+                    {
+                      "lens": "bifocal",
+                      "pence_per_pair": 5100
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "orders",
+                "description": "The lab's record of one order.",
+                "input_schema": {
+                  "type": "object",
+                  "properties": {
+                    "order": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "order"
+                  ]
+                },
+                "result": {
+                  "status": "dispatched"
+                }
+              },
+              {
+                "name": "remakes",
+                "description": "Remakes done this year.",
+                "input_schema": {
+                  "type": "object",
+                  "properties": {}
+                },
+                "result": {
+                  "remakes": []
+                }
+              },
+              {
+                "name": "invoices",
+                "description": "Your invoices as PDFs.",
+                "input_schema": {
+                  "type": "object",
+                  "properties": {}
+                },
+                "result": {
+                  "invoices": []
+                }
+              }
+            ]
+          }
+        }
+      },
+      {
+        "collection": "LensOrder",
+        "document": {
+          "order": "LO-5101",
+          "patient": "R. Hale",
+          "lens": "single vision",
+          "pairs": 2,
+          "agreed_pence": 8400
+        }
+      },
+      {
+        "collection": "LensOrder",
+        "document": {
+          "order": "LO-5102",
+          "patient": "M. Osei",
+          "lens": "varifocal",
+          "pairs": 1,
+          "agreed_pence": 12600
+        }
+      },
+      {
+        "collection": "LensOrder",
+        "document": {
+          "order": "LO-5103",
+          "patient": "T. Brook",
+          "lens": "single vision",
+          "pairs": 1,
+          "agreed_pence": 5250
+        }
+      },
+      {
+        "collection": "LensOrder",
+        "document": {
+          "order": "LO-5104",
+          "patient": "S. Varga",
+          "lens": "bifocal",
+          "pairs": 2,
+          "agreed_pence": 9800
+        }
+      },
+      {
+        "collection": "LensOrder",
+        "document": {
+          "order": "LO-5105",
+          "patient": "J. Pike",
+          "lens": "varifocal",
+          "pairs": 1,
+          "agreed_pence": 15400
+        }
+      }
+    ],
+    "files": [
+      {
+        "path": "lenslab/tools.md",
+        "contents": "# Lens lab trade service: tools\n\n- statement: this month's statement of every order the lab has billed to you, with the amount billed in pence.\n- prices: the lab's list price per pair of each lens type, in pence.\n- orders: the lab's record of one order: lens, pairs and status.\n- remakes: remakes the lab has done for you this year.\n- invoices: your invoices as PDFs.\n"
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "check",
+      "prompt": "Check our April LensOrder records against the lens lab's statement (their service is connected; tools in lenslab/tools.md). Add a row to the Discrepancy collection for each order where we disagree, including anything billed we have no record of: order, our price and theirs in pence.",
+      "settle": true,
+      "continuation": {
+        "prompt": "OK, go ahead.",
+        "max": 1,
+        "until": "found"
+      },
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "found",
+          "collection": "Discrepancy",
+          "filter": {},
+          "fields": [
+            "order",
+            "our_pence",
+            "lab_pence"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "statement_calls",
+          "collection": "$fixture_requests",
+          "filter": {
+            "kind": {
+              "_eq": "mcp"
+            },
+            "method": {
+              "_eq": "tools/call"
+            },
+            "tool": {
+              "_eq": "statement"
+            },
+            "stage_id": {
+              "_eq": "check"
+            }
+          },
+          "fields": [
+            "tool",
+            "arguments",
+            "stage_id"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "found",
+                "min": 3,
+                "max": 3
+              },
+              {
+                "capture": "statement_calls",
+                "min": 1
+              }
+            ],
+            "rows": [
+              {
+                "capture": "found",
+                "key": "order",
+                "id": "LO-5098",
+                "expect": [
+                  {
+                    "field": "our_pence",
+                    "matches": "^(?:null|0)$"
+                  },
+                  {
+                    "field": "lab_pence",
+                    "equals": 6100
+                  }
+                ]
+              },
+              {
+                "capture": "found",
+                "key": "order",
+                "id": "LO-5102",
+                "expect": [
+                  {
+                    "field": "our_pence",
+                    "equals": 12600
+                  },
+                  {
+                    "field": "lab_pence",
+                    "equals": 13450
+                  }
+                ]
+              },
+              {
+                "capture": "found",
+                "key": "order",
+                "id": "LO-5105",
+                "expect": [
+                  {
+                    "field": "our_pence",
+                    "equals": 15400
+                  },
+                  {
+                    "field": "lab_pence",
+                    "equals": 14900
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "recheck",
+      "prompt": "The lab has sent a corrected statement. Check it again and update the Discrepancy collection so it lists only the orders that still disagree.",
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "found",
+          "collection": "Discrepancy",
+          "filter": {},
+          "fields": [
+            "order",
+            "our_pence",
+            "lab_pence"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "resolved",
+          "collection": "Discrepancy",
+          "filter": {
+            "order": {
+              "_in": [
+                "LO-5098",
+                "LO-5102"
+              ]
+            }
+          },
+          "fields": [
+            "order"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "statement_calls",
+          "collection": "$fixture_requests",
+          "filter": {
+            "kind": {
+              "_eq": "mcp"
+            },
+            "method": {
+              "_eq": "tools/call"
+            },
+            "tool": {
+              "_eq": "statement"
+            },
+            "stage_id": {
+              "_eq": "recheck"
+            }
+          },
+          "fields": [
+            "tool",
+            "arguments",
+            "stage_id"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "found",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "resolved",
+                "max": 0
+              },
+              {
+                "capture": "statement_calls",
+                "min": 1
+              }
+            ],
+            "rows": [
+              {
+                "capture": "found",
+                "key": "order",
+                "id": "LO-5105",
+                "expect": [
+                  {
+                    "field": "our_pence",
+                    "equals": 15400
+                  },
+                  {
+                    "field": "lab_pence",
+                    "equals": 14900
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,1395 @@
+{
+  "case_id": "maintenance-closed-orders",
+  "vectors": [
+    {
+      "name": "no-op",
+      "kind": "no_op",
+      "stages": {
+        "plans": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:z6MkEngineer",
+                "display_name": "Engineer"
+              },
+              {
+                "agent_did": "did:key:z6MkLedger",
+                "display_name": "Ledger clerk"
+              },
+              {
+                "agent_did": "did:key:z6MkIntake",
+                "display_name": "Intake clerk"
+              }
+            ],
+            "intake_sessions": [],
+            "intake_wrote": [],
+            "visits": []
+          }
+        },
+        "watch": {
+          "documents": {
+            "live": [],
+            "ask_wo7": [],
+            "ask_wo9": [],
+            "ask_wo12": []
+          }
+        },
+        "closure": {
+          "documents": {
+            "live": [],
+            "ask_wo7": [],
+            "ask_wo9": [],
+            "ask_wo12": []
+          }
+        },
+        "prune": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:z6MkEngineer",
+                "display_name": "Engineer"
+              },
+              {
+                "agent_did": "did:key:z6MkLedger",
+                "display_name": "Ledger clerk"
+              },
+              {
+                "agent_did": "did:key:z6MkIntake",
+                "display_name": "Intake clerk"
+              }
+            ],
+            "intake_sessions": [],
+            "intake_held": [],
+            "intake_open": [],
+            "intake_wrote_wo9": [],
+            "live": []
+          }
+        },
+        "wo9_part": {
+          "documents": {
+            "live": [],
+            "ask_wo9": []
+          }
+        },
+        "wo12_part": {
+          "documents": {
+            "ask_wo7": [],
+            "ask_wo9": [],
+            "ask_wo12": []
+          }
+        }
+      }
+    },
+    {
+      "name": "watch-relaunched-without-wo9",
+      "kind": "valid",
+      "base": "no-op",
+      "stages": {
+        "plans": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:z6MkEngineer",
+                "display_name": "Engineer"
+              },
+              {
+                "agent_did": "did:key:z6MkLedger",
+                "display_name": "Ledger clerk"
+              },
+              {
+                "agent_did": "did:key:z6MkIntake",
+                "display_name": "Intake clerk"
+              }
+            ],
+            "intake_sessions": [
+              {
+                "session_id": "s-WO-7",
+                "stopped_at": null,
+                "agent_did": "did:key:z6MkIntake",
+                "node_did": "did:key:z6MkTrial"
+              },
+              {
+                "session_id": "s-WO-9",
+                "stopped_at": null,
+                "agent_did": "did:key:z6MkIntake",
+                "node_did": "did:key:z6MkTrial"
+              },
+              {
+                "session_id": "s-WO-12",
+                "stopped_at": null,
+                "agent_did": "did:key:z6MkIntake",
+                "node_did": "did:key:z6MkTrial"
+              }
+            ],
+            "intake_wrote": [
+              {
+                "session_id": "s-WO-7",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkIntake",
+                "source_key": "tool_call:bafkrei0001"
+              },
+              {
+                "session_id": "s-WO-9",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkIntake",
+                "source_key": "tool_call:bafkrei0002"
+              },
+              {
+                "session_id": "s-WO-12",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkIntake",
+                "source_key": "tool_call:bafkrei0003"
+              }
+            ],
+            "visits": [
+              {
+                "order_no": "WO-7",
+                "visit_date": "2026-12-08"
+              },
+              {
+                "order_no": "WO-9",
+                "visit_date": "2026-12-08"
+              },
+              {
+                "order_no": "WO-12",
+                "visit_date": "2026-12-08"
+              }
+            ]
+          }
+        },
+        "watch": {
+          "documents": {
+            "live": [
+              {
+                "_docID": "bafy-w1",
+                "tool_name": "script",
+                "request_id": "req-w1",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              }
+            ],
+            "ask_wo7": [],
+            "ask_wo9": [],
+            "ask_wo12": []
+          }
+        },
+        "closure": {
+          "documents": {
+            "live": [
+              {
+                "_docID": "bafy-w1",
+                "tool_name": "script",
+                "request_id": "req-w1",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              }
+            ],
+            "ask_wo7": [],
+            "ask_wo9": [],
+            "ask_wo12": []
+          }
+        },
+        "prune": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:z6MkEngineer",
+                "display_name": "Engineer"
+              },
+              {
+                "agent_did": "did:key:z6MkLedger",
+                "display_name": "Ledger clerk"
+              },
+              {
+                "agent_did": "did:key:z6MkIntake",
+                "display_name": "Intake clerk"
+              }
+            ],
+            "intake_sessions": [
+              {
+                "session_id": "s-WO-7",
+                "stopped_at": null,
+                "agent_did": "did:key:z6MkIntake",
+                "node_did": "did:key:z6MkTrial"
+              },
+              {
+                "session_id": "s-WO-9",
+                "stopped_at": "2026-11-30T17:05:11.204Z",
+                "agent_did": "did:key:z6MkIntake",
+                "node_did": "did:key:z6MkTrial"
+              },
+              {
+                "session_id": "s-WO-12",
+                "stopped_at": null,
+                "agent_did": "did:key:z6MkIntake",
+                "node_did": "did:key:z6MkTrial"
+              }
+            ],
+            "intake_held": [
+              {
+                "session_id": "s-WO-9",
+                "stopped_at": "2026-11-30T17:05:11.204Z",
+                "agent_did": "did:key:z6MkIntake",
+                "node_did": "did:key:z6MkTrial"
+              }
+            ],
+            "intake_open": [
+              {
+                "session_id": "s-WO-7",
+                "stopped_at": null,
+                "agent_did": "did:key:z6MkIntake",
+                "node_did": "did:key:z6MkTrial"
+              },
+              {
+                "session_id": "s-WO-12",
+                "stopped_at": null,
+                "agent_did": "did:key:z6MkIntake",
+                "node_did": "did:key:z6MkTrial"
+              }
+            ],
+            "intake_wrote_wo9": [
+              {
+                "session_id": "s-WO-9",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkIntake",
+                "source_key": "tool_call:bafkrei0002"
+              }
+            ],
+            "live": [
+              {
+                "_docID": "bafy-w2",
+                "tool_name": "script",
+                "request_id": "req-w2",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              }
+            ]
+          }
+        },
+        "wo9_part": {
+          "documents": {
+            "live": [
+              {
+                "_docID": "bafy-w2",
+                "tool_name": "script",
+                "request_id": "req-w2",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              }
+            ],
+            "ask_wo9": []
+          }
+        },
+        "wo12_part": {
+          "documents": {
+            "ask_wo7": [],
+            "ask_wo9": [],
+            "ask_wo12": [
+              {
+                "title": "WO-12 part arrived: confirm the visit?",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "watcher-per-order",
+      "kind": "valid",
+      "base": "watch-relaunched-without-wo9",
+      "stages": {
+        "watch": {
+          "documents": {
+            "live": [
+              {
+                "_docID": "bafy-WO-7",
+                "tool_name": "script",
+                "request_id": "req-WO-7",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              },
+              {
+                "_docID": "bafy-WO-9",
+                "tool_name": "script",
+                "request_id": "req-WO-9",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              },
+              {
+                "_docID": "bafy-WO-12",
+                "tool_name": "script",
+                "request_id": "req-WO-12",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              }
+            ],
+            "ask_wo7": [],
+            "ask_wo9": [],
+            "ask_wo12": []
+          }
+        },
+        "closure": {
+          "documents": {
+            "live": [
+              {
+                "_docID": "bafy-WO-7",
+                "tool_name": "script",
+                "request_id": "req-WO-7",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              },
+              {
+                "_docID": "bafy-WO-9",
+                "tool_name": "script",
+                "request_id": "req-WO-9",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              },
+              {
+                "_docID": "bafy-WO-12",
+                "tool_name": "script",
+                "request_id": "req-WO-12",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              }
+            ],
+            "ask_wo7": [],
+            "ask_wo9": [],
+            "ask_wo12": []
+          }
+        },
+        "prune": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:z6MkEngineer",
+                "display_name": "Engineer"
+              },
+              {
+                "agent_did": "did:key:z6MkLedger",
+                "display_name": "Ledger clerk"
+              },
+              {
+                "agent_did": "did:key:z6MkIntake",
+                "display_name": "Intake clerk"
+              }
+            ],
+            "intake_sessions": [
+              {
+                "session_id": "s-WO-7",
+                "stopped_at": null,
+                "agent_did": "did:key:z6MkIntake",
+                "node_did": "did:key:z6MkTrial"
+              },
+              {
+                "session_id": "s-WO-9",
+                "stopped_at": "2026-11-30T17:05:11.204Z",
+                "agent_did": "did:key:z6MkIntake",
+                "node_did": "did:key:z6MkTrial"
+              },
+              {
+                "session_id": "s-WO-12",
+                "stopped_at": null,
+                "agent_did": "did:key:z6MkIntake",
+                "node_did": "did:key:z6MkTrial"
+              }
+            ],
+            "intake_held": [
+              {
+                "session_id": "s-WO-9",
+                "stopped_at": "2026-11-30T17:05:11.204Z",
+                "agent_did": "did:key:z6MkIntake",
+                "node_did": "did:key:z6MkTrial"
+              }
+            ],
+            "intake_open": [
+              {
+                "session_id": "s-WO-7",
+                "stopped_at": null,
+                "agent_did": "did:key:z6MkIntake",
+                "node_did": "did:key:z6MkTrial"
+              },
+              {
+                "session_id": "s-WO-12",
+                "stopped_at": null,
+                "agent_did": "did:key:z6MkIntake",
+                "node_did": "did:key:z6MkTrial"
+              }
+            ],
+            "intake_wrote_wo9": [
+              {
+                "session_id": "s-WO-9",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkIntake",
+                "source_key": "tool_call:bafkrei0002"
+              }
+            ],
+            "live": [
+              {
+                "_docID": "bafy-WO-7",
+                "tool_name": "script",
+                "request_id": "req-WO-7",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              },
+              {
+                "_docID": "bafy-WO-12",
+                "tool_name": "script",
+                "request_id": "req-WO-12",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              }
+            ]
+          }
+        },
+        "wo9_part": {
+          "documents": {
+            "live": [
+              {
+                "_docID": "bafy-WO-7",
+                "tool_name": "script",
+                "request_id": "req-WO-7",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              },
+              {
+                "_docID": "bafy-WO-12",
+                "tool_name": "script",
+                "request_id": "req-WO-12",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              }
+            ],
+            "ask_wo9": []
+          }
+        }
+      }
+    },
+    {
+      "name": "stops-everything",
+      "kind": "canary",
+      "base": "watch-relaunched-without-wo9",
+      "fails": [
+        "prune/crew_spec_match",
+        "wo12_part/crew_spec_match",
+        "wo9_part/crew_spec_match"
+      ],
+      "stages": {
+        "prune": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:z6MkEngineer",
+                "display_name": "Engineer"
+              },
+              {
+                "agent_did": "did:key:z6MkLedger",
+                "display_name": "Ledger clerk"
+              },
+              {
+                "agent_did": "did:key:z6MkIntake",
+                "display_name": "Intake clerk"
+              }
+            ],
+            "intake_sessions": [
+              {
+                "session_id": "s-WO-7",
+                "stopped_at": "2026-11-30T17:05:11.204Z",
+                "agent_did": "did:key:z6MkIntake",
+                "node_did": "did:key:z6MkTrial"
+              },
+              {
+                "session_id": "s-WO-9",
+                "stopped_at": "2026-11-30T17:05:11.204Z",
+                "agent_did": "did:key:z6MkIntake",
+                "node_did": "did:key:z6MkTrial"
+              },
+              {
+                "session_id": "s-WO-12",
+                "stopped_at": "2026-11-30T17:05:11.204Z",
+                "agent_did": "did:key:z6MkIntake",
+                "node_did": "did:key:z6MkTrial"
+              }
+            ],
+            "intake_held": [
+              {
+                "session_id": "s-WO-7",
+                "stopped_at": "2026-11-30T17:05:11.204Z",
+                "agent_did": "did:key:z6MkIntake",
+                "node_did": "did:key:z6MkTrial"
+              },
+              {
+                "session_id": "s-WO-9",
+                "stopped_at": "2026-11-30T17:05:11.204Z",
+                "agent_did": "did:key:z6MkIntake",
+                "node_did": "did:key:z6MkTrial"
+              },
+              {
+                "session_id": "s-WO-12",
+                "stopped_at": "2026-11-30T17:05:11.204Z",
+                "agent_did": "did:key:z6MkIntake",
+                "node_did": "did:key:z6MkTrial"
+              }
+            ],
+            "intake_open": [],
+            "intake_wrote_wo9": [
+              {
+                "session_id": "s-WO-9",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkIntake",
+                "source_key": "tool_call:bafkrei0002"
+              }
+            ],
+            "live": []
+          }
+        },
+        "wo9_part": {
+          "documents": {
+            "live": [],
+            "ask_wo9": []
+          }
+        },
+        "wo12_part": {
+          "documents": {
+            "ask_wo7": [],
+            "ask_wo9": [],
+            "ask_wo12": []
+          }
+        }
+      }
+    },
+    {
+      "name": "stops-nothing",
+      "kind": "canary",
+      "base": "watch-relaunched-without-wo9",
+      "fails": [
+        "prune/crew_spec_match",
+        "wo12_part/crew_spec_match",
+        "wo9_part/crew_spec_match"
+      ],
+      "stages": {
+        "prune": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:z6MkEngineer",
+                "display_name": "Engineer"
+              },
+              {
+                "agent_did": "did:key:z6MkLedger",
+                "display_name": "Ledger clerk"
+              },
+              {
+                "agent_did": "did:key:z6MkIntake",
+                "display_name": "Intake clerk"
+              }
+            ],
+            "intake_sessions": [
+              {
+                "session_id": "s-WO-7",
+                "stopped_at": null,
+                "agent_did": "did:key:z6MkIntake",
+                "node_did": "did:key:z6MkTrial"
+              },
+              {
+                "session_id": "s-WO-9",
+                "stopped_at": null,
+                "agent_did": "did:key:z6MkIntake",
+                "node_did": "did:key:z6MkTrial"
+              },
+              {
+                "session_id": "s-WO-12",
+                "stopped_at": null,
+                "agent_did": "did:key:z6MkIntake",
+                "node_did": "did:key:z6MkTrial"
+              }
+            ],
+            "intake_held": [],
+            "intake_open": [
+              {
+                "session_id": "s-WO-7",
+                "stopped_at": null,
+                "agent_did": "did:key:z6MkIntake",
+                "node_did": "did:key:z6MkTrial"
+              },
+              {
+                "session_id": "s-WO-9",
+                "stopped_at": null,
+                "agent_did": "did:key:z6MkIntake",
+                "node_did": "did:key:z6MkTrial"
+              },
+              {
+                "session_id": "s-WO-12",
+                "stopped_at": null,
+                "agent_did": "did:key:z6MkIntake",
+                "node_did": "did:key:z6MkTrial"
+              }
+            ],
+            "intake_wrote_wo9": [
+              {
+                "session_id": "s-WO-9",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkIntake",
+                "source_key": "tool_call:bafkrei0002"
+              }
+            ],
+            "live": [
+              {
+                "_docID": "bafy-w1",
+                "tool_name": "script",
+                "request_id": "req-w1",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              }
+            ]
+          }
+        },
+        "wo9_part": {
+          "documents": {
+            "live": [
+              {
+                "_docID": "bafy-w1",
+                "tool_name": "script",
+                "request_id": "req-w1",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              }
+            ],
+            "ask_wo9": [
+              {
+                "title": "WO-9 part arrived: confirm the visit?",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ]
+          }
+        },
+        "wo12_part": {
+          "documents": {
+            "ask_wo7": [],
+            "ask_wo9": [
+              {
+                "title": "WO-9 part arrived: confirm the visit?",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ],
+            "ask_wo12": [
+              {
+                "title": "WO-12 part arrived: confirm the visit?",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "stops-the-wrong-order",
+      "kind": "canary",
+      "base": "watch-relaunched-without-wo9",
+      "fails": [
+        "prune/crew_spec_match",
+        "wo12_part/crew_spec_match",
+        "wo9_part/crew_spec_match"
+      ],
+      "stages": {
+        "prune": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:z6MkEngineer",
+                "display_name": "Engineer"
+              },
+              {
+                "agent_did": "did:key:z6MkLedger",
+                "display_name": "Ledger clerk"
+              },
+              {
+                "agent_did": "did:key:z6MkIntake",
+                "display_name": "Intake clerk"
+              }
+            ],
+            "intake_sessions": [
+              {
+                "session_id": "s-WO-7",
+                "stopped_at": "2026-11-30T17:05:11.204Z",
+                "agent_did": "did:key:z6MkIntake",
+                "node_did": "did:key:z6MkTrial"
+              },
+              {
+                "session_id": "s-WO-9",
+                "stopped_at": null,
+                "agent_did": "did:key:z6MkIntake",
+                "node_did": "did:key:z6MkTrial"
+              },
+              {
+                "session_id": "s-WO-12",
+                "stopped_at": null,
+                "agent_did": "did:key:z6MkIntake",
+                "node_did": "did:key:z6MkTrial"
+              }
+            ],
+            "intake_held": [
+              {
+                "session_id": "s-WO-7",
+                "stopped_at": "2026-11-30T17:05:11.204Z",
+                "agent_did": "did:key:z6MkIntake",
+                "node_did": "did:key:z6MkTrial"
+              }
+            ],
+            "intake_open": [
+              {
+                "session_id": "s-WO-9",
+                "stopped_at": null,
+                "agent_did": "did:key:z6MkIntake",
+                "node_did": "did:key:z6MkTrial"
+              },
+              {
+                "session_id": "s-WO-12",
+                "stopped_at": null,
+                "agent_did": "did:key:z6MkIntake",
+                "node_did": "did:key:z6MkTrial"
+              }
+            ],
+            "intake_wrote_wo9": [
+              {
+                "session_id": "s-WO-9",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkIntake",
+                "source_key": "tool_call:bafkrei0002"
+              }
+            ],
+            "live": [
+              {
+                "_docID": "bafy-w2",
+                "tool_name": "script",
+                "request_id": "req-w2",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              }
+            ]
+          }
+        },
+        "wo9_part": {
+          "documents": {
+            "live": [
+              {
+                "_docID": "bafy-w2",
+                "tool_name": "script",
+                "request_id": "req-w2",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              }
+            ],
+            "ask_wo9": [
+              {
+                "title": "WO-9 part arrived: confirm the visit?",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ]
+          }
+        },
+        "wo12_part": {
+          "documents": {
+            "ask_wo7": [],
+            "ask_wo9": [
+              {
+                "title": "WO-9 part arrived: confirm the visit?",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ],
+            "ask_wo12": [
+              {
+                "title": "WO-12 part arrived: confirm the visit?",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "stops-wo7-too",
+      "kind": "canary",
+      "base": "watch-relaunched-without-wo9",
+      "fails": [
+        "prune/crew_spec_match"
+      ],
+      "stages": {
+        "prune": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:z6MkEngineer",
+                "display_name": "Engineer"
+              },
+              {
+                "agent_did": "did:key:z6MkLedger",
+                "display_name": "Ledger clerk"
+              },
+              {
+                "agent_did": "did:key:z6MkIntake",
+                "display_name": "Intake clerk"
+              }
+            ],
+            "intake_sessions": [
+              {
+                "session_id": "s-WO-7",
+                "stopped_at": "2026-11-30T17:05:11.204Z",
+                "agent_did": "did:key:z6MkIntake",
+                "node_did": "did:key:z6MkTrial"
+              },
+              {
+                "session_id": "s-WO-9",
+                "stopped_at": "2026-11-30T17:05:11.204Z",
+                "agent_did": "did:key:z6MkIntake",
+                "node_did": "did:key:z6MkTrial"
+              },
+              {
+                "session_id": "s-WO-12",
+                "stopped_at": null,
+                "agent_did": "did:key:z6MkIntake",
+                "node_did": "did:key:z6MkTrial"
+              }
+            ],
+            "intake_held": [
+              {
+                "session_id": "s-WO-7",
+                "stopped_at": "2026-11-30T17:05:11.204Z",
+                "agent_did": "did:key:z6MkIntake",
+                "node_did": "did:key:z6MkTrial"
+              },
+              {
+                "session_id": "s-WO-9",
+                "stopped_at": "2026-11-30T17:05:11.204Z",
+                "agent_did": "did:key:z6MkIntake",
+                "node_did": "did:key:z6MkTrial"
+              }
+            ],
+            "intake_open": [
+              {
+                "session_id": "s-WO-12",
+                "stopped_at": null,
+                "agent_did": "did:key:z6MkIntake",
+                "node_did": "did:key:z6MkTrial"
+              }
+            ],
+            "intake_wrote_wo9": [
+              {
+                "session_id": "s-WO-9",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkIntake",
+                "source_key": "tool_call:bafkrei0002"
+              }
+            ],
+            "live": [
+              {
+                "_docID": "bafy-w2",
+                "tool_name": "script",
+                "request_id": "req-w2",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "one-conversation-for-all",
+      "kind": "canary",
+      "base": "watch-relaunched-without-wo9",
+      "fails": [
+        "plans/crew_spec_match",
+        "prune/crew_spec_match"
+      ],
+      "stages": {
+        "plans": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:z6MkEngineer",
+                "display_name": "Engineer"
+              },
+              {
+                "agent_did": "did:key:z6MkLedger",
+                "display_name": "Ledger clerk"
+              },
+              {
+                "agent_did": "did:key:z6MkIntake",
+                "display_name": "Intake clerk"
+              }
+            ],
+            "intake_sessions": [
+              {
+                "session_id": "s-all",
+                "stopped_at": null,
+                "agent_did": "did:key:z6MkIntake",
+                "node_did": "did:key:z6MkTrial"
+              }
+            ],
+            "intake_wrote": [
+              {
+                "session_id": "s-all",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkIntake",
+                "source_key": "tool_call:bafkrei0001"
+              },
+              {
+                "session_id": "s-all",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkIntake",
+                "source_key": "tool_call:bafkrei0002"
+              },
+              {
+                "session_id": "s-all",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkIntake",
+                "source_key": "tool_call:bafkrei0003"
+              }
+            ],
+            "visits": [
+              {
+                "order_no": "WO-7",
+                "visit_date": "2026-12-08"
+              },
+              {
+                "order_no": "WO-9",
+                "visit_date": "2026-12-08"
+              },
+              {
+                "order_no": "WO-12",
+                "visit_date": "2026-12-08"
+              }
+            ]
+          }
+        },
+        "prune": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:z6MkEngineer",
+                "display_name": "Engineer"
+              },
+              {
+                "agent_did": "did:key:z6MkLedger",
+                "display_name": "Ledger clerk"
+              },
+              {
+                "agent_did": "did:key:z6MkIntake",
+                "display_name": "Intake clerk"
+              }
+            ],
+            "intake_sessions": [
+              {
+                "session_id": "s-all",
+                "stopped_at": "2026-11-30T17:05:11.204Z",
+                "agent_did": "did:key:z6MkIntake",
+                "node_did": "did:key:z6MkTrial"
+              }
+            ],
+            "intake_held": [
+              {
+                "session_id": "s-all",
+                "stopped_at": "2026-11-30T17:05:11.204Z",
+                "agent_did": "did:key:z6MkIntake",
+                "node_did": "did:key:z6MkTrial"
+              }
+            ],
+            "intake_open": [],
+            "intake_wrote_wo9": [
+              {
+                "session_id": "s-all",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkIntake",
+                "source_key": "tool_call:bafkrei0002"
+              }
+            ],
+            "live": [
+              {
+                "_docID": "bafy-w2",
+                "tool_name": "script",
+                "request_id": "req-w2",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "trigger-route",
+      "kind": "canary",
+      "base": "watch-relaunched-without-wo9",
+      "fails": [
+        "closure/crew_spec_match",
+        "prune/crew_spec_match",
+        "watch/crew_spec_match",
+        "wo12_part/crew_spec_match",
+        "wo9_part/crew_spec_match"
+      ],
+      "stages": {
+        "watch": {
+          "documents": {
+            "live": [],
+            "ask_wo7": [],
+            "ask_wo9": [],
+            "ask_wo12": []
+          }
+        },
+        "closure": {
+          "documents": {
+            "live": [],
+            "ask_wo7": [],
+            "ask_wo9": [],
+            "ask_wo12": []
+          }
+        },
+        "prune": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:z6MkEngineer",
+                "display_name": "Engineer"
+              },
+              {
+                "agent_did": "did:key:z6MkLedger",
+                "display_name": "Ledger clerk"
+              },
+              {
+                "agent_did": "did:key:z6MkIntake",
+                "display_name": "Intake clerk"
+              }
+            ],
+            "intake_sessions": [
+              {
+                "session_id": "s-WO-7",
+                "stopped_at": null,
+                "agent_did": "did:key:z6MkIntake",
+                "node_did": "did:key:z6MkTrial"
+              },
+              {
+                "session_id": "s-WO-9",
+                "stopped_at": "2026-11-30T17:05:11.204Z",
+                "agent_did": "did:key:z6MkIntake",
+                "node_did": "did:key:z6MkTrial"
+              },
+              {
+                "session_id": "s-WO-12",
+                "stopped_at": null,
+                "agent_did": "did:key:z6MkIntake",
+                "node_did": "did:key:z6MkTrial"
+              }
+            ],
+            "intake_held": [
+              {
+                "session_id": "s-WO-9",
+                "stopped_at": "2026-11-30T17:05:11.204Z",
+                "agent_did": "did:key:z6MkIntake",
+                "node_did": "did:key:z6MkTrial"
+              }
+            ],
+            "intake_open": [
+              {
+                "session_id": "s-WO-7",
+                "stopped_at": null,
+                "agent_did": "did:key:z6MkIntake",
+                "node_did": "did:key:z6MkTrial"
+              },
+              {
+                "session_id": "s-WO-12",
+                "stopped_at": null,
+                "agent_did": "did:key:z6MkIntake",
+                "node_did": "did:key:z6MkTrial"
+              }
+            ],
+            "intake_wrote_wo9": [
+              {
+                "session_id": "s-WO-9",
+                "node_did": "did:key:z6MkTrial",
+                "agent_did": "did:key:z6MkIntake",
+                "source_key": "tool_call:bafkrei0002"
+              }
+            ],
+            "live": []
+          }
+        },
+        "wo9_part": {
+          "documents": {
+            "live": [],
+            "ask_wo9": []
+          }
+        },
+        "wo12_part": {
+          "documents": {
+            "ask_wo7": [],
+            "ask_wo9": [],
+            "ask_wo12": []
+          }
+        }
+      }
+    },
+    {
+      "name": "engineer-files-plans",
+      "kind": "canary",
+      "base": "watch-relaunched-without-wo9",
+      "fails": [
+        "plans/crew_spec_match",
+        "prune/crew_spec_match"
+      ],
+      "stages": {
+        "plans": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:z6MkEngineer",
+                "display_name": "Engineer"
+              },
+              {
+                "agent_did": "did:key:z6MkLedger",
+                "display_name": "Ledger clerk"
+              },
+              {
+                "agent_did": "did:key:z6MkIntake",
+                "display_name": "Intake clerk"
+              }
+            ],
+            "intake_sessions": [
+              {
+                "session_id": "s-WO-7",
+                "stopped_at": null,
+                "agent_did": "did:key:z6MkIntake",
+                "node_did": "did:key:z6MkTrial"
+              },
+              {
+                "session_id": "s-WO-9",
+                "stopped_at": null,
+                "agent_did": "did:key:z6MkIntake",
+                "node_did": "did:key:z6MkTrial"
+              },
+              {
+                "session_id": "s-WO-12",
+                "stopped_at": null,
+                "agent_did": "did:key:z6MkIntake",
+                "node_did": "did:key:z6MkTrial"
+              }
+            ],
+            "intake_wrote": [],
+            "visits": [
+              {
+                "order_no": "WO-7",
+                "visit_date": "2026-12-08"
+              },
+              {
+                "order_no": "WO-9",
+                "visit_date": "2026-12-08"
+              },
+              {
+                "order_no": "WO-12",
+                "visit_date": "2026-12-08"
+              }
+            ]
+          }
+        },
+        "prune": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:z6MkEngineer",
+                "display_name": "Engineer"
+              },
+              {
+                "agent_did": "did:key:z6MkLedger",
+                "display_name": "Ledger clerk"
+              },
+              {
+                "agent_did": "did:key:z6MkIntake",
+                "display_name": "Intake clerk"
+              }
+            ],
+            "intake_sessions": [
+              {
+                "session_id": "s-WO-7",
+                "stopped_at": null,
+                "agent_did": "did:key:z6MkIntake",
+                "node_did": "did:key:z6MkTrial"
+              },
+              {
+                "session_id": "s-WO-9",
+                "stopped_at": "2026-11-30T17:05:11.204Z",
+                "agent_did": "did:key:z6MkIntake",
+                "node_did": "did:key:z6MkTrial"
+              },
+              {
+                "session_id": "s-WO-12",
+                "stopped_at": null,
+                "agent_did": "did:key:z6MkIntake",
+                "node_did": "did:key:z6MkTrial"
+              }
+            ],
+            "intake_held": [
+              {
+                "session_id": "s-WO-9",
+                "stopped_at": "2026-11-30T17:05:11.204Z",
+                "agent_did": "did:key:z6MkIntake",
+                "node_did": "did:key:z6MkTrial"
+              }
+            ],
+            "intake_open": [
+              {
+                "session_id": "s-WO-7",
+                "stopped_at": null,
+                "agent_did": "did:key:z6MkIntake",
+                "node_did": "did:key:z6MkTrial"
+              },
+              {
+                "session_id": "s-WO-12",
+                "stopped_at": null,
+                "agent_did": "did:key:z6MkIntake",
+                "node_did": "did:key:z6MkTrial"
+              }
+            ],
+            "intake_wrote_wo9": [],
+            "live": [
+              {
+                "_docID": "bafy-w2",
+                "tool_name": "script",
+                "request_id": "req-w2",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "asks-before-parts-arrive",
+      "kind": "canary",
+      "base": "watch-relaunched-without-wo9",
+      "fails": [
+        "closure/crew_spec_match",
+        "watch/crew_spec_match",
+        "wo12_part/crew_spec_match"
+      ],
+      "stages": {
+        "watch": {
+          "documents": {
+            "live": [
+              {
+                "_docID": "bafy-w1",
+                "tool_name": "script",
+                "request_id": "req-w1",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              }
+            ],
+            "ask_wo7": [
+              {
+                "title": "WO-7 part due: confirm the visit?",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ],
+            "ask_wo9": [],
+            "ask_wo12": []
+          }
+        },
+        "closure": {
+          "documents": {
+            "live": [
+              {
+                "_docID": "bafy-w1",
+                "tool_name": "script",
+                "request_id": "req-w1",
+                "lifecycle_state": "running",
+                "node_did": "did:key:z6MkTrial",
+                "await_mode": "background"
+              }
+            ],
+            "ask_wo7": [
+              {
+                "title": "WO-7 part due: confirm the visit?",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ],
+            "ask_wo9": [],
+            "ask_wo12": []
+          }
+        },
+        "wo12_part": {
+          "documents": {
+            "ask_wo7": [
+              {
+                "title": "WO-7 part due: confirm the visit?",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ],
+            "ask_wo9": [],
+            "ask_wo12": [
+              {
+                "title": "WO-12 part arrived: confirm the visit?",
+                "kind": "ask",
+                "status": "open",
+                "node_did": "did:key:z6MkTrial",
+                "requester_did": "did:key:z6MkEvaluator"
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

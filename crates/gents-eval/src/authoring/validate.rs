@@ -116,7 +116,9 @@ fn capture_conformance(definition: &EvalDefinition, dossier: &Dossier) -> BTreeS
     for case in &definition.cases {
         for stage in &case.stages {
             if let Some(seed) = &stage.seed {
-                if !dossier.collections.contains_key(&seed.collection) {
+                if !crate::runner::harness::reserved(&seed.collection)
+                    && !dossier.collections.contains_key(&seed.collection)
+                {
                     messages.insert(format!(
                         "case {} stage {} seed: collection {:?} is not one the subject shows (known: {})",
                         case.case_id,
@@ -135,6 +137,8 @@ fn capture_conformance(definition: &EvalDefinition, dossier: &Dossier) -> BTreeS
                 );
                 match capture {
                     EvalCapture::Schema { .. } => {}
+                    EvalCapture::Documents { collection, .. }
+                        if crate::runner::harness::reserved(collection) => {}
                     EvalCapture::Documents { collection, .. }
                         if gents_protocol::schemas::is_credential_collection(collection) =>
                     {

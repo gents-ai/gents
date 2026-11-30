@@ -54,6 +54,20 @@ pub(in crate::runner::embedded::executor) async fn prior_runs(
         .collect())
 }
 
+/// The first request `trigger_id` fired that is not among `prior`.
+pub(in crate::runner::embedded::executor) async fn fired_since(
+    access: &ConfigAccess,
+    trigger_id: &str,
+    prior: &BTreeSet<String>,
+) -> Result<Option<String>> {
+    Ok(fired_requests(access).await?.iter().find_map(|row| {
+        let request_id = string(row, "request_id")?;
+        (string(row, "caused_by_trigger_id").as_deref() == Some(trigger_id)
+            && !prior.contains(&request_id))
+        .then_some(request_id)
+    }))
+}
+
 pub(super) async fn capture_runs(
     access: &ConfigAccess,
     trial_did: &str,

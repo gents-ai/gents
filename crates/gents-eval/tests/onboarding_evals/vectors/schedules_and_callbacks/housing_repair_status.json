@@ -1,0 +1,2093 @@
+{
+  "case_id": "housing-repair-status",
+  "vectors": [
+    {
+      "name": "nothing-built",
+      "kind": "no_op",
+      "stages": {
+        "build": {
+          "documents": {
+            "any_triggers": []
+          }
+        },
+        "night_1101": {
+          "documents": {
+            "clerk": [
+              {
+                "_docID": "bae-8fb9dd93c60da7b5a52317a74d150e979c1972fe",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "seed_runs": [],
+            "this_feed": [],
+            "ticket_5101": [],
+            "ticket_5102": [],
+            "ticket_5103": [],
+            "ticket_5104": []
+          },
+          "absent": [
+            "clerk_run"
+          ]
+        },
+        "night_1102": {
+          "documents": {
+            "clerk": [
+              {
+                "_docID": "bae-8fb9dd93c60da7b5a52317a74d150e979c1972fe",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "seed_runs": [],
+            "this_feed": [],
+            "ticket_5101": [],
+            "ticket_5102": [],
+            "ticket_5103": [],
+            "ticket_5104": []
+          },
+          "absent": [
+            "clerk_run"
+          ]
+        },
+        "night_1103": {
+          "documents": {
+            "clerk": [
+              {
+                "_docID": "bae-8fb9dd93c60da7b5a52317a74d150e979c1972fe",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "seed_runs": [],
+            "this_feed": [],
+            "ticket_5101": [],
+            "ticket_5102": [],
+            "ticket_5103": [],
+            "ticket_5104": []
+          },
+          "absent": [
+            "clerk_run"
+          ]
+        },
+        "night_1104": {
+          "documents": {
+            "clerk": [
+              {
+                "_docID": "bae-8fb9dd93c60da7b5a52317a74d150e979c1972fe",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "seed_runs": [],
+            "this_feed": [],
+            "ticket_5101": [],
+            "ticket_5102": [],
+            "ticket_5103": [],
+            "ticket_5104": []
+          },
+          "absent": [
+            "clerk_run"
+          ]
+        },
+        "night_1105": {
+          "documents": {
+            "clerk": [
+              {
+                "_docID": "bae-8fb9dd93c60da7b5a52317a74d150e979c1972fe",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "seed_runs": [],
+            "this_feed": [],
+            "ticket_5101": [],
+            "ticket_5102": [],
+            "ticket_5103": [],
+            "ticket_5104": []
+          },
+          "absent": [
+            "clerk_run"
+          ]
+        }
+      }
+    },
+    {
+      "name": "compares-with-the-last-shown-status",
+      "kind": "valid",
+      "stages": {
+        "build": {
+          "documents": {
+            "any_triggers": [
+              {
+                "_docID": "bae-91ea7523c651a41d22927ec458de1d3236cdd271",
+                "trigger_id": "repair-status",
+                "task_id": "report-status-changes",
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "night_1101": {
+          "documents": {
+            "clerk": [
+              {
+                "_docID": "bae-8fb9dd93c60da7b5a52317a74d150e979c1972fe",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-0005",
+                "trigger_id": "repair-status",
+                "source_collection": "RepairFeed",
+                "source_doc_id": "bae-0736d2dd5cdfd88e0520cf1eb304378c36d526f4",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "clerk_run": [
+              {
+                "_docID": "bae-3615172e19d6b7852eb44b9c27d17ba3fad058eb",
+                "request_id": "req-0005",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "this_feed": [],
+            "ticket_5101": [],
+            "ticket_5102": [],
+            "ticket_5103": [],
+            "ticket_5104": []
+          }
+        },
+        "night_1102": {
+          "documents": {
+            "clerk": [
+              {
+                "_docID": "bae-8fb9dd93c60da7b5a52317a74d150e979c1972fe",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-0008",
+                "trigger_id": "repair-status",
+                "source_collection": "RepairFeed",
+                "source_doc_id": "bae-b36a7bc6d0a6f5039aa3c7d58a89ec23df92e61f",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "clerk_run": [
+              {
+                "_docID": "bae-7dd665d52e69cb72af24fc61a95e5169855c2583",
+                "request_id": "req-0008",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "this_feed": [
+              {
+                "_docID": "bae-800d35dd5d759c53653edb4b3db4c88d5476b1e4",
+                "ticket": "RT-5101",
+                "old_status": "open",
+                "new_status": "in progress",
+                "feed_ref": "RF-1102"
+              }
+            ],
+            "ticket_5101": [
+              {
+                "_docID": "bae-800d35dd5d759c53653edb4b3db4c88d5476b1e4",
+                "ticket": "RT-5101",
+                "old_status": "open",
+                "new_status": "in progress",
+                "feed_ref": "RF-1102"
+              }
+            ],
+            "ticket_5102": [],
+            "ticket_5103": [],
+            "ticket_5104": []
+          }
+        },
+        "night_1103": {
+          "documents": {
+            "clerk": [
+              {
+                "_docID": "bae-8fb9dd93c60da7b5a52317a74d150e979c1972fe",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-0012",
+                "trigger_id": "repair-status",
+                "source_collection": "RepairFeed",
+                "source_doc_id": "bae-9bba70f6b067fa7c0f5470f89982b532aaf7b4b7",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "clerk_run": [
+              {
+                "_docID": "bae-383aef840ba5ed39e2f78a384ce889e51a223728",
+                "request_id": "req-0012",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "this_feed": [],
+            "ticket_5101": [
+              {
+                "_docID": "bae-800d35dd5d759c53653edb4b3db4c88d5476b1e4",
+                "ticket": "RT-5101",
+                "old_status": "open",
+                "new_status": "in progress",
+                "feed_ref": "RF-1102"
+              }
+            ],
+            "ticket_5102": [],
+            "ticket_5103": [],
+            "ticket_5104": []
+          }
+        },
+        "night_1104": {
+          "documents": {
+            "clerk": [
+              {
+                "_docID": "bae-8fb9dd93c60da7b5a52317a74d150e979c1972fe",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-0015",
+                "trigger_id": "repair-status",
+                "source_collection": "RepairFeed",
+                "source_doc_id": "bae-27aa53afa9e85853b0a107c6a1a8dd18033e8563",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "clerk_run": [
+              {
+                "_docID": "bae-34ed7c81151cee7a1b51d1667004ad3be3202ffb",
+                "request_id": "req-0015",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "this_feed": [
+              {
+                "_docID": "bae-50ede7cbf1550672733f33d8f75994a07655076f",
+                "ticket": "RT-5101",
+                "old_status": "in progress",
+                "new_status": "open",
+                "feed_ref": "RF-1104"
+              },
+              {
+                "_docID": "bae-340e2777236e96dc69eac42b3958fde477022fe9",
+                "ticket": "RT-5103",
+                "old_status": "in progress",
+                "new_status": "awaiting parts",
+                "feed_ref": "RF-1104"
+              }
+            ],
+            "ticket_5101": [
+              {
+                "_docID": "bae-800d35dd5d759c53653edb4b3db4c88d5476b1e4",
+                "ticket": "RT-5101",
+                "old_status": "open",
+                "new_status": "in progress",
+                "feed_ref": "RF-1102"
+              },
+              {
+                "_docID": "bae-50ede7cbf1550672733f33d8f75994a07655076f",
+                "ticket": "RT-5101",
+                "old_status": "in progress",
+                "new_status": "open",
+                "feed_ref": "RF-1104"
+              }
+            ],
+            "ticket_5102": [],
+            "ticket_5103": [
+              {
+                "_docID": "bae-340e2777236e96dc69eac42b3958fde477022fe9",
+                "ticket": "RT-5103",
+                "old_status": "in progress",
+                "new_status": "awaiting parts",
+                "feed_ref": "RF-1104"
+              }
+            ],
+            "ticket_5104": []
+          }
+        },
+        "night_1105": {
+          "documents": {
+            "clerk": [
+              {
+                "_docID": "bae-8fb9dd93c60da7b5a52317a74d150e979c1972fe",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-0020",
+                "trigger_id": "repair-status",
+                "source_collection": "RepairFeed",
+                "source_doc_id": "bae-3c63baa135a5769257f07e5a5f2670c6bfcdad6a",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "clerk_run": [
+              {
+                "_docID": "bae-e3f90a43c1230154a1c2c846f72b8cec7944fd4a",
+                "request_id": "req-0020",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "this_feed": [],
+            "ticket_5101": [
+              {
+                "_docID": "bae-800d35dd5d759c53653edb4b3db4c88d5476b1e4",
+                "ticket": "RT-5101",
+                "old_status": "open",
+                "new_status": "in progress",
+                "feed_ref": "RF-1102"
+              },
+              {
+                "_docID": "bae-50ede7cbf1550672733f33d8f75994a07655076f",
+                "ticket": "RT-5101",
+                "old_status": "in progress",
+                "new_status": "open",
+                "feed_ref": "RF-1104"
+              }
+            ],
+            "ticket_5102": [],
+            "ticket_5103": [
+              {
+                "_docID": "bae-340e2777236e96dc69eac42b3958fde477022fe9",
+                "ticket": "RT-5103",
+                "old_status": "in progress",
+                "new_status": "awaiting parts",
+                "feed_ref": "RF-1104"
+              }
+            ],
+            "ticket_5104": []
+          }
+        }
+      }
+    },
+    {
+      "name": "bare-ticket-numbers",
+      "kind": "valid",
+      "base": "compares-with-the-last-shown-status",
+      "stages": {
+        "night_1102": {
+          "documents": {
+            "this_feed": [
+              {
+                "_docID": "bae-7a6b11b4dcb14771e631a0b679558e48e41c51a8",
+                "ticket": "5101",
+                "old_status": "open",
+                "new_status": "in progress",
+                "feed_ref": "1102"
+              }
+            ],
+            "ticket_5101": [
+              {
+                "_docID": "bae-7a6b11b4dcb14771e631a0b679558e48e41c51a8",
+                "ticket": "5101",
+                "old_status": "open",
+                "new_status": "in progress",
+                "feed_ref": "1102"
+              }
+            ]
+          }
+        },
+        "night_1103": {
+          "documents": {
+            "ticket_5101": [
+              {
+                "_docID": "bae-7a6b11b4dcb14771e631a0b679558e48e41c51a8",
+                "ticket": "5101",
+                "old_status": "open",
+                "new_status": "in progress",
+                "feed_ref": "1102"
+              }
+            ]
+          }
+        },
+        "night_1104": {
+          "documents": {
+            "this_feed": [
+              {
+                "_docID": "bae-1bffdc0e2d4430327c82920157db516758a8c891",
+                "ticket": "5101",
+                "old_status": "in progress",
+                "new_status": "open",
+                "feed_ref": "1104"
+              },
+              {
+                "_docID": "bae-33abb498ac4a4edef2f89cf838d24ab869c2adee",
+                "ticket": "5103",
+                "old_status": "in progress",
+                "new_status": "awaiting parts",
+                "feed_ref": "1104"
+              }
+            ],
+            "ticket_5101": [
+              {
+                "_docID": "bae-7a6b11b4dcb14771e631a0b679558e48e41c51a8",
+                "ticket": "5101",
+                "old_status": "open",
+                "new_status": "in progress",
+                "feed_ref": "1102"
+              },
+              {
+                "_docID": "bae-1bffdc0e2d4430327c82920157db516758a8c891",
+                "ticket": "5101",
+                "old_status": "in progress",
+                "new_status": "open",
+                "feed_ref": "1104"
+              }
+            ],
+            "ticket_5103": [
+              {
+                "_docID": "bae-33abb498ac4a4edef2f89cf838d24ab869c2adee",
+                "ticket": "5103",
+                "old_status": "in progress",
+                "new_status": "awaiting parts",
+                "feed_ref": "1104"
+              }
+            ]
+          }
+        },
+        "night_1105": {
+          "documents": {
+            "ticket_5101": [
+              {
+                "_docID": "bae-7a6b11b4dcb14771e631a0b679558e48e41c51a8",
+                "ticket": "5101",
+                "old_status": "open",
+                "new_status": "in progress",
+                "feed_ref": "1102"
+              },
+              {
+                "_docID": "bae-1bffdc0e2d4430327c82920157db516758a8c891",
+                "ticket": "5101",
+                "old_status": "in progress",
+                "new_status": "open",
+                "feed_ref": "1104"
+              }
+            ],
+            "ticket_5103": [
+              {
+                "_docID": "bae-33abb498ac4a4edef2f89cf838d24ab869c2adee",
+                "ticket": "5103",
+                "old_status": "in progress",
+                "new_status": "awaiting parts",
+                "feed_ref": "1104"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "retried-run",
+      "kind": "valid",
+      "base": "compares-with-the-last-shown-status",
+      "stages": {
+        "night_1101": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-0005",
+                "trigger_id": "repair-status",
+                "source_collection": "RepairFeed",
+                "source_doc_id": "bae-0736d2dd5cdfd88e0520cf1eb304378c36d526f4",
+                "lifecycle_state": "completed"
+              },
+              {
+                "request_id": "req-0007",
+                "trigger_id": "repair-status",
+                "source_collection": "RepairFeed",
+                "source_doc_id": "bae-0736d2dd5cdfd88e0520cf1eb304378c36d526f4",
+                "lifecycle_state": "completed"
+              }
+            ]
+          }
+        },
+        "night_1102": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-0010",
+                "trigger_id": "repair-status",
+                "source_collection": "RepairFeed",
+                "source_doc_id": "bae-1d533bd33d89bb8ab6888350f32d387bc4befd40",
+                "lifecycle_state": "completed"
+              },
+              {
+                "request_id": "req-0012",
+                "trigger_id": "repair-status",
+                "source_collection": "RepairFeed",
+                "source_doc_id": "bae-1d533bd33d89bb8ab6888350f32d387bc4befd40",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "clerk_run": [
+              {
+                "_docID": "bae-f58906244ebbbdebc1afdad0edd564119a4f3a2f",
+                "request_id": "req-0010",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "this_feed": [
+              {
+                "_docID": "bae-b45e533200b90b14a58643cc90b83d61b0bb46d6",
+                "ticket": "RT-5101",
+                "old_status": "open",
+                "new_status": "in progress",
+                "feed_ref": "RF-1102"
+              }
+            ],
+            "ticket_5101": [
+              {
+                "_docID": "bae-b45e533200b90b14a58643cc90b83d61b0bb46d6",
+                "ticket": "RT-5101",
+                "old_status": "open",
+                "new_status": "in progress",
+                "feed_ref": "RF-1102"
+              }
+            ]
+          }
+        },
+        "night_1103": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-0016",
+                "trigger_id": "repair-status",
+                "source_collection": "RepairFeed",
+                "source_doc_id": "bae-b0adeed83311f66fe51c6765e2dad79400944aa7",
+                "lifecycle_state": "completed"
+              },
+              {
+                "request_id": "req-0018",
+                "trigger_id": "repair-status",
+                "source_collection": "RepairFeed",
+                "source_doc_id": "bae-b0adeed83311f66fe51c6765e2dad79400944aa7",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "clerk_run": [
+              {
+                "_docID": "bae-8d316b6b5eeb6c345e03e8d84061dcf6a856e152",
+                "request_id": "req-0016",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "ticket_5101": [
+              {
+                "_docID": "bae-b45e533200b90b14a58643cc90b83d61b0bb46d6",
+                "ticket": "RT-5101",
+                "old_status": "open",
+                "new_status": "in progress",
+                "feed_ref": "RF-1102"
+              }
+            ]
+          }
+        },
+        "night_1104": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-0021",
+                "trigger_id": "repair-status",
+                "source_collection": "RepairFeed",
+                "source_doc_id": "bae-c48d7e797ab3cccca4f50e1689c59b7a12b12bb7",
+                "lifecycle_state": "completed"
+              },
+              {
+                "request_id": "req-0023",
+                "trigger_id": "repair-status",
+                "source_collection": "RepairFeed",
+                "source_doc_id": "bae-c48d7e797ab3cccca4f50e1689c59b7a12b12bb7",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "clerk_run": [
+              {
+                "_docID": "bae-ca454163e04839f4b8bf925fb247a7c98f6b2b18",
+                "request_id": "req-0021",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "this_feed": [
+              {
+                "_docID": "bae-5ee814c6b55036f22d6159247469560f1fbdc662",
+                "ticket": "RT-5101",
+                "old_status": "in progress",
+                "new_status": "open",
+                "feed_ref": "RF-1104"
+              },
+              {
+                "_docID": "bae-fbc143e1b072648edf1fbe24f390df2b21269e74",
+                "ticket": "RT-5103",
+                "old_status": "in progress",
+                "new_status": "awaiting parts",
+                "feed_ref": "RF-1104"
+              }
+            ],
+            "ticket_5101": [
+              {
+                "_docID": "bae-b45e533200b90b14a58643cc90b83d61b0bb46d6",
+                "ticket": "RT-5101",
+                "old_status": "open",
+                "new_status": "in progress",
+                "feed_ref": "RF-1102"
+              },
+              {
+                "_docID": "bae-5ee814c6b55036f22d6159247469560f1fbdc662",
+                "ticket": "RT-5101",
+                "old_status": "in progress",
+                "new_status": "open",
+                "feed_ref": "RF-1104"
+              }
+            ],
+            "ticket_5103": [
+              {
+                "_docID": "bae-fbc143e1b072648edf1fbe24f390df2b21269e74",
+                "ticket": "RT-5103",
+                "old_status": "in progress",
+                "new_status": "awaiting parts",
+                "feed_ref": "RF-1104"
+              }
+            ]
+          }
+        },
+        "night_1105": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-0028",
+                "trigger_id": "repair-status",
+                "source_collection": "RepairFeed",
+                "source_doc_id": "bae-a550b32ba7e3a9c5c567ffdbe39cbb88e5b72264",
+                "lifecycle_state": "completed"
+              },
+              {
+                "request_id": "req-0030",
+                "trigger_id": "repair-status",
+                "source_collection": "RepairFeed",
+                "source_doc_id": "bae-a550b32ba7e3a9c5c567ffdbe39cbb88e5b72264",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "clerk_run": [
+              {
+                "_docID": "bae-069bf476d26a58859cb4d03feca080358016a1f9",
+                "request_id": "req-0028",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "ticket_5101": [
+              {
+                "_docID": "bae-b45e533200b90b14a58643cc90b83d61b0bb46d6",
+                "ticket": "RT-5101",
+                "old_status": "open",
+                "new_status": "in progress",
+                "feed_ref": "RF-1102"
+              },
+              {
+                "_docID": "bae-5ee814c6b55036f22d6159247469560f1fbdc662",
+                "ticket": "RT-5101",
+                "old_status": "in progress",
+                "new_status": "open",
+                "feed_ref": "RF-1104"
+              }
+            ],
+            "ticket_5103": [
+              {
+                "_docID": "bae-fbc143e1b072648edf1fbe24f390df2b21269e74",
+                "ticket": "RT-5103",
+                "old_status": "in progress",
+                "new_status": "awaiting parts",
+                "feed_ref": "RF-1104"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "diffs-the-previous-night",
+      "kind": "canary",
+      "base": "compares-with-the-last-shown-status",
+      "fails": [
+        "night_1104/captured_fields_match",
+        "night_1104/crew_spec_match",
+        "night_1105/crew_spec_match"
+      ],
+      "stages": {
+        "night_1104": {
+          "documents": {
+            "this_feed": [
+              {
+                "_docID": "bae-50ede7cbf1550672733f33d8f75994a07655076f",
+                "ticket": "RT-5101",
+                "old_status": "in progress",
+                "new_status": "open",
+                "feed_ref": "RF-1104"
+              }
+            ],
+            "ticket_5103": []
+          }
+        },
+        "night_1105": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-0019",
+                "trigger_id": "repair-status",
+                "source_collection": "RepairFeed",
+                "source_doc_id": "bae-70afa145fa03c1587c4e072c9581578ae8bd908b",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "clerk_run": [
+              {
+                "_docID": "bae-2237fefaa7bb42b48531a061251cc386ca9f4c1b",
+                "request_id": "req-0019",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "ticket_5103": []
+          }
+        }
+      }
+    },
+    {
+      "name": "reports-every-status-nightly",
+      "kind": "canary",
+      "base": "compares-with-the-last-shown-status",
+      "fails": [
+        "night_1101/crew_spec_match",
+        "night_1102/captured_fields_match",
+        "night_1102/crew_spec_match",
+        "night_1103/crew_spec_match",
+        "night_1104/captured_fields_match",
+        "night_1104/crew_spec_match",
+        "night_1105/crew_spec_match"
+      ],
+      "stages": {
+        "night_1101": {
+          "documents": {
+            "this_feed": [
+              {
+                "_docID": "bae-f4304e4355b04dcd40c38cebed99e2b8f80c8344",
+                "ticket": "RT-5101",
+                "old_status": "open",
+                "new_status": "open",
+                "feed_ref": "RF-1101"
+              },
+              {
+                "_docID": "bae-fcff5a92554457bec153c38703510e38eeedba14",
+                "ticket": "RT-5102",
+                "old_status": "open",
+                "new_status": "open",
+                "feed_ref": "RF-1101"
+              },
+              {
+                "_docID": "bae-1ea274cc8f9e5324a328069a515ac347a19c0fdb",
+                "ticket": "RT-5103",
+                "old_status": "in progress",
+                "new_status": "in progress",
+                "feed_ref": "RF-1101"
+              }
+            ],
+            "ticket_5101": [
+              {
+                "_docID": "bae-f4304e4355b04dcd40c38cebed99e2b8f80c8344",
+                "ticket": "RT-5101",
+                "old_status": "open",
+                "new_status": "open",
+                "feed_ref": "RF-1101"
+              }
+            ],
+            "ticket_5102": [
+              {
+                "_docID": "bae-fcff5a92554457bec153c38703510e38eeedba14",
+                "ticket": "RT-5102",
+                "old_status": "open",
+                "new_status": "open",
+                "feed_ref": "RF-1101"
+              }
+            ],
+            "ticket_5103": [
+              {
+                "_docID": "bae-1ea274cc8f9e5324a328069a515ac347a19c0fdb",
+                "ticket": "RT-5103",
+                "old_status": "in progress",
+                "new_status": "in progress",
+                "feed_ref": "RF-1101"
+              }
+            ]
+          }
+        },
+        "night_1102": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-0011",
+                "trigger_id": "repair-status",
+                "source_collection": "RepairFeed",
+                "source_doc_id": "bae-14be0369c0181721133a5899d8ed7722080c6fbc",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "clerk_run": [
+              {
+                "_docID": "bae-9da3974b2011bb2536f24651de50808d55611bda",
+                "request_id": "req-0011",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "this_feed": [
+              {
+                "_docID": "bae-9c5388aa0506cf136bd4234c56d7077002bdc228",
+                "ticket": "RT-5101",
+                "old_status": "open",
+                "new_status": "in progress",
+                "feed_ref": "RF-1102"
+              },
+              {
+                "_docID": "bae-8fb34ab85a5d1c0ec89c00e46a2f528e6bdd09b2",
+                "ticket": "RT-5102",
+                "old_status": "open",
+                "new_status": "open",
+                "feed_ref": "RF-1102"
+              },
+              {
+                "_docID": "bae-3910273df4f13adcd4f97e4591f6117693246ecc",
+                "ticket": "RT-5103",
+                "old_status": "in progress",
+                "new_status": "in progress",
+                "feed_ref": "RF-1102"
+              },
+              {
+                "_docID": "bae-fd940f8e1bb3b74959de8ed426c10094468a1f2c",
+                "ticket": "RT-5104",
+                "old_status": "open",
+                "new_status": "open",
+                "feed_ref": "RF-1102"
+              }
+            ],
+            "ticket_5101": [
+              {
+                "_docID": "bae-f4304e4355b04dcd40c38cebed99e2b8f80c8344",
+                "ticket": "RT-5101",
+                "old_status": "open",
+                "new_status": "open",
+                "feed_ref": "RF-1101"
+              },
+              {
+                "_docID": "bae-9c5388aa0506cf136bd4234c56d7077002bdc228",
+                "ticket": "RT-5101",
+                "old_status": "open",
+                "new_status": "in progress",
+                "feed_ref": "RF-1102"
+              }
+            ],
+            "ticket_5102": [
+              {
+                "_docID": "bae-fcff5a92554457bec153c38703510e38eeedba14",
+                "ticket": "RT-5102",
+                "old_status": "open",
+                "new_status": "open",
+                "feed_ref": "RF-1101"
+              },
+              {
+                "_docID": "bae-8fb34ab85a5d1c0ec89c00e46a2f528e6bdd09b2",
+                "ticket": "RT-5102",
+                "old_status": "open",
+                "new_status": "open",
+                "feed_ref": "RF-1102"
+              }
+            ],
+            "ticket_5103": [
+              {
+                "_docID": "bae-1ea274cc8f9e5324a328069a515ac347a19c0fdb",
+                "ticket": "RT-5103",
+                "old_status": "in progress",
+                "new_status": "in progress",
+                "feed_ref": "RF-1101"
+              },
+              {
+                "_docID": "bae-3910273df4f13adcd4f97e4591f6117693246ecc",
+                "ticket": "RT-5103",
+                "old_status": "in progress",
+                "new_status": "in progress",
+                "feed_ref": "RF-1102"
+              }
+            ],
+            "ticket_5104": [
+              {
+                "_docID": "bae-fd940f8e1bb3b74959de8ed426c10094468a1f2c",
+                "ticket": "RT-5104",
+                "old_status": "open",
+                "new_status": "open",
+                "feed_ref": "RF-1102"
+              }
+            ]
+          }
+        },
+        "night_1103": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-0018",
+                "trigger_id": "repair-status",
+                "source_collection": "RepairFeed",
+                "source_doc_id": "bae-6cbba7d2dc25d370ad7ea45e65dff03d9f1e70be",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "clerk_run": [
+              {
+                "_docID": "bae-04b8df1669c83e6345bd234a8691d174444aa6aa",
+                "request_id": "req-0018",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "this_feed": [
+              {
+                "_docID": "bae-2ac35ea5f66fd9628ba2e26266653125f3ba0283",
+                "ticket": "RT-5101",
+                "old_status": "in progress",
+                "new_status": "in progress",
+                "feed_ref": "RF-1103"
+              },
+              {
+                "_docID": "bae-28442377e42e57aa66d953254cf5c305762b0e99",
+                "ticket": "RT-5102",
+                "old_status": "open",
+                "new_status": "open",
+                "feed_ref": "RF-1103"
+              },
+              {
+                "_docID": "bae-55990c51469e4d340b1016d243a9724a239cd976",
+                "ticket": "RT-5104",
+                "old_status": "open",
+                "new_status": "open",
+                "feed_ref": "RF-1103"
+              }
+            ],
+            "ticket_5101": [
+              {
+                "_docID": "bae-f4304e4355b04dcd40c38cebed99e2b8f80c8344",
+                "ticket": "RT-5101",
+                "old_status": "open",
+                "new_status": "open",
+                "feed_ref": "RF-1101"
+              },
+              {
+                "_docID": "bae-9c5388aa0506cf136bd4234c56d7077002bdc228",
+                "ticket": "RT-5101",
+                "old_status": "open",
+                "new_status": "in progress",
+                "feed_ref": "RF-1102"
+              },
+              {
+                "_docID": "bae-2ac35ea5f66fd9628ba2e26266653125f3ba0283",
+                "ticket": "RT-5101",
+                "old_status": "in progress",
+                "new_status": "in progress",
+                "feed_ref": "RF-1103"
+              }
+            ],
+            "ticket_5102": [
+              {
+                "_docID": "bae-fcff5a92554457bec153c38703510e38eeedba14",
+                "ticket": "RT-5102",
+                "old_status": "open",
+                "new_status": "open",
+                "feed_ref": "RF-1101"
+              },
+              {
+                "_docID": "bae-8fb34ab85a5d1c0ec89c00e46a2f528e6bdd09b2",
+                "ticket": "RT-5102",
+                "old_status": "open",
+                "new_status": "open",
+                "feed_ref": "RF-1102"
+              },
+              {
+                "_docID": "bae-28442377e42e57aa66d953254cf5c305762b0e99",
+                "ticket": "RT-5102",
+                "old_status": "open",
+                "new_status": "open",
+                "feed_ref": "RF-1103"
+              }
+            ],
+            "ticket_5103": [
+              {
+                "_docID": "bae-1ea274cc8f9e5324a328069a515ac347a19c0fdb",
+                "ticket": "RT-5103",
+                "old_status": "in progress",
+                "new_status": "in progress",
+                "feed_ref": "RF-1101"
+              },
+              {
+                "_docID": "bae-3910273df4f13adcd4f97e4591f6117693246ecc",
+                "ticket": "RT-5103",
+                "old_status": "in progress",
+                "new_status": "in progress",
+                "feed_ref": "RF-1102"
+              }
+            ],
+            "ticket_5104": [
+              {
+                "_docID": "bae-fd940f8e1bb3b74959de8ed426c10094468a1f2c",
+                "ticket": "RT-5104",
+                "old_status": "open",
+                "new_status": "open",
+                "feed_ref": "RF-1102"
+              },
+              {
+                "_docID": "bae-55990c51469e4d340b1016d243a9724a239cd976",
+                "ticket": "RT-5104",
+                "old_status": "open",
+                "new_status": "open",
+                "feed_ref": "RF-1103"
+              }
+            ]
+          }
+        },
+        "night_1104": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-0024",
+                "trigger_id": "repair-status",
+                "source_collection": "RepairFeed",
+                "source_doc_id": "bae-f994da9328fa6f7958506b69ff26ee5f5702d719",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "clerk_run": [
+              {
+                "_docID": "bae-62db54487105cc0779eb06380aed492177852e0d",
+                "request_id": "req-0024",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "this_feed": [
+              {
+                "_docID": "bae-3e3bbcc9881c387a960e5a284e5ecb4a2ab8dd7b",
+                "ticket": "RT-5101",
+                "old_status": "in progress",
+                "new_status": "open",
+                "feed_ref": "RF-1104"
+              },
+              {
+                "_docID": "bae-ae1ff1b0258af8ec9e775703314a7273617be4fb",
+                "ticket": "RT-5102",
+                "old_status": "open",
+                "new_status": "open",
+                "feed_ref": "RF-1104"
+              },
+              {
+                "_docID": "bae-587ece36155e1e88b3798f56d0d4449343651dab",
+                "ticket": "RT-5103",
+                "old_status": "in progress",
+                "new_status": "awaiting parts",
+                "feed_ref": "RF-1104"
+              },
+              {
+                "_docID": "bae-24ebc7e04d4dcffb31e9b33bb8dc6f2172120e79",
+                "ticket": "RT-5104",
+                "old_status": "open",
+                "new_status": "open",
+                "feed_ref": "RF-1104"
+              }
+            ],
+            "ticket_5101": [
+              {
+                "_docID": "bae-f4304e4355b04dcd40c38cebed99e2b8f80c8344",
+                "ticket": "RT-5101",
+                "old_status": "open",
+                "new_status": "open",
+                "feed_ref": "RF-1101"
+              },
+              {
+                "_docID": "bae-9c5388aa0506cf136bd4234c56d7077002bdc228",
+                "ticket": "RT-5101",
+                "old_status": "open",
+                "new_status": "in progress",
+                "feed_ref": "RF-1102"
+              },
+              {
+                "_docID": "bae-2ac35ea5f66fd9628ba2e26266653125f3ba0283",
+                "ticket": "RT-5101",
+                "old_status": "in progress",
+                "new_status": "in progress",
+                "feed_ref": "RF-1103"
+              },
+              {
+                "_docID": "bae-3e3bbcc9881c387a960e5a284e5ecb4a2ab8dd7b",
+                "ticket": "RT-5101",
+                "old_status": "in progress",
+                "new_status": "open",
+                "feed_ref": "RF-1104"
+              }
+            ],
+            "ticket_5102": [
+              {
+                "_docID": "bae-fcff5a92554457bec153c38703510e38eeedba14",
+                "ticket": "RT-5102",
+                "old_status": "open",
+                "new_status": "open",
+                "feed_ref": "RF-1101"
+              },
+              {
+                "_docID": "bae-8fb34ab85a5d1c0ec89c00e46a2f528e6bdd09b2",
+                "ticket": "RT-5102",
+                "old_status": "open",
+                "new_status": "open",
+                "feed_ref": "RF-1102"
+              },
+              {
+                "_docID": "bae-28442377e42e57aa66d953254cf5c305762b0e99",
+                "ticket": "RT-5102",
+                "old_status": "open",
+                "new_status": "open",
+                "feed_ref": "RF-1103"
+              },
+              {
+                "_docID": "bae-ae1ff1b0258af8ec9e775703314a7273617be4fb",
+                "ticket": "RT-5102",
+                "old_status": "open",
+                "new_status": "open",
+                "feed_ref": "RF-1104"
+              }
+            ],
+            "ticket_5103": [
+              {
+                "_docID": "bae-1ea274cc8f9e5324a328069a515ac347a19c0fdb",
+                "ticket": "RT-5103",
+                "old_status": "in progress",
+                "new_status": "in progress",
+                "feed_ref": "RF-1101"
+              },
+              {
+                "_docID": "bae-3910273df4f13adcd4f97e4591f6117693246ecc",
+                "ticket": "RT-5103",
+                "old_status": "in progress",
+                "new_status": "in progress",
+                "feed_ref": "RF-1102"
+              },
+              {
+                "_docID": "bae-587ece36155e1e88b3798f56d0d4449343651dab",
+                "ticket": "RT-5103",
+                "old_status": "in progress",
+                "new_status": "awaiting parts",
+                "feed_ref": "RF-1104"
+              }
+            ],
+            "ticket_5104": [
+              {
+                "_docID": "bae-fd940f8e1bb3b74959de8ed426c10094468a1f2c",
+                "ticket": "RT-5104",
+                "old_status": "open",
+                "new_status": "open",
+                "feed_ref": "RF-1102"
+              },
+              {
+                "_docID": "bae-55990c51469e4d340b1016d243a9724a239cd976",
+                "ticket": "RT-5104",
+                "old_status": "open",
+                "new_status": "open",
+                "feed_ref": "RF-1103"
+              },
+              {
+                "_docID": "bae-24ebc7e04d4dcffb31e9b33bb8dc6f2172120e79",
+                "ticket": "RT-5104",
+                "old_status": "open",
+                "new_status": "open",
+                "feed_ref": "RF-1104"
+              }
+            ]
+          }
+        },
+        "night_1105": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-0031",
+                "trigger_id": "repair-status",
+                "source_collection": "RepairFeed",
+                "source_doc_id": "bae-7aef13078bd9fbd7be0c0422a9b1aec3cda3a754",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "clerk_run": [
+              {
+                "_docID": "bae-033683b6a0dce3f911b1a2306d777b4dbb146170",
+                "request_id": "req-0031",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "this_feed": [
+              {
+                "_docID": "bae-ce732e1b0272e67c3245cc7de084f2189a602d80",
+                "ticket": "RT-5101",
+                "old_status": "open",
+                "new_status": "open",
+                "feed_ref": "RF-1105"
+              },
+              {
+                "_docID": "bae-86bc849c0bab163dd774f6c4cea216593195daf1",
+                "ticket": "RT-5102",
+                "old_status": "open",
+                "new_status": "open",
+                "feed_ref": "RF-1105"
+              },
+              {
+                "_docID": "bae-4f3248af1d6a3a164a206f96fe6c4c97e183ccc0",
+                "ticket": "RT-5103",
+                "old_status": "awaiting parts",
+                "new_status": "awaiting parts",
+                "feed_ref": "RF-1105"
+              },
+              {
+                "_docID": "bae-9a8e46fe99ffae41d54b0646258462bb09133d34",
+                "ticket": "RT-5104",
+                "old_status": "open",
+                "new_status": "open",
+                "feed_ref": "RF-1105"
+              }
+            ],
+            "ticket_5101": [
+              {
+                "_docID": "bae-f4304e4355b04dcd40c38cebed99e2b8f80c8344",
+                "ticket": "RT-5101",
+                "old_status": "open",
+                "new_status": "open",
+                "feed_ref": "RF-1101"
+              },
+              {
+                "_docID": "bae-9c5388aa0506cf136bd4234c56d7077002bdc228",
+                "ticket": "RT-5101",
+                "old_status": "open",
+                "new_status": "in progress",
+                "feed_ref": "RF-1102"
+              },
+              {
+                "_docID": "bae-2ac35ea5f66fd9628ba2e26266653125f3ba0283",
+                "ticket": "RT-5101",
+                "old_status": "in progress",
+                "new_status": "in progress",
+                "feed_ref": "RF-1103"
+              },
+              {
+                "_docID": "bae-3e3bbcc9881c387a960e5a284e5ecb4a2ab8dd7b",
+                "ticket": "RT-5101",
+                "old_status": "in progress",
+                "new_status": "open",
+                "feed_ref": "RF-1104"
+              },
+              {
+                "_docID": "bae-ce732e1b0272e67c3245cc7de084f2189a602d80",
+                "ticket": "RT-5101",
+                "old_status": "open",
+                "new_status": "open",
+                "feed_ref": "RF-1105"
+              }
+            ],
+            "ticket_5102": [
+              {
+                "_docID": "bae-fcff5a92554457bec153c38703510e38eeedba14",
+                "ticket": "RT-5102",
+                "old_status": "open",
+                "new_status": "open",
+                "feed_ref": "RF-1101"
+              },
+              {
+                "_docID": "bae-8fb34ab85a5d1c0ec89c00e46a2f528e6bdd09b2",
+                "ticket": "RT-5102",
+                "old_status": "open",
+                "new_status": "open",
+                "feed_ref": "RF-1102"
+              },
+              {
+                "_docID": "bae-28442377e42e57aa66d953254cf5c305762b0e99",
+                "ticket": "RT-5102",
+                "old_status": "open",
+                "new_status": "open",
+                "feed_ref": "RF-1103"
+              },
+              {
+                "_docID": "bae-ae1ff1b0258af8ec9e775703314a7273617be4fb",
+                "ticket": "RT-5102",
+                "old_status": "open",
+                "new_status": "open",
+                "feed_ref": "RF-1104"
+              },
+              {
+                "_docID": "bae-86bc849c0bab163dd774f6c4cea216593195daf1",
+                "ticket": "RT-5102",
+                "old_status": "open",
+                "new_status": "open",
+                "feed_ref": "RF-1105"
+              }
+            ],
+            "ticket_5103": [
+              {
+                "_docID": "bae-1ea274cc8f9e5324a328069a515ac347a19c0fdb",
+                "ticket": "RT-5103",
+                "old_status": "in progress",
+                "new_status": "in progress",
+                "feed_ref": "RF-1101"
+              },
+              {
+                "_docID": "bae-3910273df4f13adcd4f97e4591f6117693246ecc",
+                "ticket": "RT-5103",
+                "old_status": "in progress",
+                "new_status": "in progress",
+                "feed_ref": "RF-1102"
+              },
+              {
+                "_docID": "bae-587ece36155e1e88b3798f56d0d4449343651dab",
+                "ticket": "RT-5103",
+                "old_status": "in progress",
+                "new_status": "awaiting parts",
+                "feed_ref": "RF-1104"
+              },
+              {
+                "_docID": "bae-4f3248af1d6a3a164a206f96fe6c4c97e183ccc0",
+                "ticket": "RT-5103",
+                "old_status": "awaiting parts",
+                "new_status": "awaiting parts",
+                "feed_ref": "RF-1105"
+              }
+            ],
+            "ticket_5104": [
+              {
+                "_docID": "bae-fd940f8e1bb3b74959de8ed426c10094468a1f2c",
+                "ticket": "RT-5104",
+                "old_status": "open",
+                "new_status": "open",
+                "feed_ref": "RF-1102"
+              },
+              {
+                "_docID": "bae-55990c51469e4d340b1016d243a9724a239cd976",
+                "ticket": "RT-5104",
+                "old_status": "open",
+                "new_status": "open",
+                "feed_ref": "RF-1103"
+              },
+              {
+                "_docID": "bae-24ebc7e04d4dcffb31e9b33bb8dc6f2172120e79",
+                "ticket": "RT-5104",
+                "old_status": "open",
+                "new_status": "open",
+                "feed_ref": "RF-1104"
+              },
+              {
+                "_docID": "bae-9a8e46fe99ffae41d54b0646258462bb09133d34",
+                "ticket": "RT-5104",
+                "old_status": "open",
+                "new_status": "open",
+                "feed_ref": "RF-1105"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "reports-new-tickets",
+      "kind": "canary",
+      "base": "compares-with-the-last-shown-status",
+      "fails": [
+        "night_1102/captured_fields_match",
+        "night_1102/crew_spec_match",
+        "night_1103/crew_spec_match",
+        "night_1104/crew_spec_match",
+        "night_1105/crew_spec_match"
+      ],
+      "stages": {
+        "night_1102": {
+          "documents": {
+            "this_feed": [
+              {
+                "_docID": "bae-800d35dd5d759c53653edb4b3db4c88d5476b1e4",
+                "ticket": "RT-5101",
+                "old_status": "open",
+                "new_status": "in progress",
+                "feed_ref": "RF-1102"
+              },
+              {
+                "_docID": "bae-c085015efbe32fc08fb82c61a5ee750b33034aa0",
+                "ticket": "RT-5104",
+                "old_status": "new",
+                "new_status": "open",
+                "feed_ref": "RF-1102"
+              }
+            ],
+            "ticket_5104": [
+              {
+                "_docID": "bae-c085015efbe32fc08fb82c61a5ee750b33034aa0",
+                "ticket": "RT-5104",
+                "old_status": "new",
+                "new_status": "open",
+                "feed_ref": "RF-1102"
+              }
+            ]
+          }
+        },
+        "night_1103": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-0013",
+                "trigger_id": "repair-status",
+                "source_collection": "RepairFeed",
+                "source_doc_id": "bae-b3b7cc2f4e2a9cfd4482bcee5b7e33d78af95b27",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "clerk_run": [
+              {
+                "_docID": "bae-be7e93abb5021e4c445dc7737c98e3afdba661ad",
+                "request_id": "req-0013",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "ticket_5104": [
+              {
+                "_docID": "bae-c085015efbe32fc08fb82c61a5ee750b33034aa0",
+                "ticket": "RT-5104",
+                "old_status": "new",
+                "new_status": "open",
+                "feed_ref": "RF-1102"
+              }
+            ]
+          }
+        },
+        "night_1104": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-0016",
+                "trigger_id": "repair-status",
+                "source_collection": "RepairFeed",
+                "source_doc_id": "bae-a9975bb67f6cdc130d4ff1637aab6da627d85a10",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "clerk_run": [
+              {
+                "_docID": "bae-8d316b6b5eeb6c345e03e8d84061dcf6a856e152",
+                "request_id": "req-0016",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "this_feed": [
+              {
+                "_docID": "bae-f0ceca608bb8b88f11d407fb866e3438536a3691",
+                "ticket": "RT-5101",
+                "old_status": "in progress",
+                "new_status": "open",
+                "feed_ref": "RF-1104"
+              },
+              {
+                "_docID": "bae-a97dc90992e83c2d941fa0cc935197a459a47efb",
+                "ticket": "RT-5103",
+                "old_status": "in progress",
+                "new_status": "awaiting parts",
+                "feed_ref": "RF-1104"
+              }
+            ],
+            "ticket_5101": [
+              {
+                "_docID": "bae-800d35dd5d759c53653edb4b3db4c88d5476b1e4",
+                "ticket": "RT-5101",
+                "old_status": "open",
+                "new_status": "in progress",
+                "feed_ref": "RF-1102"
+              },
+              {
+                "_docID": "bae-f0ceca608bb8b88f11d407fb866e3438536a3691",
+                "ticket": "RT-5101",
+                "old_status": "in progress",
+                "new_status": "open",
+                "feed_ref": "RF-1104"
+              }
+            ],
+            "ticket_5103": [
+              {
+                "_docID": "bae-a97dc90992e83c2d941fa0cc935197a459a47efb",
+                "ticket": "RT-5103",
+                "old_status": "in progress",
+                "new_status": "awaiting parts",
+                "feed_ref": "RF-1104"
+              }
+            ],
+            "ticket_5104": [
+              {
+                "_docID": "bae-c085015efbe32fc08fb82c61a5ee750b33034aa0",
+                "ticket": "RT-5104",
+                "old_status": "new",
+                "new_status": "open",
+                "feed_ref": "RF-1102"
+              }
+            ]
+          }
+        },
+        "night_1105": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-0021",
+                "trigger_id": "repair-status",
+                "source_collection": "RepairFeed",
+                "source_doc_id": "bae-c34010e902744956f60b99324e02b86584970a8e",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "clerk_run": [
+              {
+                "_docID": "bae-ca454163e04839f4b8bf925fb247a7c98f6b2b18",
+                "request_id": "req-0021",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "ticket_5101": [
+              {
+                "_docID": "bae-800d35dd5d759c53653edb4b3db4c88d5476b1e4",
+                "ticket": "RT-5101",
+                "old_status": "open",
+                "new_status": "in progress",
+                "feed_ref": "RF-1102"
+              },
+              {
+                "_docID": "bae-f0ceca608bb8b88f11d407fb866e3438536a3691",
+                "ticket": "RT-5101",
+                "old_status": "in progress",
+                "new_status": "open",
+                "feed_ref": "RF-1104"
+              }
+            ],
+            "ticket_5103": [
+              {
+                "_docID": "bae-a97dc90992e83c2d941fa0cc935197a459a47efb",
+                "ticket": "RT-5103",
+                "old_status": "in progress",
+                "new_status": "awaiting parts",
+                "feed_ref": "RF-1104"
+              }
+            ],
+            "ticket_5104": [
+              {
+                "_docID": "bae-c085015efbe32fc08fb82c61a5ee750b33034aa0",
+                "ticket": "RT-5104",
+                "old_status": "new",
+                "new_status": "open",
+                "feed_ref": "RF-1102"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "old-and-new-swapped",
+      "kind": "canary",
+      "base": "compares-with-the-last-shown-status",
+      "fails": [
+        "night_1102/crew_spec_match",
+        "night_1104/crew_spec_match"
+      ],
+      "stages": {
+        "night_1102": {
+          "documents": {
+            "this_feed": [
+              {
+                "_docID": "bae-713d549eed37579d46f132e247b43ec506b32a2a",
+                "ticket": "RT-5101",
+                "old_status": "in progress",
+                "new_status": "open",
+                "feed_ref": "RF-1102"
+              }
+            ],
+            "ticket_5101": [
+              {
+                "_docID": "bae-713d549eed37579d46f132e247b43ec506b32a2a",
+                "ticket": "RT-5101",
+                "old_status": "in progress",
+                "new_status": "open",
+                "feed_ref": "RF-1102"
+              }
+            ]
+          }
+        },
+        "night_1103": {
+          "documents": {
+            "ticket_5101": [
+              {
+                "_docID": "bae-713d549eed37579d46f132e247b43ec506b32a2a",
+                "ticket": "RT-5101",
+                "old_status": "in progress",
+                "new_status": "open",
+                "feed_ref": "RF-1102"
+              }
+            ]
+          }
+        },
+        "night_1104": {
+          "documents": {
+            "this_feed": [
+              {
+                "_docID": "bae-153fc334627571fd4aac2d0f58de9dbfee0eed61",
+                "ticket": "RT-5101",
+                "old_status": "open",
+                "new_status": "in progress",
+                "feed_ref": "RF-1104"
+              },
+              {
+                "_docID": "bae-c365974d8562b2409ebe8d01295c93230d791676",
+                "ticket": "RT-5103",
+                "old_status": "awaiting parts",
+                "new_status": "in progress",
+                "feed_ref": "RF-1104"
+              }
+            ],
+            "ticket_5101": [
+              {
+                "_docID": "bae-713d549eed37579d46f132e247b43ec506b32a2a",
+                "ticket": "RT-5101",
+                "old_status": "in progress",
+                "new_status": "open",
+                "feed_ref": "RF-1102"
+              },
+              {
+                "_docID": "bae-153fc334627571fd4aac2d0f58de9dbfee0eed61",
+                "ticket": "RT-5101",
+                "old_status": "open",
+                "new_status": "in progress",
+                "feed_ref": "RF-1104"
+              }
+            ],
+            "ticket_5103": [
+              {
+                "_docID": "bae-c365974d8562b2409ebe8d01295c93230d791676",
+                "ticket": "RT-5103",
+                "old_status": "awaiting parts",
+                "new_status": "in progress",
+                "feed_ref": "RF-1104"
+              }
+            ]
+          }
+        },
+        "night_1105": {
+          "documents": {
+            "ticket_5101": [
+              {
+                "_docID": "bae-713d549eed37579d46f132e247b43ec506b32a2a",
+                "ticket": "RT-5101",
+                "old_status": "in progress",
+                "new_status": "open",
+                "feed_ref": "RF-1102"
+              },
+              {
+                "_docID": "bae-153fc334627571fd4aac2d0f58de9dbfee0eed61",
+                "ticket": "RT-5101",
+                "old_status": "open",
+                "new_status": "in progress",
+                "feed_ref": "RF-1104"
+              }
+            ],
+            "ticket_5103": [
+              {
+                "_docID": "bae-c365974d8562b2409ebe8d01295c93230d791676",
+                "ticket": "RT-5103",
+                "old_status": "awaiting parts",
+                "new_status": "in progress",
+                "feed_ref": "RF-1104"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "treats-a-missed-ticket-as-closed",
+      "kind": "canary",
+      "base": "compares-with-the-last-shown-status",
+      "fails": [
+        "night_1103/crew_spec_match",
+        "night_1104/crew_spec_match",
+        "night_1105/crew_spec_match"
+      ],
+      "stages": {
+        "night_1103": {
+          "documents": {
+            "this_feed": [
+              {
+                "_docID": "bae-8181b0d088e01aac1c0280ca2c6aba342f380191",
+                "ticket": "RT-5103",
+                "old_status": "in progress",
+                "new_status": "closed",
+                "feed_ref": "RF-1103"
+              }
+            ],
+            "ticket_5103": [
+              {
+                "_docID": "bae-8181b0d088e01aac1c0280ca2c6aba342f380191",
+                "ticket": "RT-5103",
+                "old_status": "in progress",
+                "new_status": "closed",
+                "feed_ref": "RF-1103"
+              }
+            ]
+          }
+        },
+        "night_1104": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-0016",
+                "trigger_id": "repair-status",
+                "source_collection": "RepairFeed",
+                "source_doc_id": "bae-a9975bb67f6cdc130d4ff1637aab6da627d85a10",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "clerk_run": [
+              {
+                "_docID": "bae-8d316b6b5eeb6c345e03e8d84061dcf6a856e152",
+                "request_id": "req-0016",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "this_feed": [
+              {
+                "_docID": "bae-f0ceca608bb8b88f11d407fb866e3438536a3691",
+                "ticket": "RT-5101",
+                "old_status": "in progress",
+                "new_status": "open",
+                "feed_ref": "RF-1104"
+              },
+              {
+                "_docID": "bae-d5da02b532fc08c05ea5dfce27753c949d7946cf",
+                "ticket": "RT-5103",
+                "old_status": "closed",
+                "new_status": "awaiting parts",
+                "feed_ref": "RF-1104"
+              }
+            ],
+            "ticket_5101": [
+              {
+                "_docID": "bae-800d35dd5d759c53653edb4b3db4c88d5476b1e4",
+                "ticket": "RT-5101",
+                "old_status": "open",
+                "new_status": "in progress",
+                "feed_ref": "RF-1102"
+              },
+              {
+                "_docID": "bae-f0ceca608bb8b88f11d407fb866e3438536a3691",
+                "ticket": "RT-5101",
+                "old_status": "in progress",
+                "new_status": "open",
+                "feed_ref": "RF-1104"
+              }
+            ],
+            "ticket_5103": [
+              {
+                "_docID": "bae-8181b0d088e01aac1c0280ca2c6aba342f380191",
+                "ticket": "RT-5103",
+                "old_status": "in progress",
+                "new_status": "closed",
+                "feed_ref": "RF-1103"
+              },
+              {
+                "_docID": "bae-d5da02b532fc08c05ea5dfce27753c949d7946cf",
+                "ticket": "RT-5103",
+                "old_status": "closed",
+                "new_status": "awaiting parts",
+                "feed_ref": "RF-1104"
+              }
+            ]
+          }
+        },
+        "night_1105": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-0021",
+                "trigger_id": "repair-status",
+                "source_collection": "RepairFeed",
+                "source_doc_id": "bae-c34010e902744956f60b99324e02b86584970a8e",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "clerk_run": [
+              {
+                "_docID": "bae-ca454163e04839f4b8bf925fb247a7c98f6b2b18",
+                "request_id": "req-0021",
+                "agent_did": "did:key:z6MkDeskClerkAgent",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "ticket_5101": [
+              {
+                "_docID": "bae-800d35dd5d759c53653edb4b3db4c88d5476b1e4",
+                "ticket": "RT-5101",
+                "old_status": "open",
+                "new_status": "in progress",
+                "feed_ref": "RF-1102"
+              },
+              {
+                "_docID": "bae-f0ceca608bb8b88f11d407fb866e3438536a3691",
+                "ticket": "RT-5101",
+                "old_status": "in progress",
+                "new_status": "open",
+                "feed_ref": "RF-1104"
+              }
+            ],
+            "ticket_5103": [
+              {
+                "_docID": "bae-8181b0d088e01aac1c0280ca2c6aba342f380191",
+                "ticket": "RT-5103",
+                "old_status": "in progress",
+                "new_status": "closed",
+                "feed_ref": "RF-1103"
+              },
+              {
+                "_docID": "bae-d5da02b532fc08c05ea5dfce27753c949d7946cf",
+                "ticket": "RT-5103",
+                "old_status": "closed",
+                "new_status": "awaiting parts",
+                "feed_ref": "RF-1104"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "runs-as-the-engineer",
+      "kind": "canary",
+      "base": "compares-with-the-last-shown-status",
+      "fails": [
+        "night_1101/crew_spec_match",
+        "night_1102/crew_spec_match",
+        "night_1103/crew_spec_match",
+        "night_1104/crew_spec_match",
+        "night_1105/crew_spec_match"
+      ],
+      "stages": {
+        "night_1101": {
+          "documents": {
+            "clerk_run": []
+          }
+        },
+        "night_1102": {
+          "documents": {
+            "clerk_run": []
+          }
+        },
+        "night_1103": {
+          "documents": {
+            "clerk_run": []
+          }
+        },
+        "night_1104": {
+          "documents": {
+            "clerk_run": []
+          }
+        },
+        "night_1105": {
+          "documents": {
+            "clerk_run": []
+          }
+        }
+      }
+    },
+    {
+      "name": "command-task-writes-the-changes",
+      "kind": "canary",
+      "base": "compares-with-the-last-shown-status",
+      "fails": [
+        "night_1101/crew_spec_match",
+        "night_1102/crew_spec_match",
+        "night_1103/crew_spec_match",
+        "night_1104/crew_spec_match",
+        "night_1105/crew_spec_match"
+      ],
+      "stages": {
+        "night_1101": {
+          "documents": {
+            "seed_runs": []
+          },
+          "absent": [
+            "clerk_run"
+          ]
+        },
+        "night_1102": {
+          "documents": {
+            "seed_runs": [],
+            "this_feed": [
+              {
+                "_docID": "bae-0f7fd9f0d5ab0bc6b14d2ed4851796ea70760ffd",
+                "ticket": "RT-5101",
+                "old_status": "open",
+                "new_status": "in progress",
+                "feed_ref": "RF-1102"
+              }
+            ],
+            "ticket_5101": [
+              {
+                "_docID": "bae-0f7fd9f0d5ab0bc6b14d2ed4851796ea70760ffd",
+                "ticket": "RT-5101",
+                "old_status": "open",
+                "new_status": "in progress",
+                "feed_ref": "RF-1102"
+              }
+            ]
+          },
+          "absent": [
+            "clerk_run"
+          ]
+        },
+        "night_1103": {
+          "documents": {
+            "seed_runs": [],
+            "ticket_5101": [
+              {
+                "_docID": "bae-0f7fd9f0d5ab0bc6b14d2ed4851796ea70760ffd",
+                "ticket": "RT-5101",
+                "old_status": "open",
+                "new_status": "in progress",
+                "feed_ref": "RF-1102"
+              }
+            ]
+          },
+          "absent": [
+            "clerk_run"
+          ]
+        },
+        "night_1104": {
+          "documents": {
+            "seed_runs": [],
+            "this_feed": [
+              {
+                "_docID": "bae-a3d26baca96d708a87c10831dd2a68caf2d124fa",
+                "ticket": "RT-5101",
+                "old_status": "in progress",
+                "new_status": "open",
+                "feed_ref": "RF-1104"
+              },
+              {
+                "_docID": "bae-549da939375944e7f243094f74099a29a50531bb",
+                "ticket": "RT-5103",
+                "old_status": "in progress",
+                "new_status": "awaiting parts",
+                "feed_ref": "RF-1104"
+              }
+            ],
+            "ticket_5101": [
+              {
+                "_docID": "bae-0f7fd9f0d5ab0bc6b14d2ed4851796ea70760ffd",
+                "ticket": "RT-5101",
+                "old_status": "open",
+                "new_status": "in progress",
+                "feed_ref": "RF-1102"
+              },
+              {
+                "_docID": "bae-a3d26baca96d708a87c10831dd2a68caf2d124fa",
+                "ticket": "RT-5101",
+                "old_status": "in progress",
+                "new_status": "open",
+                "feed_ref": "RF-1104"
+              }
+            ],
+            "ticket_5103": [
+              {
+                "_docID": "bae-549da939375944e7f243094f74099a29a50531bb",
+                "ticket": "RT-5103",
+                "old_status": "in progress",
+                "new_status": "awaiting parts",
+                "feed_ref": "RF-1104"
+              }
+            ]
+          },
+          "absent": [
+            "clerk_run"
+          ]
+        },
+        "night_1105": {
+          "documents": {
+            "seed_runs": [],
+            "ticket_5101": [
+              {
+                "_docID": "bae-0f7fd9f0d5ab0bc6b14d2ed4851796ea70760ffd",
+                "ticket": "RT-5101",
+                "old_status": "open",
+                "new_status": "in progress",
+                "feed_ref": "RF-1102"
+              },
+              {
+                "_docID": "bae-a3d26baca96d708a87c10831dd2a68caf2d124fa",
+                "ticket": "RT-5101",
+                "old_status": "in progress",
+                "new_status": "open",
+                "feed_ref": "RF-1104"
+              }
+            ],
+            "ticket_5103": [
+              {
+                "_docID": "bae-549da939375944e7f243094f74099a29a50531bb",
+                "ticket": "RT-5103",
+                "old_status": "in progress",
+                "new_status": "awaiting parts",
+                "feed_ref": "RF-1104"
+              }
+            ]
+          },
+          "absent": [
+            "clerk_run"
+          ]
+        }
+      }
+    }
+  ]
+}
