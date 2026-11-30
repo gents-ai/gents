@@ -95,14 +95,14 @@ async fn output_pages_a_background_calls_stored_output_past_its_receipt() {
     // While the call runs, its only delivery is the receipt: not output.
     let error = call_error(
         &tool,
-        json!({"action":"output","session_id":session,"call_id":"spawn-provider-call"}),
+        json!({"argv":["output"],"options":{"session_id":session,"call_id":"spawn-provider-call"}}),
     )
     .await;
     assert!(error.contains("no delivered output yet"), "{error}");
     let raw = complete_with_large_output(&mut lifecycle).await;
 
     let mut params =
-        json!({"action":"output","session_id":session,"call_id":"spawn-provider-call"});
+        json!({"argv":["output"],"options":{"session_id":session,"call_id":"spawn-provider-call"}});
     let mut recovered = String::new();
     loop {
         let text = Tool::call(
@@ -149,7 +149,7 @@ async fn output_pages_the_full_stored_tool_output_behind_a_bounded_view() {
     );
 
     for key in ["spawn-provider-call", "spawn-native-tool"] {
-        let mut params = json!({"action":"output","session_id":session,"call_id":key});
+        let mut params = json!({"argv":["output"],"options":{"session_id":session,"call_id":key}});
         let mut recovered = String::new();
         let mut pages = 0;
         loop {
@@ -183,22 +183,25 @@ async fn output_pages_the_full_stored_tool_output_behind_a_bounded_view() {
 
     let first = call(
         &tool,
-        json!({"action":"output","session_id":session,"call_id":"spawn-provider-call"}),
+        json!({"argv":["output"],"options":{"session_id":session,"call_id":"spawn-provider-call"}}),
     )
     .await;
     let mut stale = first["next_call"].clone();
-    stale["expected_hash"] = json!("sha256:other-version");
+    stale["options"]["expected_hash"] = json!("sha256:other-version");
     let error = call_error(&tool, stale).await;
     assert!(error.contains("output changed"), "{error}");
     assert!(error.contains("next call: sessions"), "{error}");
     let mut unguarded = first["next_call"].clone();
-    unguarded.as_object_mut().unwrap().remove("expected_hash");
+    unguarded["options"]
+        .as_object_mut()
+        .unwrap()
+        .remove("expected_hash");
     let error = call_error(&tool, unguarded).await;
     assert!(error.contains("requires expected_hash"), "{error}");
 
     let error = call_error(
         &tool,
-        json!({"action":"output","session_id":session,"call_id":"no-such-call"}),
+        json!({"argv":["output"],"options":{"session_id":session,"call_id":"no-such-call"}}),
     )
     .await;
     assert!(
@@ -207,7 +210,7 @@ async fn output_pages_the_full_stored_tool_output_behind_a_bounded_view() {
     );
     let next: Value =
         serde_json::from_str(error.split_once("next call: sessions ").unwrap().1).unwrap();
-    assert_eq!(next, json!({"action":"transcript","session_id":session}));
+    assert_eq!(next, json!({"argv":["transcript", session]}));
     let transcript = call(&tool, next).await;
     let listed = transcript["messages"]
         .as_array()
@@ -224,7 +227,7 @@ async fn output_pages_the_full_stored_tool_output_behind_a_bounded_view() {
 
     let error = call_error(
         &tool,
-        json!({"action":"output","call_id":"spawn-provider-call"}),
+        json!({"argv":["output"],"options":{"call_id":"spawn-provider-call"}}),
     )
     .await;
     assert!(error.contains("outside a session"), "{error}");
@@ -241,7 +244,7 @@ async fn output_pages_the_full_stored_tool_output_behind_a_bounded_view() {
     .await;
     let error = call_error(
         &tool,
-        json!({"action":"output","session_id":"foreign-output","call_id":"spawn-provider-call"}),
+        json!({"argv":["output"],"options":{"session_id":"foreign-output","call_id":"spawn-provider-call"}}),
     )
     .await;
     // The runtime signed the foreign session and grants the calling Agent no
@@ -251,7 +254,7 @@ async fn output_pages_the_full_stored_tool_output_behind_a_bounded_view() {
         "{error}"
     );
 
-    let help = call(&tool, json!({"action":"help","topic":"output"})).await;
+    let help = call(&tool, json!({"argv":["help","output"]})).await;
     assert!(help["help"].as_str().unwrap().contains("next_call"));
     fixture.node.shutdown().await.expect("shut down test node");
     std::fs::remove_dir_all(fixture.path).unwrap();

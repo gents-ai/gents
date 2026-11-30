@@ -592,18 +592,8 @@ pub fn hook_owned_children() -> Vec<(&'static str, serde_json::Value, &'static s
     let process = serde_json::json!({"tool_call_id": SPAWNED_PROCESS});
     vec![
         (
-            gents_protocol::goal_names::GET_GOAL_TOOL_NAME,
-            serde_json::json!({}),
-            "completed",
-        ),
-        (
-            gents_protocol::goal_names::CREATE_GOAL_TOOL_NAME,
-            serde_json::json!({"objective": "drive every route"}),
-            "completed",
-        ),
-        (
-            gents_protocol::goal_names::UPDATE_GOAL_TOOL_NAME,
-            serde_json::json!({"objective": "drive every hook-owned route"}),
+            gents_protocol::goal_names::GOAL_TOOL_NAME,
+            serde_json::json!({"argv": ["get"]}),
             "completed",
         ),
         (

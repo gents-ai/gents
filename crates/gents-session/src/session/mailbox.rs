@@ -6,13 +6,13 @@ use anyhow::{bail, Context, Result};
 use chrono::{DateTime, Utc};
 use defra_node::Node as EmbeddedNode;
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+#[cfg(test)]
+use serde_json::json;
+use serde_json::Value;
 
 use gents_documents::mailbox_write_decl::{
-    canonical_mailbox_write_decl, MailboxAction, MailboxKind, MailboxNotificationPolicy,
-    MailboxWriteOutcome, NotificationIdentity, FILE_MAILBOX_ITEM_TOOL_NAME,
+    MailboxAction, MailboxKind, MailboxWriteOutcome, NotificationIdentity,
 };
-use gents_loop::tool::ToolDefinition;
 use gents_protocol::row::MAILBOX_COLLECTION;
 use gents_store::graphql::{
     escape_graphql_string, rows, single_mutation_document, validate_collection_identifier,
@@ -25,13 +25,15 @@ mod native_policy_conformance;
 mod notification;
 mod recipient;
 mod reply;
+mod tool;
 mod waiting;
 pub(crate) use reply::claim_reply_in_txn;
+pub use tool::{MailboxParams, MailboxTool, MailboxToolError};
 pub use waiting::awaiting_question_ids;
 pub use waiting::required_question_in_txn;
 #[cfg(test)]
 mod reply_tests;
-pub use notification::{MailboxContentArgs, MailboxWriteReceipt};
+pub use notification::MailboxWriteReceipt;
 #[cfg(test)]
 mod notification_tests;
 
@@ -598,225 +600,6 @@ async fn stamp_notification_with_source(
 }
 
 const NO_RECIPIENT: &str = "no inbox to file to: neither a person nor a trigger started this run. Put the notice in your reply instead; whoever started you reads it.";
-
-#[derive(Debug)]
-pub struct MailboxToolError(anyhow::Error);
-
-impl std::fmt::Display for MailboxToolError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{:#}", self.0)
-    }
-}
-
-impl std::error::Error for MailboxToolError {}
-
-impl From<anyhow::Error> for MailboxToolError {
-    fn from(value: anyhow::Error) -> Self {
-        Self(value)
-    }
-}
-
-#[derive(Clone)]
-pub struct MailboxCreateTool {
-    node: Arc<EmbeddedNode>,
-    policy: MailboxNotificationPolicy,
-    access: Option<gents_store::config_client::ConfigAccess>,
-    surface_source: Option<gents_documents::DatastoreToolSource>,
-}
-
-impl MailboxCreateTool {
-    pub fn new(node: Arc<EmbeddedNode>, policy: MailboxNotificationPolicy) -> Self {
-        Self {
-            node,
-            policy,
-            access: None,
-            surface_source: None,
-        }
-    }
-
-    pub fn with_access(mut self, access: gents_store::config_client::ConfigAccess) -> Self {
-        self.access = Some(access);
-        self
-    }
-
-    pub fn with_surface_source(mut self, source: gents_documents::DatastoreToolSource) -> Self {
-        self.surface_source = Some(source);
-        self
-    }
-}
-
-impl gents_loop::tool::Tool for MailboxCreateTool {
-    const NAME: &'static str = FILE_MAILBOX_ITEM_TOOL_NAME;
-    type Error = MailboxToolError;
-    type Args = MailboxContentArgs;
-    type Output = String;
-
-    async fn definition(&self, _prompt: String) -> ToolDefinition {
-        ToolDefinition {
-            name: FILE_MAILBOX_ITEM_TOOL_NAME.to_string(),
-            description: format!(
-                "{} Configured policy: {}. Supply findings only; never supply IDs or routing. Receipt reports created, reused, or updated and the stored item. To ask the person to decide, pass `question` instead of `payload`: the item becomes an `ask`; an answer or explicit optional Skip arrives later in this session through its original signed reply. Filing never waits: keep working if you can proceed without the answer, or end your turn to wait for it.",
-                canonical_mailbox_write_decl().description,
-                serde_json::to_string(&self.policy).expect("serialize policy")
-            ),
-            parameters: json!({
-                "type": "object",
-                "additionalProperties": false,
-                "properties": {
-                    "title": {"type": "string"},
-                    "summary": {"type": "string"},
-                    "payload": {"type": "string"},
-                    "question": {
-                        "type": "object",
-                        "additionalProperties": false,
-                        "properties": {
-                            "version": {"type": "integer", "enum": [1, 2, gents_protocol::mailbox_question::MAILBOX_QUESTION_VERSION], "description": "Use 1 for ordinary choices, 2 for optional Skip or free-text-only questions, and 3 for editable delegation prompts or suggested ranks. The recipient must support the chosen version."},
-                            "prompt": {"type": "string"},
-                            "options": {
-                                "type": "array",
-                                "minItems": 0,
-                                "description": "Use two to four choices, or an empty list with allow_free_text for a free-text-only question.",
-                                "maxItems": gents_protocol::mailbox_question::MAILBOX_QUESTION_MAX_OPTIONS,
-                                "items": {
-                                    "type": "object",
-                                    "additionalProperties": false,
-                                    "properties": {
-                                        "id": {"type": "string"},
-                                        "label": {"type": "string"},
-                                        "description": {"type": "string", "description": "Short rationale and tradeoffs."},
-                                        "prompt": {"type": "string", "description": "Version 3: proposed editable worker prompt. Requires allow_free_text and a single-select question; answering is a preference, not permission or direct worker dispatch."}
-                                    },
-                                    "required": ["id", "label"]
-                                }
-                            },
-                            "multi_select": {"type": "boolean"},
-                            "recommended_order": {"type": "array", "items": {"type": "string"}, "description": "Version 3 ranked question: every option id once, best first. Requires multi_select. Suggestions never select or submit an answer."},
-                            "optional": {"type": "boolean", "description": "Allow an explicit Skip. Omit or set false when an answer is required."},
-                            "allow_free_text": {"type": "boolean", "description": "Offer an \"Other\" free-text answer."}
-                        },
-                        "required": ["version", "prompt", "options"]
-                    }
-                },
-                "required": ["title"]
-            }),
-        }
-    }
-
-    async fn call(
-        &self,
-        _args: Self::Args,
-        _context: &gents_loop::tool::ToolCallEnvelope,
-    ) -> std::result::Result<Self::Output, Self::Error> {
-        Err(anyhow::anyhow!("file_mailbox_item requires an admitted request context").into())
-    }
-
-    async fn call_with_request(
-        &self,
-        args: Self::Args,
-        _context: &gents_loop::tool::ToolCallEnvelope,
-        request: &gents_loop::tool::ToolRequestContext,
-    ) -> std::result::Result<Self::Output, Self::Error> {
-        let access = self
-            .access
-            .as_ref()
-            .context("mailbox tool requires managed Agent access")?;
-        let requester_did = recipient::observed_recipient(&self.node, access, request)
-            .await?
-            .context(NO_RECIPIENT)?;
-        let request_id = request.request_id.clone();
-        let context = MailboxStampContext {
-            requester_did,
-            node_did: request.node_did.clone(),
-            agent_did: request.agent_did.clone(),
-            session_id: Some(request.session_id.clone()),
-        };
-        self.policy.validate()?;
-        let question = QuestionFiling::from_args(&args, &request_id)?;
-        let (identity, event_id, kind, action, expected_collection, payload) = match &question {
-            Some(question) => (
-                &NotificationIdentity::Event,
-                question.event_id.as_str(),
-                MailboxKind::Ask,
-                MailboxAction::StartRequest,
-                None,
-                Some(question.payload.clone()),
-            ),
-            None => (
-                &self.policy.identity,
-                request_id.as_str(),
-                self.policy.kind,
-                self.policy.action,
-                self.policy.expected_collection.clone(),
-                args.payload,
-            ),
-        };
-        let source_id = identity.source_id(
-            &context.node_did,
-            &context.requester_did,
-            &context.agent_did,
-            event_id,
-        )?;
-        let receipt = stamp_notification_with_source(
-            &self.node,
-            access,
-            &context,
-            FileMailboxItemArgs {
-                kind,
-                action,
-                title: args.title,
-                summary: args.summary,
-                payload,
-                source_kind: MailboxSourceKind::Agent,
-                source_id,
-                session_id: None,
-                request_id: Some(request_id),
-                cause_doc_id: request.caused_by_source_doc_id.clone(),
-                expected_collection,
-                parent_item_id: None,
-                deadline_at: None,
-            },
-            identity,
-            MAILBOX_CLOSE_COLLECTIONS,
-            self.surface_source.as_ref(),
-        )
-        .await?;
-        Ok(
-            crate::session::output_render::render(&receipt, &["item", "outcome"])
-                .context("serialize notification receipt")?,
-        )
-    }
-}
-
-struct QuestionFiling {
-    event_id: String,
-    payload: String,
-}
-
-impl QuestionFiling {
-    fn from_args(args: &MailboxContentArgs, request_id: &str) -> Result<Option<Self>> {
-        let Some(question) = &args.question else {
-            return Ok(None);
-        };
-        anyhow::ensure!(
-            nonempty(args.payload.clone()).is_none(),
-            "a question is the item's payload; omit `payload` when passing `question`"
-        );
-        question.validate()?;
-        let payload = serde_json::to_string(question).context("serialize mailbox question")?;
-        use sha2::Digest;
-        let digest = sha2::Sha256::digest(
-            serde_json::to_vec(&(args.title.trim(), &payload)).context("digest question")?,
-        );
-        let question_key: String = digest[..8]
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect();
-        Ok(Some(Self {
-            event_id: format!("{request_id}:question:{question_key}"),
-            payload,
-        }))
-    }
-}
 
 #[derive(Debug, Clone, Copy)]
 pub struct MailboxCloseCollection {

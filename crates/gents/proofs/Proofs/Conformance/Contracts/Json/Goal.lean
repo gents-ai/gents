@@ -546,8 +546,8 @@ def goalProgressObservation : Family GoalProgressObservationInput GoalProgressOb
           , waitPoll "2026-11-25T10:00:10Z" 14 0
           , waitPoll "2026-11-25T10:00:15Z" 19 0 ] }
     , { name := "get_goal_volatile_active_time_pauses"
-      , tool := "get_goal"
-      , arguments := "{}"
+      , tool := "goal"
+      , arguments := "{\"argv\":[\"get\"]}"
       , turns :=
           [ getGoalPoll 10 317
           , getGoalPoll 25 317
@@ -587,7 +587,7 @@ def goalProgressObservation : Family GoalProgressObservationInput GoalProgressOb
           , fsWalk 23 4 "file a.rs\nfile b.rs" ] }
     , { name := "p2p_sync_and_lease_countdowns_pause"
       , tool := "p2p"
-      , arguments := "{\"action\":\"status\"}"
+      , arguments := "{\"argv\":[\"status\"]}"
       , turns :=
           [ p2pStatus 1500 29 0
           , p2pStatus 1200 29 0

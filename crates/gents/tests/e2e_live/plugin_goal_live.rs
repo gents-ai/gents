@@ -409,7 +409,7 @@ async fn live_waited_process_defers_goal_until_its_completion_wake() {
     .unwrap();
     crate::support::fixtures::configure_agent_tools_as(
         &actors.fixture.access, actors.node_did(), actors.agent_did(),
-        Some("Call update_goal with status complete only when the current user message explicitly says 'On this durable Goal continuation'. For a background completion notification acknowledge briefly without tools. Follow all other current user instructions.".into()),
+        Some(r#"Call goal {"argv":["update"],"options":{"status":"complete"}} only when the current user message explicitly says 'On this durable Goal continuation'. For a background completion notification acknowledge briefly without tools. Follow all other current user instructions."#.into()),
         gents_documents::Tools {
             tools_id: "live-goal-process-tools".into(), node_did: actors.node_did().into(),
             host: Some(gents_documents::HostTools {
@@ -437,7 +437,7 @@ async fn live_waited_process_defers_goal_until_its_completion_wake() {
     const REQUEST: &str = "live-goal-process-parent";
     let arguments = json!({"tool_name":"bash", "args":{"command":"sh", "args":["-c","IFS= read -r line < \"$1\"; printf 'background process completed'","live-goal-process",fifo]}});
     submit_with_cwd(&actors.fixture.access, &actors.fixture, actors.node_did(), SESSION, REQUEST,
-        format!("Call spawn_process once with exactly {arguments}. Use its returned tool_call_id to call wait_process with timeout_secs 1. When that wait returns still running, acknowledge briefly and end this turn. Do not wait again and do not call update_goal."), &root_path,
+        format!("Call spawn_process once with exactly {arguments}. Use its returned tool_call_id to call wait_process with timeout_secs 1. When that wait returns still running, acknowledge briefly and end this turn. Do not wait again and do not call goal."), &root_path,
     ).await;
     assert_eq!(
         wait_for_request_terminal(&actors.fixture.access, REQUEST).await,
@@ -464,9 +464,17 @@ async fn live_waited_process_defers_goal_until_its_completion_wake() {
     )
     .await;
     assert_eq!(wait_result["status"], "running");
-    let goal = gents_automation::goal::seed_goal_from_access(&actors.agent_access, actors.node_did(), SESSION,
-        Some("On this durable Goal continuation, call update_goal with status complete and a brief reason, then acknowledge completion."), Some(GoalStatus::Active), None, None,
-    ).await.unwrap();
+    let goal = gents_automation::goal::seed_goal_from_access(
+        &actors.agent_access,
+        actors.node_did(),
+        SESSION,
+        Some(r#"On this durable Goal continuation, call goal {"argv":["update"],"options":{"status":"complete","reason":"done"}}, then acknowledge completion."#),
+        Some(GoalStatus::Active),
+        None,
+        None,
+    )
+    .await
+    .unwrap();
     let goal_query = format!(
         r#"{{ Goal(filter: {{goal_id: {{_eq: "{}"}}}}) {{last_continued_from_request_id status}} }}"#,
         escape_graphql_string(&goal.goal_id)

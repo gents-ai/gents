@@ -19,14 +19,18 @@ const payload = JSON.stringify({
   optional: true,
 });
 
-const filing = (item: Record<string, unknown> | null, toolName = "file_mailbox_item") =>
+const filing = (
+  item: Record<string, unknown> | null,
+  toolName = "mailbox",
+  input = JSON.stringify({ argv: ["ask"] }),
+) =>
   ({
     toolName,
     statusKind: "success",
     presentation: {
       kind: "generic",
       summary: null,
-      input: "{}",
+      input,
       output: item ? JSON.stringify({ item, outcome: "created" }) : null,
     },
   }) as unknown as RenderedToolCallView;
@@ -70,6 +74,22 @@ describe("a question in the transcript", () => {
     expect(filedQuestion(filing({ ...stored, kind: "finished" }))).toBeNull();
     expect(filedQuestion(filing(null))).toBeNull();
     expect(filedQuestion(filing(stored, "web_request"))).toBeNull();
+  });
+
+  it("ignores non-ask mailbox verbs even when the result holds a question item", () => {
+    for (const argv of [
+      ["get", "item-1"],
+      ["list"],
+      ["update", "item-1"],
+      ["dismiss", "item-1"],
+      ["delete", "item-1"],
+      ["file"],
+      ["help", "ask"],
+    ]) {
+      expect(
+        filedQuestion(filing(stored, "mailbox", JSON.stringify({ argv }))),
+      ).toBeNull();
+    }
   });
 
   it("shows the prompt, the choices and how it may be answered", () => {

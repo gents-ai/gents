@@ -99,7 +99,10 @@ pub(crate) mod denial {
     pub(crate) use gents_loop::tool_policy::DenialReason;
 }
 pub(crate) use goal::build_goal_tools;
-pub use goal::{CreateGoalArgs, GetGoalArgs, UpdateGoalArgs};
+pub use goal::{
+    goal_help, parse_goal_command, CreateGoalArgs, GetGoalArgs, GoalCommand, GoalCommandError,
+    GoalParams, UpdateGoalArgs,
+};
 pub use lsp::{
     lsp_action_authorized, lsp_advertised, lsp_apply_authorized, result_looks_failed,
     result_path_matches, LspAction, LspMutationSource,

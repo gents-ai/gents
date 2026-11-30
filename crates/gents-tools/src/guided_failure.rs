@@ -26,7 +26,7 @@ impl GuidedFailure {
         if error.downcast_ref::<Self>().is_some() {
             return error;
         }
-        Self::new(tool, format!("{error:#}"), json!({"action": "help"})).into()
+        Self::new(tool, format!("{error:#}"), json!({"argv": ["help"]})).into()
     }
 }
 
@@ -45,17 +45,18 @@ mod tests {
         let unguided = anyhow::anyhow!("denied").context("reading");
         assert_eq!(
             rendered(unguided),
-            r#"reading: denied; next call: p2p {"action":"help"}"#
+            r#"reading: denied; next call: p2p {"argv":["help"]}"#
         );
     }
 
     #[test]
     fn a_failure_naming_its_call_keeps_it_wherever_it_is_carried() {
-        let guide = || GuidedFailure::new("p2p", "invalid peer", json!({"action":"network_list"}));
+        let guide =
+            || GuidedFailure::new("p2p", "invalid peer", json!({"argv":["network","list"]}));
         let root = anyhow::Error::from(guide()).context("reading");
         assert_eq!(
             rendered(root),
-            r#"reading: invalid peer; next call: p2p {"action":"network_list"}"#
+            r#"reading: invalid peer; next call: p2p {"argv":["network","list"]}"#
         );
         let context = Err::<(), _>(std::io::Error::other("denied"))
             .context(guide())
@@ -63,12 +64,12 @@ mod tests {
             .unwrap_err();
         assert_eq!(
             rendered(context),
-            r#"outer: invalid peer; next call: p2p {"action":"network_list"}: denied"#
+            r#"outer: invalid peer; next call: p2p {"argv":["network","list"]}: denied"#
         );
         let absent = None::<()>.with_context(guide).unwrap_err();
         assert_eq!(
             rendered(absent),
-            r#"invalid peer; next call: p2p {"action":"network_list"}"#
+            r#"invalid peer; next call: p2p {"argv":["network","list"]}"#
         );
     }
 }

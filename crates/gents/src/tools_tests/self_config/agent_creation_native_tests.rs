@@ -1121,7 +1121,7 @@ async fn agent_creates_and_configures_child_with_native_ownership() -> Result<()
         "surface-mailbox-request",
     )
     .await?;
-    let cached_mailbox = gents_session::session::mailbox::MailboxCreateTool::new(
+    let cached_mailbox = gents_session::session::mailbox::MailboxTool::new(
         node.clone(),
         mailbox_decl
             .notification
@@ -1136,12 +1136,10 @@ async fn agent_creates_and_configures_child_with_native_ownership() -> Result<()
     });
     let mailbox = cached_mailbox
         .call_with_request(
-            gents_session::session::mailbox::MailboxContentArgs {
-                title: "Selected Agent notice".into(),
-                summary: None,
-                payload: None,
-                question: None,
-            },
+            serde_json::from_value(json!({
+                "argv": ["file"],
+                "options": { "title": "Selected Agent notice" }
+            }))?,
             &gents_loop::tool::ToolCallEnvelope::default(),
             &mailbox_context,
         )
@@ -1187,12 +1185,10 @@ async fn agent_creates_and_configures_child_with_native_ownership() -> Result<()
         gents_store::config_client::ConfigApplyTxn::with_successful_mutation_failure_at(
             Some(1),
             cached_mailbox.call_with_request(
-                gents_session::session::mailbox::MailboxContentArgs {
-                    title: "Rolled back notice".into(),
-                    summary: None,
-                    payload: None,
-                    question: None,
-                },
+                serde_json::from_value(json!({
+                    "argv": ["file"],
+                    "options": { "title": "Rolled back notice" }
+                }))?,
                 &gents_loop::tool::ToolCallEnvelope::default(),
                 &rollback_context,
             ),
@@ -1478,12 +1474,10 @@ async fn agent_creates_and_configures_child_with_native_ownership() -> Result<()
     );
     let denied = cached_mailbox
         .call_with_request(
-            gents_session::session::mailbox::MailboxContentArgs {
-                title: "Denied notice".into(),
-                summary: None,
-                payload: None,
-                question: None,
-            },
+            serde_json::from_value(json!({
+                "argv": ["file"],
+                "options": { "title": "Denied notice" }
+            }))?,
             &gents_loop::tool::ToolCallEnvelope::default(),
             &mailbox_context,
         )

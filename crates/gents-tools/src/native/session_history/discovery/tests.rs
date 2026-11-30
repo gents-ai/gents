@@ -94,10 +94,10 @@ resources:
         identity::Did::new((reader.did()).to_string()).unwrap(),
     );
     assert_eq!(
-        call(&allowed_tool, json!({"action":"count"})).await["count"],
+        call(&allowed_tool, json!({"argv":["count"]})).await["count"],
         1
     );
-    let found = call(&allowed_tool, json!({"action":"get","session_id":"shared"})).await;
+    let found = call(&allowed_tool, json!({"argv":["get","shared"]})).await;
     assert_eq!(found["session"]["node_did"], owner.did());
     assert_eq!(found["session"]["requester_did"], "different-requester");
     let denied_tool = SessionHistoryTool::new(
@@ -106,18 +106,18 @@ resources:
         identity::Did::new((denied.did()).to_string()).unwrap(),
     );
     assert_eq!(
-        call(&denied_tool, json!({"action":"count"})).await["count"],
+        call(&denied_tool, json!({"argv":["count"]})).await["count"],
         0
     );
     assert!(
-        call(&denied_tool, json!({"action":"list"})).await["sessions"]
+        call(&denied_tool, json!({"argv":["list"]})).await["sessions"]
             .as_array()
             .unwrap()
             .is_empty()
     );
     let error = Tool::call(
         &denied_tool,
-        serde_json::from_value(json!({"action":"get","session_id":"shared"})).unwrap(),
+        serde_json::from_value(json!({"argv":["get","shared"]})).unwrap(),
         &gents_loop::tool::ToolCallEnvelope::default(),
     )
     .await
@@ -127,8 +127,10 @@ resources:
         .contains("unavailable or ambiguous under ACP"));
     let error = Tool::call(
         &denied_tool,
-        serde_json::from_value(json!({"action":"output","session_id":"shared","call_id":"any"}))
-            .unwrap(),
+        serde_json::from_value(
+            json!({"argv":["output"],"options":{"session_id":"shared","call_id":"any"}}),
+        )
+        .unwrap(),
         &gents_loop::tool::ToolCallEnvelope::default(),
     )
     .await
@@ -193,36 +195,44 @@ async fn discovery_counts_and_pages_canonical_sessions_without_requests() {
     );
     let filter = json!({"status":"closed","tag":"release","text":"atlas"});
     assert_eq!(
-        call(&tool, json!({"action":"count","filter":filter})).await["count"],
+        call(&tool, json!({"argv":["count"],"options":{"filter":filter}})).await["count"],
         2
     );
-    assert_eq!(call(&tool, json!({"action":"count"})).await["count"], 4);
-    let first = call(&tool, json!({"action":"list","filter":filter,"limit":1})).await;
+    assert_eq!(call(&tool, json!({"argv":["count"]})).await["count"], 4);
+    let first = call(
+        &tool,
+        json!({"argv":["list"],"options":{"filter":filter,"limit":1}}),
+    )
+    .await;
     assert_eq!(first["sessions"][0]["session_id"], "atlas-b");
     let second = call(
         &tool,
-        json!({"action":"list","filter":filter,"limit":1,"cursor":first["next_cursor"]}),
+        json!({"argv":["list"],"options":{"filter":filter,"limit":1,"cursor":first["next_cursor"]}}),
     )
     .await;
     assert_eq!(second["sessions"][0]["session_id"], "atlas-a");
     assert!(second["next_cursor"].is_null());
     assert_eq!(
-        call(&tool, json!({"action":"count","filter":{"text":"atlas"}})).await["count"],
+        call(
+            &tool,
+            json!({"argv":["count"],"options":{"filter":{"text":"atlas"}}})
+        )
+        .await["count"],
         2
     );
     let recovery = Tool::call(
         &tool,
-        serde_json::from_value(json!({"action":"get","session_id":"atlas-typo"})).unwrap(),
+        serde_json::from_value(json!({"argv":["get","atlas-typo"]})).unwrap(),
         &gents_loop::tool::ToolCallEnvelope::default(),
     )
     .await
     .unwrap_err();
     assert!(recovery.to_string().contains("next call: sessions"));
-    let cross_requester = call(&tool, json!({"action":"get","session_id":"restricted"})).await;
+    let cross_requester = call(&tool, json!({"argv":["get","restricted"]})).await;
     assert_eq!(cross_requester["session"]["requester_did"], foreign.did());
     let other_node = Tool::call(
         &tool,
-        serde_json::from_value(json!({"action":"get","session_id":"foreign-session"})).unwrap(),
+        serde_json::from_value(json!({"argv":["get","foreign-session"]})).unwrap(),
         &gents_loop::tool::ToolCallEnvelope::default(),
     )
     .await
@@ -236,20 +246,20 @@ async fn discovery_counts_and_pages_canonical_sessions_without_requests() {
 #[test]
 fn search_recovery_preserves_literal_text_and_requires_a_query_when_none_was_supplied() {
     for text in ["quoted \"decision\"\nline", "日本語", ""] {
-        let args =
-            serde_json::from_value(json!({"action":"search","filter":{"text":text}})).unwrap();
+        let args = serde_json::from_value(json!({"filter":{"text":text}})).unwrap();
         let error = missing_search_query(&args).to_string();
         let next: Value =
             serde_json::from_str(error.split_once("next call: sessions ").unwrap().1).unwrap();
+        assert_eq!(next["argv"], json!(["search"]));
         assert_eq!(
-            next["query"],
+            next["options"]["query"],
             if text.is_empty() {
                 "<text to find>"
             } else {
                 text
             }
         );
-        assert!(next.get("filter").is_none());
+        assert!(next["options"].get("filter").is_none());
     }
 }
 
@@ -309,9 +319,10 @@ async fn transcript_search_reconstructs_canonical_text_and_pages_hits() {
     );
     let error = Tool::call(
         &tool,
-        serde_json::from_value(
-            json!({"action":"search","filter":{"text":"retry decision","tag":"release"},"limit":1}),
-        )
+        serde_json::from_value(json!({
+            "argv": ["search"],
+            "options": {"filter":{"text":"retry decision","tag":"release"},"limit":1}
+        }))
         .unwrap(),
         &gents_loop::tool::ToolCallEnvelope::default(),
     )
@@ -320,9 +331,10 @@ async fn transcript_search_reconstructs_canonical_text_and_pages_hits() {
     let error = error.to_string();
     let recovery: Value =
         serde_json::from_str(error.split_once("next call: sessions ").unwrap().1).unwrap();
-    assert_eq!(recovery["query"], "retry decision");
-    assert_eq!(recovery["filter"], json!({"tag":"release"}));
-    assert_eq!(recovery["limit"], 1);
+    assert_eq!(recovery["argv"], json!(["search"]));
+    assert_eq!(recovery["options"]["query"], "retry decision");
+    assert_eq!(recovery["options"]["filter"], json!({"tag":"release"}));
+    assert_eq!(recovery["options"]["limit"], 1);
     let recovered = call(&tool, recovery).await;
     assert_eq!(recovered["hits"][0]["session_id"], "work");
     assert_eq!(recovered["hits"][0]["sequence"], 1);
@@ -334,10 +346,10 @@ async fn transcript_search_reconstructs_canonical_text_and_pages_hits() {
         );
     }
     for missing in [
-        json!({"action":"search"}),
-        json!({"action":"get"}),
-        json!({"action":"transcript"}),
-        json!({"action":"output"}),
+        json!({"argv":["search"]}),
+        json!({"argv":["get"]}),
+        json!({"argv":["transcript"]}),
+        json!({"argv":["output"]}),
     ] {
         let error = Tool::call(
             &tool,
@@ -352,32 +364,36 @@ async fn transcript_search_reconstructs_canonical_text_and_pages_hits() {
     }
     let validator = jsonschema::validator_for(&definition.parameters).unwrap();
     for valid in [
-        json!({}),
-        json!({"action":"search","query":"retry"}),
-        json!({"action":"get","session_id":"work"}),
-        json!({"action":"transcript","session_id":"work"}),
-        json!({"action":"output","call_id":"call-1"}),
-        json!({"action":"output","tool_call_doc_id":"bae-1","offset_bytes":4,"expected_hash":"sha256:x"}),
+        json!({"argv":["list"]}),
+        json!({"argv":["search"],"options":{"query":"retry"}}),
+        json!({"argv":["get","work"]}),
+        json!({"argv":["transcript","work"]}),
+        json!({"argv":["output"],"options":{"call_id":"call-1"}}),
+        json!({"argv":["output"],"options":{"tool_call_doc_id":"bae-1","offset_bytes":4,"expected_hash":"sha256:x"}}),
     ] {
         assert!(validator.is_valid(&valid), "{valid}");
     }
-    let help = call(&tool, json!({"action":"help","topic":"search"})).await;
+    let help = call(&tool, json!({"argv":["help","search"]})).await;
     assert!(help["help"].as_str().unwrap().contains("literal"));
     assert!(!help["help"].as_str().unwrap().contains("compaction"));
-    let first = call(&tool, json!({"action":"search","query":"retry","limit":1})).await;
+    let first = call(
+        &tool,
+        json!({"argv":["search"],"options":{"query":"retry","limit":1}}),
+    )
+    .await;
     assert_eq!(first["hits"][0]["sequence"], 1);
     assert!(first["hits"][0]["message_doc_id"].is_string());
     assert!(first["hits"][0]["payload_references"][0]["close_doc_id"].is_string());
     let second = call(
         &tool,
-        json!({"action":"search","query":"retry","limit":1,"cursor":first["next_cursor"]}),
+        json!({"argv":["search"],"options":{"query":"retry","limit":1,"cursor":first["next_cursor"]}}),
     )
     .await;
     assert_eq!(second["hits"][0]["sequence"], 2);
     assert!(second["next_cursor"].is_null());
     let first = call(
         &tool,
-        json!({"action":"transcript","session_id":"work","limit":1}),
+        json!({"argv":["transcript","work"],"options":{"limit":1}}),
     )
     .await;
     assert_eq!(
@@ -387,12 +403,12 @@ async fn transcript_search_reconstructs_canonical_text_and_pages_hits() {
     );
     let detailed = call(
         &tool,
-        json!({"action":"transcript","session_id":"work","limit":1,"details":true}),
+        json!({"argv":["transcript","work"],"options":{"limit":1,"details":true}}),
     )
     .await;
     assert!(detailed["messages"][0]["message_doc_id"].is_string());
     assert!(detailed["messages"][0]["payload_references"][0]["close_doc_id"].is_string());
-    let summary = call(&tool, json!({"action":"get","session_id":"work"})).await;
+    let summary = call(&tool, json!({"argv":["get","work"]})).await;
     assert_eq!(summary["session"]["session_id"], "work");
     assert!(
         summary.get("details").is_none()
@@ -409,7 +425,7 @@ async fn transcript_search_reconstructs_canonical_text_and_pages_hits() {
     );
     let whole = call(
         &tool,
-        json!({"action":"get","session_id":"work","details":true}),
+        json!({"argv":["get","work"],"options":{"details":true}}),
     )
     .await;
     assert!(whole["details"].is_object(), "{whole}");
@@ -420,7 +436,7 @@ async fn transcript_search_reconstructs_canonical_text_and_pages_hits() {
     );
     let second = call(
         &tool,
-        json!({"action":"transcript","session_id":"work","limit":1,"cursor":first["next_cursor"]}),
+        json!({"argv":["transcript","work"],"options":{"limit":1,"cursor":first["next_cursor"]}}),
     )
     .await;
     assert_eq!(second["messages"][0]["sequence"], 2);

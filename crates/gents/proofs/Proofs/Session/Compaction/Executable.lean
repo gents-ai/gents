@@ -17,18 +17,18 @@ tool and path, the call id and that byte count. The replay asserts the real
 measurements equal these inputs, so they are inputs, not expectations. -/
 
 /-- A large output: its stub is smaller. -/
-def largeOutput : StubSizes := ⟨4096, 126, false⟩
+def largeOutput : StubSizes := ⟨4096, 138, false⟩
 /-- A tiny output: its stub would be larger. -/
-def tinyOutput : StubSizes := ⟨2, 123, false⟩
+def tinyOutput : StubSizes := ⟨2, 135, false⟩
 /-- An output exactly the size of its stub. -/
-def stubSizedOutput : StubSizes := ⟨125, 125, false⟩
+def stubSizedOutput : StubSizes := ⟨137, 137, false⟩
 /-- An output one byte larger than its stub. -/
-def oneOverStubOutput : StubSizes := ⟨126, 125, false⟩
+def oneOverStubOutput : StubSizes := ⟨138, 137, false⟩
 /-- A large output whose call is unknown (an orphaned result). -/
-def largeOrphanOutput : StubSizes := ⟨4096, 99, false⟩
+def largeOrphanOutput : StubSizes := ⟨4096, 111, false⟩
 /-- Text a tool wrote in a stub's shape, claiming 1 byte: the rebuilt stub is
 smaller, so it is replaced, but it is never reported. -/
-def spoofedStubOutput : StubSizes := ⟨600, 123, true⟩
+def spoofedStubOutput : StubSizes := ⟨600, 135, true⟩
 
 def resultKeys (msgs : List MessageRow) : List Transcript.ToolResultKey :=
   msgs.filterMap fun row => row.kind.toolResultKey?
@@ -549,8 +549,8 @@ theorem stub_report_fixtures :
     (reducerCase "spoof" "stub_report" .strip 2 0 true none spoofedStubOutput).reported
       = ⟨0, 0, 0⟩ ∧
     (reducerCase "turn" "stub_report" .strip 0 0 true (some twoResultTurn) largeOutput
-      (some spoofedTurnSizes)).reported = ⟨1, 4096, 126⟩ ∧
-    (reducerCase "view" "provider_view" .providerView 3 0).reported = ⟨1, 4096, 126⟩ ∧
+      (some spoofedTurnSizes)).reported = ⟨1, 4096, 138⟩ ∧
+    (reducerCase "view" "provider_view" .providerView 3 0).reported = ⟨1, 4096, 138⟩ ∧
     (reducerCase "orphan" "provider_view" .providerView 1 0 true none
       largeOrphanOutput).reported = ⟨0, 0, 0⟩ ∧
     (reducerCase "tiny" "stub_floor" .strip 2 0 true none tinyOutput).reported = ⟨0, 0, 0⟩ := by

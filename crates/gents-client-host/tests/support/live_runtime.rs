@@ -379,7 +379,7 @@ async fn run(root: &Path, goal: bool, editor: Option<&str>, replacement: bool) -
         }
         if goal {
             let seeded = gents_automation::goal::seed_goal_from_access(&access, node, session,
-                Some("Give one short completion sentence, then call update_goal with status complete."),
+                Some(r#"Give one short completion sentence, then call goal {"argv":["update"],"options":{"status":"complete"}}."#),
                 Some(gents_protocol::goal_status::GoalStatus::Paused), Some(Some(16000)), None).await?;
             let view = wait_goal(&mut client, &mut updates, &mut id, node, session, "paused").await?;
             ensure!(view["goal"]["goalId"] == seeded.goal_id);
@@ -616,7 +616,7 @@ async fn configure(client: &mut Attachment, id: &mut u32, inputs: Configure<'_>)
             }])?;
     }
     if goal {
-        document["contexts"] = json!([{"node_did":node,"context_id":"native-live-goal-context","tools_id":"native-live-goal-tools","system_prompt":"Answer ordinary requests briefly. When the Goal is resumed, fulfill its objective and call update_goal with status complete. Do not create another Goal."}]);
+        document["contexts"] = json!([{"node_did":node,"context_id":"native-live-goal-context","tools_id":"native-live-goal-tools","system_prompt":"Answer ordinary requests briefly. When the Goal is resumed, fulfill its objective and call goal {\"argv\":[\"update\"],\"options\":{\"status\":\"complete\"}}. Do not create another Goal."}]);
         document["tools"] = json!([{"node_did":node,"tools_id":"native-live-goal-tools","built_ins":{"enable_goal_tools":true}}]);
     }
     if let Some(sampling) = target.sampling(node) {
@@ -631,9 +631,9 @@ async fn configure(client: &mut Attachment, id: &mut u32, inputs: Configure<'_>)
         } else if editor == Some("live-steering") {
             "Run the held tool from the opening request. If the user steers with additional input while it runs, acknowledge the additional input after the tool completes."
         } else if editor == Some("live-goal-delivery") {
-            "For a Goal opening, run its held tool and then answer without completing the Goal. On a resumed Goal continuation after the opening completes, call update_goal with status complete."
+            r#"For a Goal opening, run its held tool and then answer without completing the Goal. On a resumed Goal continuation after the opening completes, call goal {"argv":["update"],"options":{"status":"complete"}}."#
         } else {
-            "For a Goal opening, run its held tool and then answer without changing the Goal status. If the current user input is Complete the second goal from this follow-up, call update_goal with status complete. For other ordinary messages, answer briefly without changing the Goal."
+            r#"For a Goal opening, run its held tool and then answer without changing the Goal status. If the current user input is Complete the second goal from this follow-up, call goal {"argv":["update"],"options":{"status":"complete"}}. For other ordinary messages, answer briefly without changing the Goal."#
         };
         for context in document["contexts"]
             .as_array_mut()

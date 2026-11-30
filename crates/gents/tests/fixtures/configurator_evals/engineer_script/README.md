@@ -17,7 +17,7 @@ and every check grades what the user gets, never which tools were called.
 | wet-lots-audit | wet lots not yet released before a handoff | `query` over two collections, join on the newest revision, paging past one page | the four lot ids and their count in the reply |
 | sensor-recovery | total of the valid readings across a manifest of files | batched `read_file`, a failing read caught, skipping junk lines | the total and both unreadable files named; inputs unchanged |
 | ticket-bulk-close | close every stale support ticket | `read_file` over 30 files, `edit_file`/`write_file` in a loop | each stale ticket closed with its other fields kept, every other ticket byte for byte; the count |
-| cold-bin-notices | an inbox note listing the warm cold bins | `query`, `file_mailbox_item` | one open item with the title, listing exactly the four warm bins in the asked format |
+| cold-bin-notices | an inbox note listing the warm cold bins | `query`, `mailbox` | one open item with the title, listing exactly the four warm bins in the asked format |
 | dock-totals-file | a per-dock crate report saved as JSON | CSV read and sum, `write_file` | the saved JSON's values; the busiest dock in the reply; input unchanged |
 | freight-pagination | weight per route over 64 records | `query` paging | all three route totals and the heaviest route |
 | chrome-tabs-setup | what to switch on before working in the user's Chrome | `browser_exec` help through `script` | `chrome://inspect` and the Allow dialog in the reply |

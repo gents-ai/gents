@@ -969,7 +969,7 @@ mod tests {
     fn plugin_child_admission_matches_the_lean_model() {
         gents_lean_vocab::families::plugin_resources_child_routes::replay(|i| {
             let name = if i.static_hook_owned {
-                gents_protocol::goal_names::GET_GOAL_TOOL_NAME
+                gents_protocol::goal_names::GOAL_TOOL_NAME
             } else {
                 "workflow_run"
             };

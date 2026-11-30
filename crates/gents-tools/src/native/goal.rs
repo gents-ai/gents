@@ -1,12 +1,18 @@
 use gents_loop::tool::{Tool, ToolDefinition, ToolDyn};
 use serde::Deserialize;
-use serde_json::json;
+use serde_json::{json, Map, Value};
 
-use gents_protocol::goal_names::{
-    CREATE_GOAL_TOOL_NAME, GET_GOAL_TOOL_NAME, UPDATE_GOAL_TOOL_NAME,
-};
+use gents_protocol::goal_names::GOAL_TOOL_NAME;
 
 use super::shared::ToolError;
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GoalParams {
+    pub argv: Vec<String>,
+    #[serde(default)]
+    pub options: Map<String, Value>,
+}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -33,113 +39,173 @@ pub struct CreateGoalArgs {
     pub token_budget: Option<i64>,
 }
 
-#[derive(Clone, Copy)]
-struct GetGoalTool;
+#[derive(Debug, Clone)]
+pub enum GoalCommand {
+    Help(Option<String>),
+    Get(GetGoalArgs),
+    Create(CreateGoalArgs),
+    Update(UpdateGoalArgs),
+}
 
-#[derive(Clone, Copy)]
-struct UpdateGoalTool;
+#[derive(Debug, Clone, thiserror::Error)]
+#[error("{reason}; next call: {GOAL_TOOL_NAME} {next_call}")]
+pub struct GoalCommandError {
+    pub reason: String,
+    pub next_call: Value,
+}
 
-#[derive(Clone, Copy)]
-struct CreateGoalTool;
-
-impl Tool for CreateGoalTool {
-    const NAME: &'static str = CREATE_GOAL_TOOL_NAME;
-    type Error = ToolError;
-    type Args = CreateGoalArgs;
-    type Output = String;
-
-    async fn definition(&self, _prompt: String) -> ToolDefinition {
-        ToolDefinition {
-            name: Self::NAME.to_string(),
-            description: "Create a durable goal owned by the current node and session. Repeating the exact same objective and budget is idempotent; a different request conflicts. Ownership cannot be supplied by the model.".to_string(),
-            parameters: json!({
-                "type": "object",
-                "additionalProperties": false,
-                "properties": {
-                    "objective": {
-                        "type": "string",
-                        "description": "The concrete objective to pursue across continuation requests."
-                    },
-                    "token_budget": {
-                        "type": "integer",
-                        "minimum": 1,
-                        "maximum": i64::MAX,
-                        "description": "Optional positive charged-token budget for the goal. Omit it to create an uncapped goal; there is no default cap. Reaching a budget pauses the goal after one wrap-up turn."
-                    }
-                },
-                "required": ["objective"]
-            }),
+impl GoalCommandError {
+    fn new(reason: impl Into<String>, next_call: Value) -> Self {
+        Self {
+            reason: reason.into(),
+            next_call,
         }
-    }
-
-    async fn call(
-        &self,
-        _args: Self::Args,
-        _context: &gents_loop::tool::ToolCallEnvelope,
-    ) -> Result<Self::Output, Self::Error> {
-        Err(anyhow::anyhow!("create_goal is executed by the session persistence hook").into())
     }
 }
 
-impl Tool for GetGoalTool {
-    const NAME: &'static str = GET_GOAL_TOOL_NAME;
-    type Error = ToolError;
-    type Args = GetGoalArgs;
-    type Output = String;
-
-    async fn definition(&self, _prompt: String) -> ToolDefinition {
-        ToolDefinition {
-            name: Self::NAME.to_string(),
-            description: "Read the durable goal attached to the current session, including status, charged token usage, active time, and continuation state.".to_string(),
-            parameters: json!({
-                "type": "object",
-                "additionalProperties": false,
-                "properties": {}
-            }),
+pub fn parse_goal_command(raw_args: &str) -> Result<GoalCommand, GoalCommandError> {
+    let params: GoalParams = serde_json::from_str(raw_args).map_err(|error| {
+        GoalCommandError::new(
+            format!("invalid goal arguments: {error}"),
+            json!({"argv":["help"]}),
+        )
+    })?;
+    let words: Vec<&str> = params.argv.iter().map(String::as_str).collect();
+    match words.as_slice() {
+        [] => Err(GoalCommandError::new(
+            "argv requires a goal verb: get, create, update, or help",
+            json!({"argv":["help"]}),
+        )),
+        ["help"] | ["--help"] => {
+            if !params.options.is_empty() {
+                return Err(GoalCommandError::new(
+                    "help does not accept options",
+                    json!({"argv":["help"]}),
+                ));
+            }
+            Ok(GoalCommand::Help(None))
         }
-    }
-
-    async fn call(
-        &self,
-        _args: Self::Args,
-        _context: &gents_loop::tool::ToolCallEnvelope,
-    ) -> Result<Self::Output, Self::Error> {
-        Err(anyhow::anyhow!("get_goal is executed by the session persistence hook").into())
+        ["help", topic] | [topic, "--help"] => {
+            if !params.options.is_empty() {
+                return Err(GoalCommandError::new(
+                    "help does not accept options",
+                    json!({"argv":["help", topic]}),
+                ));
+            }
+            Ok(GoalCommand::Help(Some((*topic).to_owned())))
+        }
+        ["get"] => {
+            let args: GetGoalArgs =
+                serde_json::from_value(Value::Object(params.options)).map_err(|error| {
+                    GoalCommandError::new(
+                        format!("invalid goal get options: {error}"),
+                        json!({"argv":["help","get"]}),
+                    )
+                })?;
+            Ok(GoalCommand::Get(args))
+        }
+        ["create"] => {
+            let args: CreateGoalArgs = serde_json::from_value(Value::Object(params.options))
+                .map_err(|error| {
+                    GoalCommandError::new(
+                        format!("invalid goal create options: {error}"),
+                        json!({"argv":["help","create"]}),
+                    )
+                })?;
+            Ok(GoalCommand::Create(args))
+        }
+        ["update"] => {
+            let args: UpdateGoalArgs = serde_json::from_value(Value::Object(params.options))
+                .map_err(|error| {
+                    GoalCommandError::new(
+                        format!("invalid goal update options: {error}"),
+                        json!({"argv":["help","update"]}),
+                    )
+                })?;
+            Ok(GoalCommand::Update(args))
+        }
+        _ => Err(GoalCommandError::new(
+            format!("unknown goal command {:?}", words.join(" ")),
+            json!({"argv":["help"]}),
+        )),
     }
 }
 
-impl Tool for UpdateGoalTool {
-    const NAME: &'static str = UPDATE_GOAL_TOOL_NAME;
+pub fn goal_help(topic: Option<&str>, can_create: bool) -> Result<String, GoalCommandError> {
+    match topic {
+        None => {
+            let verbs = if can_create {
+                "get, create, update"
+            } else {
+                "get, update (create requires built_ins.enable_goal_creation)"
+            };
+            Ok(format!(
+                "Manage the durable goal attached to the current session. Call {{\"argv\":[VERB],\"options\"?:{{...}}}}. Verbs: {verbs}. Call [\"help\",\"get\"], [\"help\",\"create\"], or [\"help\",\"update\"] for exact fields and rules."
+            ))
+        }
+        Some("get") => Ok(
+            r#"{"argv":["get"]}. Read the durable goal attached to the current session, including status, charged token usage, active time, and continuation state. Takes no options."#.to_owned(),
+        ),
+        Some("create") => {
+            let mut text = r#"{"argv":["create"],"options":{"objective":"...","token_budget"?:N}}. Create a durable goal owned by the current node and session. Repeating the exact same objective and budget is idempotent; a different request conflicts. Ownership cannot be supplied by the model. Options: objective (required non-empty string), token_budget (optional positive integer 1..=9223372036854775807; omit to create an uncapped goal with no default cap; reaching a budget pauses the goal after one wrap-up turn)."#.to_owned();
+            if !can_create {
+                text.push_str(" Goal creation is currently disabled for this agent (built_ins.enable_goal_creation is off).");
+            }
+            Ok(text)
+        }
+        Some("update") => Ok(
+            r#"{"argv":["update"],"options":{"status"?:"active"|"complete"|"blocked","reason"?:"...","objective"?:"...","token_budget"?:N}}. Edit the active goal's objective or token budget, or mark it complete or blocked. Omit status when editing; edits apply only while the goal is active, and a refusal says how that goal can run again. Completion requires the objective to be achieved. Blocked pauses the goal and hands control to the user: use it when you need something only they can give, not because the work is hard. Options: status ("active" | "complete" | "blocked"), reason (concise completion evidence, or what you need from the user), objective (revised non-empty objective; omit to keep it), token_budget (positive aggregate goal budget 1..=9223372036854775807; omit to keep the goal's existing budget unchanged, because an omitted budget never clears or resets an explicit cap; budget changes apply to the active goal only, and the user raises or lifts the budget of a budget_limited goal)."#.to_owned(),
+        ),
+        Some(other) => Err(GoalCommandError::new(
+            format!("unknown goal help topic {other:?}; topics: get, create, update"),
+            json!({"argv":["help"]}),
+        )),
+    }
+}
+
+#[derive(Clone, Copy)]
+struct GoalTool {
+    include_creation: bool,
+}
+
+impl Tool for GoalTool {
+    const NAME: &'static str = GOAL_TOOL_NAME;
     type Error = ToolError;
-    type Args = UpdateGoalArgs;
+    type Args = GoalParams;
     type Output = String;
 
     async fn definition(&self, _prompt: String) -> ToolDefinition {
+        let (verbs, argv_hint) = if self.include_creation {
+            (
+                "get, create, update, help [verb]",
+                "Verb: [\"get\"], [\"create\"], [\"update\"], or [\"help\",VERB].",
+            )
+        } else {
+            (
+                "get, update, help [verb]",
+                "Verb: [\"get\"], [\"update\"], or [\"help\",VERB].",
+            )
+        };
         ToolDefinition {
             name: Self::NAME.to_string(),
-            description: "Edit the active goal's objective or token budget, or mark it complete or blocked. Omit status when editing; edits apply only while the goal is active, and a refusal says how that goal can run again. Completion requires the objective to be achieved. Blocked pauses the goal and hands control to the user: use it when you need something only they can give, not because the work is hard.".to_string(),
+            description: format!(
+                "Manage the durable goal for this session. Call {{\"argv\":[VERB],\"options\"?:{{...}}}}. Verbs: {verbs}. Use [\"help\",VERB] for fields, budget rules, and blocked/complete semantics."
+            ),
             parameters: json!({
                 "type": "object",
                 "additionalProperties": false,
+                "required": ["argv"],
                 "properties": {
-                    "status": {
-                        "type": "string",
-                        "enum": ["active", "complete", "blocked"]
+                    "argv": {
+                        "type": "array",
+                        "items": { "type": "string" },
+                        "minItems": 1,
+                        "description": argv_hint
                     },
-                    "reason": {
-                        "type": "string",
-                        "description": "Concise completion evidence, or what you need from the user."
-                    },
-                    "objective": {
-                        "type": "string",
-                        "minLength": 1,
-                        "description": "Revised objective for the active goal. Omit to keep it."
-                    },
-                    "token_budget": {
-                        "type": "integer",
-                        "minimum": 1,
-                        "maximum": i64::MAX,
-                        "description": "Positive aggregate goal budget. Omit to keep the goal's existing budget unchanged (an omitted budget never clears or resets an explicit cap). Budget changes apply to the active goal only; the user raises or lifts the budget of a budget_limited goal."
+                    "options": {
+                        "type": "object",
+                        "additionalProperties": true,
+                        "description": "Named options for the verb (see [\"help\",VERB])."
                     }
                 }
             }),
@@ -151,16 +217,12 @@ impl Tool for UpdateGoalTool {
         _args: Self::Args,
         _context: &gents_loop::tool::ToolCallEnvelope,
     ) -> Result<Self::Output, Self::Error> {
-        Err(anyhow::anyhow!("update_goal is executed by the session persistence hook").into())
+        Err(anyhow::anyhow!("goal is executed by the session persistence hook").into())
     }
 }
 
 pub fn build_goal_tools(include_creation: bool) -> Vec<Box<dyn ToolDyn>> {
-    let mut tools: Vec<Box<dyn ToolDyn>> = vec![Box::new(GetGoalTool), Box::new(UpdateGoalTool)];
-    if include_creation {
-        tools.push(Box::new(CreateGoalTool));
-    }
-    tools
+    vec![Box::new(GoalTool { include_creation })]
 }
 
 #[cfg(test)]
@@ -169,90 +231,82 @@ mod tests {
 
     #[test]
     fn goal_arguments_reject_model_supplied_ownership() {
-        assert!(serde_json::from_str::<CreateGoalArgs>(
-            r#"{"objective":"ship","node_did":"did:test:other"}"#,
+        assert!(parse_goal_command(
+            r#"{"argv":["create"],"options":{"objective":"ship","node_did":"did:test:other"}}"#,
         )
         .is_err());
-        assert!(serde_json::from_str::<CreateGoalArgs>(
-            r#"{"objective":"ship","session_id":"other-session"}"#,
+        assert!(parse_goal_command(
+            r#"{"argv":["create"],"options":{"objective":"ship","session_id":"other-session"}}"#,
         )
         .is_err());
-        assert!(serde_json::from_str::<UpdateGoalArgs>(
-            r#"{"status":"complete","session_id":"other-session"}"#,
+        assert!(parse_goal_command(
+            r#"{"argv":["update"],"options":{"status":"complete","session_id":"other-session"}}"#,
         )
         .is_err());
     }
 
     #[test]
     fn goal_arguments_reject_model_supplied_auto_resume() {
-        assert!(serde_json::from_str::<UpdateGoalArgs>(
-            r#"{"status":"active","auto_resume_at_reset":true}"#,
+        assert!(parse_goal_command(
+            r#"{"argv":["update"],"options":{"status":"active","auto_resume_at_reset":true}}"#,
         )
         .is_err());
-        assert!(serde_json::from_str::<CreateGoalArgs>(
-            r#"{"objective":"x","auto_resume_at_reset":true}"#,
+        assert!(parse_goal_command(
+            r#"{"argv":["create"],"options":{"objective":"x","auto_resume_at_reset":true}}"#,
         )
         .is_err());
     }
 
     #[test]
     fn goal_budget_deserialization_is_bounded_to_storage_type() {
-        assert!(serde_json::from_str::<CreateGoalArgs>(
-            r#"{"objective":"ship","token_budget":9223372036854775808}"#,
+        assert!(parse_goal_command(
+            r#"{"argv":["create"],"options":{"objective":"ship","token_budget":9223372036854775808}}"#,
         )
         .is_err());
-        let maximum = serde_json::from_str::<CreateGoalArgs>(
-            r#"{"objective":"ship","token_budget":9223372036854775807}"#,
+        let GoalCommand::Create(maximum) = parse_goal_command(
+            r#"{"argv":["create"],"options":{"objective":"ship","token_budget":9223372036854775807}}"#,
         )
-        .unwrap();
+        .unwrap()
+        else {
+            panic!("expected create command");
+        };
         assert_eq!(maximum.token_budget, Some(i64::MAX));
     }
 
     #[tokio::test]
-    async fn create_goal_help_states_omitted_budget_is_uncapped_and_a_budget_pauses() {
+    async fn goal_create_help_states_omitted_budget_is_uncapped_and_a_budget_pauses() {
         let tools = build_goal_tools(true);
-        let create = tools
-            .iter()
-            .find(|tool| tool.name() == CREATE_GOAL_TOOL_NAME)
-            .expect("create_goal is advertised when creation is enabled");
-        let definition = create.definition(String::new()).await;
-        let budget = &definition.parameters["properties"]["token_budget"];
-        let description = budget["description"].as_str().expect("budget description");
+        assert_eq!(tools.len(), 1);
+        assert_eq!(tools[0].name(), GOAL_TOOL_NAME);
+        let definition = tools[0].definition(String::new()).await;
+        assert!(definition.description.contains("create"));
+        let help = goal_help(Some("create"), true).unwrap();
         assert!(
-            description.contains("uncapped")
-                && description.contains("no default cap")
-                && description.contains("pauses the goal"),
-            "create_goal budget help must say an omitted budget is uncapped with no default cap and that reaching a budget pauses the goal, got: {description}"
-        );
-        assert_eq!(
-            budget["required"],
-            serde_json::Value::Null,
-            "token_budget must stay optional in the create_goal schema"
-        );
-        assert!(
-            budget.get("default").is_none(),
-            "create_goal must not advertise a default budget value on the token_budget property"
+            help.contains("uncapped")
+                && help.contains("no default cap")
+                && help.contains("pauses the goal"),
+            "goal create help must say an omitted budget is uncapped with no default cap and that reaching a budget pauses the goal, got: {help}"
         );
     }
 
     #[tokio::test]
-    async fn update_goal_help_states_omission_preserves_cap_and_what_blocked_does() {
+    async fn goal_update_help_states_omission_preserves_cap_and_what_blocked_does() {
         let tools = build_goal_tools(false);
-        let update = tools
-            .iter()
-            .find(|tool| tool.name() == UPDATE_GOAL_TOOL_NAME)
-            .expect("update_goal is always advertised");
-        let definition = update.definition(String::new()).await;
-        assert!(definition
-            .description
-            .contains("edits apply only while the goal is active"));
+        assert_eq!(tools.len(), 1);
+        assert_eq!(tools[0].name(), GOAL_TOOL_NAME);
+        let definition = tools[0].definition(String::new()).await;
+        assert!(!definition.description.contains("create"));
+        let create_help_disabled = goal_help(Some("create"), false).unwrap();
         assert!(
-            definition
-                .description
-                .contains("a refusal says how that goal can run again")
-                && !definition.description.contains("gents automation"),
-            "the operator command lives in the refusal, not the description: {}",
-            definition.description
+            create_help_disabled.contains("built_ins.enable_goal_creation"),
+            "goal create help must note when creation is disabled, got: {create_help_disabled}"
+        );
+        let help = goal_help(Some("update"), false).unwrap();
+        assert!(help.contains("edits apply only while the goal is active"));
+        assert!(
+            help.contains("a refusal says how that goal can run again")
+                && !help.contains("gents automation"),
+            "the operator command lives in the refusal, not the help: {help}"
         );
         assert!(
             gents_protocol::operations::goal::GoalOperationError::NotEditable(
@@ -261,31 +315,22 @@ mod tests {
             .to_string()
             .contains("gents automation goal resume-request --session SESSION --from REQUEST_ID")
         );
-        let description = definition.parameters["properties"]["token_budget"]["description"]
-            .as_str()
-            .expect("budget description");
         assert!(
-            description.contains("Omit to keep the goal's existing budget unchanged"),
-            "update_goal budget help must say an omitted budget preserves the existing cap, got: {description}"
+            help.contains("omit to keep the goal's existing budget unchanged"),
+            "goal update help must say an omitted budget preserves the existing cap, got: {help}"
         );
         assert!(
-            description.contains("the user raises or lifts the budget"),
-            "update_goal budget help must say the user raises or lifts a reached budget, got: {description}"
+            help.contains("the user raises or lifts the budget"),
+            "goal update help must say the user raises or lifts a reached budget, got: {help}"
         );
         assert!(
-            definition
-                .description
-                .contains("Blocked pauses the goal and hands control to the user")
-                && definition
-                    .description
-                    .contains("not because the work is hard"),
-            "update_goal must say a blocked report pauses the goal, got: {}",
-            definition.description
+            help.contains("Blocked pauses the goal and hands control to the user")
+                && help.contains("not because the work is hard"),
+            "goal update help must say a blocked report pauses the goal, got: {help}"
         );
-        assert_eq!(
-            definition.parameters["properties"]["status"]["enum"],
-            serde_json::json!(["active", "complete", "blocked"]),
-            "update_goal must only offer active/complete/blocked; budget_limited is never a target"
+        assert!(
+            help.contains(r#""active" | "complete" | "blocked""#),
+            "goal update help must only offer active/complete/blocked; got: {help}"
         );
     }
 }

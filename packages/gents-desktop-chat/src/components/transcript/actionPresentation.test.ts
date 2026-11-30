@@ -160,18 +160,25 @@ describe("action presentation", () => {
 });
 
 it.each([
-  ["get_goal", "Checking goal"],
-  ["update_goal", "Updating goal"],
-  ["create_goal", "Setting goal"],
-  ["gents.get_goal", "Checking goal"],
-])("uses readable active text for %s", (toolName, expected) => {
+  ["goal", '{"argv":["get"]}', "Checking goal"],
+  ["goal", '{"argv":["help"]}', "Checking goal help"],
+  ["goal", '{"argv":["update"]}', "Updating goal"],
+  ["goal", '{"argv":["create"]}', "Setting goal"],
+  ["gents.goal", '{"argv":["get"]}', "Checking goal"],
+  ["mailbox", '{"argv":["list"]}', "Checking inbox"],
+  ["mailbox", '{"argv":["get","item-1"]}', "Reading inbox item"],
+  ["mailbox", '{"argv":["help","ask"]}', "Checking inbox help"],
+  ["mailbox", '{"argv":["ask"]}', "Asking a question"],
+  ["mailbox", '{"argv":["file"]}', "Updating inbox"],
+  ["mailbox", '{"argv":["update","item-1"]}', "Updating inbox"],
+])("uses readable active text for %s", (toolName, input, expected) => {
   const tool = {
     ...pair()[1]!,
     toolName,
     presentation: {
       kind: "generic" as const,
       summary: toolName,
-      input: null,
+      input,
       output: null,
     },
   };

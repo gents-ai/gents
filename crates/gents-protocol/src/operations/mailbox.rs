@@ -2,7 +2,8 @@ use serde::{Deserialize, Serialize};
 
 use super::NextCall;
 use crate::mailbox_question::{
-    MailboxQuestionAnswer, MailboxQuestionError, MailboxQuestionReply, MailboxQuestionReplyError,
+    MailboxQuestion, MailboxQuestionAnswer, MailboxQuestionError, MailboxQuestionReply,
+    MailboxQuestionReplyError,
 };
 use crate::row::MailboxItemRow;
 
@@ -51,6 +52,46 @@ pub enum MailboxReplyDecision {
     NotAQuestion,
     RouteDiffers,
     QuestionChanged,
+}
+
+/// Lean `Mailbox.Operations.UpdateDecision`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MailboxUpdateDecision {
+    Admitted,
+    NotOpen,
+    EmptyUpdate,
+    NotAQuestion,
+    QuestionRequiresStructuredPayload,
+}
+
+/// Lean `Mailbox.Operations.DeleteDecision`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MailboxDeleteDecision {
+    Admitted,
+    AlreadyActed,
+}
+
+/// Mutable content fields for editing an open `MailboxItem`. `None` leaves the
+/// field unchanged; `Some(None)` clears an optional field.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct MailboxUpdateInput {
+    pub title: Option<String>,
+    pub summary: Option<Option<String>>,
+    pub payload: Option<Option<String>>,
+    pub question: Option<MailboxQuestion>,
+    pub deadline_at: Option<Option<String>>,
+}
+
+impl MailboxUpdateInput {
+    pub fn has_changes(&self) -> bool {
+        self.title.is_some()
+            || self.summary.is_some()
+            || self.payload.is_some()
+            || self.question.is_some()
+            || self.deadline_at.is_some()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -150,6 +191,20 @@ pub enum MailboxOperationError {
     ActorRequired,
     #[error("mailbox dismissal did not consume an open item")]
     DismissalLost,
+    #[error("mailbox update requires at least one mutable field (title, summary, payload, question, or deadline_at)")]
+    EmptyUpdate,
+    #[error("mailbox title must not be empty")]
+    EmptyTitle,
+    #[error("mailbox deadline_at must be RFC3339: {0}")]
+    InvalidDeadline(String),
+    #[error("question items require structured question updates, not raw payload")]
+    QuestionRequiresStructuredPayload,
+    #[error("acted mailbox item carries a reply record and cannot be deleted")]
+    AlreadyActed,
+    #[error("mailbox update did not commit an open item")]
+    UpdateLost,
+    #[error("mailbox delete did not remove the item")]
+    DeleteLost,
     #[error(transparent)]
     Question(#[from] MailboxQuestionError),
     #[error(transparent)]
@@ -168,7 +223,10 @@ impl MailboxOperationError {
             | Self::NotOpen
             | Self::UnknownStatus(_)
             | Self::UnknownAction(_)
-            | Self::DismissalLost => NextCall::List {
+            | Self::DismissalLost
+            | Self::AlreadyActed
+            | Self::UpdateLost
+            | Self::DeleteLost => NextCall::List {
                 resource: "mailbox",
             },
             Self::NotReplyable | Self::RouteDiffers | Self::QuestionPayloadMissing => {
@@ -179,6 +237,13 @@ impl MailboxOperationError {
             Self::NotAQuestion | Self::NeedsAnswer => NextCall::VerbHelp {
                 resource: "mailbox",
                 verb: "reply",
+            },
+            Self::EmptyUpdate
+            | Self::EmptyTitle
+            | Self::InvalidDeadline(_)
+            | Self::QuestionRequiresStructuredPayload => NextCall::VerbHelp {
+                resource: "mailbox",
+                verb: "update",
             },
             Self::QuestionChanged | Self::Question(_) | Self::QuestionReply(_) => {
                 NextCall::Inspect {
@@ -208,6 +273,29 @@ impl MailboxReplyDecision {
             Self::NotAQuestion => Err(MailboxOperationError::NotAQuestion),
             Self::RouteDiffers => Err(MailboxOperationError::RouteDiffers),
             Self::QuestionChanged => Err(MailboxOperationError::QuestionChanged),
+        }
+    }
+}
+
+impl MailboxUpdateDecision {
+    pub fn admit(self) -> Result<(), MailboxOperationError> {
+        match self {
+            Self::Admitted => Ok(()),
+            Self::NotOpen => Err(MailboxOperationError::NotOpen),
+            Self::EmptyUpdate => Err(MailboxOperationError::EmptyUpdate),
+            Self::NotAQuestion => Err(MailboxOperationError::NotAQuestion),
+            Self::QuestionRequiresStructuredPayload => {
+                Err(MailboxOperationError::QuestionRequiresStructuredPayload)
+            }
+        }
+    }
+}
+
+impl MailboxDeleteDecision {
+    pub fn admit(self) -> Result<(), MailboxOperationError> {
+        match self {
+            Self::Admitted => Ok(()),
+            Self::AlreadyActed => Err(MailboxOperationError::AlreadyActed),
         }
     }
 }

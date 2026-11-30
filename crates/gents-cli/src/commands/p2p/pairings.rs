@@ -151,7 +151,7 @@ fn renewal_warning(rows: &[Pairing]) -> Option<String> {
     (!due.is_empty()).then(|| {
         format!(
             "warning: {} enrollment authorization(s) need renewal: {}. Renew by re-enrolling each peer: \
-             this node's p2p enrollment_offer, the peer's enrollment_request, then \
+             this node's p2p enrollment offer, the peer's enrollment request, then \
              `gents runtime p2p enrollment approve <request-id>` here; the new generation supersedes the old one.",
             due.len(),
             due.join("; "),
