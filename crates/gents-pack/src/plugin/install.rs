@@ -336,6 +336,7 @@ struct StagedPluginRecords {
     home: std::path::PathBuf,
     _lock: store::StoreGuard,
     previous: Vec<(String, String, Option<InstalledPlugin>)>,
+    dropped_digests: std::collections::BTreeSet<String>,
 }
 
 /// Holds the plugin store lock from staging through the node's configuration
@@ -346,6 +347,7 @@ pub(crate) struct StagedPluginInstall {
     records: Option<StagedPluginRecords>,
     cleanup: gents_store::drop_cleanup::DropCleanup,
     pub(crate) installed: Vec<InstalledPlugin>,
+    pub(crate) dropped: Vec<InstalledPlugin>,
 }
 
 impl StagedPluginInstall {
@@ -366,7 +368,13 @@ impl StagedPluginInstall {
         let records = self.records.take();
         tokio::task::spawn_blocking(move || {
             if let Some(records) = records {
-                if !committed {
+                if committed {
+                    store::release_unreferenced_bytes_locked(
+                        &records._lock,
+                        &records.home,
+                        &records.dropped_digests,
+                    )?;
+                } else {
                     rollback_pack_plugin_records(&records.home, &records.previous)?;
                 }
             }
@@ -436,9 +444,10 @@ pub(crate) async fn stage_pack_graph_with_wait(
     let home = writer.home().to_owned();
     let owner = owner.to_owned();
     tokio::task::spawn_blocking(move || {
-        store::list_records(&home)?;
+        let existing_records = store::list_records(&home)?;
         let mut previous = Vec::new();
         let mut seen = std::collections::BTreeSet::new();
+        let mut dropped_candidates: Vec<(String, InstalledPlugin)> = Vec::new();
         for input in &inputs {
             for record in snapshot_pack_plugin_records(&home, &input.manifest)? {
                 if !seen.insert((record.0.clone(), record.1.clone())) {
@@ -450,6 +459,45 @@ pub(crate) async fn stage_pack_graph_with_wait(
                     .into());
                 }
                 previous.push(record);
+            }
+        }
+        for input in &inputs {
+            let coordinate = format!(
+                "{}/{}",
+                input.manifest.metadata.namespace, input.manifest.name
+            );
+            let next_names: Vec<String> = input
+                .manifest
+                .metadata
+                .plugins
+                .iter()
+                .map(|plugin| plugin.name.clone())
+                .collect();
+            let owned_existing: Vec<&InstalledPlugin> = existing_records
+                .iter()
+                .filter(|existing| {
+                    existing.owner_pack_coordinate.as_deref() == Some(coordinate.as_str())
+                })
+                .collect();
+            let previous_names: Vec<String> = owned_existing
+                .iter()
+                .map(|existing| existing.name.clone())
+                .collect();
+            let dropped_names: std::collections::BTreeSet<String> =
+                crate::pack::dropped_plugin_names(&previous_names, &next_names)
+                    .into_iter()
+                    .collect();
+            for existing in owned_existing {
+                if dropped_names.contains(&existing.name)
+                    && seen.insert((existing.namespace.clone(), existing.name.clone()))
+                {
+                    previous.push((
+                        existing.namespace.clone(),
+                        existing.name.clone(),
+                        Some(existing.clone()),
+                    ));
+                    dropped_candidates.push((coordinate.clone(), existing.clone()));
+                }
             }
         }
         let result = (|| {
@@ -479,18 +527,36 @@ pub(crate) async fn stage_pack_graph_with_wait(
                     )?;
                 }
             }
-            Ok(installed)
+            let mut dropped = Vec::new();
+            for (coordinate, obsolete) in &dropped_candidates {
+                if store::remove_record_if_owned_locked(
+                    &lock,
+                    &home,
+                    &obsolete.namespace,
+                    &obsolete.name,
+                    coordinate,
+                    &obsolete.digest,
+                )? {
+                    dropped.push(obsolete.clone());
+                }
+            }
+            Ok((installed, dropped))
         })();
         match result {
-            Ok(installed) => Ok(StagedPluginInstall {
-                records: Some(StagedPluginRecords {
-                    home,
-                    _lock: lock,
-                    previous,
-                }),
-                cleanup,
-                installed,
-            }),
+            Ok((installed, dropped)) => {
+                let dropped_digests = dropped.iter().map(|plugin| plugin.digest.clone()).collect();
+                Ok(StagedPluginInstall {
+                    records: Some(StagedPluginRecords {
+                        home,
+                        _lock: lock,
+                        previous,
+                        dropped_digests,
+                    }),
+                    cleanup,
+                    installed,
+                    dropped,
+                })
+            }
             Err(error) => {
                 rollback_pack_plugin_records(&home, &previous).with_context(|| {
                     format!("restoring plugin records after installation failed: {error:#}")

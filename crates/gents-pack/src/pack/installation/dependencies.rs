@@ -108,7 +108,16 @@ pub(super) async fn claim_in_txn(
                 .iter()
                 .map(|plugin| format!("{namespace}/{}", plugin.name))
                 .collect();
-            super::ensure_plugins_unreferenced(txn, owner, &plugins).await?;
+            let (excluded_agents, excluded_tools) =
+                super::removed_agent_and_tools_ids(std::iter::once(&removed));
+            super::removal::ensure_plugins_unreferenced_excluding(
+                txn,
+                owner,
+                &plugins,
+                &excluded_agents,
+                &excluded_tools,
+            )
+            .await?;
         } else {
             let doc_id = row["_docID"].as_str().context("record missing _docID")?;
             update_required_by(txn, doc_id, &required_by).await?;

@@ -1235,27 +1235,135 @@ agent removed with its pack does not prevent that pack's removal. -/
 def pluginRemovalSafe (references removed : List String) : Bool :=
   references.all fun reference => decide (reference ∉ removed)
 
-/-- A User or the Engineer retires installed plugins: retirement is a pack
-removal, which only the User's own client and an agent holding the pack
-install grant reach. It is refused while a Tools document the retirer can
-read still selects one of the plugins. Document access filters that read, so
-a Tools the retirer cannot read may still name a retired plugin; its agent
-then fails that tool's resolution with "plugin is not installed", which the
-maintainer accepts over a plugin nobody can remove. `observed` is false when
-the node's configuration was not read at all (a home that has no node), which
-proves nothing and refuses. An empty retirement needs no read. -/
+/-- How the node's `Tools` selections were observed before retiring plugins.
+`noNode` means the home has no initialized node at all (neither init config
+nor node store exists, so no `Tools` documents exist there); `unobserved`
+means node state exists (or observation failed) and `Tools` were not read;
+`observed` means the node's `Tools` were read. -/
+inductive PluginRetirementObservation where
+  | noNode
+  | unobserved
+  | observed
+  deriving DecidableEq, Repr
+
+/-- Outcome of checking whether plugins may be retired:
+- `allow`: retirement proceeds (nothing to retire, no node exists in the
+  home, or neither readable nor hidden `Tools` on the node select them).
+- `refuseUnobserved`: node state exists or observation failed, so `Tools`
+  were not read; refuse without deleting anything.
+- `refuseVisible`: at least one `Tools` the retirer can read selects a
+  retired plugin; refuse and name those readable `Tools`.
+- `refuseHidden`: no readable `Tools` selects a retired plugin, but the
+  node's `runtime_reader` inventory found at least one unreadable `Tools`
+  that still selects one; refuse with a node-scoped count without
+  disclosing unreadable `Tools` IDs, agent DIDs or integrations. -/
+inductive PluginRetirementDecision where
+  | allow
+  | refuseUnobserved
+  | refuseVisible
+  | refuseHidden
+  deriving DecidableEq, Repr
+
+/-- A User or the Engineer retires installed plugins on pack removal or when an
+update drops plugin names. An empty retirement needs no read, and an
+uninitialized home with no node (`noNode`) has no `Tools` to select them.
+Otherwise `unobserved` refuses, any selection in `Tools` the retirer can read
+refuses naming those `Tools`, and any selection in `Tools` the retirer cannot
+read (observed by the node's `runtime_reader` inventory without disclosing
+those documents) refuses with a node-scoped count. -/
+def decidePluginRetirement (observation : PluginRetirementObservation)
+    (visibleReferences hiddenReferences removed : List String) :
+    PluginRetirementDecision :=
+  if removed.isEmpty then .allow
+  else match observation with
+  | .noNode => .allow
+  | .unobserved => .refuseUnobserved
+  | .observed =>
+      if !pluginRemovalSafe visibleReferences removed then .refuseVisible
+      else if !pluginRemovalSafe hiddenReferences removed then .refuseHidden
+      else .allow
+
+/-- Boolean view of `decidePluginRetirement` for an observed vs unobserved
+node with no hidden selections. -/
 def pluginRetirementAllowed (references removed : List String) (observed : Bool) : Bool :=
-  removed.isEmpty || (observed && pluginRemovalSafe references removed)
+  decidePluginRetirement (if observed then .observed else .unobserved) references [] removed
+    == .allow
+
+/-- Plugin names installed by a pack's prior version that the new version no
+longer ships. An update retires them under the same selection contract as
+pack removal. -/
+def droppedPackPlugins (previous next : List String) : List String :=
+  previous.filter fun name => !next.contains name
+
+/-- Whether an update replacing `previousPlugins` with `nextPlugins` may
+retire the dropped plugin names. -/
+def decidePluginUpdateRetirement (observation : PluginRetirementObservation)
+    (visibleReferences hiddenReferences previousPlugins nextPlugins : List String) :
+    PluginRetirementDecision :=
+  decidePluginRetirement observation visibleReferences hiddenReferences
+    (droppedPackPlugins previousPlugins nextPlugins)
+
+/-- Whether a host runtime may release home-side records, plugin bytes,
+materialized asset caches and stored archives after a documents pack was
+removed over GraphQL: only an authorized caller (the Node or a native admin)
+reaches it, and only once the node's own `runtime_reader` confirms the pack's
+`PackInstallation` record is absent, none of its plugins are selected by any
+`Tools` on the node, and the runtime's plugin store is available. -/
+def hostedDocumentsReleaseAllowed
+    (authorized packRemoved pluginsUnselected storeAvailable : Bool) : Bool :=
+  authorized && packRemoved && pluginsUnselected && storeAvailable
 
 theorem unobserved_node_refuses_retirement (references removed : List String)
     (nonempty : removed.isEmpty = false) :
     pluginRetirementAllowed references removed false = false := by
-  simp [pluginRetirementAllowed, nonempty]
+  simp [pluginRetirementAllowed, decidePluginRetirement, nonempty]
+
+theorem no_node_allows_retirement (visible hidden removed : List String) :
+    decidePluginRetirement .noNode visible hidden removed = .allow := by
+  by_cases h : removed.isEmpty = true <;> simp [decidePluginRetirement, h]
 
 theorem unselected_plugins_retire (references removed : List String)
     (unselected : pluginRemovalSafe references removed = true) :
     pluginRetirementAllowed references removed true = true := by
-  simp [pluginRetirementAllowed, unselected]
+  have hempty : pluginRemovalSafe [] removed = true := by simp [pluginRemovalSafe]
+  by_cases h : removed.isEmpty = true <;>
+    simp [pluginRetirementAllowed, decidePluginRetirement, unselected, hempty, h]
+
+theorem decidePluginRetirement_allow_iff (observation : PluginRetirementObservation)
+    (visible hidden removed : List String) :
+    decidePluginRetirement observation visible hidden removed = .allow ↔
+      removed = [] ∨ observation = .noNode ∨
+        (observation = .observed ∧
+          pluginRemovalSafe visible removed = true ∧
+          pluginRemovalSafe hidden removed = true) := by
+  cases removed with
+  | nil => simp [decidePluginRetirement]
+  | cons head tail =>
+      cases observation with
+      | noNode => simp [decidePluginRetirement]
+      | unobserved => simp [decidePluginRetirement]
+      | observed =>
+          cases hv : pluginRemovalSafe visible (head :: tail) <;>
+          cases hh : pluginRemovalSafe hidden (head :: tail) <;>
+            simp [decidePluginRetirement, hv, hh]
+
+theorem update_retaining_all_plugins_needs_no_retirement
+    (observation : PluginRetirementObservation)
+    (visible hidden previous next : List String)
+    (hkept : ∀ p ∈ previous, p ∈ next) :
+    decidePluginUpdateRetirement observation visible hidden previous next = .allow := by
+  have hempty : droppedPackPlugins previous next = [] := by
+    simp only [droppedPackPlugins, List.filter_eq_nil_iff]
+    intro p hp
+    simp [hkept p hp]
+  simp [decidePluginUpdateRetirement, decidePluginRetirement, hempty]
+
+theorem hosted_documents_release_requires_all_guards
+    (authorized packRemoved pluginsUnselected storeAvailable : Bool) :
+    hostedDocumentsReleaseAllowed authorized packRemoved pluginsUnselected storeAvailable = true ↔
+      authorized = true ∧ packRemoved = true ∧
+        pluginsUnselected = true ∧ storeAvailable = true := by
+  simp [hostedDocumentsReleaseAllowed, Bool.and_eq_true, and_assoc]
 
 /-- A notice that plugin files are gone keeps the node's installation record
 unless the plugins were retired: files that disappeared outside a retirement
@@ -1316,7 +1424,57 @@ theorem selected_plugin_refuses_retirement (references removed : List String)
     cases removed with
     | nil => cases hRemoved
     | cons _ _ => rfl
-  simp [pluginRetirementAllowed, nonempty,
+  simp [pluginRetirementAllowed, decidePluginRetirement, nonempty,
     referenced_plugin_refuses_removal references removed reference hReference hRemoved]
+
+theorem visible_selected_plugin_refuses_retirement (visible hidden removed : List String)
+    (reference : String) (hReference : reference ∈ visible) (hRemoved : reference ∈ removed) :
+    decidePluginRetirement .observed visible hidden removed = .refuseVisible := by
+  have nonempty : removed.isEmpty = false := by
+    cases removed with
+    | nil => cases hRemoved
+    | cons _ _ => rfl
+  simp [decidePluginRetirement, nonempty,
+    referenced_plugin_refuses_removal visible removed reference hReference hRemoved]
+
+theorem hidden_selected_plugin_refuses_retirement (visible hidden removed : List String)
+    (hVisibleSafe : pluginRemovalSafe visible removed = true)
+    (reference : String) (hReference : reference ∈ hidden) (hRemoved : reference ∈ removed) :
+    decidePluginRetirement .observed visible hidden removed = .refuseHidden := by
+  have nonempty : removed.isEmpty = false := by
+    cases removed with
+    | nil => cases hRemoved
+    | cons _ _ => rfl
+  simp [decidePluginRetirement, nonempty, hVisibleSafe,
+    referenced_plugin_refuses_removal hidden removed reference hReference hRemoved]
+
+theorem update_dropping_selected_plugin_refuses
+    (visible hidden previous next : List String)
+    (plugin : String) (hPrev : plugin ∈ previous) (hDropped : plugin ∉ next)
+    (hSelected : plugin ∈ visible) :
+    decidePluginUpdateRetirement .observed visible hidden previous next = .refuseVisible := by
+  have hMem : plugin ∈ droppedPackPlugins previous next := by
+    simp [droppedPackPlugins, hPrev, hDropped]
+  exact visible_selected_plugin_refuses_retirement visible hidden
+    (droppedPackPlugins previous next) plugin hSelected hMem
+
+theorem update_dropping_hidden_selected_plugin_refuses
+    (visible hidden previous next : List String)
+    (hVisibleSafe : pluginRemovalSafe visible (droppedPackPlugins previous next) = true)
+    (plugin : String) (hPrev : plugin ∈ previous) (hDropped : plugin ∉ next)
+    (hSelected : plugin ∈ hidden) :
+    decidePluginUpdateRetirement .observed visible hidden previous next = .refuseHidden := by
+  have hMem : plugin ∈ droppedPackPlugins previous next := by
+    simp [droppedPackPlugins, hPrev, hDropped]
+  exact hidden_selected_plugin_refuses_retirement visible hidden
+    (droppedPackPlugins previous next) hVisibleSafe plugin hSelected hMem
+
+theorem update_dropping_unselected_plugin_allows
+    (visible hidden previous next : List String)
+    (hVisibleSafe : pluginRemovalSafe visible (droppedPackPlugins previous next) = true)
+    (hHiddenSafe : pluginRemovalSafe hidden (droppedPackPlugins previous next) = true) :
+    decidePluginUpdateRetirement .observed visible hidden previous next = .allow := by
+  exact (decidePluginRetirement_allow_iff .observed visible hidden
+    (droppedPackPlugins previous next)).mpr (Or.inr (Or.inr ⟨rfl, hVisibleSafe, hHiddenSafe⟩))
 
 end Configuration

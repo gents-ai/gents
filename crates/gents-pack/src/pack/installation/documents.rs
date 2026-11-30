@@ -2163,9 +2163,28 @@ pub(super) async fn stage_document_plugins(
     consent: bool,
     owner: &str,
 ) -> Result<Option<crate::plugin::install::StagedPluginInstall>> {
+    let owned_packs: std::collections::BTreeSet<String> = match home {
+        Some(writer) => {
+            let home_path = writer.home().to_owned();
+            tokio::task::spawn_blocking(move || crate::plugin::store::list_records(&home_path))
+                .await
+                .map_err(anyhow::Error::from)??
+                .into_iter()
+                .filter_map(|record| record.owner_pack_coordinate)
+                .collect()
+        }
+        None => std::collections::BTreeSet::new(),
+    };
     let input = stages
         .iter()
-        .filter(|stage| !stage.reuse_plugins && !stage.manifest.metadata.plugins.is_empty())
+        .filter(|stage| {
+            !stage.reuse_plugins
+                && (!stage.manifest.metadata.plugins.is_empty()
+                    || owned_packs.contains(&format!(
+                        "{}/{}",
+                        stage.manifest.metadata.namespace, stage.manifest.name
+                    )))
+        })
         .map(|stage| crate::plugin::install::PluginStageInput {
             manifest: stage.manifest.clone(),
             digest: stage.digest.clone(),

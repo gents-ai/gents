@@ -580,6 +580,34 @@ pub(crate) async fn install(args: PackInstallArgs) -> Result<(), PackChangeError
                             )
                             .await
                         } else {
+                            let observation = match gents_pack::pack::observe_home_node(&home) {
+                                gents_pack::pack::PluginRetirementObservation::NoNode => {
+                                    gents_pack::pack::PluginRetirementObservation::NoNode
+                                }
+                                _ => gents_pack::pack::PluginRetirementObservation::Unobserved,
+                            };
+                            let (namespace, _) = gents_pack::pack::registry::split_pack_coordinate(
+                                &identity.coordinate,
+                            );
+                            let next_plugins: Vec<String> = identity
+                                .plugins
+                                .iter()
+                                .map(|plugin| format!("{namespace}/{}", plugin.name))
+                                .collect();
+                            let mut previous_plugins = next_plugins.clone();
+                            previous_plugins.extend(changes.dropped_plugin_coordinates());
+                            if gents_pack::pack::decide_plugin_update_retirement(
+                                observation,
+                                &[],
+                                &[],
+                                &previous_plugins,
+                                &next_plugins,
+                            ) != gents_pack::pack::PluginRetirementDecision::Allow
+                            {
+                                return Err(gents_pack::pack::PluginStoreChangeError::Rejected(
+                                    gents_pack::pack::PackRemovalError::NodeUnobserved.into(),
+                                ));
+                            }
                             Ok(())
                         }
                     }

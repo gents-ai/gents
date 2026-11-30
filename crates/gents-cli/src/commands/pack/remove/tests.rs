@@ -58,12 +58,24 @@ fn assets_fixture_spec() -> String {
 }
 
 #[tokio::test]
-async fn unconfigured_home_does_not_prove_a_plugin_is_unreferenced() {
+async fn unconfigured_home_distinguishes_no_node_from_unobserved_node() {
     let home = tempfile::tempdir().unwrap();
     let guard = gents_pack::plugin::store::try_lock_store(home.path()).unwrap();
     super::ensure_home_plugins_unreferenced(home.path(), &BTreeSet::new(), &guard)
         .await
         .unwrap();
+    // A fresh home with neither init.json nor data/ has no node
+    // (`NoNode`), so plugins installed there can be retired cleanly.
+    super::ensure_home_plugins_unreferenced(
+        home.path(),
+        &BTreeSet::from(["acme/plugin".to_owned()]),
+        &guard,
+    )
+    .await
+    .unwrap();
+    // Once a node store directory exists without init.json, the home is
+    // `Unobserved` and refuses retirement rather than assuming no Tools exist.
+    std::fs::create_dir_all(gents_store::local::home::default_data_dir(home.path())).unwrap();
     let error = super::ensure_home_plugins_unreferenced(
         home.path(),
         &BTreeSet::from(["acme/plugin".to_owned()]),
@@ -418,7 +430,7 @@ fn plugin_pack_dir(
 }
 
 #[tokio::test]
-async fn a_plugins_pack_keeps_records_and_bytes_on_a_home_with_no_node() {
+async fn a_plugins_pack_retires_on_uninitialized_home_and_refuses_when_node_is_unobserved() {
     let home = tempfile::tempdir().unwrap();
     let afb = build_shared_plugin(b"{}");
     let digest_hex = {
@@ -436,19 +448,144 @@ async fn a_plugins_pack_keeps_records_and_bytes_on_a_home_with_no_node() {
         .unwrap();
     assert!(gents_pack::plugin::store::read_bytes(home.path(), &digest_hex).is_ok());
 
-    for coordinate in ["acme/tools", "zeta/tools"] {
-        let error = remove_pkg(home.path(), coordinate).await.unwrap_err();
-        assert!(matches!(
-            error.downcast_ref::<gents_pack::pack::PackRemovalError>(),
-            Some(gents_pack::pack::PackRemovalError::NodeUnobserved)
-        ));
-        assert!(gents_pack::pack::read_home_install(home.path(), coordinate)
+    // Partial node state (data/ without init.json) is `Unobserved` and refuses.
+    let data_dir = gents_store::local::home::default_data_dir(home.path());
+    std::fs::create_dir_all(&data_dir).unwrap();
+    let error = remove_pkg(home.path(), "acme/tools").await.unwrap_err();
+    assert!(matches!(
+        error.downcast_ref::<gents_pack::pack::PackRemovalError>(),
+        Some(gents_pack::pack::PackRemovalError::NodeUnobserved)
+    ));
+    assert!(
+        gents_pack::pack::read_home_install(home.path(), "acme/tools")
             .unwrap()
-            .is_some());
-    }
-    assert!(gents_pack::plugin::store::read_bytes(home.path(), &digest_hex).is_ok());
+            .is_some()
+    );
     assert!(gents_pack::plugin::store::read_record(home.path(), "acme", "shared").is_ok());
-    assert!(gents_pack::plugin::store::read_record(home.path(), "zeta", "shared").is_ok());
+
+    // Without node state (`NoNode`), removing acme/tools retires acme/shared while
+    // keeping shared bytes until zeta/tools is also removed.
+    std::fs::remove_dir_all(&data_dir).unwrap();
+    let removed_acme = remove_pkg(home.path(), "acme/tools").await.unwrap();
+    assert_eq!(
+        removed_acme["removed"]["archives"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert!(
+        gents_pack::pack::read_home_install(home.path(), "acme/tools")
+            .unwrap()
+            .is_none()
+    );
+    assert!(gents_pack::plugin::store::read_record(home.path(), "acme", "shared").is_err());
+    assert!(
+        gents_pack::plugin::store::read_bytes(home.path(), &digest_hex).is_ok(),
+        "shared bytes stay while zeta/shared still references them"
+    );
+
+    let removed_zeta = remove_pkg(home.path(), "zeta/tools").await.unwrap();
+    assert_eq!(
+        removed_zeta["removed"]["plugin_bytes"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert!(gents_pack::plugin::store::read_record(home.path(), "zeta", "shared").is_err());
+    assert!(
+        gents_pack::plugin::store::read_bytes(home.path(), &digest_hex).is_err(),
+        "last plugin referencing the shared bytes releases them"
+    );
+}
+
+#[tokio::test]
+async fn standalone_plugin_remove_releases_unreferenced_bytes() {
+    let home = tempfile::tempdir().unwrap();
+    let afb = build_shared_plugin(br#"{"standalone":true}"#);
+    let digest_hex = {
+        use sha2::Digest;
+        format!("{:x}", sha2::Sha256::digest(&afb))
+    };
+    let (mut plugin, _) = gents_pack::plugin::test_fixtures::build_plugin_pack(
+        "orphan",
+        &gents_pack::plugin::test_fixtures::constant_output_wat(br#"{"standalone":true}"#),
+        None,
+    );
+    plugin.name = "orphan".into();
+    gents_pack::plugin::install::install_from_pack(
+        home.path(),
+        &gents_pack::plugin::install::OwningPack {
+            namespace: "acme",
+            coordinate: "acme/orphan",
+            version: "1.0.0",
+            digest: &format!("sha256:{}", "c".repeat(64)),
+            gents_version: None,
+        },
+        gents_pack::plugin::install::ShippedPlugin {
+            declaration: &plugin,
+            artifact: &afb,
+            instructions: None,
+            data_unique_keys: Default::default(),
+            data_collection_fields: Default::default(),
+            data_collection_schemas: Default::default(),
+        },
+        false,
+    )
+    .unwrap();
+    assert!(gents_pack::plugin::store::read_bytes(home.path(), &digest_hex).is_ok());
+
+    let output = crate::request_helpers::capture_report(crate::commands::plugin::dispatch(
+        crate::cli::PluginCommand::Remove(crate::cli::PluginRemoveArgs {
+            name: "acme/orphan".into(),
+            home: Some(home.path().to_path_buf()),
+        }),
+    ))
+    .await
+    .unwrap();
+    assert_eq!(
+        output["plugin_bytes"],
+        json!([format!("sha256:{digest_hex}")])
+    );
+    assert!(gents_pack::plugin::store::read_record(home.path(), "acme", "orphan").is_err());
+    assert!(gents_pack::plugin::store::read_bytes(home.path(), &digest_hex).is_err());
+}
+
+#[tokio::test]
+async fn documents_pack_removal_releases_materialized_asset_cache() {
+    let home = initialized_home().await;
+    let pack = documents_pack_dir();
+    std::fs::create_dir_all(pack.path().join("templates")).unwrap();
+    std::fs::write(pack.path().join("templates/hello.txt"), "hello").unwrap();
+    let manifest_path = pack.path().join("manifest.json");
+    let mut manifest: Value =
+        serde_json::from_slice(&std::fs::read(&manifest_path).unwrap()).unwrap();
+    manifest["assets"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!("templates/hello.txt"));
+    std::fs::write(&manifest_path, serde_json::to_vec(&manifest).unwrap()).unwrap();
+
+    install(home.path(), pack.path().to_str().unwrap().to_owned())
+        .await
+        .unwrap();
+    let record = gents_pack::pack::read_home_install(home.path(), "gents/demo_pack")
+        .unwrap()
+        .expect("documents pack home record");
+    assert!(
+        !record.assets.is_empty(),
+        "asset class should be materialized"
+    );
+    let cache_dir = home.path().join(&record.assets);
+    assert!(cache_dir.is_dir(), "cache dir exists before removal");
+
+    let removed = remove_pkg(home.path(), "gents/demo_pack").await.unwrap();
+    assert_eq!(removed["removed"]["assets"], json!([record.assets]));
+    assert!(
+        !cache_dir.exists(),
+        "materialized asset cache must be released"
+    );
 }
 
 fn documents_pack_dir() -> tempfile::TempDir {
