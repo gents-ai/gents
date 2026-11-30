@@ -15,6 +15,7 @@ pub use agent_bindings::{
     PackAgentBindings, AGENT_SLOT_REFERENCE_PREFIX,
 };
 pub mod authoring;
+pub mod collection_ownership;
 pub mod command_authority;
 pub mod core_packs;
 pub mod home_install;
@@ -69,13 +70,14 @@ pub use installation::declared_collections;
 #[cfg(any(test, feature = "test-fixtures"))]
 pub use installation::record_plugin_store_change_as_with_node_binding;
 pub use installation::{
-    apply_hosted_document_graph, apply_prepared_dependency_schemas, assemble_document_graph_report,
-    collections_install_creates, declared_readers, document_pack_schema_paths,
-    edited_installed_documents, ensure_plugins_unreferenced, hosted_document_graph,
-    install_prepared_document_graph, install_prepared_document_pack, installed_catalog,
-    installed_pack_documents, installed_pack_record, installed_packs, installer_tool_root,
-    list_installed_packs, listed_root_agents, pack_root_record, plugin_data_unique_keys,
-    plugin_pin_conflicts, prepare_document_pack_archive,
+    apply_hosted_document_graph, apply_pack_graph_schemas_for_prepared,
+    apply_prepared_dependency_schemas, assemble_document_graph_report, collections_install_creates,
+    declared_readers, document_pack_schema_paths, edited_installed_documents,
+    ensure_plugins_unreferenced, hosted_document_graph, install_prepared_document_graph,
+    install_prepared_document_graph_with_finality, install_prepared_document_pack,
+    installed_catalog, installed_pack_documents, installed_pack_record, installed_packs,
+    installer_tool_root, list_installed_packs, listed_root_agents, pack_root_record,
+    plugin_data_unique_keys, plugin_pin_conflicts, prepare_document_pack_archive,
     prepare_document_pack_archive_with_runtime, prepare_document_pack_install,
     prepare_hosted_document_pack_archive, read_installed_pack, record_plugin_retirement_as,
     record_plugin_store_change, record_plugin_store_change_as, record_staged_plugin_store_change,

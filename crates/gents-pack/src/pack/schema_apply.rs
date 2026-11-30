@@ -54,6 +54,21 @@ impl PackSchemaPhase {
                 .iter()
                 .any(|patch| patch.status != "already_exists")
     }
+
+    pub fn mark_published(&mut self, published: &[String]) {
+        if published.is_empty() {
+            return;
+        }
+        for file in &mut self.schema_files {
+            if file
+                .collections
+                .iter()
+                .any(|collection| published.contains(collection))
+            {
+                file.status = "applied";
+            }
+        }
+    }
 }
 
 pub async fn apply_pack_schemas_if_present(
@@ -84,12 +99,108 @@ pub async fn apply_schema_inputs(
     let patches = inputs
         .iter()
         .any(|input| input.kind == SchemaInputKind::Patch);
-    let mut schema_files = Vec::new();
+
+    // Pre-validate all SDL files and patches before publishing any schema.
+    let mut sdl_plans = Vec::new();
+    let mut planned_digests = BTreeMap::<String, String>::new();
     for input in inputs
         .iter()
         .filter(|input| input.kind == SchemaInputKind::Sdl)
     {
-        schema_files.push(apply_sdl_file(access, &input.path, patches).await?);
+        let sdl = fs::read_to_string(&input.path)
+            .with_context(|| format!("reading schema SDL {}", input.path.display()))?;
+        let parsed = query::parse_sdl(&sdl)
+            .with_context(|| format!("parsing schema SDL {}", input.path.display()))?;
+        for collection in &parsed {
+            if gents_store::schema::catalog::is_runtime_collection(&collection.name) {
+                return Err(
+                    crate::pack::collection_ownership::CollectionOwnershipError::RuntimeCollision {
+                        pack: root.display().to_string(),
+                        collection: collection.name.clone(),
+                    }
+                    .into(),
+                );
+            }
+            let digest = gents_store::config_client::collection_schema_contract_digest(
+                &serde_json::to_value(collection)?,
+            )?;
+            if let Some(previous) = planned_digests.insert(collection.name.clone(), digest.clone())
+            {
+                if previous != digest {
+                    return Err(
+                        crate::pack::collection_ownership::CollectionOwnershipError::SchemaConflict {
+                            pack: root.display().to_string(),
+                            collection: collection.name.clone(),
+                            existing_owner: "another schema file in this pack".to_owned(),
+                            detail: "declared schema contract differs".to_owned(),
+                        }
+                        .into(),
+                    );
+                }
+            }
+        }
+        let plan = gents_store::config_client::preview_client_schema_install(access, &sdl, patches)
+            .await
+            .with_context(|| format!("preview schema SDL {}", input.path.display()))?;
+        sdl_plans.push((input.path.clone(), sdl, plan));
+    }
+    for input in inputs
+        .iter()
+        .filter(|input| input.kind == SchemaInputKind::Patch)
+    {
+        let raw = fs::read_to_string(&input.path)
+            .with_context(|| format!("reading schema patch {}", input.path.display()))?;
+        let patch = normalize_patch_value(
+            serde_json::from_str::<Value>(&raw)
+                .with_context(|| format!("parsing schema patch JSON {}", input.path.display()))?,
+        )?;
+        let collection = collection_name_from_patch(&patch)?;
+        if gents_store::schema::catalog::is_runtime_collection(&collection) {
+            return Err(
+                crate::pack::collection_ownership::CollectionOwnershipError::RuntimeCollision {
+                    pack: root.display().to_string(),
+                    collection,
+                }
+                .into(),
+            );
+        }
+    }
+
+    let mut schema_files = Vec::new();
+    let mut published_collections = Vec::new();
+    for (path, sdl, plan) in &sdl_plans {
+        let receipt = match gents_store::config_client::apply_client_schema_install(
+            access,
+            sdl,
+            &plan.artifact_digest,
+            patches,
+        )
+        .await
+        .with_context(|| format!("publish schema SDL {}", path.display()))
+        {
+            Ok(receipt) => receipt,
+            Err(error) => {
+                let _ = crate::pack::collection_ownership::rollback_published_collections(
+                    access,
+                    &published_collections,
+                )
+                .await;
+                return Err(error);
+            }
+        };
+        let collections: Vec<String> = receipt.collection_contracts.into_keys().collect();
+        if receipt.requires_publication {
+            published_collections.extend(collections.iter().cloned());
+        }
+        schema_files.push(SchemaApplyFileResult {
+            path: path.display().to_string(),
+            status: if receipt.requires_publication {
+                "applied"
+            } else {
+                "already_exists"
+            },
+            collections,
+        });
     }
 
     let mut patch_files = Vec::new();
@@ -97,18 +208,33 @@ pub async fn apply_schema_inputs(
         .iter()
         .filter(|input| input.kind == SchemaInputKind::Patch)
     {
-        patch_files.push(apply_patch_file(access, &input.path).await?);
+        match apply_patch_file(access, &input.path).await {
+            Ok(patch) => patch_files.push(patch),
+            Err(error) => {
+                let _ = crate::pack::collection_ownership::rollback_published_collections(
+                    access,
+                    &published_collections,
+                )
+                .await;
+                return Err(error);
+            }
+        }
     }
 
-    for input in inputs
-        .iter()
-        .filter(|input| input.kind == SchemaInputKind::Sdl)
-    {
-        let sdl = fs::read_to_string(&input.path)?;
-        gents_store::config_client::preview_client_schema_install(access, &sdl, patches)
-            .await?
-            .require_satisfied()
-            .with_context(|| format!("schema series did not satisfy {}", input.path.display()))?;
+    for (path, sdl, _) in &sdl_plans {
+        if let Err(error) =
+            gents_store::config_client::preview_client_schema_install(access, sdl, patches)
+                .await?
+                .require_satisfied()
+                .with_context(|| format!("schema series did not satisfy {}", path.display()))
+        {
+            let _ = crate::pack::collection_ownership::rollback_published_collections(
+                access,
+                &published_collections,
+            )
+            .await;
+            return Err(error);
+        }
     }
 
     Ok(PackSchemaPhase {
@@ -188,6 +314,7 @@ fn classify_schema_input(path: &Path) -> Option<SchemaInputKind> {
     }
 }
 
+#[cfg(test)]
 async fn apply_sdl_file(
     access: &ConfigAccess,
     path: &Path,

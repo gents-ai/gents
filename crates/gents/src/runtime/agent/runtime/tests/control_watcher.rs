@@ -1075,6 +1075,7 @@ async fn record_plugin_install(
         coordinate: "fixture/list_files".to_owned(),
         version: "0.1.0".to_owned(),
         digest: "sha256:pack-digest".to_owned(),
+        collections: Vec::new(),
         plugins: vec![gents_pack::pack::InstalledPackPlugin {
             name: "list_files".to_owned(),
             digest: installed_record().digest,

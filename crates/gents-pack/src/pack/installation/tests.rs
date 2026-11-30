@@ -252,6 +252,7 @@ fn identity(version: &str) -> PackIdentity {
             "sha256:{}",
             version.repeat(64).chars().take(64).collect::<String>()
         ),
+        collections: Vec::new(),
         plugins: vec![InstalledPackPlugin {
             name: "echo".into(),
             digest: format!("sha256:{}", "e".repeat(64)),
@@ -1308,6 +1309,7 @@ async fn dependency_claims_conform_to_the_model() {
                         coordinate: coordinate(&step.pack),
                         version: "1".into(),
                         digest: format!("sha256:{}", "d".repeat(64)),
+                        collections: Vec::new(),
                         plugins: vec![],
                         dependencies: step
                             .dependencies
@@ -1386,6 +1388,7 @@ fn demo_identity(dependencies: Vec<String>) -> PackIdentity {
         coordinate: "acme/demo".into(),
         version: "1".into(),
         digest: format!("sha256:{}", "d".repeat(64)),
+        collections: Vec::new(),
         plugins: vec![],
         dependencies,
         explicit: true,
@@ -1478,6 +1481,7 @@ async fn an_upgrade_that_drops_a_documents_dependency_releases_it() {
             coordinate: "fixture/dependent_fixture".into(),
             version: "2".into(),
             digest: format!("sha256:{}", "2".repeat(64)),
+            collections: Vec::new(),
             plugins: vec![],
             dependencies: vec![],
             explicit: true,
@@ -1826,6 +1830,7 @@ fn prepared() -> PreparedDocumentPackInstall {
         },
         dependency_inference: BTreeMap::new(),
         dependencies: Vec::new(),
+        collections: Vec::new(),
         sources: BTreeMap::new(),
         root_snapshot: None,
         variables: BTreeMap::new(),
@@ -2483,14 +2488,14 @@ async fn install_prepared_graph(
     } = *on;
     use gents_store::identity::NodeIdentity as _;
     let node_access = ConfigAccess::local_as(node.clone(), identity::Did::new(runtime.did())?);
-    super::super::apply_prepared_dependency_schemas(&node_access, prepared).await?;
-    for path in super::super::document_pack_schema_paths(root.manifest())? {
-        let sdl = std::str::from_utf8(root.asset(path)?)?;
-        let plan = gents_store::config_client::preview_schema_install(&node_access, sdl).await?;
-        gents_store::config_client::apply_schema_install(&node_access, sdl, &plan.artifact_digest)
-            .await?;
-    }
-    let (report, _) = super::super::install_prepared_document_graph(
+    let applied_schemas = super::super::apply_pack_graph_schemas_for_prepared(
+        &node_access,
+        runtime.did(),
+        root,
+        prepared,
+    )
+    .await?;
+    let (report, _) = match super::super::install_prepared_document_graph_with_finality(
         &crate::pack::InstallTarget {
             access,
             owner: runtime.did(),
@@ -2507,7 +2512,16 @@ async fn install_prepared_graph(
         false,
         true,
     )
-    .await?;
+    .await
+    {
+        Ok(done) => done,
+        Err((error, rejected)) => {
+            if rejected {
+                let _ = applied_schemas.rollback(&node_access).await;
+            }
+            return Err((*error).into_anyhow());
+        }
+    };
     Ok(report)
 }
 
@@ -3816,6 +3830,7 @@ async fn dependency_and_root_pin_update_commit_as_one_graph() {
         agent_bindings: BTreeMap::new(),
         manifest: manifest.clone(),
         digest: format!("sha256:{}", digest.repeat(64)),
+        collections: Vec::new(),
         config,
         assets: bytes
             .map(|bytes| BTreeMap::from([("plugins/web_search.afb".to_owned(), bytes)]))
@@ -4234,7 +4249,7 @@ async fn standalone_plugin_update_restores_store_and_home_on_pin_conflict() {
 }
 
 #[tokio::test]
-async fn dependency_schema_is_published_before_root_schema_rejection() {
+async fn root_schema_rejection_publishes_no_dependency_schema() {
     let (_directory, runtime, node, access) = super::super::agent_bindings::tests::fixture().await;
     let (guards, _, _) = documents_dependency_pair(false, false);
     let dependency_root = guards[0].path().join("dependee_fixture");
@@ -4281,11 +4296,12 @@ async fn dependency_schema_is_published_before_root_schema_rejection() {
         format!("{error:#}").contains("PackSchemaDependency"),
         "{error:#}"
     );
-    let result = access
-        .execute("{PackSchemaDependency {_docID}}")
-        .await
-        .unwrap();
-    assert!(result["data"]["PackSchemaDependency"].is_array());
+    assert!(
+        node.get_collection("PackSchemaDependency")
+            .unwrap()
+            .is_none(),
+        "dependency schema must not be published when root schema validation fails"
+    );
     std::fs::write(
         root.join("schemas/root.graphql"),
         "type PackSchemaRoot { name: String }",

@@ -137,7 +137,7 @@ enum CleanupRefusal {
     #[error("{collection} is still in use; release every user in recovery.release_first, then preview again")]
     InUse {
         collection: String,
-        users: Vec<crate::collection_use::CollectionUser>,
+        users: Vec<gents_pack::pack::collection_ownership::CollectionUser>,
     },
     #[error("{collection} holds {documents} document(s) and DefraDB removes only an empty collection; empty it with the recovery call, then preview remove again")]
     NotEmpty {
@@ -265,7 +265,7 @@ impl SchemaTool {
             .collection_version(name)
             .await?
             .context("collection not found; use collection list")?;
-        let users = crate::collection_use::application_collection_users(
+        let users = gents_pack::pack::collection_ownership::application_collection_users(
             access,
             self.home.as_deref(),
             &self.node_did,

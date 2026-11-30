@@ -172,34 +172,29 @@ impl PackInstaller {
             .await?
             .with_context(|| format!("{coordinate} is not installed; see pack list"))?;
         let edited = self.edited_documents(&coordinate, true).await?;
-        let collections = match self.home() {
-            Some(home) => {
-                let pack = crate::collection_use::pack_collections(
-                    &access,
-                    home,
-                    self.core.node_did(),
-                    &coordinate,
-                )
-                .await;
-                match pack {
-                    Ok(pack) => json!({
-                        "note": "What --with-collections would do to each collection the pack declares. removable: true is emptied and removed with the documents counted here, which are only the ones you can read. A user that is one of this pack's own documents goes with the pack; whatever still names a collection after that keeps it.",
-                        "collections": crate::collection_use::collection_cleanup_plan(
-                            &access,
-                            Some(home),
-                            self.core.node_did(),
-                            &pack,
-                        )
-                        .await?,
-                    }),
-                    Err(error) => json!({
-                        "unavailable": format!("the pack's declared collections cannot be read ({error:#}), so --with-collections would be refused and remove nothing"),
-                    }),
-                }
+        let collections = {
+            let pack = gents_pack::pack::collection_ownership::pack_collections(
+                &access,
+                self.home(),
+                self.core.node_did(),
+                &coordinate,
+            )
+            .await;
+            match pack {
+                Ok(pack) => json!({
+                    "note": "What --with-collections would do to each collection the pack declares. removable: true is emptied and removed with the documents counted here, which are only the ones you can read. A user that is one of this pack's own documents goes with the pack; whatever still names a collection after that keeps it.",
+                    "collections": gents_pack::pack::collection_ownership::collection_cleanup_plan(
+                        &access,
+                        self.home(),
+                        self.core.node_did(),
+                        &pack,
+                    )
+                    .await?,
+                }),
+                Err(error) => json!({
+                    "unavailable": format!("the pack's declared collections cannot be read ({error:#}), so --with-collections would be refused and remove nothing"),
+                }),
             }
-            None => json!({
-                "unavailable": "this runtime has no node home to read the pack's SDL from, so --with-collections is refused; remove without it, then use schema collection preview remove NAME",
-            }),
         };
         ordered! {
             "committed": false,
@@ -281,20 +276,16 @@ impl PackInstaller {
             .pretty();
         }
         let declared = if with_collections {
-            let home = self
-                .home()
-                .map(std::path::Path::to_path_buf)
-                .context("--with-collections reads the pack's SDL from the node home, which this runtime does not have; remove without it, then use schema collection preview remove NAME")?;
-            crate::collection_use::pack_collections(
+            gents_pack::pack::collection_ownership::pack_collections(
                 &access,
-                &home,
+                self.home(),
                 self.core.node_did(),
                 &coordinate,
             )
             .await
             .with_context(|| format!("{coordinate}: its declared collections cannot be read, so nothing was removed; remove without --with-collections"))?
         } else {
-            crate::collection_use::PackCollections::default()
+            gents_pack::pack::collection_ownership::PackCollections::default()
         };
         gents_pack::operations::pack::admit_edited(
             &access,
@@ -320,7 +311,7 @@ impl PackInstaller {
                     .await)
             }
         };
-        let collections = crate::collection_use::remove_unused_collections(
+        let collections = gents_pack::pack::collection_ownership::remove_unused_collections(
             &access,
             self.home(),
             self.core.node_did(),

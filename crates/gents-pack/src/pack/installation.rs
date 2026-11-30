@@ -29,10 +29,11 @@ mod removal;
 pub use catalog::{installed_catalog, InstalledCatalogEntry};
 pub use declared_access::declared_readers;
 pub use documents::{
-    apply_hosted_document_graph, apply_prepared_dependency_schemas, assemble_document_graph_report,
-    collections_install_creates, document_pack_schema_paths, hosted_document_graph,
-    install_prepared_document_graph, install_prepared_document_pack, installer_tool_root,
-    plugin_data_unique_keys, prepare_document_pack_archive,
+    apply_hosted_document_graph, apply_pack_graph_schemas_for_prepared,
+    apply_prepared_dependency_schemas, assemble_document_graph_report, collections_install_creates,
+    document_pack_schema_paths, hosted_document_graph, install_prepared_document_graph,
+    install_prepared_document_graph_with_finality, install_prepared_document_pack,
+    installer_tool_root, plugin_data_unique_keys, prepare_document_pack_archive,
     prepare_document_pack_archive_with_runtime, prepare_document_pack_install,
     prepare_hosted_document_pack_archive, tools_taking_installer_root, DependencyVariableOverrides,
     DocumentGraphPolicy, HostedDocumentGraph, HostedPackPreparation, InstallTarget,
@@ -185,6 +186,7 @@ pub struct PackIdentity {
     pub coordinate: String,
     pub version: String,
     pub digest: String,
+    pub collections: Vec<super::collection_ownership::RecordedCollection>,
     pub plugins: Vec<InstalledPackPlugin>,
     pub dependencies: Vec<String>,
     /// False when this install is a dependency of another pack's install; an
@@ -204,6 +206,7 @@ impl PackIdentity {
             coordinate: format!("{}/{}", manifest.metadata.namespace, manifest.name),
             version: manifest.version.clone(),
             digest: digest.into(),
+            collections: Vec::new(),
             plugins,
             dependencies: Vec::new(),
             explicit: true,
@@ -283,6 +286,7 @@ struct Record {
     version: Option<String>,
     digest: Option<String>,
     documents: BTreeMap<String, RecordedDocument>,
+    collections: Vec<super::collection_ownership::RecordedCollection>,
     /// A record written before install values were recorded reads as empty, so
     /// every variable it renders is an unknown prior binding that a dependent
     /// install refuses instead of guessing (Lean `resolvePackInstallVariable`).
@@ -425,6 +429,7 @@ async fn read_record(txn: &ConfigApplyTxn<'_>, owner: &str, coordinate: &str) ->
             .field(fields::DIGEST)
             .field(fields::AGENT_BINDINGS)
             .field(fields::DOCUMENTS)
+            .field(fields::COLLECTIONS)
             .field(fields::VARIABLES)
             .field(fields::PLUGINS)
             .field(fields::HISTORY)
@@ -461,6 +466,7 @@ async fn read_record(txn: &ConfigApplyTxn<'_>, owner: &str, coordinate: &str) ->
             .into_iter()
             .map(|document| (key(&document.collection, &document.id), document))
             .collect(),
+        collections: decode_record_field(row, "collections", owner, coordinate)?,
         variables: decode_record_field(row, "variables", owner, coordinate)?,
         plugins: decode_record_field(row, "plugins", owner, coordinate)?,
         history: decode_record_field(row, "history", owner, coordinate)?,
@@ -768,6 +774,7 @@ async fn write_record_in_txn(
         "digest": pack.digest,
         "agent_bindings": if pack.agent_bindings.is_empty() { Value::Null } else { json!(pack.agent_bindings) },
         "documents": if documents.is_empty() { Value::Null } else { json!(documents) },
+        "collections": if pack.collections.is_empty() { Value::Null } else { json!(pack.collections) },
         "variables": prior.variables,
         "plugins": if pack.plugins.is_empty() {
             Value::Null
@@ -1536,6 +1543,7 @@ async fn write_installed_plugin_identity(
             coordinate: pack.coordinate.clone(),
             version: prior.version.clone().unwrap_or_default(),
             digest: prior.digest.clone().unwrap_or_default(),
+            collections: prior.collections.clone(),
             plugins,
             dependencies: Vec::new(),
             explicit: prior.explicit,
@@ -1585,6 +1593,7 @@ async fn write_plugin_record(
         coordinate: record.coordinate,
         version: record.version,
         digest: record.digest,
+        collections: Vec::new(),
         plugins: record.plugins,
         dependencies: Vec::new(),
         explicit: true,
@@ -1642,6 +1651,7 @@ async fn write_plugin_record(
         coordinate: coordinate.to_owned(),
         version: prior.version.clone().unwrap_or_default(),
         digest: prior.digest.clone().unwrap_or_default(),
+        collections: prior.collections.clone(),
         plugins,
         dependencies: Vec::new(),
         explicit: prior.explicit,
