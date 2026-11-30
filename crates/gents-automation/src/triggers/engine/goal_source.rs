@@ -1913,6 +1913,7 @@ mod tests {
         );
         let snapshot = ActiveRuntimeSnapshot {
             placement_basis: Default::default(),
+            placement_bodies: Default::default(),
             generation: 1,
             node: None,
             local_did: gents_store::test_support::PIN_FIXED_DID.to_owned(),
@@ -2011,6 +2012,7 @@ mod tests {
 
         let snapshot = ActiveRuntimeSnapshot {
             placement_basis: Default::default(),
+            placement_bodies: Default::default(),
             generation: 1,
             node: None,
             local_did: owner_did.clone(),
@@ -2234,6 +2236,7 @@ mod tests {
 
         let snapshot = ActiveRuntimeSnapshot {
             placement_basis: Default::default(),
+            placement_bodies: Default::default(),
             generation: 1,
             node: None,
             local_did: owner_did.clone(),
@@ -2420,6 +2423,7 @@ mod tests {
 
         let snapshot = ActiveRuntimeSnapshot {
             placement_basis: Default::default(),
+            placement_bodies: Default::default(),
             generation: 1,
             node: None,
             local_did: owner_did.clone(),
