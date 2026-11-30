@@ -60,7 +60,10 @@ pub fn script_hint(hidden: &[String]) -> String {
 
 /// Lean `ToolPresentation.defaultHidden`.
 pub fn default_hidden(name: &str) -> bool {
-    matches!(name, "charts" | "data_tables" | "browser_exec")
+    matches!(
+        name,
+        "charts" | "data_tables" | "browser_exec" | "p2p" | "web_crawl" | "provider_limits"
+    )
 }
 
 /// Lean `ToolPresentation.listedAfterWiring`.

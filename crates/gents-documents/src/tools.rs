@@ -708,6 +708,26 @@ impl Tools {
             .any(|plugin| plugin.tool_name() == name)
     }
 
+    fn selects_non_plugin_default_hidden_tool(&self, name: &str) -> bool {
+        match name {
+            "p2p" => self
+                .built_ins
+                .as_ref()
+                .and_then(|built_ins| built_ins.enable_p2p_tool)
+                .unwrap_or(false),
+            "provider_limits" => self
+                .self_config
+                .as_ref()
+                .and_then(|self_config| self_config.enable_self_config)
+                .unwrap_or(false),
+            _ => false,
+        }
+    }
+
+    fn selects_hideable_tool(&self, name: &str) -> bool {
+        self.selects_plugin_tool(name) || self.selects_non_plugin_default_hidden_tool(name)
+    }
+
     /// `hidden_tool_names` as a wiring from `before` to this document leaves
     /// it (Lean `ToolPresentation.listedAfterWiring`).
     pub fn list_hidden_after_wiring(&mut self, before: &Tools) {
@@ -721,13 +741,21 @@ impl Tools {
                 names.push(name.to_owned());
             }
         }
+        for name in ["p2p", "provider_limits"] {
+            if self.selects_non_plugin_default_hidden_tool(name)
+                && default_hidden(name)
+                && !names.iter().any(|listed| listed == name)
+            {
+                names.push(name.to_owned());
+            }
+        }
         names.retain(|name| {
             listed_after_wiring(
                 default_hidden(name),
                 self.hidden_tool_names.contains(name),
-                before.selects_plugin_tool(name),
+                before.selects_hideable_tool(name),
                 script_before,
-                self.selects_plugin_tool(name),
+                self.selects_hideable_tool(name),
                 script_after,
             )
         });

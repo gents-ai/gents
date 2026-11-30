@@ -31,7 +31,7 @@ The runtime's own records are documents too, so what any agent did is data you c
 
   The node's process ceiling bounds every grant. Prompts and skills grant nothing. What an agent can actually do is what its Tools resolve to, so read that back instead of assuming it.
 
-  Some granted tools are not sent with each request: those its Tools list in `hidden_tool_names`, by default `charts`, `data_tables` and `browser_exec`. Call them inside `script`, whose description names them: read `tools.NAME.description` and `tools.NAME.parameters`, then `await tools.NAME({...})`.
+  Some granted tools are not sent with each request: those its Tools list in `hidden_tool_names`, by default `charts`, `data_tables`, `browser_exec`, `p2p`, `web_crawl` and `provider_limits`. Call them inside `script`, whose description names them: read `tools.NAME.description` and `tools.NAME.parameters`, then `await tools.NAME({...})`.
 - **Skills.** Instructions for a kind of work, listed in your skill catalog and loaded with `load_skill`. Load the matching entry before that work, or before answering a question it covers, such as what went wrong or whether to build at all, and the next one as the work moves on.
 - **Sessions.** Use sessions to inspect conversations, tool calls and results visible to your identity. Use that evidence to investigate what agents did; use agent messaging to start or continue their work.
 - **Plugins.** WASM plugins are executable components for agent tools and workflow stages. `plugin build` in `config` compiles, tests and installs one from source this node holds as a document, in the command sandbox, with no file; packs distribute plugins and compile theirs through `pack build` and `pack test`.

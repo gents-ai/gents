@@ -1855,7 +1855,7 @@ fn explain_default_surface_calls_out_builtin_reads_and_defra_query_scope() {
     let explanation =
         config.explain_with_runtime(false, "did:test:test", &rapidhash::RapidHashSet::default());
 
-    assert!(explanation
+    assert!(!explanation
         .tool_names
         .contains(&gents_protocol::tool_names::CONTEXT_BUDGET_TOOL_NAME.to_string()));
     assert!(explanation
@@ -1873,7 +1873,7 @@ fn explain_default_surface_calls_out_builtin_reads_and_defra_query_scope() {
         .effective
         .get("built_in_read")
         .is_some_and(|names| names
-            .contains(&gents_protocol::tool_names::CONTEXT_BUDGET_TOOL_NAME.to_string())));
+            .contains(&gents_protocol::tool_names::SESSION_HISTORY_TOOL_NAME.to_string())));
     assert!(explanation
         .unavailable
         .get("meta_mcp")
@@ -1890,7 +1890,10 @@ fn category_complete_ceiling_clamps_builtin_reads() {
 
     let config = AgentToolSurfaceConfig::from_selection(
         "ops",
-        ResolvedToolSelection::default(),
+        ResolvedToolSelection {
+            enable_context_budget: true,
+            ..ResolvedToolSelection::default()
+        },
         &ToolCeiling::meta_only().with_policy(ceiling_policy),
         Vec::new(),
     )

@@ -102,7 +102,7 @@ impl Default for ResolvedToolSelection {
             enable_schema_tool: false,
             enable_p2p_tool: false,
             enable_p2p_mutations: false,
-            enable_context_budget: true,
+            enable_context_budget: false,
             enable_defra_query: false,
             defra_query_collections: Vec::new(),
             application_write_collections: Vec::new(),
