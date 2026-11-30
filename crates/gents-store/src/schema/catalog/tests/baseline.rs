@@ -8,6 +8,49 @@ use crate::schema::catalog::{
     BaselineCollection, Catalog, SchemaError,
 };
 
+#[tokio::test]
+async fn memory_keys_are_unique_only_within_their_agent_document() {
+    let node = fresh_node().await;
+    ensure_runtime(node.as_ref()).await.expect("ensure");
+    for (collection, fields) in [
+        ("AgentMemoryProblem", vec!["agent_doc_id", "problem_key"]),
+        ("AgentMemoryAttempt", vec!["agent_doc_id", "attempt_key"]),
+        ("AgentMemoryOutcome", vec!["agent_doc_id", "outcome_key"]),
+        ("AgentMemoryAlias", vec!["agent_doc_id", "from_problem_key"]),
+        ("AgentMemory", vec!["agent_doc_id", "memory_key"]),
+        ("AgentMemory", vec!["agent_doc_id", "content_hash"]),
+        ("AgentMemoryAliasGuard", vec!["agent_doc_id"]),
+    ] {
+        let version = node
+            .get_collection(collection)
+            .expect("get_collection")
+            .unwrap_or_else(|| panic!("missing {collection}"));
+        let unique_fields = version
+            .indexes
+            .iter()
+            .filter(|index| index.resolved_unique())
+            .map(|index| {
+                index
+                    .fields
+                    .iter()
+                    .map(|field| field.name.as_str())
+                    .collect::<Vec<_>>()
+            })
+            .collect::<Vec<_>>();
+        assert!(
+            unique_fields.iter().any(|actual| actual == &fields),
+            "{collection} is not unique on {fields:?}: {unique_fields:?}"
+        );
+        assert!(
+            !unique_fields
+                .iter()
+                .any(|actual| actual.len() == 1 && actual[0] != "agent_doc_id"),
+            "{collection} has a global unique key: {unique_fields:?}"
+        );
+    }
+    node.shutdown().await.expect("shut down test node");
+}
+
 #[test]
 fn default_baseline_matches_ordered_protocol_catalog() {
     let actual = baseline(gents_protocol::schemas::HomePolicyIds::node_store())
