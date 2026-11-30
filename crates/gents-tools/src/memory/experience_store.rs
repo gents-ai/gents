@@ -1,6 +1,6 @@
 use chrono::Utc;
 use gents_protocol::document_query::{
-    fields::{agent_memory_problem, agent_request},
+    fields::{agent_memory_alias, agent_memory_problem, agent_request},
     Create, Filter, Input, Query, Rendered, Selection,
 };
 use serde_json::{json, Map, Value};
@@ -24,6 +24,16 @@ const RRF_K: f64 = 60.0;
 const RECALL_ATTEMPTS_PER_PROBLEM: usize = 6;
 const RECALL_OUTCOMES_PER_ATTEMPT: usize = 4;
 const NEWEST_UNRESOLVED_SCAN: usize = 50;
+/// Alias links one recall, show or list call follows. Each link is one indexed
+/// point read forward or one indexed reverse page, so the work is bounded by
+/// the keys the caller cites rather than by every alias the agent ever wrote;
+/// a chain longer than this stops resolution and says so.
+const MAX_ALIAS_LINKS: usize = 400;
+
+pub(super) struct AliasResolution {
+    pub(super) edges: Vec<(String, String)>,
+    pub(super) capped: bool,
+}
 
 fn page(args: &MemoryParams) -> (usize, usize) {
     let limit = args.limit.unwrap_or(DEFAULT_PAGE).clamp(1, MAX_PAGE);
@@ -63,6 +73,7 @@ pub(super) struct RecallPage {
     pub(super) ranks: Vec<String>,
     pub(super) experience: Experience,
     pub(super) history_truncated: bool,
+    pub(super) aliases_capped: bool,
     pub(super) retrieval_capped: bool,
 }
 
@@ -272,39 +283,109 @@ impl MemoryStore<'_> {
         }
     }
 
-    async fn aliases(&self) -> anyhow::Result<Vec<(String, String)>> {
-        let mut aliases = Vec::new();
-        let mut after: Option<String> = None;
-        loop {
-            let filter = match &after {
-                Some(key) => format!(
-                    "{{_and: [{{agent_did: {{_eq: \"{agent}\"}}}}, {{agent_doc_id: {{_eq: \"{doc}\"}}}}, {{from_problem_key: {{_gt: \"{key}\"}}}}]}}",
-                    agent = gents_store::graphql::escape_graphql_string(self.agent_did),
-                    doc = gents_store::graphql::escape_graphql_string(&self.agent_doc_id),
-                    key = gents_store::graphql::escape_graphql_string(key),
-                ),
-                None => format!(
-                    "{{_and: [{{agent_did: {{_eq: \"{agent}\"}}}}, {{agent_doc_id: {{_eq: \"{doc}\"}}}}]}}",
-                    agent = gents_store::graphql::escape_graphql_string(self.agent_did),
-                    doc = gents_store::graphql::escape_graphql_string(&self.agent_doc_id),
-                ),
-            };
-            let value = self
-                .read_document(&format!(
-                    "{{AgentMemoryAlias(filter: {filter}, order: [{{from_problem_key: ASC}}], limit: {MAX_PAGE}) {{ from_problem_key to_problem_key }}}}",
-                ))
-                .await?;
-            let page = parse_aliases(&value)?;
-            let full = page.len() == MAX_PAGE;
-            if let Some((last, _)) = page.last() {
-                after = Some(last.clone());
+    async fn next_alias(&self, key: &str) -> anyhow::Result<Option<String>> {
+        let value = self
+            .read(
+                &Query::select(Selection::owned("to_problem_key"))
+                    .filter(
+                        scoped(
+                            agent_memory_alias::AGENT_DID,
+                            agent_memory_alias::AGENT_DOC_ID,
+                            self.agent_did,
+                            &self.agent_doc_id,
+                        )
+                        .and(keyed(agent_memory_alias::FROM_PROBLEM_KEY, key)),
+                    )
+                    .limit(1)
+                    .render(),
+            )
+            .await?;
+        Ok(value
+            .pointer("/data/AgentMemoryAlias/0/to_problem_key")
+            .and_then(Value::as_str)
+            .map(str::to_owned))
+    }
+
+    /// The alias edges that resolve `seeds` and every problem merged into
+    /// their canonical keys: one indexed point read per forward link, then one
+    /// indexed reverse page per level. Alias rows of problems the caller did
+    /// not cite are never read.
+    async fn alias_resolution(&self, seeds: &[String]) -> anyhow::Result<AliasResolution> {
+        let mut edges: Vec<(String, String)> = Vec::new();
+        let mut visited: Vec<String> = Vec::new();
+        let mut roots: Vec<String> = Vec::new();
+        let mut capped = false;
+        for seed in seeds {
+            let mut current = seed.clone();
+            loop {
+                if visited.iter().any(|key| key == &current) {
+                    break;
+                }
+                visited.push(current.clone());
+                if edges.len() >= MAX_ALIAS_LINKS {
+                    capped = true;
+                    break;
+                }
+                match self.next_alias(&current).await? {
+                    Some(target) => {
+                        edges.push((current.clone(), target.clone()));
+                        current = target;
+                    }
+                    None => break,
+                }
             }
-            aliases.extend(page);
-            if !full {
+            if capped {
                 break;
             }
+            let root = resolve(&edges, seed);
+            if !roots.contains(&root) {
+                roots.push(root);
+            }
         }
-        Ok(aliases)
+        let mut reverse_seen = roots.clone();
+        let mut frontier = roots;
+        while !frontier.is_empty() {
+            let remaining = MAX_ALIAS_LINKS.saturating_sub(edges.len());
+            if remaining == 0 {
+                capped = true;
+                break;
+            }
+            let value = self
+                .read(
+                    &Query::select(Selection::owned("from_problem_key to_problem_key"))
+                        .filter(
+                            scoped(
+                                agent_memory_alias::AGENT_DID,
+                                agent_memory_alias::AGENT_DOC_ID,
+                                self.agent_did,
+                                &self.agent_doc_id,
+                            )
+                            .and(Filter::any_of(
+                                agent_memory_alias::TO_PROBLEM_KEY,
+                                &frontier,
+                            )),
+                        )
+                        .limit((remaining.min(MAX_PAGE) + 1) as u64)
+                        .render(),
+                )
+                .await?;
+            let page = parse_aliases(&value)?;
+            if page.len() > remaining {
+                capped = true;
+            }
+            let mut next = Vec::new();
+            for (from, to) in page.into_iter().take(remaining) {
+                if !edges.iter().any(|(edge, _)| edge == &from) {
+                    edges.push((from.clone(), to));
+                }
+                if !reverse_seen.iter().any(|key| key == &from) {
+                    reverse_seen.push(from.clone());
+                    next.push(from);
+                }
+            }
+            frontier = next;
+        }
+        Ok(AliasResolution { edges, capped })
     }
 
     async fn problems_by_key(&self, keys: &[String]) -> anyhow::Result<Vec<ProblemRecord>> {
@@ -472,18 +553,26 @@ impl MemoryStore<'_> {
         let (ranking, mut hits) = self.hybrid_problems(query, MAX_RECALL_PROBLEMS + 1).await?;
         let retrieval_capped = hits.len() > MAX_RECALL_PROBLEMS;
         hits.truncate(MAX_RECALL_PROBLEMS);
-        let aliases = self.aliases().await?;
+        let newest = self.newest_problem_keys(NEWEST_UNRESOLVED_SCAN).await?;
+        let mut seeds: Vec<String> = hits.iter().map(|hit| hit.problem_key.clone()).collect();
+        seeds.extend(newest.iter().cloned());
+        seeds.sort();
+        seeds.dedup();
+        let AliasResolution {
+            edges: aliases,
+            capped: aliases_capped,
+        } = self.alias_resolution(&seeds).await?;
         let mut ranks: Vec<String> = Vec::new();
         let mut keys: Vec<String> = Vec::new();
-        for hit in hits {
+        for hit in &hits {
             let canonical = resolve(&aliases, &hit.problem_key);
             if !ranks.contains(&canonical) {
                 ranks.push(canonical.clone());
             }
             keys.extend(citation_keys(&aliases, &canonical));
         }
-        for key in self.newest_problem_keys(NEWEST_UNRESOLVED_SCAN).await? {
-            keys.extend(citation_keys(&aliases, &resolve(&aliases, &key)));
+        for key in &newest {
+            keys.extend(citation_keys(&aliases, &resolve(&aliases, key)));
         }
         if keys.is_empty() {
             return Ok(RecallPage {
@@ -494,6 +583,7 @@ impl MemoryStore<'_> {
                     unattached: Vec::new(),
                 },
                 history_truncated: false,
+                aliases_capped,
                 retrieval_capped,
             });
         }
@@ -530,6 +620,7 @@ impl MemoryStore<'_> {
             ranks,
             experience,
             history_truncated: attempts_truncated || outcomes_truncated,
+            aliases_capped,
             retrieval_capped,
         })
     }
@@ -638,7 +729,11 @@ impl MemoryStore<'_> {
         request_id: Option<&str>,
         session_id: Option<&str>,
     ) -> anyhow::Result<Value> {
-        let aliases = self.aliases().await?;
+        let requested_seed = requested_key.to_owned();
+        let AliasResolution {
+            edges: aliases,
+            capped: aliases_capped,
+        } = self.alias_resolution(&[requested_seed]).await?;
         let canonical = resolve(&aliases, requested_key);
         let keys = citation_keys(&aliases, &canonical);
         let problem_rows = self.problems_by_key(&keys).await?;
@@ -702,6 +797,7 @@ impl MemoryStore<'_> {
             "attempts_truncated": attempts_truncated,
             "next_cursor": next_cursor,
             "outcomes_truncated": outcomes_truncated,
+            "aliases_truncated": aliases_capped,
         }))
     }
 
@@ -710,7 +806,6 @@ impl MemoryStore<'_> {
         args: MemoryParams,
         runtime: Option<&gents_loop::tool_call_lifecycle::runtime::CurrentToolRuntimeContext>,
     ) -> anyhow::Result<Value> {
-        let aliases = self.aliases().await?;
         let (limit, offset) = page(&args);
         let value = self
             .read_document(&format!(
@@ -725,6 +820,14 @@ impl MemoryStore<'_> {
         let truncated = rows.len() > limit;
         rows.truncate(limit);
         let next_cursor = truncated.then(|| (offset + rows.len()).to_string());
+        let seeds: Vec<String> = rows
+            .iter()
+            .map(|record| record.problem_key.clone())
+            .collect();
+        let AliasResolution {
+            edges: aliases,
+            capped: aliases_capped,
+        } = self.alias_resolution(&seeds).await?;
         let canonical_rows: Vec<ProblemRecord> = rows
             .iter()
             .filter(|record| resolve(&aliases, &record.problem_key) == record.problem_key)
@@ -808,6 +911,7 @@ impl MemoryStore<'_> {
             "next_cursor": next_cursor,
             "attempts_truncated": attempts_truncated,
             "outcomes_truncated": outcomes_truncated,
+            "aliases_truncated": aliases_capped,
         }))
     }
 }

@@ -588,6 +588,9 @@ fn omitted_line(omitted: u64, retrieval_capped: bool) -> String {
 const PARTIAL_HISTORY_LINE: &str =
     "Counts above cover the newest attempts only; call memory problem with a problem_key for the full history.";
 
+const PARTIAL_ALIASES_LINE: &str =
+    "Alias resolution stopped at its link bound; some merged problems may be listed separately.";
+
 fn experience_section(
     page: &RecallPage,
     setting: &RecallSetting<'_>,
@@ -611,6 +614,11 @@ fn experience_section(
         } else {
             0
         }
+        + if page.aliases_capped {
+            PARTIAL_ALIASES_LINE.chars().count() + 1
+        } else {
+            0
+        }
         + "</experience>".chars().count();
     let index = recall(&page.experience, &page.ranks, budget.saturating_sub(frame));
     let mut section = String::from("<experience>\n");
@@ -627,6 +635,10 @@ fn experience_section(
     if page.history_truncated {
         section.push('\n');
         section.push_str(PARTIAL_HISTORY_LINE);
+    }
+    if page.aliases_capped {
+        section.push('\n');
+        section.push_str(PARTIAL_ALIASES_LINE);
     }
     section.push('\n');
     section.push_str(EXPERIENCE_RULES);
