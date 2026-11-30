@@ -54,7 +54,7 @@ impl Undo {
                 "path":file["path"],"content":file["after"],"overwrite":true,"raw_json":true,
             })).collect::<Vec<_>>();
             let instructions = format!(
-                "Call write_file with each of these argument objects exactly: {}. Preserve every other file. After all writes succeed, answer briefly. Do not call update_goal, create another Goal, or launch background work.",
+                "Call write_file with each of these argument objects exactly: {}. Preserve every other file. After all writes succeed, answer briefly. Do not call goal, create another Goal, or launch background work.",
                 json!(writes),
             );
             case["prompt"] = if index == 0 {
@@ -89,7 +89,7 @@ impl Undo {
             })
             .context("Undo context")?;
         let tools_id = text(context, "tools_id")?.to_owned();
-        context["system_prompt"] = json!("Follow the current user's exact native file-write recipe. A supplied held tool must run in the foreground before file writes; wait for its result. After the specified writes complete, give a brief acknowledgement. The user controls the Goal: never call update_goal or change its status.");
+        context["system_prompt"] = json!("Follow the current user's exact native file-write recipe. A supplied held tool must run in the foreground before file writes; wait for its result. After the specified writes complete, give a brief acknowledgement. The user controls the Goal: never call goal or change its status.");
         let tools = document["tools"]
             .as_array_mut()
             .and_then(|tools| {

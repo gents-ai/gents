@@ -70,14 +70,18 @@ export const mailboxFiling = (
 ): { kind: string | null; title: string | null } => {
   try {
     const args = JSON.parse(input ?? "") as {
-      kind?: unknown;
-      title?: unknown;
-      question?: unknown;
+      argv?: unknown;
+      options?: { title?: unknown; question?: unknown } | null;
     };
+    const verb =
+      Array.isArray(args.argv) && typeof args.argv[0] === "string"
+        ? args.argv[0]
+        : null;
+    const options =
+      args.options && typeof args.options === "object" ? args.options : null;
     return {
-      /* passing a question files an ask, whatever kind is named */
-      kind: args.question ? "ask" : typeof args.kind === "string" ? args.kind : null,
-      title: typeof args.title === "string" ? args.title : null,
+      kind: verb === "ask" || options?.question ? "ask" : verb,
+      title: typeof options?.title === "string" ? options.title : null,
     };
   } catch {
     return { kind: null, title: null };
@@ -171,12 +175,25 @@ export function toolSummary(t: RenderedToolCallView): {
         secondary: p.serviceId,
       };
     default:
-      if (t.toolName === "file_mailbox_item" && p.kind === "generic") {
+      if (t.toolName === "mailbox" && p.kind === "generic") {
         const filed = mailboxFiling(p.input);
+        const primary =
+          filed.kind === "ask"
+            ? "Asked you a question"
+            : filed.kind === "list"
+              ? "Checked mailbox"
+              : filed.kind === "get"
+                ? "Read mailbox item"
+                : filed.kind === "update"
+                  ? "Updated mailbox item"
+                  : filed.kind === "dismiss"
+                    ? "Dismissed mailbox item"
+                    : filed.kind === "delete"
+                      ? "Deleted mailbox item"
+                      : "Sent to your mailbox";
         return {
           kind: "",
-          primary:
-            filed.kind === "ask" ? "Asked you a question" : "Sent to your mailbox",
+          primary,
           secondary: filed.title,
         };
       }

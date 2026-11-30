@@ -10,9 +10,7 @@ use gents_protocol::tool_names::{
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HookOwnedTool {
-    GetGoal,
-    UpdateGoal,
-    CreateGoal,
+    Goal,
     AgentControl,
     SessionMessage,
     SpawnProcess,
@@ -23,19 +21,8 @@ pub enum HookOwnedTool {
 }
 
 impl HookOwnedTool {
-    pub const ROUTES: [(&'static str, Self); 16] = [
-        (
-            gents_protocol::goal_names::GET_GOAL_TOOL_NAME,
-            Self::GetGoal,
-        ),
-        (
-            gents_protocol::goal_names::UPDATE_GOAL_TOOL_NAME,
-            Self::UpdateGoal,
-        ),
-        (
-            gents_protocol::goal_names::CREATE_GOAL_TOOL_NAME,
-            Self::CreateGoal,
-        ),
+    pub const ROUTES: [(&'static str, Self); 14] = [
+        (gents_protocol::goal_names::GOAL_TOOL_NAME, Self::Goal),
         (
             gents_protocol::tool_names::AGENT_INTERRUPT_TOOL_NAME,
             Self::AgentControl,
@@ -81,9 +68,7 @@ impl HookOwnedTool {
 
     fn persistence_context(self) -> &'static str {
         match self {
-            Self::GetGoal => "persist get_goal tool call",
-            Self::UpdateGoal => "persist update_goal tool call",
-            Self::CreateGoal => "persist create_goal tool call",
+            Self::Goal => "persist goal tool call",
             Self::AgentControl => "persist agents tool call",
             Self::SessionMessage => "persist session-message tool call",
             Self::SpawnProcess => "persist spawn_process tool call",
@@ -122,8 +107,7 @@ impl DefraSessionHook {
     ) -> ToolCallHookAction {
         let bindings = self.tool_bindings();
         let owned = HookOwnedTool::of(tool_name).filter(|route| match route {
-            HookOwnedTool::GetGoal | HookOwnedTool::UpdateGoal => bindings.goal_tools_enabled,
-            HookOwnedTool::CreateGoal => bindings.goal_creation_enabled,
+            HookOwnedTool::Goal => bindings.goal_tools_enabled,
             _ => true,
         });
         if owned == Some(HookOwnedTool::SessionMessage) {
@@ -153,32 +137,9 @@ impl DefraSessionHook {
         if let Some(route) = owned {
             let result = Box::pin(async {
                 match route {
-                    HookOwnedTool::GetGoal => {
-                        self.persist_goal_tool_call(
-                            super::goal_tools::GoalTool::Get,
-                            tool_call_id,
-                            internal_call_id,
-                            args,
-                        )
-                        .await
-                    }
-                    HookOwnedTool::UpdateGoal => {
-                        self.persist_goal_tool_call(
-                            super::goal_tools::GoalTool::Update,
-                            tool_call_id,
-                            internal_call_id,
-                            args,
-                        )
-                        .await
-                    }
-                    HookOwnedTool::CreateGoal => {
-                        self.persist_goal_tool_call(
-                            super::goal_tools::GoalTool::Create,
-                            tool_call_id,
-                            internal_call_id,
-                            args,
-                        )
-                        .await
+                    HookOwnedTool::Goal => {
+                        self.persist_goal_tool_call(tool_call_id, internal_call_id, args)
+                            .await
                     }
                     HookOwnedTool::AgentControl => {
                         self.persist_agent_control_tool_call(

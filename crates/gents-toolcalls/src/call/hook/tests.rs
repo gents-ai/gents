@@ -175,10 +175,10 @@ async fn goal_tool_interception_defaults_deny_and_create_depends_on_base_capabil
         DefraSessionHook::with_identity(node.clone(), "did:test:general", FailurePolicy::default());
     let denied_update = denied
         .on_tool_call(
-            gents_protocol::goal_names::UPDATE_GOAL_TOOL_NAME,
+            gents_protocol::goal_names::GOAL_TOOL_NAME,
             None,
             "unadvertised-update",
-            r#"{"status":"complete"}"#,
+            r#"{"argv":["update"],"options":{"status":"complete"}}"#,
             &gents_loop::tool::ToolCallEnvelope::default(),
         )
         .await;
@@ -192,10 +192,10 @@ async fn goal_tool_interception_defaults_deny_and_create_depends_on_base_capabil
             .with_goal_tool_authority(false, true);
     let denied_create = create_without_base
         .on_tool_call(
-            gents_protocol::goal_names::CREATE_GOAL_TOOL_NAME,
+            gents_protocol::goal_names::GOAL_TOOL_NAME,
             None,
             "unadvertised-create",
-            r#"{"objective":"unauthorized"}"#,
+            r#"{"argv":["create"],"options":{"objective":"unauthorized"}}"#,
             &gents_loop::tool::ToolCallEnvelope::default(),
         )
         .await;

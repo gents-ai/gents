@@ -43,7 +43,7 @@ impl Provider {
         if !completed
             && !request["tools"].as_array().is_some_and(|tools| {
                 tools.iter().any(|tool| {
-                    tool["function"]["name"] == gents_protocol::goal_names::UPDATE_GOAL_TOOL_NAME
+                    tool["function"]["name"] == gents_protocol::goal_names::GOAL_TOOL_NAME
                 })
             })
         {
@@ -60,9 +60,12 @@ impl Provider {
         } else {
             StreamResponse::tool_call(
                 COMPLETE_CALL,
-                gents_protocol::goal_names::UPDATE_GOAL_TOOL_NAME,
-                json!({"status":"complete","reason":"Installed Goal delivery recovered."})
-                    .to_string(),
+                gents_protocol::goal_names::GOAL_TOOL_NAME,
+                json!({
+                    "argv": ["update"],
+                    "options": {"status":"complete","reason":"Installed Goal delivery recovered."}
+                })
+                .to_string(),
             )
         })
     }

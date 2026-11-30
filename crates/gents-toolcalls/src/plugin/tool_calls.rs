@@ -264,11 +264,11 @@ mod tests {
         assert!(supported("bash", &job_tools));
         assert!(supported("workflow_run", &BTreeSet::new()));
         assert!(supported(
-            gents_protocol::goal_names::GET_GOAL_TOOL_NAME,
+            gents_protocol::goal_names::GOAL_TOOL_NAME,
             &job_tools
         ));
         assert!(supported(
-            gents_protocol::goal_names::GET_GOAL_TOOL_NAME,
+            gents_protocol::goal_names::GOAL_TOOL_NAME,
             &BTreeSet::new()
         ));
     }

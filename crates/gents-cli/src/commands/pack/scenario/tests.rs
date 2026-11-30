@@ -481,11 +481,7 @@ fn stage_tool_sequence_is_fail_closed_at_the_write_boundary() {
         max_calls_before_boundary: 2,
         max_calls_per_message_before_boundary: 2,
         exact_boundary_calls: 2,
-        allowed_at_or_after_boundary: vec![
-            "write_row".into(),
-            "get_goal".into(),
-            "update_goal".into(),
-        ],
+        allowed_at_or_after_boundary: vec!["write_row".into(), "goal".into()],
     };
     let mut call_ordinal = 0usize;
     let mut row = |sequence, name| {
@@ -502,8 +498,8 @@ fn stage_tool_sequence_is_fail_closed_at_the_write_boundary() {
         row(2, "grep"),
         row(4, "write_row"),
         row(4, "write_row"),
-        row(6, "get_goal"),
-        row(6, "update_goal"),
+        row(6, "goal"),
+        row(6, "goal"),
     ];
     verify_stage_tool_sequence_rows(&stage, &expected, &valid)
         .expect("bounded consecutive writes followed by goal completion should pass");

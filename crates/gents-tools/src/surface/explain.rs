@@ -319,27 +319,13 @@ fn explain_goals(
     surface: &ToolSurface,
     builder: &mut ExplanationBuilder,
 ) {
-    for name in [
-        gents_protocol::goal_names::GET_GOAL_TOOL_NAME,
-        gents_protocol::goal_names::UPDATE_GOAL_TOOL_NAME,
-    ] {
-        if surface.includes_goal_tools() {
-            builder.include_many("goal", [name.to_string()]);
-        } else if config.goal_tools_requested() {
-            builder.unavailable("goal", name);
-        } else {
-            builder.exclude("goal", name);
-        }
-    }
-    if surface.includes_goal_creation() {
-        builder.include_many(
-            "goal",
-            [gents_protocol::goal_names::CREATE_GOAL_TOOL_NAME.to_string()],
-        );
-    } else if config.goal_creation_requested() {
-        builder.unavailable("goal", gents_protocol::goal_names::CREATE_GOAL_TOOL_NAME);
+    let name = gents_protocol::goal_names::GOAL_TOOL_NAME;
+    if surface.includes_goal_tools() {
+        builder.include_many("goal", [name.to_string()]);
+    } else if config.goal_tools_requested() {
+        builder.unavailable("goal", name);
     } else {
-        builder.exclude("goal", gents_protocol::goal_names::CREATE_GOAL_TOOL_NAME);
+        builder.exclude("goal", name);
     }
 }
 

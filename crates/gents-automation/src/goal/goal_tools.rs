@@ -12,10 +12,12 @@ use gents_loop::tool_call_lifecycle::FailureClass;
 use gents_protocol::goal_status::GoalStatus;
 use gents_protocol::operations::goal::{GoalOperationError, GoalSetInput};
 use gents_toolcalls::call::hook::persistence::goal_tools::{
-    GoalTool, GoalToolCall, GoalToolReply, GoalTools,
+    GoalToolCall, GoalToolReply, GoalTools,
 };
 use gents_toolcalls::call::hook::persistence::helpers::json_string;
-use gents_tools::native::{CreateGoalArgs, GetGoalArgs, UpdateGoalArgs};
+use gents_tools::native::{
+    goal_help, parse_goal_command, CreateGoalArgs, GoalCommand, UpdateGoalArgs,
+};
 
 /// The Goals plugin's answers to the Goal tools.
 #[derive(Debug, Default, Clone, Copy)]
@@ -23,32 +25,47 @@ pub struct GoalToolAnswers;
 
 #[async_trait::async_trait]
 impl GoalTools for GoalToolAnswers {
-    async fn answer(
-        &self,
-        tool: GoalTool,
-        call: &GoalToolCall<'_>,
-    ) -> anyhow::Result<GoalToolReply> {
-        match tool {
-            GoalTool::Create => create_goal(call).await,
-            GoalTool::Get => get_goal(call).await,
-            GoalTool::Update => update_goal(call).await,
+    async fn answer(&self, call: &GoalToolCall<'_>) -> anyhow::Result<GoalToolReply> {
+        match parse_goal_command(call.args()) {
+            Err(error) => {
+                let result = json_string(json!({
+                    "accepted": false,
+                    "disposition": "invalid",
+                    "error": error.to_string(),
+                }));
+                Ok(GoalToolReply::Complete(result))
+            }
+            Ok(GoalCommand::Help(topic)) => match goal_help(topic.as_deref(), call.can_create()) {
+                Ok(help) => Ok(GoalToolReply::Complete(json_string(json!({"help": help})))),
+                Err(error) => Ok(GoalToolReply::Complete(json_string(json!({
+                    "accepted": false,
+                    "disposition": "invalid",
+                    "error": error.to_string(),
+                })))),
+            },
+            Ok(GoalCommand::Get(_)) => get_goal(call).await,
+            Ok(GoalCommand::Create(parsed)) => {
+                if !call.can_create() {
+                    return Ok(GoalToolReply::Fail(
+                        json_string(json!({
+                            "accepted": false,
+                            "error": "goal creation is disabled for this agent; enable built_ins.enable_goal_creation to use [\"create\"]; next call: goal {\"argv\":[\"help\"]}",
+                        })),
+                        FailureClass::PolicyDenied,
+                    ));
+                }
+                create_goal(call, parsed).await
+            }
+            Ok(GoalCommand::Update(parsed)) => update_goal(call, parsed).await,
         }
     }
 }
 
-async fn create_goal(call: &GoalToolCall<'_>) -> anyhow::Result<GoalToolReply> {
-    let (args, session_id, request_id) = (call.args(), call.session_id(), call.request_id());
-    let parsed = match serde_json::from_str::<CreateGoalArgs>(args) {
-        Ok(parsed) => parsed,
-        Err(error) => {
-            let result = json_string(json!({
-                "accepted": false,
-                "disposition": "invalid",
-                "error": format!("invalid create_goal arguments: {error}"),
-            }));
-            return Ok(GoalToolReply::Complete(result));
-        }
-    };
+async fn create_goal(
+    call: &GoalToolCall<'_>,
+    parsed: CreateGoalArgs,
+) -> anyhow::Result<GoalToolReply> {
+    let (session_id, request_id) = (call.session_id(), call.request_id());
     let context = match load_goal_tool_context(
         &call.actor_access(),
         call.node_did(),
@@ -121,11 +138,9 @@ async fn create_goal(call: &GoalToolCall<'_>) -> anyhow::Result<GoalToolReply> {
 }
 
 async fn get_goal(call: &GoalToolCall<'_>) -> anyhow::Result<GoalToolReply> {
-    let (args, session_id, request_id) = (call.args(), call.session_id(), call.request_id());
+    let (session_id, request_id) = (call.session_id(), call.request_id());
     let mut attribution_unavailable = false;
-    let result = if serde_json::from_str::<GetGoalArgs>(args).is_err() {
-        json_string(json!({"error": "get_goal expects an empty object"}))
-    } else {
+    let result = {
         let context = async {
             let (mut context, usage) = load_goal_tool_context_with_usage(
                 &call.actor_access(),
@@ -221,16 +236,11 @@ async fn get_goal(call: &GoalToolCall<'_>) -> anyhow::Result<GoalToolReply> {
     }
 }
 
-async fn update_goal(call: &GoalToolCall<'_>) -> anyhow::Result<GoalToolReply> {
-    let (args, session_id, request_id) = (call.args(), call.session_id(), call.request_id());
-    let parsed = match serde_json::from_str::<UpdateGoalArgs>(args) {
-        Ok(parsed) => parsed,
-        Err(error) => {
-            let result =
-                json_string(json!({"error": format!("invalid update_goal arguments: {error}")}));
-            return Ok(GoalToolReply::Complete(result));
-        }
-    };
+async fn update_goal(
+    call: &GoalToolCall<'_>,
+    parsed: UpdateGoalArgs,
+) -> anyhow::Result<GoalToolReply> {
+    let (session_id, request_id) = (call.session_id(), call.request_id());
     let context = match load_goal_tool_context(
         &call.actor_access(),
         call.node_did(),
@@ -254,7 +264,7 @@ async fn update_goal(call: &GoalToolCall<'_>) -> anyhow::Result<GoalToolReply> {
     if !context.can_write() {
         let unavailable = matches!(context.assignment, RequestAssignmentObservation::Unknown);
         let error = match context.assignment {
-                RequestAssignmentObservation::None if call.can_create() => "the calling request has no Goal; call create_goal to set one",
+                RequestAssignmentObservation::None if call.can_create() => r#"the calling request has no Goal; call goal {"argv":["create"],"options":{"objective":"..."}} to set one"#,
                 RequestAssignmentObservation::None => "the calling request has no Goal, and this agent cannot create one until its Tools set built_ins.enable_goal_creation",
                 RequestAssignmentObservation::Unknown => "Goal caller attribution is unknown; continue from a verified request",
                 RequestAssignmentObservation::Assigned(_) => "the calling request's retained Goal assignment is read-only; a new request is required to work on the current Goal",
@@ -325,7 +335,7 @@ async fn update_goal(call: &GoalToolCall<'_>) -> anyhow::Result<GoalToolReply> {
 /// What a blocked report does, as the model reads it in its reply.
 const BLOCKED_NEXT: &str = "the goal is paused and no more goal turns run; the user resumes it by answering. End this turn by telling the user what you need.";
 
-/// Writes an `update_goal` call through the Goal handler as the working
+/// Writes a `goal update` call through the Goal handler as the working
 /// Agent; a refusal becomes the tool's answer.
 async fn write_through_handler(
     call: &GoalToolCall<'_>,
@@ -337,7 +347,7 @@ async fn write_through_handler(
         Ok(updated) => Ok(Ok(updated)),
         Err(GoalOperationError::Passthrough(error)) => Err(anyhow::anyhow!(error)),
         Err(GoalOperationError::Stale) => Ok(Err(
-            json!({"accepted": false, "error": "goal changed since this request observed it; reload with get_goal"}),
+            json!({"accepted": false, "error": r#"goal changed since this request observed it; reload with goal {"argv":["get"]}"#}),
         )),
         Err(refusal) => Ok(Err(
             json!({"accepted": false, "error": refusal.to_string()}),

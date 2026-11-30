@@ -817,12 +817,12 @@ async fn mailbox_surface_registers_stamped_tool_and_captures_owner_lineage() {
     .unwrap();
     assert!(granted
         .tool_names()
-        .contains(&gents_documents::mailbox_write_decl::FILE_MAILBOX_ITEM_TOOL_NAME.to_string()));
+        .contains(&gents_documents::mailbox_write_decl::MAILBOX_TOOL_NAME.to_string()));
     assert!(granted.source_fill_fields().contains("requester_did"));
     let built = granted.build_tools(&runtime).await.unwrap();
-    assert!(built.iter().any(
-        |tool| tool.name() == gents_documents::mailbox_write_decl::FILE_MAILBOX_ITEM_TOOL_NAME
-    ));
+    assert!(built
+        .iter()
+        .any(|tool| tool.name() == gents_documents::mailbox_write_decl::MAILBOX_TOOL_NAME));
 
     let without_grant = AgentToolSurfaceConfig::meta_only()
         .resolve(
@@ -834,7 +834,7 @@ async fn mailbox_surface_registers_stamped_tool_and_captures_owner_lineage() {
         .unwrap();
     assert!(!without_grant
         .tool_names()
-        .contains(&gents_documents::mailbox_write_decl::FILE_MAILBOX_ITEM_TOOL_NAME.to_string()));
+        .contains(&gents_documents::mailbox_write_decl::MAILBOX_TOOL_NAME.to_string()));
     assert!(!without_grant.source_fill_fields().contains("requester_did"));
 }
 

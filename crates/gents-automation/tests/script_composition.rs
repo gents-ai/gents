@@ -38,18 +38,18 @@ async fn goal_tool_uses_its_owner_when_composed() {
         .admit_tool_effect(
             "script",
             1,
-            gents_protocol::goal_names::GET_GOAL_TOOL_NAME,
-            "{}",
+            gents_protocol::goal_names::GOAL_TOOL_NAME,
+            r#"{"argv":["get"]}"#,
             &gents_loop::tool::ToolCallEnvelope::default(),
         )
         .await
         .unwrap();
     assert!(matches!(
         hook.on_tool_call(
-            gents_protocol::goal_names::GET_GOAL_TOOL_NAME,
+            gents_protocol::goal_names::GOAL_TOOL_NAME,
             None,
             &child,
-            "{}",
+            r#"{"argv":["get"]}"#,
             &gents_loop::tool::ToolCallEnvelope::default(),
         )
         .await,

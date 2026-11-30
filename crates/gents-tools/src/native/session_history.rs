@@ -62,10 +62,14 @@ const MAX_LIMIT: usize = 1000;
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SessionHistoryParams {
+    pub argv: Vec<String>,
     #[serde(default)]
-    pub action: Option<String>,
-    #[serde(default)]
-    pub topic: Option<String>,
+    pub options: serde_json::Map<String, Value>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct SessionOptions {
     #[serde(default)]
     pub limit: Option<usize>,
     #[serde(default)]
@@ -86,6 +90,105 @@ pub struct SessionHistoryParams {
     pub offset_bytes: Option<usize>,
     #[serde(default)]
     pub expected_hash: Option<String>,
+}
+
+impl SessionHistoryParams {
+    fn parse(self) -> Result<(String, Option<String>, SessionOptions)> {
+        let mut argv = self.argv;
+        let mut raw_options = self.options;
+        anyhow::ensure!(
+            !argv.is_empty(),
+            guided("argv requires a sessions command", json!({"argv":["help"]}))
+        );
+        let words: Vec<&str> = argv.iter().map(String::as_str).collect();
+        if words[0] == "help" || words.last() == Some(&"--help") {
+            let topic = if words.as_slice() == ["--help"] {
+                None
+            } else if words[0] == "help" {
+                anyhow::ensure!(
+                    words.len() <= 2,
+                    guided("help accepts at most one topic", json!({"argv":["help"]}))
+                );
+                words.get(1).copied().map(str::to_owned)
+            } else {
+                anyhow::ensure!(
+                    words.len() == 2,
+                    guided("help accepts at most one topic", json!({"argv":["help"]}))
+                );
+                Some(words[0].to_owned())
+            };
+            anyhow::ensure!(
+                raw_options.is_empty(),
+                guided("help does not accept options", json!({"argv":["help"]}))
+            );
+            return Ok(("help".to_owned(), topic, SessionOptions::default()));
+        }
+        let action = argv[0].trim().to_owned();
+        if !ACTIONS.contains(&action.as_str()) {
+            anyhow::bail!(guided(
+                "unsupported sessions action",
+                json!({"argv":["help"]})
+            ));
+        }
+        let positional_key = match (action.as_str(), argv.len()) {
+            ("list" | "count", 1) => None,
+            ("search", 1) => None,
+            ("search", 2) => Some("query"),
+            ("get" | "transcript", 1) => None,
+            ("get" | "transcript", 2) => Some("session_id"),
+            ("output", 1) => None,
+            ("output", 2) => Some("call_id"),
+            _ => anyhow::bail!(guided(
+                format!("unexpected positional arguments for sessions {action}"),
+                json!({"argv":["help", action]})
+            )),
+        };
+        if let Some(key) = positional_key {
+            let value = argv.pop().expect("length checked above");
+            match raw_options.get(key) {
+                None => {
+                    raw_options.insert(key.to_owned(), Value::String(value));
+                }
+                Some(existing) if existing.as_str() == Some(value.as_str()) => {}
+                Some(_) => anyhow::bail!(guided(
+                    format!("{key} in argv conflicts with options.{key}; send one of them"),
+                    json!({"argv":["help", action]})
+                )),
+            }
+        }
+        let allowed: &[&str] = match action.as_str() {
+            "list" => &["limit", "cursor", "filter"],
+            "count" => &["filter", "cursor"],
+            "search" => &["query", "limit", "cursor", "filter"],
+            "get" => &["session_id", "details"],
+            "transcript" => &["session_id", "limit", "cursor", "details"],
+            "output" => &[
+                "call_id",
+                "tool_call_doc_id",
+                "session_id",
+                "offset_bytes",
+                "expected_hash",
+            ],
+            _ => &[],
+        };
+        anyhow::ensure!(
+            raw_options
+                .keys()
+                .all(|key| allowed.contains(&key.as_str())),
+            guided(
+                format!("unexpected option for sessions {action}; accepted options: {allowed:?}"),
+                json!({"argv":["help", action]})
+            )
+        );
+        let options: SessionOptions =
+            serde_json::from_value(Value::Object(raw_options)).map_err(|error| {
+                guided(
+                    format!("invalid options for sessions {action}: {error}"),
+                    json!({"argv":["help", action]}),
+                )
+            })?;
+        Ok((action, None, options))
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -317,23 +420,23 @@ impl Tool for SessionHistoryTool {
     async fn definition(&self, _prompt: String) -> ToolDefinition {
         ToolDefinition {
             name: Self::NAME.to_string(),
-            description: "Discover, count and search sessions readable through DefraDB ACP; inspect canonical transcript evidence; recover a tool call's full output by call_id. Use help for available actions and help topic for action syntax.".into(),
+            description: r#"Inspect sessions, transcripts, and stored tool outputs readable through DefraDB ACP. Call {"argv":[VERB,...],"options"?:{...}}. Verbs: list, count, search, get <session_id>, transcript <session_id>, output, help [verb]. Use ["help",VERB] for options (filter, limit, cursor, details, call_id, offset_bytes, expected_hash)."#.into(),
             parameters: json!({
-                "type":"object", "additionalProperties":false,
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["argv"],
                 "properties": {
-                    "action":{"type":"string","enum":ACTIONS,"description":"Defaults to list. Search requires query; get and transcript require session_id; output requires call_id or tool_call_doc_id."},
-                    "topic":{"type":"string","enum":&ACTIONS[1..],"description":"Action to explain when action is help."},
-                    "limit":{"type":"integer","minimum":1,"maximum":100},
-                    "session_id":{"type":"string","minLength":1,"description":"Session ID returned by list or search; required for get and transcript. Output defaults to the current session."},
-                    "filter":{"type":"object","additionalProperties":false,"properties":{
-                        "agent_did":{"type":"string"},"status":{"type":"string","enum":["open","closed"]},
-                        "include_archived":{"type":"boolean","default":false},"tag":{"type":"string"},"created_after":{"type":"string"},"created_before":{"type":"string"},"text":{"type":"string","description":"Title or session ID substring only; use query to search transcript text."}
-                    }},
-                    "cursor":{"type":"string","description":"Previous next_cursor with the same action and filters."},"query":{"type":"string","minLength":1,"description":"Required for search: literal case-insensitive substring of title, ID or transcript."},"details":{"type":"boolean","description":"get: the whole session document, accounting and timeline. transcript: message IDs and payload references."},
-                    "call_id":{"type":"string","minLength":1,"description":"Output: the call_id of a tool result or [tool: …] stub."},
-                    "tool_call_doc_id":{"type":"string","minLength":1,"description":"Output: exact tool call document, when a call_id is ambiguous."},
-                    "offset_bytes":{"type":"integer","minimum":0,"description":"Output: from the previous next_call."},
-                    "expected_hash":{"type":"string","description":"Output: from the previous next_call."}
+                    "argv": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "minItems": 1,
+                        "description": "Command words, e.g. [\"list\"], [\"get\",SESSION_ID], [\"output\"], [\"help\",\"search\"]."
+                    },
+                    "options": {
+                        "type": "object",
+                        "additionalProperties": true,
+                        "description": "Named options for the verb (see [\"help\",VERB])."
+                    }
                 }
             }),
         }
@@ -344,15 +447,10 @@ impl Tool for SessionHistoryTool {
         args: Self::Args,
         context: &gents_loop::tool::ToolCallEnvelope,
     ) -> Result<Self::Output, Self::Error> {
-        let action = args.action.as_deref().unwrap_or("list").trim();
-        if !ACTIONS.contains(&action) {
-            return Err(anyhow::Error::from(guided(
-                "unsupported sessions action",
-                json!({"action":"help"}),
-            ))
-            .into());
-        }
-        let value = discovery::run(self, context, &args, action)
+        let (action, topic, options) = args
+            .parse()
+            .map_err(|error| GuidedFailure::or_help(Self::NAME, error))?;
+        let value = discovery::run(self, context, &options, &action, topic.as_deref())
             .await
             .map_err(|error| GuidedFailure::or_help(Self::NAME, error))?;
         Ok(if action == "output" {

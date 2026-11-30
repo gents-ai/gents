@@ -262,7 +262,7 @@ fn command_help(resource: &str, page: &Page, command: &[&str]) -> Option<String>
     }
     if writes && resource == "datastore" {
         let _ = writeln!(out, "Omit output_obligation for inbox writers: it requires handler writes too, which retrigger inputs.");
-        let _ = writeln!(out, "options.mailbox replaces entries with file_mailbox_item for existing MailboxItem. Put other tools on another surface. Never replace MailboxItem.");
+        let _ = writeln!(out, "options.mailbox replaces entries with mailbox for existing MailboxItem. Put other tools on another surface. Never replace MailboxItem.");
         let _ = writeln!(out, "options.mailbox policy values: {}", mailbox_values());
         let _ = writeln!(out, "{}", mailbox_identity_choice!());
     }

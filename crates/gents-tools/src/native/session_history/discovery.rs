@@ -2,40 +2,40 @@ use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use super::{clamp_limit, guided, SessionHistoryParams, SessionHistoryTool};
+use super::{clamp_limit, guided, SessionHistoryTool, SessionOptions};
 use gents_session::session::TxnCanonicalReader;
 use gents_store::config_client::{ConfigAccess, ConfigApplyTxn};
 use gents_store::graphql::escape_graphql_string;
 
-const HELP: &str = "Read canonical sessions visible to your authenticated DID through DefraDB ACP. Actions: list, count, search, get, transcript, output. Use {\"action\":\"help\",\"topic\":\"search\"} for an action's syntax. Copied IDs grant no access; ACP determines visibility within the selected node.";
+const HELP: &str = r#"Read canonical sessions visible to your authenticated DID through DefraDB ACP. Commands: ["list"], ["count"], ["search"], ["get",SESSION_ID], ["transcript",SESSION_ID], ["output"], ["help",VERB]. Use {"argv":["help","search"]} for a command's options and syntax. Copied IDs grant no access; ACP determines visibility within the selected node."#;
 
 fn action_help(topic: Option<&str>) -> Result<&'static str> {
     Ok(match topic {
         None => HELP,
         Some("list") => {
-            r#"{"action":"list","filter":{"status":"closed","tag":"release"},"limit":10}. Archived sessions are hidden unless include_archived=true. Filters: agent_did, include_archived, status (open/closed), tag, created_after (inclusive), created_before (exclusive), text (title or ID substring). Order: created_at descending, then ID descending. Pass next_cursor as cursor with the same filter. Limit: 1–100."#
+            r#"{"argv":["list"],"options":{"filter":{"status":"closed","tag":"release"},"limit":10}}. Archived sessions are hidden unless filter.include_archived=true. Filters: agent_did, include_archived, status (open/closed), tag, created_after (inclusive), created_before (exclusive), text (title or ID substring). Order: created_at descending, then ID descending. Pass next_cursor as options.cursor with the same filter. Limit: 1–100."#
         }
         Some("count") => {
-            r#"{"action":"count","filter":{"status":"closed"}}. Exact count of authorized sessions, independent of request volume or list limits. Filters are the same as list; no cursor. Use help topic=list for filters."#
+            r#"{"argv":["count"],"options":{"filter":{"status":"closed"}}}. Exact count of authorized sessions, independent of request volume or list limits. Filters are the same as list; no cursor. Use ["help","list"] for filters."#
         }
         Some("search") => {
-            r#"{"action":"search","query":"rollback decision","limit":10}. Query is required: literal case-insensitive substring of titles, IDs and reconstructed transcript text, not semantic or indexed retrieval. filter.text restricts title/ID, not transcript. Hits include physical message IDs and payload references. Use a shorter substring if no hits. Pass next_cursor as cursor with the same query and filter. Limit: 1–100. Use help topic=list for filters."#
+            r#"{"argv":["search"],"options":{"query":"rollback decision","limit":10}} (or ["search","rollback decision"]). query is required: literal case-insensitive substring of titles, IDs and reconstructed transcript text, not semantic or indexed retrieval. filter.text restricts title/ID, not transcript. Hits include physical message IDs and payload references. Use a shorter substring if no hits. Pass next_cursor as options.cursor with the same query and filter. Limit: 1–100. Use ["help","list"] for filters."#
         }
         Some("get") => {
-            r#"{"action":"get","session_id":"<ID>"}. Session ID is required; discover it with list or search. Returns the session's identity, state and latest request. details=true adds the whole session document with its signed creation receipt, plus timeline, tool/token/context accounting and compaction observations."#
+            r#"{"argv":["get","<ID>"],"options":{"details":false}} (or options.session_id). Session ID is required; discover it with list or search. Returns the session's identity, state and latest request. options.details=true adds the whole session document with its signed creation receipt, plus timeline, tool/token/context accounting and compaction observations."#
         }
         Some("transcript") => {
-            r#"{"action":"transcript","session_id":"<ID>","limit":6}. Session ID is required; discover it with list or search. Returns canonical text by sequence and role, up to six messages and 8000 characters per chunk; text_offset and text_complete appear only on a split message. A message that called tools lists them in tool_calls, each with the call_id that action output reads. details=true adds physical message IDs and payload references. Pass next_cursor as cursor with the same session_id to continue."#
+            r#"{"argv":["transcript","<ID>"],"options":{"limit":6}} (or options.session_id). Session ID is required; discover it with list or search. Returns canonical text by sequence and role, up to six messages and 8000 characters per chunk; text_offset and text_complete appear only on a split message. A message that called tools lists them in tool_calls, each with the call_id that output reads. options.details=true adds physical message IDs and payload references. Pass next_cursor as options.cursor with the same session_id to continue."#
         }
         Some("output") => {
-            r#"{"action":"output","call_id":"<call_id>"}. Returns a tool call's full stored output, including bytes trimmed from the model's view, 16000 bytes per page. call_id comes from a transcript entry's tool_calls, a tool result or a [tool: …] stub; session_id defaults to the current session. Continue with the returned next_call: its offset_bytes and expected_hash keep pages from mixing output versions. If a call_id is ambiguous, pass the tool_call_doc_id the error lists."#
+            r#"{"argv":["output"],"options":{"call_id":"<call_id>"}} (or ["output","<call_id>"]). Returns a tool call's full stored output, including bytes trimmed from the model's view, 16000 bytes per page. call_id comes from a transcript entry's tool_calls, a tool result or a [tool: …] stub; options.session_id defaults to the current session. Continue with the returned next_call: its options.offset_bytes and options.expected_hash keep pages from mixing output versions. If a call_id is ambiguous, pass the options.tool_call_doc_id the error lists."#
         }
-        Some(_) => bail!(guided("unknown help topic", json!({"action":"help"}))),
+        Some(_) => bail!(guided("unknown help topic", json!({"argv":["help"]}))),
     })
 }
 
-fn missing_search_query(args: &SessionHistoryParams) -> anyhow::Error {
-    let mut next = json!({"action":"search","query":"<text to find>"});
+fn missing_search_query(args: &SessionOptions) -> anyhow::Error {
+    let mut options = json!({"query":"<text to find>"});
     if let Some(filter) = &args.filter {
         let mut filter = serde_json::to_value(filter).expect("session filter serializes");
         filter
@@ -44,16 +44,17 @@ fn missing_search_query(args: &SessionHistoryParams) -> anyhow::Error {
             .retain(|_, value| !value.is_null());
         if let Some(text) = filter.as_object_mut().unwrap().remove("text") {
             if text.as_str().is_some_and(|text| !text.trim().is_empty()) {
-                next["query"] = text;
+                options["query"] = text;
             }
         }
         if !filter.as_object().unwrap().is_empty() {
-            next["filter"] = filter;
+            options["filter"] = filter;
         }
     }
     if let Some(limit) = args.limit {
-        next["limit"] = json!(limit);
+        options["limit"] = json!(limit);
     }
+    let next = json!({"argv":["search"],"options":options});
     guided(
         "search requires query; filter.text matches only titles and IDs",
         next,
@@ -115,7 +116,7 @@ fn page_view(
             Some(status) => {
                 bail!(guided(
                     format!("invalid status '{status}'"),
-                    json!({"action":"help"})
+                    json!({"argv":["help"]})
                 ))
             }
         },
@@ -251,11 +252,12 @@ impl Serialize for AnswerFirst<'_> {
 pub(super) async fn run(
     tool: &SessionHistoryTool,
     call: &gents_loop::tool::ToolCallEnvelope,
-    args: &SessionHistoryParams,
+    args: &SessionOptions,
     action: &str,
+    topic: Option<&str>,
 ) -> Result<Value> {
     if action == "help" {
-        return Ok(json!({"help":action_help(args.topic.as_deref())?}));
+        return Ok(json!({"help":action_help(topic)?}));
     }
     let current = crate::runtime_context::tool_runtime_context(call);
     if let Some(context) = &current {
@@ -263,7 +265,7 @@ pub(super) async fn run(
             context.node_did.as_deref() == Some(tool.node_did.as_str()),
             guided(
                 "sessions requires the running node",
-                json!({"action":"help"})
+                json!({"argv":["help"]})
             )
         );
     }
@@ -306,14 +308,14 @@ async fn execute(
     agent: &str,
     requester: Option<&str>,
     current_session: Option<&str>,
-    args: &SessionHistoryParams,
+    args: &SessionOptions,
     action: &str,
 ) -> Result<Value> {
     let limit = clamp_limit(args.limit).min(100);
     let filter = args.filter.clone().unwrap_or_default();
     anyhow::ensure!(
         args.limit.is_none_or(|limit| (1..=100).contains(&limit)),
-        guided("limit must be 1 through 100", json!({"action":"help"}))
+        guided("limit must be 1 through 100", json!({"argv":["help"]}))
     );
     if action == "output" {
         return tool_output(txn, agent, current_session, args).await;
@@ -323,7 +325,7 @@ async fn execute(
             .session_id
             .as_deref()
             .filter(|id| !id.trim().is_empty())
-            .with_context(|| guided("session_id required", json!({"action":"list"})))?;
+            .with_context(|| guided("session_id required", json!({"argv":["list"]})))?;
         let session = authorized_session(txn, agent, id).await?;
         let agent = session["node_did"]
             .as_str()
@@ -374,14 +376,14 @@ async fn execute(
     }
     anyhow::ensure!(
         action != "count" || args.cursor.is_none(),
-        guided("count does not accept cursor", json!({"action":"count"}))
+        guided("count does not accept cursor", json!({"argv":["count"]}))
     );
     let cursor = args
         .cursor
         .as_deref()
         .map(serde_json::from_str::<Cursor>)
         .transpose()
-        .with_context(|| guided("invalid cursor", json!({"action":"list"})))?;
+        .with_context(|| guided("invalid cursor", json!({"argv":["list"]})))?;
     if action == "count" && filter.text.is_none() {
         let count = txn
             .read_view(&gents_session::views::SessionCount {
@@ -517,7 +519,7 @@ async fn authorized_session(txn: &ConfigApplyTxn<'_>, node_did: &str, id: &str) 
         sessions.len() == 1,
         guided(
             "session is unavailable or ambiguous under ACP",
-            json!({"action":"list"})
+            json!({"argv":["list"]})
         )
     );
     Ok(serde_json::to_value(sessions.remove(0))?)
@@ -527,7 +529,7 @@ async fn tool_output(
     txn: &ConfigApplyTxn<'_>,
     node_did: &str,
     current_session: Option<&str>,
-    args: &SessionHistoryParams,
+    args: &SessionOptions,
 ) -> Result<Value> {
     let nonblank = |value: &Option<String>| {
         value
@@ -541,7 +543,7 @@ async fn tool_output(
         .with_context(|| {
             guided(
                 "output needs session_id outside a session",
-                json!({"action":"list"}),
+                json!({"argv":["list"]}),
             )
         })?;
     let call_id = nonblank(&args.call_id);
@@ -551,7 +553,7 @@ async fn tool_output(
         .as_str()
         .context("session node DID missing")?;
     let requester = session["requester_did"].as_str();
-    let transcript_call = json!({"action":"transcript","session_id":session_id});
+    let transcript_call = json!({"argv":["transcript", session_id]});
     let tool_call_doc_id = match (named_doc, &call_id) {
         (Some(doc), _) => doc,
         (None, Some(key)) => {
@@ -602,13 +604,13 @@ async fn tool_output(
                         docs.len(),
                         docs.iter().cloned().collect::<Vec<_>>().join(", ")
                     ),
-                    json!({"action":"output","session_id":session_id,"tool_call_doc_id":docs.first()})
+                    json!({"argv":["output"],"options":{"session_id":session_id,"tool_call_doc_id":docs.first()}})
                 )),
             }
         }
         (None, None) => bail!(guided(
             "output requires call_id",
-            json!({"action":"help","topic":"output"})
+            json!({"argv":["help","output"]})
         )),
     };
     let read = gents_session::tool_call::query::result::load_tool_call_read_in_txn(
@@ -620,11 +622,12 @@ async fn tool_output(
     )
     .await
     .map_err(|error| guided(format!("{error:#}"), transcript_call.clone()))?;
-    let mut next = json!({"action":"output","session_id":session_id});
+    let mut next_options = json!({"session_id":session_id});
     match &call_id {
-        Some(call_id) => next["call_id"] = json!(call_id),
-        None => next["tool_call_doc_id"] = json!(tool_call_doc_id),
+        Some(call_id) => next_options["call_id"] = json!(call_id),
+        None => next_options["tool_call_doc_id"] = json!(tool_call_doc_id),
     }
+    let next = json!({"argv":["output"],"options":next_options});
     let Some(output) = read.raw_result.as_deref() else {
         if read.result.is_none() || !read.lifecycle_state.is_terminal() {
             bail!(guided(
@@ -664,8 +667,8 @@ async fn tool_output(
     let complete = page.end == output.len();
     let next_call = (!complete).then(|| {
         let mut next = next.clone();
-        next["offset_bytes"] = json!(page.end);
-        next["expected_hash"] = json!(page.hash);
+        next["options"]["offset_bytes"] = json!(page.end);
+        next["options"]["expected_hash"] = json!(page.hash);
         next
     });
     Ok(json!({
@@ -696,7 +699,7 @@ async fn transcript(
     agent: &str,
     requester: Option<&str>,
     id: &str,
-    args: &SessionHistoryParams,
+    args: &SessionOptions,
     limit: usize,
 ) -> Result<Value> {
     let cursor = args
@@ -707,7 +710,7 @@ async fn transcript(
         .with_context(|| {
             guided(
                 "invalid transcript cursor",
-                json!({"action":"transcript","session_id":"<ID>"}),
+                json!({"argv":["transcript","<ID>"]}),
             )
         })?;
     let bounds = cursor

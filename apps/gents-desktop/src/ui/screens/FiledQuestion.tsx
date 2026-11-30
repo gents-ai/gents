@@ -13,7 +13,7 @@ export function filedQuestion(
   tool: RenderedToolCallView,
 ): { itemId: string; question: MailboxQuestion } | null {
   const p = tool.presentation;
-  if (tool.toolName !== "file_mailbox_item" || p.kind !== "generic") return null;
+  if (tool.toolName !== "mailbox" || p.kind !== "generic") return null;
   try {
     const { item } = JSON.parse(p.output ?? "") as {
       item?: { _docID?: unknown; kind?: unknown; action?: unknown; payload?: unknown };

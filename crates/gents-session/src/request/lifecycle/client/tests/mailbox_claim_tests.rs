@@ -2,7 +2,7 @@ use super::*;
 use crate::request::lifecycle::{
     ClaimOutcome, ExecutionOrigin, RequestTerminalOutcome, TerminalizeResult,
 };
-use crate::session::mailbox::MailboxCreateTool;
+use crate::session::mailbox::MailboxTool;
 use gents_documents::mailbox_write_decl::{
     MailboxAction, MailboxKind, MailboxNotificationPolicy, MailboxWriteOutcome,
 };
@@ -139,7 +139,7 @@ async fn delegated_http_claim_routes_mailbox_to_immediate_signer() -> anyhow::Re
         .delete_actor_relationship("Agent", &agent_doc, "session_writer", &user.did().parse()?)
         .await?;
     let tools: Arc<Vec<Box<dyn ToolDyn>>> = Arc::new(vec![Box::new(
-        MailboxCreateTool::new(
+        MailboxTool::new(
             node.clone(),
             MailboxNotificationPolicy {
                 kind: MailboxKind::Ask,
@@ -150,7 +150,8 @@ async fn delegated_http_claim_routes_mailbox_to_immediate_signer() -> anyhow::Re
         .with_access(agent_access.clone()),
     )]);
     let tools = bind_request_tools(tools, context);
-    let args = serde_json::json!({"title":"delegated notice"}).to_string();
+    let args =
+        serde_json::json!({"argv":["file"],"options":{"title":"delegated notice"}}).to_string();
     let receipt = tools[0]
         .call_with_receipt(args.clone(), &gents_loop::tool::ToolCallEnvelope::default())
         .await
@@ -360,7 +361,7 @@ async fn delegated_http_claim_routes_mailbox_to_immediate_signer() -> anyhow::Re
         .await?;
     let continued = bind_request_tools(
         Arc::new(vec![Box::new(
-            MailboxCreateTool::new(
+            MailboxTool::new(
                 node.clone(),
                 MailboxNotificationPolicy {
                     kind: MailboxKind::Ask,
@@ -383,7 +384,8 @@ async fn delegated_http_claim_routes_mailbox_to_immediate_signer() -> anyhow::Re
     let continued: serde_json::Value = serde_json::from_str(
         &continued[0]
             .call_with_receipt(
-                serde_json::json!({"title":"continued notice"}).to_string(),
+                serde_json::json!({"argv":["file"],"options":{"title":"continued notice"}})
+                    .to_string(),
                 &gents_loop::tool::ToolCallEnvelope::default(),
             )
             .await

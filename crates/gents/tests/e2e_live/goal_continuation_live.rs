@@ -84,7 +84,7 @@ async fn durable_goal_continues_with_real_inference_until_model_completes() {
         initial_request_id,
         session_id,
         "interactive",
-        "This is the initial human turn, not a durable-controller continuation. Do not call update_goal on this turn. Reply with exactly INITIAL_GOAL_PROGRESS.",
+        "This is the initial human turn, not a durable-controller continuation. Do not call goal on this turn. Reply with exactly INITIAL_GOAL_PROGRESS.",
     )
     .await;
     assert_eq!(
@@ -103,7 +103,7 @@ async fn durable_goal_continues_with_real_inference_until_model_completes() {
         &node_did,
         session_id,
         Some(
-            "Call update_goal with status complete and reason 'real inference continuation verified'. Then acknowledge completion briefly.",
+            r#"Call goal {"argv":["update"],"options":{"status":"complete","reason":"real inference continuation verified"}}. Then acknowledge completion briefly."#,
         ),
         Some(GoalStatus::Active),
         Some(Some(20_000)),

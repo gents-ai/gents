@@ -24,7 +24,7 @@ const payload = JSON.stringify({
 
 const asked = {
   itemKey: "ask",
-  toolName: "file_mailbox_item",
+  toolName: "mailbox",
   statusKind: "success",
   requestId: "request-1",
   toolCallId: "call-ask",

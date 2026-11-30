@@ -44,16 +44,10 @@ fn reserved_names_cover_native_and_meta_tools() {
             "meta tool {meta:?} must be reserved"
         );
     }
-    for goal in [
-        gents_protocol::goal_names::CREATE_GOAL_TOOL_NAME,
-        gents_protocol::goal_names::GET_GOAL_TOOL_NAME,
-        gents_protocol::goal_names::UPDATE_GOAL_TOOL_NAME,
-    ] {
-        assert!(
-            is_reserved_builtin_tool_name(goal),
-            "goal tool {goal:?} must be reserved"
-        );
-    }
+    assert!(
+        is_reserved_builtin_tool_name(gents_protocol::goal_names::GOAL_TOOL_NAME),
+        "goal tool must be reserved"
+    );
 
     assert!(!is_reserved_builtin_tool_name("request_action"));
     assert!(!is_reserved_builtin_tool_name("memory"));

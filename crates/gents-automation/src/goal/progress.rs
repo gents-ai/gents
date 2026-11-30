@@ -188,10 +188,14 @@ pub fn result_digest(result: &str) -> String {
 /// `confirm_once` that turn was the report's confirmation turn's predecessor,
 /// so a report in the next turn pauses the Goal.
 pub fn reported_blocked(record: &ProgressRecord) -> bool {
-    record
-        .previous
-        .iter()
-        .any(|call| call.tool == "update_goal" && call.arguments.contains(r#""status":"blocked""#))
+    record.previous.iter().any(|call| {
+        call.tool == gents_protocol::goal_names::GOAL_TOOL_NAME
+            && matches!(
+                gents_tools::native::parse_goal_command(&call.arguments),
+                Ok(gents_tools::native::GoalCommand::Update(args))
+                    if args.status.as_deref() == Some("blocked")
+            )
+    })
 }
 
 /// What the harness observed of one finished goal turn (Lean

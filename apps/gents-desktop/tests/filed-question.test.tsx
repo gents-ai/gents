@@ -19,7 +19,7 @@ const payload = JSON.stringify({
   optional: true,
 });
 
-const filing = (item: Record<string, unknown> | null, toolName = "file_mailbox_item") =>
+const filing = (item: Record<string, unknown> | null, toolName = "mailbox") =>
   ({
     toolName,
     statusKind: "success",

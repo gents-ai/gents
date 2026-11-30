@@ -25,8 +25,12 @@ fn blocked_report(marker: &str, id: &str, reason: &str) -> StreamResponse {
         marker,
         vec![StreamChunk::tool_call(
             id,
-            "update_goal",
-            serde_json::json!({"status": "blocked", "reason": reason}).to_string(),
+            "goal",
+            serde_json::json!({
+                "argv": ["update"],
+                "options": {"status": "blocked", "reason": reason}
+            })
+            .to_string(),
         )],
     )
 }
@@ -263,17 +267,21 @@ async fn a_goal_that_reaches_its_budget_gets_one_wrapup_turn_then_pauses() {
     runtime.shutdown().await;
 }
 
-/// The same `update_goal` call with nothing to change: the Goal handler
+/// The same `goal update` call with nothing to change: the Goal handler
 /// refuses it with the same answer every time, so the turn repeats its
 /// previous turn in name, arguments and result.
 fn repeated_call(marker: &str, id: &str) -> StreamResponse {
     StreamResponse::streams(
         marker,
-        vec![StreamChunk::tool_call(id, "update_goal", "{}".to_owned())],
+        vec![StreamChunk::tool_call(
+            id,
+            "goal",
+            r#"{"argv":["update"]}"#.to_owned(),
+        )],
     )
 }
 
-/// One goal turn that makes the same refused `update_goal` call, then ends.
+/// One goal turn that makes the same refused `goal update` call, then ends.
 fn repeated_turn(marker: &str, turn: usize) -> [StreamResponse; 2] {
     [
         repeated_call(marker, &format!("repeat-{turn}")),
