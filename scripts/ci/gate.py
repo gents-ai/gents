@@ -2401,6 +2401,9 @@ def main():
     if arguments.command == "packages":
         print(" ".join(package for group in GROUPS if group.name in arguments.groups for package in group.packages))
         return
+    if sys.platform == "darwin" and arguments.command in ("all", "run"):
+        from macos_linker import configure
+        configure(ROOT)
     selection = resolve_plan(arguments)
     if arguments.command == "plan":
         # GATE_REUSE: `lookup` skips units that passed before, `record` only keys them.
