@@ -16,7 +16,7 @@ use gents_protocol::output::{
 use gents_protocol::row::{AgentRequestRow, AgentToolCallRow, CompactionEntryRow};
 use gents_protocol::tool_call::ToolCallState;
 use gents_protocol::tool_names::{
-    AGENT_MESSAGE_TOOL_NAME, AGENT_NEW_TOOL_NAME, SPAWN_PROCESS_TOOL_NAME,
+    is_agent_new_call, is_process_spawn_call, is_session_message_call,
 };
 use gents_protocol::transcript::present_message;
 use gents_shell::app::transcript::{elapsed, ChatLine};
@@ -491,11 +491,11 @@ fn tool_lines(
         Some(_) => FAILED,
     };
     let line = |text: String, tone| shown_line(text, tone, id.to_string());
-    if name == AGENT_NEW_TOOL_NAME || name == AGENT_MESSAGE_TOOL_NAME {
+    if is_session_message_call(name, arguments) {
         let first = first_prompt_line(name, arguments);
         return vec![line(format!("  ◆ {first}"), Tone::Label)];
     }
-    if name == SPAWN_PROCESS_TOOL_NAME {
+    if is_process_spawn_call(name, arguments) {
         if let Some(spawned) = subject(name, tool, arguments) {
             return vec![line(format!("  {mark} spawn {spawned}"), tone)];
         }
@@ -548,23 +548,29 @@ fn tool_lines(
 /// spawned process's command, or a command's own. A spawned process's completion is its
 /// child's, which names it through this call.
 fn subject(name: &str, tool: Option<&AgentToolCallRow>, arguments: &Value) -> Option<String> {
-    if name == AGENT_NEW_TOOL_NAME || name == AGENT_MESSAGE_TOOL_NAME {
+    if is_session_message_call(name, arguments) {
         return Some(first_prompt_line(name, arguments));
     }
-    if name == SPAWN_PROCESS_TOOL_NAME {
-        let spawned = arguments["tool_name"].as_str()?;
-        return Some(command(spawned, &arguments["args"]));
+    if is_process_spawn_call(name, arguments) {
+        let spawned = arguments["argv"]
+            .get(1)
+            .and_then(Value::as_str)
+            .or_else(|| arguments["options"]["tool"].as_str())?;
+        return Some(command(spawned, &arguments["options"]["arguments"]));
     }
     is_command(name, tool).then(|| command(name, arguments))
 }
 
 fn first_prompt_line(name: &str, arguments: &Value) -> String {
-    let field = if name == AGENT_NEW_TOOL_NAME {
-        "prompt"
+    let options = &arguments["options"];
+    let prompt = if is_agent_new_call(name, arguments) {
+        options["prompt"]
+            .as_str()
+            .or_else(|| options["message"].as_str())
     } else {
-        "message"
-    };
-    let prompt = arguments[field].as_str().unwrap_or_default();
+        options["message"].as_str()
+    }
+    .unwrap_or_default();
     clean(prompt.lines().next().unwrap_or_default())
 }
 
@@ -581,8 +587,8 @@ fn command(name: &str, arguments: &Value) -> String {
         return clean(&joined);
     }
     match arguments {
-        Value::Null => format!("spawn_process {name}"),
-        Value::Object(fields) if fields.is_empty() => format!("spawn_process {name}"),
+        Value::Null => format!("process spawn {name}"),
+        Value::Object(fields) if fields.is_empty() => format!("process spawn {name}"),
         _ => clean(&format!("{name} {arguments}")),
     }
 }
@@ -718,6 +724,7 @@ mod tests {
     };
     use gents_protocol::row::{AgentRequestRow, AgentToolCallRow, CompactionEntryRow};
     use gents_protocol::session::AgentSession;
+    use gents_protocol::tool_names::{AGENT_TOOL_NAME, PROCESS_TOOL_NAME};
     use gents_shell::app::transcript::ChatLine;
     use gents_shell::sample::{Opens, RunState, Running, Tone};
     use gents_shell::source::{Change, ChangeKind, Day, SessionState};
@@ -1200,10 +1207,12 @@ mod tests {
     fn a_spawned_process_shows_its_command() {
         let mut page = Page::default();
         let spawn = json!({
-            "tool_name": "bash",
-            "args": { "command": "cargo", "args": ["test", "-p", "gents"] },
+            "argv": ["spawn", "bash"],
+            "options": {
+                "arguments": { "command": "cargo", "args": ["test", "-p", "gents"] },
+            },
         });
-        page.tool(0, "p1", "spawn_process", spawn, "completed");
+        page.tool(0, "p1", PROCESS_TOOL_NAME, spawn, "completed");
         let read = page.read(&[], &Edits::new());
         let spawned = line("  ✓ spawn cargo test -p gents", Tone::Label, "p1");
         assert_eq!(read.lines, [spawned]);
@@ -1233,8 +1242,8 @@ mod tests {
         page.tool(
             7,
             "t4",
-            AGENT_NEW_TOOL_NAME,
-            json!({ "prompt": "review it\nthen report" }),
+            AGENT_TOOL_NAME,
+            json!({ "argv": ["new", "reviewer"], "options": { "prompt": "review it\nthen report" } }),
             "completed",
         );
         let compactions = [compacted("k1", 4), compacted("k2", 99)];
@@ -1361,8 +1370,8 @@ mod tests {
     #[test]
     fn an_agent_call_completion_names_its_prompt() {
         let mut page = Page::default();
-        let prompt = json!({ "prompt": "review it\nthen report" });
-        page.tool(0, "t1", AGENT_NEW_TOOL_NAME, prompt, "completed");
+        let prompt = json!({ "argv": ["new", "reviewer"], "options": { "prompt": "review it\nthen report" } });
+        page.tool(0, "t1", AGENT_TOOL_NAME, prompt, "completed");
         page.background("t1");
         page.notice(1, "t1", "completed", None, "reviewed");
         let read = page.read(&[], &Edits::new());
@@ -1377,10 +1386,12 @@ mod tests {
         use Tone::Label;
         let mut page = Page::default();
         let spawn = json!({
-            "tool_name": "bash",
-            "args": { "command": "cargo", "args": ["test", "-p", "gents"] },
+            "argv": ["spawn", "bash"],
+            "options": {
+                "arguments": { "command": "cargo", "args": ["test", "-p", "gents"] },
+            },
         });
-        page.tool(0, "p1", "spawn_process", spawn, "completed");
+        page.tool(0, "p1", PROCESS_TOOL_NAME, spawn, "completed");
         page.spawned("c1", "p1", "completed");
         page.notice(1, "c1", "completed", None, "test result: ok");
         let read = page.read(&[], &Edits::new());

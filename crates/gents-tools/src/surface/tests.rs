@@ -1609,7 +1609,7 @@ fn explain_init_package_document_matrix_resolves_expected_surfaces() {
             ceiling: ToolCeiling::meta_only(),
             mcp_services_online: false,
             expected_tool_names: vec!["context_budget"],
-            absent_tool_names: vec!["call_tool", "query", "read_file", "spawn_process"],
+            absent_tool_names: vec!["call_tool", "query", "read_file", "process"],
             expected_warnings: vec!["host_ceiling_not_global"],
             host_ceiling_warning: true,
         },
@@ -1619,7 +1619,7 @@ fn explain_init_package_document_matrix_resolves_expected_surfaces() {
             ceiling: ToolCeiling::meta_only(),
             mcp_services_online: false,
             expected_tool_names: vec!["context_budget", "query"],
-            absent_tool_names: vec!["call_tool", "read_file", "spawn_process"],
+            absent_tool_names: vec!["call_tool", "read_file", "process"],
             expected_warnings: vec!["host_ceiling_not_global", "defra_query_empty_scope_all"],
             host_ceiling_warning: true,
         },
@@ -1633,8 +1633,8 @@ fn explain_init_package_document_matrix_resolves_expected_surfaces() {
                 "discover_tools",
                 "call_tool",
                 "read_file",
-                "spawn_process",
-                "agent_new",
+                "process",
+                "agent",
             ],
             expected_warnings: vec!["host_ceiling_not_global", "defra_query_empty_scope_all"],
             host_ceiling_warning: true,
@@ -1657,7 +1657,7 @@ fn explain_init_package_document_matrix_resolves_expected_surfaces() {
                 "call_tool",
                 "write_file",
                 "bash_unrestricted",
-                "spawn_process",
+                "process",
                 "query",
             ],
             expected_warnings: vec![],
@@ -1676,11 +1676,10 @@ fn explain_init_package_document_matrix_resolves_expected_surfaces() {
                 "write_file",
                 "edit_file",
                 "bash_unrestricted",
-                "spawn_process",
-                "wait_process",
+                "process",
                 "context_budget",
             ],
-            absent_tool_names: vec!["discover_tools", "call_tool", "bash", "agent_new", "query"],
+            absent_tool_names: vec!["discover_tools", "call_tool", "bash", "agent", "query"],
             expected_warnings: vec![],
             host_ceiling_warning: false,
         },
@@ -1807,13 +1806,8 @@ fn explain_complex_document_combination_filters_agents_and_groups_surface() {
         "read_file",
         "bash",
         "call_tool",
-        "spawn_process",
-        "agent_new",
-        "agent_message",
-        "agent_interrupt",
-        "agent_list",
-        "agent_session_list",
-        "agent_session_read",
+        "process",
+        "agent",
         "query",
     ] {
         assert!(
@@ -1829,12 +1823,12 @@ fn explain_complex_document_combination_filters_agents_and_groups_surface() {
     assert!(explanation_category_contains(
         &explanation.included,
         "agent",
-        "agent_new"
+        "agent"
     ));
     assert!(explanation_category_contains(
         &explanation.included,
         "background_process",
-        "spawn_process"
+        "process"
     ));
     assert!(explanation_category_contains(
         &explanation.included,

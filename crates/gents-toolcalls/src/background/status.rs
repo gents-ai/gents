@@ -566,7 +566,7 @@ mod tests {
         let row: ReadToolOutputRow = serde_json::from_value(serde_json::json!({
             "_docID": "tool-doc-1",
             "tool_call_id": "call-1",
-            "tool_name": "spawn_process",
+            "tool_name": gents_protocol::tool_names::PROCESS_TOOL_NAME,
             "lifecycle_state": "running"
         }))
         .expect("missing timestamp fields decode to None");
@@ -580,7 +580,7 @@ mod tests {
         let malformed: ReadToolOutputRow = serde_json::from_value(serde_json::json!({
             "_docID": "tool-doc-2",
             "tool_call_id": "call-2",
-            "tool_name": "spawn_process",
+            "tool_name": gents_protocol::tool_names::PROCESS_TOOL_NAME,
             "lifecycle_state": "failed",
             "started_at": "not-a-timestamp",
             "await_mode": "background"

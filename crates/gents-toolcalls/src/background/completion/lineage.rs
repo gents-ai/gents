@@ -187,12 +187,9 @@ async fn session_message_calls(
                 gents_protocol::tool_call::AwaitMode::Background.as_str(),
             ))
             .and(Filter::is_null(fields::SPAWNED_BY_TOOL_CALL_DOC_ID))
-            .and(Filter::any_of(
+            .and(Filter::eq(
                 fields::TOOL_NAME,
-                [
-                    gents_protocol::tool_names::AGENT_NEW_TOOL_NAME,
-                    gents_protocol::tool_names::AGENT_MESSAGE_TOOL_NAME,
-                ],
+                gents_protocol::tool_names::AGENT_TOOL_NAME,
             )),
     )
     .render();

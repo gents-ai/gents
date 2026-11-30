@@ -102,7 +102,7 @@ fn preamble_lists_allowed_agent_targets() {
     let preamble = build_preamble_with_targets(
         "You are a coordinator.",
         "orchestrator",
-        &["agent_new"],
+        &["agent"],
         false,
         &targets,
     );
@@ -110,7 +110,8 @@ fn preamble_lists_allowed_agent_targets() {
     assert!(preamble.contains("Reviews code for correctness and style."));
     assert!(preamble.contains("data-analyst"));
     assert!(preamble.contains("Analyzes datasets and produces summaries."));
-    assert!(preamble.contains("agent_new"));
+    assert!(preamble.contains("## Agents"));
+    assert!(preamble.contains("`agent` starts and controls delegated sessions"));
 }
 
 #[test]
@@ -123,13 +124,13 @@ fn preamble_no_targets_block_when_empty() {
         &[],
     );
     assert!(!preamble.contains("## Agents"));
-    assert!(!preamble.contains("agent_new"));
+    assert!(!preamble.contains("`agent` starts and controls delegated sessions"));
     assert!(preamble.ends_with(SOURCE_HEADER_GUIDANCE));
     assert!(SOURCE_HEADER_GUIDANCE.contains("## Message sources"));
     assert!(SOURCE_HEADER_GUIDANCE.contains("opening delegated assignment or a workflow task"));
     assert!(SOURCE_HEADER_GUIDANCE
-        .contains("never call `agent_message` or `sessions` on a session that started you"));
-    assert!(!SOURCE_HEADER_GUIDANCE.contains("reply to that session with `agent_message`"));
+        .contains("never call `agent` (`message`) or `sessions` on a session that started you"));
+    assert!(!SOURCE_HEADER_GUIDANCE.contains("reply to that session with `agent` (`message`)"));
 }
 
 #[tokio::test]

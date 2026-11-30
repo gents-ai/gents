@@ -9,7 +9,7 @@ import {
 } from "./tauri-driver-live/helpers";
 
 const NATIVE_BACKGROUND_PROMPT =
-  'Launch a native background process now. You MUST call spawn_process exactly once with tool_name "bash_unrestricted". Its args must set command to "sleep 20; printf live-native-background-smoke", args to an empty array, and timeout_secs to 25. Do not call wait_process, read_process, list_processes, cancel_process, or any other tool. Reply immediately with one short sentence after spawn_process returns.';
+  'Launch a native background process now. You MUST call process exactly once with argv ["spawn", "bash_unrestricted"] and options {"arguments": {"command": "sleep 20; printf live-native-background-smoke", "args": [], "timeout_secs": 25}}. Do not call process wait, read, list, cancel, or any other tool. Reply immediately with one short sentence after process returns.';
 
 describeLive("Tauri app live operations snapshot", () => {
   it("projects a live native background process through the bridge", async () => {

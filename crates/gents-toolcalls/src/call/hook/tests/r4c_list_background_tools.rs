@@ -119,10 +119,10 @@ async fn background_tool_with_args(
     skip_reason_json(
         accepted_call(
             hook,
-            "spawn_process",
+            "process",
             Some(format!("model-{internal_call_id}")),
             internal_call_id,
-            &json!({"tool_name": tool_name, "args": args}).to_string(),
+            &json!({"argv": ["spawn", tool_name], "options": {"arguments": args}}).to_string(),
         )
         .await,
     )
@@ -132,10 +132,10 @@ async fn wait_tool(hook: &DefraSessionHook, internal_call_id: &str, tool_call_id
     skip_reason_json(
         accepted_call(
             hook,
-            "wait_process",
+            "process",
             Some(format!("model-{internal_call_id}")),
             internal_call_id,
-            &json!({ "tool_call_id": tool_call_id }).to_string(),
+            &json!({ "argv": ["wait", tool_call_id] }).to_string(),
         )
         .await,
     )
@@ -145,10 +145,14 @@ async fn read_tool(hook: &DefraSessionHook, internal_call_id: &str, tool_call_id
     skip_reason_json(
         accepted_call(
             hook,
-            "read_process",
+            "process",
             Some(format!("model-{internal_call_id}")),
             internal_call_id,
-            &json!({ "tool_call_id": tool_call_id, "offset": 0, "max_tokens": 64 }).to_string(),
+            &json!({
+                "argv": ["read", tool_call_id],
+                "options": { "offset": 0, "max_tokens": 64 }
+            })
+            .to_string(),
         )
         .await,
     )
@@ -194,15 +198,15 @@ async fn persisted_row_snapshot(hook: &DefraSessionHook, handle_tool_call_id: &s
 async fn list_background_tools(
     hook: &DefraSessionHook,
     internal_call_id: &str,
-    args: Value,
+    options: Value,
 ) -> Value {
     skip_reason_json(
         accepted_call(
             hook,
-            "list_processes",
+            "process",
             Some(format!("model-{internal_call_id}")),
             internal_call_id,
-            &args.to_string(),
+            &json!({ "argv": ["list"], "options": options }).to_string(),
         )
         .await,
     )
@@ -559,10 +563,10 @@ async fn list_background_tools_keeps_one_accepted_parent_control_row() {
     let _ = list_background_tools(&hook, "list-no-row", json!({})).await;
 
     assert_eq!(
-        count_tool_calls_by_name(&hook, &session_id, "list_processes").await,
-        1
+        count_tool_calls_by_name(&hook, &session_id, "process").await,
+        2
     );
-    assert_accepted_control_rows(&hook, "list_processes", 1).await;
+    assert_accepted_control_rows(&hook, "process", 2).await;
 }
 
 #[tokio::test]

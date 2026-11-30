@@ -46,7 +46,7 @@ impl AgentSessionReadArgs {
     pub fn validate(&self) -> Result<()> {
         anyhow::ensure!(
             !self.session_id.trim().is_empty(),
-            "session_id is required; discover it with agent_session_list"
+            "session_id is required; discover it with agent (argv: [\"sessions\"])"
         );
         anyhow::ensure!(
             self.limit.is_none_or(|limit| (1..=6).contains(&limit)),
@@ -57,11 +57,12 @@ impl AgentSessionReadArgs {
             "cursor is supported only for recent messages"
         );
         if let Some(cursor) = &self.cursor {
-            let cursor: Cursor = serde_json::from_str(cursor)
-                .context("invalid recent cursor; restart agent_session_read with view=recent")?;
+            let cursor: Cursor = serde_json::from_str(cursor).context(
+                "invalid recent cursor; restart agent read with options.view=\"recent\"",
+            )?;
             anyhow::ensure!(
                 cursor.session_id == self.session_id.trim(),
-                "cursor belongs to another session; restart agent_session_read with view=recent"
+                "cursor belongs to another session; restart agent read with options.view=\"recent\""
             );
         }
         Ok(())

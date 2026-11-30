@@ -5,16 +5,19 @@
   "tools": {
     "definitions": [
       {
-        "name": "agent_new",
-        "description": "Starts a session.",
+        "name": "process",
+        "description": "Manages background processes.",
         "parameters": {
           "type": "object",
           "properties": {
-            "agent": {
-              "type": "string"
+            "argv": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
             },
-            "prompt": {
-              "type": "string"
+            "options": {
+              "type": "object"
             }
           }
         }
@@ -22,5 +25,5 @@
     ],
     "calls": []
   },
-  "expect": "wait needs tools.agent_session_read, which this request does not grant; Object.keys(tools) lists the tools it does"
+  "expect": "wait needs tools.agent, which this request does not grant; Object.keys(tools) lists the tools it does"
 }

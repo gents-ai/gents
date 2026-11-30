@@ -13,12 +13,15 @@ const BACKEND_ID: &str = "own-tools-backend";
 const MODEL: &str = "own-tools-model";
 const PROMPT: &str = "own-tools-rebinding-prompt";
 
-fn agent_new_targets(body: &Value) -> Option<Value> {
-    body["tools"]
+fn agent_new_targets(body: &Value) -> Option<Vec<String>> {
+    let description = body["tools"]
         .as_array()?
         .iter()
-        .find(|tool| tool["function"]["name"] == "agent_new")
-        .map(|tool| tool["function"]["parameters"]["properties"]["agent"]["enum"].clone())
+        .find(|tool| tool["function"]["name"] == "agent")?["function"]["description"]
+        .as_str()?;
+    let rest = description.split("new <agent> (targets: ").nth(1)?;
+    let list = rest.split(')').next()?;
+    Some(list.split(", ").map(str::to_owned).collect())
 }
 
 /// The receipt the config call `call_id` returned, as the next turn reads it.
@@ -209,7 +212,23 @@ async fn an_agent_calls_a_tool_it_granted_itself_in_the_same_request() {
         .unwrap_or_else(|| panic!("the granted tool was called: {rows}"));
     assert_eq!(goal["lifecycle_state"], "completed", "{rows}");
 
-    let bodies = runtime.backend.observed_turn_completion_bodies();
+    let bodies: Vec<_> = runtime
+        .backend
+        .observed_turn_completion_bodies()
+        .into_iter()
+        .filter(|body| {
+            !body["messages"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .any(|message| {
+                    message["role"] == "user"
+                        && message["content"]
+                            .as_str()
+                            .is_some_and(|text| text.contains("<goal-objective-json>"))
+                })
+        })
+        .collect();
     let [before, after, last] = bodies.as_slice() else {
         panic!("three turns: {bodies:?}");
     };
@@ -229,10 +248,10 @@ async fn an_agent_calls_a_tool_it_granted_itself_in_the_same_request() {
             "later turns have the rebound toolset: {:?}",
             offered(body)
         );
-        assert_eq!(agent_new_targets(body), Some(json!(["writer"])));
+        assert_eq!(agent_new_targets(body), Some(vec!["writer".to_owned()]));
     }
     let next_turn = &receipt(after, "call-grant")["next_turn"];
-    for name in [goal_tool, "agent_new", "agent_new agent=writer"] {
+    for name in [goal_tool, "agent new agent=writer"] {
         assert!(
             next_turn["added"]
                 .as_array()
@@ -243,7 +262,7 @@ async fn an_agent_calls_a_tool_it_granted_itself_in_the_same_request() {
         );
     }
     assert_eq!(
-        next_turn["waiting"][0]["name"], "agent_new agent=helper",
+        next_turn["waiting"][0]["name"], "agent new agent=helper",
         "{next_turn}"
     );
 

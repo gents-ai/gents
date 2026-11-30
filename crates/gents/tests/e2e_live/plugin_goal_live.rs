@@ -435,15 +435,15 @@ async fn live_waited_process_defers_goal_until_its_completion_wake() {
     .unwrap();
     const SESSION: &str = "live-goal-process-session";
     const REQUEST: &str = "live-goal-process-parent";
-    let arguments = json!({"tool_name":"bash", "args":{"command":"sh", "args":["-c","IFS= read -r line < \"$1\"; printf 'background process completed'","live-goal-process",fifo]}});
+    let arguments = json!({"argv":["spawn","bash"], "options":{"arguments":{"command":"sh", "args":["-c","IFS= read -r line < \"$1\"; printf 'background process completed'","live-goal-process",fifo]}}});
     submit_with_cwd(&actors.fixture.access, &actors.fixture, actors.node_did(), SESSION, REQUEST,
-        format!("Call spawn_process once with exactly {arguments}. Use its returned tool_call_id to call wait_process with timeout_secs 1. When that wait returns still running, acknowledge briefly and end this turn. Do not wait again and do not call goal."), &root_path,
+        format!("Call process once with exactly {arguments}. Use its returned tool_call_id to call process with argv [\"wait\", \"<tool_call_id>\"] and options {{\"timeout_secs\": 1}}. When that wait returns still running, acknowledge briefly and end this turn. Do not wait again and do not call goal."), &root_path,
     ).await;
     assert_eq!(
         wait_for_request_terminal(&actors.fixture.access, REQUEST).await,
         "completed"
     );
-    let calls = actors.fixture.access.execute(&format!(r#"{{ AgentToolCall(filter: {{request_id: {{_eq: "{REQUEST}"}}}}) {{_docID tool_call_id tool_name lifecycle_state await_mode}} }}"#)).await.unwrap();
+    let calls = actors.fixture.access.execute(&format!(r#"{{ AgentToolCall(filter: {{request_id: {{_eq: "{REQUEST}"}}}}) {{_docID tool_call_id tool_name lifecycle_state await_mode spawned_by_tool_call_doc_id}} }}"#)).await.unwrap();
     let calls = calls["data"]["AgentToolCall"].as_array().unwrap();
     let process = calls
         .iter()
@@ -451,9 +451,10 @@ async fn live_waited_process_defers_goal_until_its_completion_wake() {
         .expect("the requested process was spawned");
     assert_eq!(process["lifecycle_state"], "running");
     let process_doc = process["_docID"].as_str().unwrap();
+    let spawn_doc = process["spawned_by_tool_call_doc_id"].as_str();
     let waited = calls
         .iter()
-        .find(|row| row["tool_name"] == "wait_process")
+        .find(|row| row["tool_name"] == "process" && row["_docID"].as_str() != spawn_doc)
         .expect("the parent waited on its process");
     let wait_result = tool_result(
         &actors.fixture.access,

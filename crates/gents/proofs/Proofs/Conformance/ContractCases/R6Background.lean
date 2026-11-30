@@ -69,7 +69,7 @@ def r6NativeStepCase
 def r6BudgetCase (name : String) (preLiveCount : Nat) :
     R6BackgroundingCase :=
   let legal := (Background.admitBackground (Background.backgroundLimit none) preLiveCount).isSome
-  r6Case name "budget" "spawn_process" legal preLiveCount
+  r6Case name "budget" "process:spawn" legal preLiveCount
     (if legal then "running" else "rejected")
     none none
     (if legal then none else some "background_tool_budget_exceeded")
@@ -86,7 +86,7 @@ def r6BatchCasesFrom (rows : List Background.BackgroundRowState)
       r6Case
         ("background_batch_attempt_" ++ toString attempt)
         "budget_batch"
-        "spawn_process"
+        "process:spawn"
         admitted
         live
         (if admitted then "running" else "rejected")
@@ -316,7 +316,7 @@ def r6WaitBoundaryCase
     R6BackgroundingCase :=
   let observation :=
     Background.ProcessControl.observeBoundary ToolExecution.ToolCallState.running boundary
-  r6Case name "wait_boundary" "wait_process"
+  r6Case name "wait_boundary" "process:wait"
     (!observation.cancellationRequested)
     1 (ToolExecution.ToolCallState.toDefraDB observation.processState)
     none (some observation.reason)
@@ -328,7 +328,7 @@ def r6CallerDeadlineDispatchCase : R6BackgroundingCase :=
     deadline := 10, currentTime := 11 }
   let base := r6Case
     "caller_deadline_times_out_wait_call_preserves_background_process"
-    "wait_dispatch_boundary" "wait_process"
+    "wait_dispatch_boundary" "process:wait"
     false 1 "rejected" none (some observation.reason)
   match ToolExecution.ToolCallContext.step? waitCall .timeout with
   | none => base
@@ -345,7 +345,7 @@ def r6CallerInterruptDispatchCase : R6BackgroundingCase :=
   let waitCall := r6NativeToolFixture .foreground
   let base := r6Case
     "caller_interrupt_cancels_wait_call_preserves_background_process"
-    "wait_dispatch_boundary" "wait_process"
+    "wait_dispatch_boundary" "process:wait"
     false 1 "rejected" none (some observation.reason)
   match ToolExecution.ToolCallContext.step? waitCall
       (.cancelDuringRun .interrupted) with
@@ -371,7 +371,7 @@ def r6CallerInterruptObserverCompletionCase : R6BackgroundingCase :=
   let waitCall := r6NativeToolFixture .foreground
   let base := r6Case
     "caller_interrupt_observer_completes_wait_call_preserves_background_process"
-    "wait_dispatch_boundary" "wait_process"
+    "wait_dispatch_boundary" "process:wait"
     false 1 "rejected" none (some observation.reason)
   match ToolExecution.ToolCallContext.step? waitCall .complete with
   | none => base
@@ -483,52 +483,52 @@ def r6BackgroundingCases : List R6BackgroundingCase :=
   , r6NoncanonicalQueueSourceCase
   , r6ProcessControlCase
       "list_processes_same_requester_next_turn_authorized"
-      "list_processes" "same_requester_next_turn"
+      "process:list" "same_requester_next_turn"
       (processScope "request-2" "session-1" "did:agent" (some "did:requester"))
       (processScope "request-1" "session-1" "did:agent" (some "did:requester"))
   , r6ProcessControlCase
       "read_process_same_requester_next_turn_authorized"
-      "read_process" "same_requester_next_turn"
+      "process:read" "same_requester_next_turn"
       (processScope "request-2" "session-1" "did:agent" (some "did:requester"))
       (processScope "request-1" "session-1" "did:agent" (some "did:requester"))
   , r6ProcessControlCase
       "wait_process_same_requester_next_turn_authorized"
-      "wait_process" "same_requester_next_turn"
+      "process:wait" "same_requester_next_turn"
       (processScope "request-2" "session-1" "did:agent" (some "did:requester"))
       (processScope "request-1" "session-1" "did:agent" (some "did:requester"))
   , r6ProcessControlCase
       "cancel_process_same_requester_next_turn_authorized"
-      "cancel_process" "same_requester_next_turn"
+      "process:cancel" "same_requester_next_turn"
       (processScope "request-2" "session-1" "did:agent" (some "did:requester"))
       (processScope "request-1" "session-1" "did:agent" (some "did:requester"))
   , r6ProcessControlCase
       "originating_request_without_matching_requester_is_denied"
-      "read_process" "originating_request_missing_requester"
+      "process:read" "originating_request_missing_requester"
       (processScope "request-1" "session-1" "did:agent" (some "did:requester"))
       (processScope "request-1" "session-1" "did:agent" none)
   , r6ProcessControlCase
       "absent_requester_next_turn_authorized"
-      "read_process" "absent_requester_next_turn"
+      "process:read" "absent_requester_next_turn"
       (processScope "request-2" "session-1" "did:agent" none)
       (processScope "request-1" "session-1" "did:agent" none)
   , r6ProcessControlCase
       "empty_requester_does_not_alias_absent"
-      "read_process" "empty_requester_vs_absent"
+      "process:read" "empty_requester_vs_absent"
       (processScope "request-2" "session-1" "did:agent" (some ""))
       (processScope "request-1" "session-1" "did:agent" none)
   , r6ProcessControlCase
       "process_control_cross_session_denied"
-      "cancel_process" "cross_session"
+      "process:cancel" "cross_session"
       (processScope "request-2" "session-2" "did:agent" (some "did:requester"))
       (processScope "request-1" "session-1" "did:agent" (some "did:requester"))
   , r6ProcessControlCase
       "process_control_cross_agent_denied"
-      "wait_process" "cross_agent"
+      "process:wait" "cross_agent"
       (processScope "request-2" "session-1" "did:other" (some "did:requester"))
       (processScope "request-1" "session-1" "did:agent" (some "did:requester"))
   , r6ProcessControlCase
       "process_control_cross_requester_denied"
-      "list_processes" "cross_requester"
+      "process:list" "cross_requester"
       (processScope "request-2" "session-1" "did:agent" (some "did:other"))
       (processScope "request-1" "session-1" "did:agent" (some "did:requester"))
   , r6WaitBoundaryCase

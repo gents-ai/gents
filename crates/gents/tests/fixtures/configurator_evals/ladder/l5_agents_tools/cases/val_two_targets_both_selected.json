@@ -338,10 +338,10 @@
               "_eq": "$trial"
             },
             "tool_name": {
-              "_in": [
-                "agent_new",
-                "agent_message"
-              ]
+              "_eq": "agent"
+            },
+            "await_mode": {
+              "_eq": "background"
             },
             "request_id": {
               "_eq": "$request"

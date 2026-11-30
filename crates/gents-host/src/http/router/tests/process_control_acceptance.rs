@@ -46,7 +46,8 @@ async fn authenticated_process_control_stops_only_the_selected_native_worker() {
     }
     let user_access = home.access.clone();
     let prompt = "start two background processes";
-    let args = r#"{"tool_name":"bash","args":{"command":"sleep","args":["60"]}}"#;
+    let args =
+        r#"{"argv":["spawn","bash"],"options":{"arguments":{"command":"sleep","args":["60"]}}}"#;
     let backend = ScriptedBackend::start_with_plans(
         "control-model",
         vec![StreamPlan::current_authored_user(
@@ -55,8 +56,8 @@ async fn authenticated_process_control_stops_only_the_selected_native_worker() {
                 StreamResponse::streams(
                     prompt,
                     vec![
-                        StreamChunk::tool_call("spawn-one", "spawn_process", args),
-                        StreamChunk::tool_call("spawn-two", "spawn_process", args),
+                        StreamChunk::tool_call("spawn-one", "process", args),
+                        StreamChunk::tool_call("spawn-two", "process", args),
                     ],
                 ),
                 StreamResponse::completes(prompt, ["started"]),

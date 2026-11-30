@@ -1,9 +1,7 @@
 use anyhow::Result;
 use gents_protocol::tool_names::{
-    AGENT_INTERRUPT_TOOL_NAME, AGENT_LIST_TOOL_NAME, AGENT_MESSAGE_TOOL_NAME, AGENT_NEW_TOOL_NAME,
-    CANCEL_PROCESS_TOOL_NAME, CONTEXT_BUDGET_TOOL_NAME, DEFRA_QUERY_TOOL_NAME,
-    LIST_PROCESSES_TOOL_NAME, META_TOOL_NAMES, READ_PROCESS_TOOL_NAME, SESSION_HISTORY_TOOL_NAME,
-    SPAWN_PROCESS_TOOL_NAME, WAIT_PROCESS_TOOL_NAME,
+    AGENT_TOOL_NAMES, CONTEXT_BUDGET_TOOL_NAME, DEFRA_QUERY_TOOL_NAME, META_TOOL_NAMES,
+    PROCESS_TOOL_NAMES, SESSION_HISTORY_TOOL_NAME,
 };
 
 /// `name` is trimmed at deserialization; the field name is interpolated verbatim
@@ -461,17 +459,6 @@ pub(crate) fn validate_write_tool_declarations(
 pub fn is_reserved_builtin_tool_name(name: &str) -> bool {
     let name = name.trim();
 
-    const AGENT_TOOL_NAMES: &[&str] = &[
-        AGENT_NEW_TOOL_NAME,
-        AGENT_MESSAGE_TOOL_NAME,
-        AGENT_INTERRUPT_TOOL_NAME,
-        AGENT_LIST_TOOL_NAME,
-        SPAWN_PROCESS_TOOL_NAME,
-        WAIT_PROCESS_TOOL_NAME,
-        LIST_PROCESSES_TOOL_NAME,
-        READ_PROCESS_TOOL_NAME,
-        CANCEL_PROCESS_TOOL_NAME,
-    ];
     const SINGLETON_TOOL_NAMES: &[&str] = &[
         DEFRA_QUERY_TOOL_NAME,
         gents_protocol::plugin::WRITE_TOOL_NAME,
@@ -485,6 +472,7 @@ pub fn is_reserved_builtin_tool_name(name: &str) -> bool {
         || name == gents_protocol::tool_names::LSP_TOOL_NAME
         || META_TOOL_NAMES.contains(&name)
         || AGENT_TOOL_NAMES.contains(&name)
+        || PROCESS_TOOL_NAMES.contains(&name)
         || SINGLETON_TOOL_NAMES.contains(&name)
         || gents_protocol::tool_names::SELF_CONFIG_TOOL_NAMES.contains(&name)
 }

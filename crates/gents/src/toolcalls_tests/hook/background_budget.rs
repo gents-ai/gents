@@ -75,12 +75,12 @@ async fn admit_until_refused(index: usize, case: &AdmissionCase) {
     let node = db.node.clone();
     hook.on_completion_call(&user_text_message("fill background capacity"), &[])
         .await;
-    let args = r#"{"tool_name":"slow_tool","args":{}}"#;
+    let args = r#"{"argv":["spawn","slow_tool"],"options":{"arguments":{}}}"#;
     let mut children = Vec::new();
     let mut admitted_modes = Vec::new();
     let mut denied = None;
     for attempt in 0..=gents_protocol::job::MAX_BACKGROUNDED_TOOLS_PER_PARENT {
-        let receipt = invoke(&hook, &format!("budget-{attempt}"), "spawn_process", args).await;
+        let receipt = invoke(&hook, &format!("budget-{attempt}"), "process", args).await;
         if receipt["status"] != "running" {
             denied = Some(receipt);
             break;
@@ -118,8 +118,8 @@ async fn admit_until_refused(index: usize, case: &AdmissionCase) {
     let bound = children.len();
     assert_background_rows(&access, &request_id, bound, "running").await;
     for (index, child) in children.iter().enumerate() {
-        let args = json!({"tool_call_id": child}).to_string();
-        let result = invoke(&hook, &format!("cancel-{index}"), "cancel_process", &args).await;
+        let args = json!({"argv": ["cancel", child]}).to_string();
+        let result = invoke(&hook, &format!("cancel-{index}"), "process", &args).await;
         assert_eq!(result["status"], "cancelled");
         executions.wait_for_completion(child).await;
     }
@@ -137,6 +137,11 @@ async fn admit_until_refused(index: usize, case: &AdmissionCase) {
         .map(|index| format!("concurrent-budget-{index}"))
         .collect::<Vec<_>>();
     let calls = ids.iter().map(|id| (id.as_str(), None)).collect::<Vec<_>>();
+    fn tool_name_for(action: &str) -> &str {
+        let (tool, verb) = action.split_once(':').unwrap_or((action, "spawn"));
+        assert_eq!(verb, "spawn");
+        tool
+    }
     let message = Message::Assistant {
         request_id: None,
         id: Some("concurrent-budget-turn".into()),
@@ -149,7 +154,7 @@ async fn admit_until_refused(index: usize, case: &AdmissionCase) {
                     id: id.clone(),
                     call_id: None,
                     function: ToolFunction {
-                        name: case.input.action.clone(),
+                        name: tool_name_for(&case.input.action).to_owned(),
                         arguments: serde_json::from_str(args).unwrap(),
                     },
                     signature: None,
@@ -159,7 +164,7 @@ async fn admit_until_refused(index: usize, case: &AdmissionCase) {
             .collect(),
     };
     publish_and_adopt_tool_turns(&hook, &calls, message).await;
-    // The owned loop admits a turn's calls one at a time: `spawn_process` is
+    // The owned loop admits a turn's calls one at a time: `process` (`spawn`) is
     // not a read footprint, so it is dispatched alone, and even a read batch
     // (`run_batch`) awaits each admission. Concurrent sibling admissions are
     // outside the attempt bound (tla/BackgroundAdmissionContention).
@@ -168,7 +173,7 @@ async fn admit_until_refused(index: usize, case: &AdmissionCase) {
         for (id, case) in ids.iter().zip(&batch) {
             results.push(
                 hook.on_tool_call(
-                    &case.input.action,
+                    tool_name_for(&case.input.action),
                     None,
                     id,
                     args,
@@ -225,11 +230,11 @@ async fn admit_until_refused(index: usize, case: &AdmissionCase) {
         admitted.len()
     );
     for (index, child) in admitted.iter().enumerate() {
-        let args = json!({"tool_call_id": child}).to_string();
+        let args = json!({"argv": ["cancel", child]}).to_string();
         let result = invoke(
             &hook,
             &format!("cancel-concurrent-{index}"),
-            "cancel_process",
+            "process",
             &args,
         )
         .await;

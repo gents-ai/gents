@@ -204,20 +204,25 @@ async fn stage_caused_session_in_txn(
                 use gents_protocol::document_query::{
                     fields::agent_tool_call as fields, Filter, Query, Selection,
                 };
-                let rendered = Query::select(Selection::doc_id().field(fields::TOOL_NAME))
-                    .filter(Filter::eq(fields::DOC_ID, tool_doc))
-                    .limit(2)
-                    .render();
+                let rendered = Query::select(
+                    Selection::doc_id()
+                        .field(fields::TOOL_NAME)
+                        .field(fields::AWAIT_MODE),
+                )
+                .filter(Filter::eq(fields::DOC_ID, tool_doc))
+                .limit(2)
+                .render();
                 txn.run(&rendered).await?
             };
             let tool_rows = tool["data"]["AgentToolCall"]
                 .as_array()
-                .context("agent_new tool lookup omitted rows")?;
+                .context("agent new tool lookup omitted rows")?;
             anyhow::ensure!(
                 tool_rows.len() == 1
                     && tool_rows[0]["_docID"] == tool_doc
-                    && tool_rows[0]["tool_name"] == gents_protocol::tool_names::AGENT_NEW_TOOL_NAME,
-                "agent_new source is not its accepted tool call"
+                    && tool_rows[0]["tool_name"] == gents_protocol::tool_names::AGENT_TOOL_NAME
+                    && tool_rows[0]["await_mode"] == "background",
+                "agent new source is not its accepted tool call"
             );
         }
         SessionCreationIntent::PluginJob => {

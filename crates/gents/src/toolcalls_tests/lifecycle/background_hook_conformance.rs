@@ -167,8 +167,8 @@ async fn generated_absent_requester_process_control_uses_accepted_hook_calls() {
         &origin,
         0,
         "scope-spawn",
-        "spawn_process",
-        serde_json::json!({"tool_name":"slow_tool","args":{}}),
+        "process",
+        serde_json::json!({"argv": ["spawn", "slow_tool"], "options": {"arguments": {}}}),
     )
     .await;
     assert_eq!(spawned["ok"], true);
@@ -186,8 +186,8 @@ async fn generated_absent_requester_process_control_uses_accepted_hook_calls() {
         &origin,
         1,
         "scope-origin-denied",
-        "read_process",
-        serde_json::json!({"tool_call_id":handle}),
+        "process",
+        serde_json::json!({"argv": ["read", handle]}),
     )
     .await;
     let gents_inference::llm::ToolCallHookAction::Terminate { reason } = denied else {
@@ -245,8 +245,8 @@ async fn generated_absent_requester_process_control_uses_accepted_hook_calls() {
         &next,
         0,
         "scope-read",
-        "read_process",
-        serde_json::json!({"tool_call_id":handle}),
+        "process",
+        serde_json::json!({"argv": ["read", handle]}),
     )
     .await;
     assert_eq!(read["status"], "running", "{read}");
@@ -257,8 +257,8 @@ async fn generated_absent_requester_process_control_uses_accepted_hook_calls() {
         &next,
         1,
         "scope-cleanup",
-        "cancel_process",
-        serde_json::json!({"tool_call_id":handle}),
+        "process",
+        serde_json::json!({"argv": ["cancel", handle]}),
     )
     .await;
     assert_eq!(cancelled["status"], "cancelled");

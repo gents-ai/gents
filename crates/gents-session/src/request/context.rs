@@ -2,9 +2,9 @@ use gents_protocol::row::AgentRequest;
 use gents_protocol::session::{SessionCreationCause, SessionScope};
 use gents_store::config_client::ConfigAccess;
 
-pub const WORKFLOW_RETURN: &str = "Return your answer in your final reply. The workflow collects it automatically; you do not need to message its caller. Use agent_message only for another reachable session when the task requires it.";
+pub const WORKFLOW_RETURN: &str = "Return your answer in your final reply. The workflow collects it automatically; you do not need to message its caller. Use `agent` (`message`) only for another reachable session when the task requires it.";
 
-pub const DELEGATED_ASSIGNMENT: &str = "This opening turn is an authorized assignment from the session that started you. Complete the task and return your answer in your final reply; the runtime delivers it to your caller automatically. Do not use `agent_message` or `sessions` on your starter session.";
+pub const DELEGATED_ASSIGNMENT: &str = "This opening turn is an authorized assignment from the session that started you. Complete the task and return your answer in your final reply; the runtime delivers it to your caller automatically. Do not use `agent` (`message`) or `sessions` on your starter session.";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]

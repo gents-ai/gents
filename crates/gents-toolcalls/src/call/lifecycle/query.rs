@@ -276,7 +276,7 @@ impl ToolCallLifecycle {
                 parent_doc_id != row.doc_id
                     && row.request_doc_id.as_deref() == Some(accepted.request_doc_id.as_str())
                     && row.message_sequence == accepted.message_sequence
-                    && accepted.tool_name == gents_protocol::tool_names::SPAWN_PROCESS_TOOL_NAME,
+                    && accepted.tool_name == gents_protocol::tool_names::PROCESS_TOOL_NAME,
                 "spawned lifecycle has incoherent accepted-parent provenance"
             );
         } else {
@@ -433,7 +433,7 @@ impl ToolCallLifecycle {
                 None
             },
             message_sequence: row.message_sequence,
-            kind: super::ToolRowKind::of_row(&row.tool_name, row.job_pin.is_some()),
+            kind: super::ToolRowKind::of_row(&row.tool_name, await_mode, row.job_pin.is_some()),
             tool_name: row.tool_name,
             accepted_header_doc_id: Some(accepted.accepted_header_doc_id),
             arguments,
@@ -730,7 +730,7 @@ mod tests {
                     .to_owned(),
                     lifecycle_state: Some(read.lifecycle_state.as_str().to_owned()),
                     bound_to_call: read.request_doc_id == request_doc_id
-                        && read.tool_name == gents_protocol::tool_names::SPAWN_PROCESS_TOOL_NAME
+                        && read.tool_name == gents_protocol::tool_names::PROCESS_TOOL_NAME
                         && !read.arguments.is_empty(),
                     result: read
                         .result

@@ -255,12 +255,11 @@ async fn validate_derived_chain_arguments(
         } else {
             anyhow::ensure!(
                 parent.row.tool_name.as_deref()
-                    == Some(gents_protocol::tool_names::SPAWN_PROCESS_TOOL_NAME)
+                    == Some(gents_protocol::tool_names::PROCESS_TOOL_NAME)
                     && child.row.await_mode.as_deref() == Some("background"),
-                "spawned tool lacks its spawn_process owner"
+                "spawned tool lacks its process spawn owner"
             );
-            let input: crate::session::tool_output_rows::BackgroundToolArgs =
-                serde_json::from_str(&parent_args)?;
+            let input = crate::session::tool_output_rows::parse_process_spawn_args(&parent_args)?;
             anyhow::ensure!(
                 input.tool_name == child_name,
                 "spawned tool differs from admitted target"
@@ -482,7 +481,8 @@ pub async fn account_tools_in_txn(
             );
             if root.row.spawned_by_tool_call_doc_id.is_some() {
                 anyhow::ensure!(
-                    parent.row.tool_name.as_deref() == Some("spawn_process")
+                    parent.row.tool_name.as_deref()
+                        == Some(gents_protocol::tool_names::PROCESS_TOOL_NAME)
                         && root.row.await_mode.as_deref() == Some("background"),
                     "invalid spawned invocation"
                 );

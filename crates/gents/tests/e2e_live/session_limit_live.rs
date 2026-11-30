@@ -19,7 +19,7 @@ async fn live_child_without_an_execution_limit_completes_a_six_step_read() {
     let parent = live.agent(&target, LiveAgentSpec {
         display_name: "Read coordinator",
         inference_profile_id: "live-limit-parent",
-        system_prompt: "Start the requested worker with agent_new, passing its instructions exactly. Then acknowledge the delegation.",
+        system_prompt: "Start the requested worker with agent (argv [\"new\", \"<agent>\"]), passing its instructions exactly. Then acknowledge the delegation.",
         description: None,
         default_for_node: true,
     }).await;
@@ -119,8 +119,8 @@ async fn live_child_without_an_execution_limit_completes_a_six_step_read() {
     const PARENT_REQUEST: &str = "live-six-step-parent";
     let worker_prompt = "Read start.txt with read_file, then follow the next filename given inside each file, one read at a time. Complete only after reading the final file. Do not list directories.";
     live.request(&parent, PARENT_REQUEST, "live-six-step-parent-session", &format!(
-        "Call agent_new with these arguments, preserving the prompt: {}. Then acknowledge the delegation.",
-        json!({"agent":"chain-worker", "prompt":worker_prompt}),
+        "Call agent with these arguments, preserving the prompt: {}. Then acknowledge the delegation.",
+        json!({"argv":["new","chain-worker"], "options":{"prompt":worker_prompt}}),
     )).await;
     assert_eq!(
         wait_for_request_terminal(&live, PARENT_REQUEST).await,

@@ -9,7 +9,7 @@ import {
 } from "./tauri-driver-live/helpers";
 
 const AGENT_TARGET_PROMPT =
-  "Use the configured local agent target. Call agent_new with that agent and ask it to read workspace/AGENTS.md and return the phrase live-agent-smoke with one short finding. Then reply with one sentence saying it has started.";
+  'Use the configured local agent target. Call agent with argv ["new", "<that agent>"] and options.prompt asking it to read workspace/AGENTS.md and return the phrase live-agent-smoke with one short finding. Then reply with one sentence saying it has started.';
 const FOLLOW_UP_PROMPT =
   "Without calling tools, reply with one short sentence containing live-agent-followup.";
 
@@ -65,8 +65,8 @@ describeLive("Tauri app live agent sessions", () => {
         item.kind === "toolGroup" ? item.tools.map((tool) => tool.toolName) : [],
       );
       expect(
-        toolNames.some((name) => /agent_new/i.test(name)),
-        `expected agent_new in tool names: ${JSON.stringify(toolNames)}`,
+        toolNames.some((name) => /^agent$/i.test(name)),
+        `expected agent in tool names: ${JSON.stringify(toolNames)}`,
       ).toBe(true);
 
       const child = await waitFor(

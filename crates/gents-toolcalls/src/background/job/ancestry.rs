@@ -200,7 +200,7 @@ mod tests {
                 "requester_did": null,
                 "session_id": session_id,
                 "tool_call_id": tool_call_id,
-                "tool_name": "agent_new",
+                "tool_name": gents_protocol::tool_names::AGENT_TOOL_NAME,
                 "lifecycle_state": "running",
                 "await_mode": "background",
             }),

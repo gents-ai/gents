@@ -221,7 +221,7 @@ async fn output_pages_the_full_stored_tool_output_behind_a_bounded_view() {
         .cloned()
         .collect::<Vec<_>>();
     assert!(
-        listed.contains(&json!({"call_id":"spawn-provider-call","tool":gents_protocol::tool_names::SPAWN_PROCESS_TOOL_NAME})),
+        listed.contains(&json!({"call_id":"spawn-provider-call","tool":gents_protocol::tool_names::PROCESS_TOOL_NAME})),
         "the named next call yields the call_id output needs: {transcript}"
     );
 

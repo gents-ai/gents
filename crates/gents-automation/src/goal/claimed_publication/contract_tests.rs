@@ -330,9 +330,9 @@ async fn run_generated_running_wait() {
             fixture.identity.did(),
             AcceptedFixtureCall {
                 turn: 0,
-                tool_name: "spawn_process",
+                tool_name: "process",
                 tool_call_id: "goal-spawn",
-                arguments: json!({"tool_name":"bash","args":{"command":"sleep 1"}}),
+                arguments: json!({"argv": ["spawn", "bash"], "options": {"arguments": {"command": "sleep 1"}}}),
                 await_mode: AwaitMode::Foreground,
                 start_running: true,
             },
@@ -358,9 +358,9 @@ async fn run_generated_running_wait() {
             fixture.identity.did(),
             AcceptedFixtureCall {
                 turn: 1,
-                tool_name: "wait_process",
+                tool_name: "process",
                 tool_call_id: "goal-wait",
-                arguments: json!({"tool_call_id":handle,"timeout_secs":1}),
+                arguments: json!({"argv": ["wait", handle], "options": {"timeout_secs": 1}}),
                 await_mode: AwaitMode::Foreground,
                 start_running: true,
             },
@@ -526,7 +526,7 @@ async fn run_generated_wait_observations() {
                     let mut older_request = verified_client_lifecycle(&fixture, older).await;
                     assert_eq!(older_request.claim().await.unwrap(), ClaimOutcome::Claimed);
                     let unrelated_handle = "unrelated-background-handle";
-                    let mut unrelated = publish_accepted_on_claimed_request(fixture.node.clone(), &mut older_request, fixture.identity.did(), AcceptedFixtureCall { turn: 0, tool_name: "wait_process", tool_call_id: "older-goal-wait", arguments: json!({"tool_call_id":unrelated_handle,"timeout_secs":1}), await_mode: AwaitMode::Foreground, start_running: true })
+                    let mut unrelated = publish_accepted_on_claimed_request(fixture.node.clone(), &mut older_request, fixture.identity.did(), AcceptedFixtureCall { turn: 0, tool_name: "process", tool_call_id: "older-goal-wait", arguments: json!({"argv": ["wait", unrelated_handle], "options": {"timeout_secs": 1}}), await_mode: AwaitMode::Foreground, start_running: true })
                     .await
                     .unwrap();
                     let older_terminal_header = unrelated.accepted_header_doc_id().unwrap().to_owned();
@@ -573,7 +573,7 @@ async fn run_generated_wait_observations() {
                 let mut renamed_wait_doc = None;
                 let mut wait_docs = Vec::new();
                 if wants_target {
-                    let mut spawn = publish_accepted_on_claimed_request(fixture.node.clone(), &mut request, fixture.identity.did(), AcceptedFixtureCall { turn, tool_name: "spawn_process", tool_call_id: "goal-spawn", arguments: json!({"tool_name":"bash","args":{"command":"sleep 1"}}), await_mode: AwaitMode::Foreground, start_running: true })
+                    let mut spawn = publish_accepted_on_claimed_request(fixture.node.clone(), &mut request, fixture.identity.did(), AcceptedFixtureCall { turn, tool_name: "process", tool_call_id: "goal-spawn", arguments: json!({"argv": ["spawn", "bash"], "options": {"arguments": {"command": "sleep 1"}}}), await_mode: AwaitMode::Foreground, start_running: true })
                     .await
                     .unwrap();
                     handle = format!("spawned:{}", spawn.doc_id().unwrap());
@@ -658,11 +658,17 @@ async fn run_generated_wait_observations() {
                     }
                     let reply = observed_wait.reply.as_str();
                     let malformed_arguments = case.name == "malformed_accepted_wait_error_fails_closed";
-                    let mut wait = publish_accepted_on_claimed_request(fixture.node.clone(), &mut request, fixture.identity.did(), AcceptedFixtureCall { turn, tool_name: "wait_process", tool_call_id: &format!("goal-wait-{index}"), arguments: if malformed_arguments {
-                            json!({"tool_call_id":7})
-                        } else {
-                            json!({"tool_call_id":handle,"timeout_secs":1})
-                        }, await_mode: AwaitMode::Foreground, start_running: observed_wait.replied })
+                    let wait_arguments = match observed_wait.accepted_verb.as_deref() {
+                        Some("list") => json!({"argv": ["list"]}),
+                        Some("wait") if malformed_arguments => {
+                            json!({"argv": ["wait"], "options": {"handle": 7}})
+                        }
+                        Some("wait") => {
+                            json!({"argv": ["wait", handle], "options": {"timeout_secs": 1}})
+                        }
+                        other => panic!("unmapped generated accepted_verb {other:?}"),
+                    };
+                    let mut wait = publish_accepted_on_claimed_request(fixture.node.clone(), &mut request, fixture.identity.did(), AcceptedFixtureCall { turn, tool_name: &observed_wait.accepted_tool, tool_call_id: &format!("goal-wait-{index}"), arguments: wait_arguments, await_mode: AwaitMode::Foreground, start_running: observed_wait.replied })
                     .await
                     .unwrap();
                     terminal_header = wait.accepted_header_doc_id().map(str::to_owned);
@@ -694,8 +700,8 @@ async fn run_generated_wait_observations() {
                                     "error":{"reason":"wait_timeout","failure_class":"external"}})
                             } else if malformed_arguments {
                                 json!({"ok":true,"failure_class":"argument_invalid",
-                                    "path":null,"message":"invalid", "retryable":false,
-                                    "service_id":"process","tool_name":"wait_process"})
+                                    "path":"/handle","message":"invalid", "retryable":false,
+                                    "service_id":"process","tool_name":"process"})
                             } else {
                                 json!({"ok":true,"tool_call_id":handle,"tool_name":"bash",
                                     "await_mode":"background","status":"running","result":"",
@@ -705,8 +711,8 @@ async fn run_generated_wait_observations() {
                         }
                         "argument_error" => {
                             let raw = json!({"ok":false,"failure_class":"argument_invalid",
-                                "path":"/tool_call_id","message":"not a runnable handle",
-                                "retryable":false,"service_id":"process","tool_name":"wait_process"})
+                                "path":"/handle","message":"not a runnable handle",
+                                "retryable":false,"service_id":"process","tool_name":"process"})
                             .to_string();
                             if case.name == "bounded_presentation_preserves_raw_wait_receipt" {
                                 use gents_protocol::output::{PayloadPresentation, PresentationPart};

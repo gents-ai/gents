@@ -738,12 +738,13 @@ impl super::ToolCallLifecycle {
                 };
             // A session-message completion returns its result to this session
             // (Lean `CausalHop.return_keeps_caller_hop`).
-            let wake =
-                if super::ToolRowKind::of(&row.tool_name) == super::ToolRowKind::SessionMessage {
-                    gents_protocol::request_lifecycle::RequestHopCause::Return
-                } else {
-                    gents_protocol::request_lifecycle::RequestHopCause::Continuation
-                };
+            let wake = if super::ToolRowKind::of_row(&row.tool_name, AwaitMode::Background, false)
+                == super::ToolRowKind::SessionMessage
+            {
+                gents_protocol::request_lifecycle::RequestHopCause::Return
+            } else {
+                gents_protocol::request_lifecycle::RequestHopCause::Continuation
+            };
             let appended =
                 crate::background::completion::append_background_tool_completion_for_parent(
                     node,
@@ -941,7 +942,7 @@ mod tests {
             requester_did: None,
             session_id: None,
             tool_call_id: None,
-            tool_name: gents_protocol::tool_names::AGENT_NEW_TOOL_NAME.into(),
+            tool_name: gents_protocol::tool_names::AGENT_TOOL_NAME.into(),
             status: status.into(),
             lifecycle_state: Some("completed".into()),
             cancel_cause: None,
@@ -1642,8 +1643,9 @@ fn await_mode(row: &RunningToolCallRow) -> AwaitMode {
 }
 
 fn is_background_tool_row(row: &RunningToolCallRow) -> bool {
-    super::ToolRowKind::of_row(&row.tool_name, row.job_pin.is_some())
-        .in_orphan_sweep_scope(await_mode(row))
+    let mode = await_mode(row);
+    super::ToolRowKind::of_row(&row.tool_name, mode, row.job_pin.is_some())
+        .in_orphan_sweep_scope(mode)
 }
 
 impl RecoveryOutcome {

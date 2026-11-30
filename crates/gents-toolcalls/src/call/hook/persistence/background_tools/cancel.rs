@@ -1,5 +1,6 @@
 use super::*;
-use gents_protocol::tool_names::CANCEL_PROCESS_TOOL_NAME;
+use gents_protocol::tool_names::PROCESS_TOOL_NAME;
+use gents_session::session::tool_output_rows::{parse_process_command_str, ProcessCommand};
 
 impl DefraSessionHook {
     pub(in crate::call::hook::persistence) async fn persist_cancel_tool_call(
@@ -17,7 +18,7 @@ impl DefraSessionHook {
                     provider_call_id: tool_call_id.as_deref(),
                     request_id: &request_id,
                     session_id: &session_id,
-                    tool_name: CANCEL_PROCESS_TOOL_NAME,
+                    tool_name: PROCESS_TOOL_NAME,
                     args,
                     deadline_at,
                 },
@@ -26,36 +27,38 @@ impl DefraSessionHook {
             .await?;
         control_lifecycle.start_running().await?;
 
-        let parsed = match serde_json::from_str::<CancelToolArgs>(args) {
-            Ok(args) => args,
-            Err(error) => {
+        let parsed = match parse_process_command_str(args) {
+            Ok(ProcessCommand::Cancel(args)) => args,
+            Ok(_) => {
                 let result = background_invalid_tool_arguments_payload(
-                    CANCEL_PROCESS_TOOL_NAME,
-                    "/",
-                    format!("invalid cancel_process arguments: {error}"),
+                    PROCESS_TOOL_NAME,
+                    "/argv/0",
+                    "expected process cancel command",
                 );
                 return self
-                    .complete_control_tool_call(
-                        &mut control_lifecycle,
-                        CANCEL_PROCESS_TOOL_NAME,
-                        result,
-                    )
+                    .complete_control_tool_call(&mut control_lifecycle, PROCESS_TOOL_NAME, result)
+                    .await;
+            }
+            Err(error) => {
+                let result = background_invalid_tool_arguments_payload(
+                    PROCESS_TOOL_NAME,
+                    error.path,
+                    error.message,
+                );
+                return self
+                    .complete_control_tool_call(&mut control_lifecycle, PROCESS_TOOL_NAME, result)
                     .await;
             }
         };
         let background_tool_call_id = parsed.tool_call_id.trim();
         if background_tool_call_id.is_empty() {
             let result = background_invalid_tool_arguments_payload(
-                CANCEL_PROCESS_TOOL_NAME,
-                "/tool_call_id",
-                "tool_call_id is required",
+                PROCESS_TOOL_NAME,
+                "/handle",
+                "handle is required",
             );
             return self
-                .complete_control_tool_call(
-                    &mut control_lifecycle,
-                    CANCEL_PROCESS_TOOL_NAME,
-                    result,
-                )
+                .complete_control_tool_call(&mut control_lifecycle, PROCESS_TOOL_NAME, result)
                 .await;
         }
         if parsed
@@ -64,16 +67,12 @@ impl DefraSessionHook {
             .is_some_and(|reason| reason.trim().is_empty())
         {
             let result = background_invalid_tool_arguments_payload(
-                CANCEL_PROCESS_TOOL_NAME,
-                "/reason",
+                PROCESS_TOOL_NAME,
+                "/options/reason",
                 "reason must be omitted or non-empty",
             );
             return self
-                .complete_control_tool_call(
-                    &mut control_lifecycle,
-                    CANCEL_PROCESS_TOOL_NAME,
-                    result,
-                )
+                .complete_control_tool_call(&mut control_lifecycle, PROCESS_TOOL_NAME, result)
                 .await;
         }
 
@@ -90,16 +89,12 @@ impl DefraSessionHook {
             Ok(lifecycle) => lifecycle,
             Err(error) => {
                 let result = background_invalid_tool_arguments_payload(
-                    CANCEL_PROCESS_TOOL_NAME,
-                    "/tool_call_id",
+                    PROCESS_TOOL_NAME,
+                    "/handle",
                     format!("{error:#}"),
                 );
                 return self
-                    .complete_control_tool_call(
-                        &mut control_lifecycle,
-                        CANCEL_PROCESS_TOOL_NAME,
-                        result,
-                    )
+                    .complete_control_tool_call(&mut control_lifecycle, PROCESS_TOOL_NAME, result)
                     .await;
             }
         };
@@ -108,11 +103,7 @@ impl DefraSessionHook {
                 .background_tool_envelope(lifecycle, "explicit_cancel")
                 .await?;
             return self
-                .complete_control_tool_call(
-                    &mut control_lifecycle,
-                    CANCEL_PROCESS_TOOL_NAME,
-                    result,
-                )
+                .complete_control_tool_call(&mut control_lifecycle, PROCESS_TOOL_NAME, result)
                 .await;
         }
 
@@ -139,11 +130,7 @@ impl DefraSessionHook {
                 "error": null
             }));
             return self
-                .complete_control_tool_call(
-                    &mut control_lifecycle,
-                    CANCEL_PROCESS_TOOL_NAME,
-                    result,
-                )
+                .complete_control_tool_call(&mut control_lifecycle, PROCESS_TOOL_NAME, result)
                 .await;
         }
         if lifecycle.kind() == crate::call::lifecycle::ToolRowKind::PluginJob {
@@ -171,17 +158,13 @@ impl DefraSessionHook {
                     "error": null
                 })),
                 Err(error) => background_invalid_tool_arguments_payload(
-                    CANCEL_PROCESS_TOOL_NAME,
-                    "/tool_call_id",
+                    PROCESS_TOOL_NAME,
+                    "/handle",
                     error.to_string(),
                 ),
             };
             return self
-                .complete_control_tool_call(
-                    &mut control_lifecycle,
-                    CANCEL_PROCESS_TOOL_NAME,
-                    result,
-                )
+                .complete_control_tool_call(&mut control_lifecycle, PROCESS_TOOL_NAME, result)
                 .await;
         }
         let notification_reason = parsed
@@ -231,7 +214,7 @@ impl DefraSessionHook {
                 }))
             }
         };
-        self.complete_control_tool_call(&mut control_lifecycle, CANCEL_PROCESS_TOOL_NAME, result)
+        self.complete_control_tool_call(&mut control_lifecycle, PROCESS_TOOL_NAME, result)
             .await
     }
 }

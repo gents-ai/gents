@@ -392,7 +392,7 @@ async fn nested_delegation_answers_from_the_wake() {
                 escape_graphql_string(&agent),
                 escape_graphql_string(did),
                 escape_graphql_string(&requester),
-                gents_protocol::tool_names::AGENT_NEW_TOOL_NAME,
+                gents_protocol::tool_names::AGENT_TOOL_NAME,
             ),
         )
         .await

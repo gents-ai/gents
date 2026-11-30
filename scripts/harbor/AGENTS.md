@@ -63,7 +63,7 @@ Add `--include-task-name <dataset>/<task>` or `--n-tasks 1` for a smoke run.
 - Foreground commands default to `GENTS_COMMAND_TIMEOUT_SECS` and are capped at
   `GENTS_COMMAND_TIMEOUT_MAX_SECS`, far below the request deadline; a command
   that times out is killed as a process group and returns a `timeout` outcome
-  with partial output, and longer work belongs in `spawn_process`.
+  with partial output, and longer work belongs in `process` (`spawn`).
 - Turn or aggregate-token exhaustion after at least one charged call is
   returned to the verifier as a scoreable budget outcome; missing usage, an
   observed overrun and runtime or provider failures are agent errors.

@@ -673,12 +673,22 @@ pub async fn published_admission_with_owner(
     let tool_name = options
         .tool_name
         .clone()
-        .unwrap_or_else(|| gents_protocol::tool_names::SPAWN_PROCESS_TOOL_NAME.into());
-    let (native_id, arguments) = if gents_protocol::tool_names::is_session_message_tool(&tool_name)
-    {
+        .unwrap_or_else(|| gents_protocol::tool_names::PROCESS_TOOL_NAME.into());
+    let (native_id, arguments) = if tool_name == gents_protocol::tool_names::AGENT_TOOL_NAME {
         (
             "bridge-native-tool",
-            serde_json::json!({"agent": request.request().agent_did, "prompt": "work"}),
+            serde_json::json!({
+                "argv": ["new", request.request().agent_did],
+                "options": {"prompt": "work"}
+            }),
+        )
+    } else if tool_name == gents_protocol::tool_names::PROCESS_TOOL_NAME {
+        (
+            "spawn-native-tool",
+            serde_json::json!({
+                "argv": ["spawn", "bash"],
+                "options": {"arguments": {}}
+            }),
         )
     } else {
         ("spawn-native-tool", serde_json::json!({"command": "work"}))
@@ -856,11 +866,11 @@ pub async fn published_background_bridge(
         name: name.to_owned(),
         real_identity: true,
         await_mode: AwaitMode::Background,
-        tool_name: Some(gents_protocol::tool_names::AGENT_NEW_TOOL_NAME.to_owned()),
+        tool_name: Some(gents_protocol::tool_names::AGENT_TOOL_NAME.to_owned()),
         ..Default::default()
     })
     .await
-    .expect("publish canonical background agent_new admission");
+    .expect("publish canonical background agent admission");
     (node, path, tool)
 }
 
@@ -946,7 +956,7 @@ pub async fn published_session_message_with_owner(
         "a session message is signed by a real node and runs in background"
     );
     let (mut admission, request) = published_admission_with_owner(PublishedAdmissionOptions {
-        tool_name: Some(gents_protocol::tool_names::AGENT_NEW_TOOL_NAME.to_owned()),
+        tool_name: Some(gents_protocol::tool_names::AGENT_TOOL_NAME.to_owned()),
         start_running: false,
         ..options
     })

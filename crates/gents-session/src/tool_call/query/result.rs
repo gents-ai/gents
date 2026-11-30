@@ -1088,12 +1088,11 @@ async fn accept_derived(
         .1
     } else {
         anyhow::ensure!(
-            parent.tool_name == gents_protocol::tool_names::SPAWN_PROCESS_TOOL_NAME
+            parent.tool_name == gents_protocol::tool_names::PROCESS_TOOL_NAME
                 && call.await_mode.as_deref() == Some("background"),
-            "spawned tool lacks its spawn_process owner"
+            "spawned tool lacks its process spawn owner"
         );
-        let input: crate::session::tool_output_rows::BackgroundToolArgs =
-            serde_json::from_str(parent_args)?;
+        let input = crate::session::tool_output_rows::parse_process_spawn_args(parent_args)?;
         anyhow::ensure!(
             input.tool_name == call.tool_name,
             "spawned tool differs from admitted target"

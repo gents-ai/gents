@@ -39,9 +39,9 @@ pub(super) struct CommandMetadata {
 
 pub(super) fn foreground_timeout_hint(duration_ms: u64) -> String {
     format!(
-        "timed out after {:.1}s; stdout and stderr below were captured before it was stopped. For long-running work use {} and poll its output.",
+        "timed out after {:.1}s; stdout and stderr below were captured before it was stopped. For long-running work use {} (argv: [\"spawn\", ...]) and read its output.",
         duration_ms as f64 / 1000.0,
-        gents_protocol::tool_names::SPAWN_PROCESS_TOOL_NAME,
+        gents_protocol::tool_names::PROCESS_TOOL_NAME,
     )
 }
 

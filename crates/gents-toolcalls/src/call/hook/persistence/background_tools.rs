@@ -1,7 +1,8 @@
 use super::*;
 use anyhow::Context;
 use futures::FutureExt;
-use gents_protocol::tool_names::SPAWN_PROCESS_TOOL_NAME;
+use gents_protocol::tool_names::PROCESS_TOOL_NAME;
+use gents_session::session::tool_output_rows::{parse_process_command_str, ProcessCommand};
 use std::panic::AssertUnwindSafe;
 use std::sync::Arc;
 
@@ -18,11 +19,8 @@ async fn complete_spawn_process_failure(
     result: String,
     denial: Option<&gents_tools::native::CommandPolicyDenial>,
 ) -> anyhow::Result<ToolCallHookAction> {
-    let (bounded, presentation) = bounded_tool_result_with_presentation(
-        SPAWN_PROCESS_TOOL_NAME,
-        &result,
-        &hook.truncation_limits,
-    );
+    let (bounded, presentation) =
+        bounded_tool_result_with_presentation(PROCESS_TOOL_NAME, &result, &hook.truncation_limits);
     let won = match denial {
         Some(denial) => lifecycle.fail_with_command_denial(&bounded, denial).await?,
         None => {
@@ -59,7 +57,7 @@ impl DefraSessionHook {
                     provider_call_id: tool_call_id.as_deref(),
                     request_id: &request_id,
                     session_id: &session_id,
-                    tool_name: SPAWN_PROCESS_TOOL_NAME,
+                    tool_name: PROCESS_TOOL_NAME,
                     args,
                     deadline_at,
                 },
@@ -68,17 +66,31 @@ impl DefraSessionHook {
             .await?;
         parent_lifecycle.start_running().await?;
 
-        let parsed = match serde_json::from_str::<BackgroundToolArgs>(args) {
-            Ok(args) => args,
+        let parsed = match parse_process_command_str(args) {
+            Ok(ProcessCommand::Spawn(args)) => args,
+            Ok(_) => {
+                return complete_spawn_process_failure(
+                    self,
+                    &mut parent_lifecycle,
+                    FailureClass::ArgumentInvalid,
+                    background_invalid_tool_arguments_payload(
+                        PROCESS_TOOL_NAME,
+                        "/argv/0",
+                        "expected process spawn command",
+                    ),
+                    None,
+                )
+                .await;
+            }
             Err(error) => {
                 return complete_spawn_process_failure(
                     self,
                     &mut parent_lifecycle,
                     FailureClass::ArgumentInvalid,
                     background_invalid_tool_arguments_payload(
-                        SPAWN_PROCESS_TOOL_NAME,
-                        "/",
-                        format!("invalid spawn_process arguments: {error}"),
+                        PROCESS_TOOL_NAME,
+                        error.path,
+                        error.message,
                     ),
                     None,
                 )
@@ -93,9 +105,9 @@ impl DefraSessionHook {
                 &mut parent_lifecycle,
                 FailureClass::ArgumentInvalid,
                 background_invalid_tool_arguments_payload(
-                    SPAWN_PROCESS_TOOL_NAME,
-                    "/tool_name",
-                    "tool_name is required",
+                    PROCESS_TOOL_NAME,
+                    "/options/tool",
+                    "tool is required",
                 ),
                 None,
             )
@@ -109,8 +121,8 @@ impl DefraSessionHook {
                 &mut parent_lifecycle,
                 FailureClass::ServiceUnavailable,
                 background_tool_not_allowed_payload(
-                    SPAWN_PROCESS_TOOL_NAME,
-                    "/tool_name",
+                    PROCESS_TOOL_NAME,
+                    "/options/tool",
                     target_name,
                     format!("tool '{target_name}' is not allowed for backgrounding by this agent"),
                     bindings.background_tool_registry.allowlist(),
@@ -199,7 +211,7 @@ impl DefraSessionHook {
                             &mut parent_lifecycle,
                             FailureClass::ServiceUnavailable,
                             background_budget_exceeded_payload(
-                                SPAWN_PROCESS_TOOL_NAME,
+                                PROCESS_TOOL_NAME,
                                 *admitted,
                                 *limit,
                             ),
@@ -224,7 +236,7 @@ impl DefraSessionHook {
                                 "message": "the request that started this script has stopped; a script can start a background process only while that request runs",
                                 "retryable": false,
                                 "service_id": "process",
-                                "tool_name": SPAWN_PROCESS_TOOL_NAME
+                                "tool_name": PROCESS_TOOL_NAME
                             })),
                             None,
                         )
@@ -355,7 +367,7 @@ impl DefraSessionHook {
             .await;
         });
 
-        Ok(self.skip_tool_result(SPAWN_PROCESS_TOOL_NAME, receipt))
+        Ok(self.skip_tool_result(PROCESS_TOOL_NAME, receipt))
     }
 
     pub(in crate::call::hook) async fn complete_control_tool_call(

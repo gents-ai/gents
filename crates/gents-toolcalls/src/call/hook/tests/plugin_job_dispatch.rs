@@ -435,9 +435,9 @@ async fn job_chain(
             home.node_did(),
             AcceptedFixtureCall {
                 turn: 0,
-                tool_name: "agent_new",
+                tool_name: gents_protocol::tool_names::AGENT_TOOL_NAME,
                 tool_call_id: &format!("ancestor-{level}"),
-                arguments: json!({}),
+                arguments: json!({"argv": ["new", "general"], "options": {"prompt": "run"}}),
                 await_mode: gents_protocol::tool_call::AwaitMode::Background,
                 start_running: false,
             },

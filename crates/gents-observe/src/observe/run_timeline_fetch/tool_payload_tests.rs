@@ -170,7 +170,7 @@ fn indexed_tool_payload_resolution_handles_spawned_and_multiple_calls() {
                 tool_call_doc_id: "spawn-parent-doc".into(),
                 id: "spawn-native".into(),
                 call_id: Some("call-spawn".into()),
-                name: gents_protocol::tool_names::SPAWN_PROCESS_TOOL_NAME.into(),
+                name: gents_protocol::tool_names::PROCESS_TOOL_NAME.into(),
                 arguments: PayloadRef {
                     close_doc_id: "close-spawn".into(),
                     stream: 0,
@@ -187,8 +187,8 @@ fn indexed_tool_payload_resolution_handles_spawned_and_multiple_calls() {
                 id: "spawn-native".into(),
                 call_id: Some("call-spawn".into()),
                 function: ToolFunction::new(
-                    gents_protocol::tool_names::SPAWN_PROCESS_TOOL_NAME.into(),
-                    serde_json::json!({"tool_name": "grep", "args": {"pattern": "foo"}}),
+                    gents_protocol::tool_names::PROCESS_TOOL_NAME.into(),
+                    serde_json::json!({"argv": ["spawn", "grep"], "options": {"arguments": {"pattern": "foo"}}}),
                 ),
                 signature: None,
                 additional_params: None,
