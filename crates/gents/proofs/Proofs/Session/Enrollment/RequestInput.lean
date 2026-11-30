@@ -120,10 +120,14 @@ def goalAssignmentCompatible (input : RequestInput) (runtimeVersion : Option Nat
 
 /-- Retry and queue replacement publish a fresh physical request in the same
 session. The opening request's self sentinel must still name its original
-physical document; all other captured invocation facts retain their owner. -/
+physical document; per-run unrestricted execution is cleared so retrying or
+editing a queued request from a normal session never silently re-runs
+unrestricted; all other captured invocation facts retain their owner. -/
 def reissuedInput (source : RequestInput) (sourceDocId : String) : RequestInput :=
-  { source with goalAssignment := source.goalAssignment.map fun reference =>
-      { reference with rootRequestDocId := some (reference.rootRequestDocId.getD sourceDocId) } }
+  { source with
+    goalAssignment := source.goalAssignment.map fun reference =>
+      { reference with rootRequestDocId := some (reference.rootRequestDocId.getD sourceDocId) }
+    unrestrictedRun := false }
 
 theorem reissued_input_preserves_attachments (source : RequestInput) (sourceDocId : String) :
     (reissuedInput source sourceDocId).attachments = source.attachments := rfl
@@ -131,9 +135,13 @@ theorem reissued_input_preserves_attachments (source : RequestInput) (sourceDocI
 theorem reissued_input_preserves_captures (source : RequestInput) (sourceDocId : String) :
     (reissuedInput source sourceDocId).capturedContext = source.capturedContext := rfl
 
+theorem reissued_input_clears_unrestricted_run (source : RequestInput) (sourceDocId : String) :
+    (reissuedInput source sourceDocId).unrestrictedRun = false := rfl
+
 /-- An edit replaces authored input. The queue owner supplies the replacement
 position and delivery, and the original request retains its execution directory
-and goal lineage. A replacement does not repeat the original title intent. -/
+and goal lineage. A replacement does not repeat the original title intent or
+per-run unrestricted flag. -/
 def editedInput (source authored : RequestInput) (sourceDocId : String)
     (queue : RequestQueue) : RequestInput :=
   { reissuedInput source sourceDocId with
@@ -142,6 +150,10 @@ def editedInput (source authored : RequestInput) (sourceDocId : String)
     attachments := authored.attachments
     initialTitle := none
     queue := some queue }
+
+theorem edited_input_clears_unrestricted_run (source authored : RequestInput) (sourceDocId : String)
+    (queue : RequestQueue) :
+    (editedInput source authored sourceDocId queue).unrestrictedRun = false := rfl
 
 def editDirectoryCompatible (source replacement : RequestInput) : Bool :=
   source.cwd == replacement.cwd
@@ -303,24 +315,32 @@ Decision (gents#3629): `--yolo` reuses the node's default Agent (the Engineer)
 itself and changes only the approval and sandbox policy for that run. Only a
 direct User-signed `Client` request — never an agent-to-agent message, trigger,
 enrollment/peer request, local-self request, or runtime-internal continuation —
-targeting the node's default Agent may set `unrestrictedRun`. Ordinary requests
-(`requested = false`) are never refused by this check. -/
+targeting the node's default Agent by an actor holding administrative ACP
+standing (`session_admin` on the Agent: Node owner/admin or Agent admin, never
+mere `session_writer` / `invoke`, `executor`, or `config_writer`) may set
+`unrestrictedRun`. Ordinary requests (`requested = false`) are never refused
+by this check. -/
 def unrestrictedRunAdmitted
     (requested : Bool)
     (isDirectClient : Bool)
-    (targetsDefaultAgent : Bool) : Bool :=
-  !requested || (isDirectClient && targetsDefaultAgent)
+    (targetsDefaultAgent : Bool)
+    (hasAdminStanding : Bool) : Bool :=
+  !requested || (isDirectClient && targetsDefaultAgent && hasAdminStanding)
 
 theorem ordinary_request_never_refused_by_unrestricted_run_gate
-    (isDirectClient targetsDefaultAgent : Bool) :
-    unrestrictedRunAdmitted false isDirectClient targetsDefaultAgent = true := rfl
+    (isDirectClient targetsDefaultAgent hasAdminStanding : Bool) :
+    unrestrictedRunAdmitted false isDirectClient targetsDefaultAgent hasAdminStanding = true := rfl
 
-theorem unrestricted_run_requires_direct_client (targetsDefaultAgent : Bool) :
-    unrestrictedRunAdmitted true false targetsDefaultAgent = false := rfl
+theorem unrestricted_run_requires_direct_client (targetsDefaultAgent hasAdminStanding : Bool) :
+    unrestrictedRunAdmitted true false targetsDefaultAgent hasAdminStanding = false := rfl
 
-theorem unrestricted_run_requires_default_agent (isDirectClient : Bool) :
-    unrestrictedRunAdmitted true isDirectClient false = false := by
+theorem unrestricted_run_requires_default_agent (isDirectClient hasAdminStanding : Bool) :
+    unrestrictedRunAdmitted true isDirectClient false hasAdminStanding = false := by
   cases isDirectClient <;> rfl
+
+theorem unrestricted_run_requires_admin_standing (isDirectClient targetsDefaultAgent : Bool) :
+    unrestrictedRunAdmitted true isDirectClient targetsDefaultAgent false = false := by
+  cases isDirectClient <;> cases targetsDefaultAgent <;> rfl
 
 theorem default_queue_has_no_encoding_extension (queue : RequestQueue) :
     queueExtensionFields {queue with delivery := .queue, position := none} = [] := by

@@ -176,13 +176,15 @@ impl RequestInput {
     }
 
     /// A retry or queue edit is a new physical request in the same session.
-    /// Resolve an opening request's self reference before signing the successor.
+    /// Resolve an opening request's self reference and clear the per-run
+    /// unrestricted flag before signing the successor.
     pub fn reissued(&self, source_doc_id: &str) -> Self {
         Self {
             goal_assignment: self
                 .goal_assignment
                 .as_ref()
                 .map(|reference| reference.continuation(source_doc_id)),
+            unrestricted_run: false,
             ..self.clone()
         }
     }
