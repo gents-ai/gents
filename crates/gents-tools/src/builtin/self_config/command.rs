@@ -414,9 +414,9 @@ impl Tool for ConfigCommandTool {
     async fn definition(&self, _prompt: String) -> ToolDefinition {
         ToolDefinition {
             name: Self::NAME.to_owned(),
-            description: r#"Read and change Gents configuration through a native API, not a shell. Collection definitions and migrations use the separate schema tool.
-Call {"argv":[RESOURCE,VERB],"target_id"?:ID,"set"?:{field:value},"clear"?:[field],"options"?:{name:value}}. Config resources share list, get, create, update, delete; application data uses the query, write, and schema tools. Writes validate and commit immediately. ["validate"] audits saved configuration; fix reported errors before reporting completion. Preview writes nothing.
-Agent IDs are DIDs; copy the exact agent_did from a creation receipt or ["agent","list"]. ["help"] lists granted resources; ["help",RESOURCE] explains fields and exceptions."#.to_owned(),
+            description: r#"Read/change Gents config via native API (not a shell; schemas use schema, data uses query/write).
+argv:[RESOURCE,VERB] with list/get/create/update/delete. Writes commit immediately; Preview writes nothing. ["validate"] audits saved configuration.
+Agent IDs are DIDs: copy the exact agent_did from create or ["agent","list"]. ["help"] lists granted resources; ["help",RESOURCE] shows fields."#.to_owned(),
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -424,12 +424,12 @@ Agent IDs are DIDs; copy the exact agent_did from a creation receipt or ["agent"
                         "type": "array",
                         "items": {"type": "string"},
                         "minItems": 1,
-                        "description": "Command words, never passed to a shell."
+                        "description": "Command words."
                     },
-                    "target_id": {"type":"string", "description":"Exact document ID; alternatively put it after the verb in argv. agent create allocates its ID."},
-                    "set": {"type":"object", "additionalProperties":true, "description":"Fields to write, as native JSON. Each replaces the whole field."},
-                    "clear": {"type":"array", "items":{"type":"string"}, "description":"Optional fields to remove."},
-                    "options": {"type":"object", "additionalProperties":true, "description":"Named options without --. Object options stay JSON objects. agent create/clone take options (including required options.profile), not set."}
+                    "target_id": {"type":"string", "description":"Document ID (or pass after verb in argv)."},
+                    "set": {"type":"object", "additionalProperties":true, "description":"Fields to set (replaces whole field)."},
+                    "clear": {"type":"array", "items":{"type":"string"}, "description":"Fields to clear."},
+                    "options": {"type":"object", "additionalProperties":true, "description":"Named options (no --). agent create/clone take options (incl. options.profile), not set."}
                 },
                 "required": ["argv"],
                 "additionalProperties": false

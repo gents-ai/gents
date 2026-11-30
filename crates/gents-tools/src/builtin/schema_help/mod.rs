@@ -681,11 +681,11 @@ impl Tool for SchemaTool {
     async fn definition(&self, _prompt: String) -> ToolDefinition {
         ToolDefinition {
             name: Self::NAME.into(),
-            description: "Manage DefraDB application schemas. Commands: argv:[RESOURCE,VERB] where RESOURCE is collection (list, get, create, update, materialize, empty, remove), version (list, get, activate), view (create), migration (set), or batch. Put collection names after the verb or in target_id (never first in argv); collection/view create names come from options.sdl. Help: [\"help\"], [\"help\",TOPIC,SUBTOPIC], or [RESOURCE,VERB,\"--help\"]. Querying documents or query plans uses query; configuration uses config.".into(),
+            description: "Manage DefraDB schemas: collection (list|get|create|update|materialize|empty|remove), version (list|get|activate), view (create), migration (set), batch. Put ID in target_id or after verb (never first in argv). Help: [\"help\"] or [RESOURCE,VERB,\"--help\"].".into(),
             parameters: json!({"type":"object","required":["argv"],"additionalProperties":false,"properties":{
-                "argv":{"type":"array","items":{"type":"string"},"minItems":1,"description":"Required array of command strings, not a single string. Start with a singular resource (collection, version, view, migration, batch, or help), never a collection name (e.g. [\"collection\",\"list\"] or [\"collection\",\"get\",\"MyType\"]). Copy returned next_call.args for apply."},
-                "target_id":{"type":"string","description":"Existing collection name or exact version ID for commands that take one. Omit for collection/view create: names come from options.sdl."},
-                "options":{"type":"object","additionalProperties":true,"description":"JSON object of command inputs, not a JSON-encoded string. Put SDL text in options.sdl. Read command --help for its fields."}
+                "argv":{"type":"array","items":{"type":"string"},"minItems":1,"description":"Start with singular resource (collection|...), never a collection name."},
+                "target_id":{"type":"string","description":"Collection/VersionID."},
+                "options":{"type":"object","additionalProperties":true,"description":"Inputs (e.g. sdl); see --help."}
             }})
         }
     }

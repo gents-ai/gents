@@ -105,7 +105,7 @@ impl Tool for ListFilesTool {
         ToolDefinition {
             name: Self::NAME.to_string(),
             description: format!(
-                "List files and directories under the allowed root ({}). Relative paths resolve from the active request workspace when one is provided, otherwise from the root. Returns compact text with stable gents_fs metadata, skips common generated directories and paths ignored by in-tree .gitignore files by default, and reports walk stats; large walks stop at a budget with partial results (walk.budget_exhausted=true). Set raw_json=true for structured JSON.",
+                "List files under {} (relative paths use workspace/root); skips generated/.gitignore paths.",
                 context.root().display()
             ),
             parameters: serde_json::json!({
@@ -113,25 +113,23 @@ impl Tool for ListFilesTool {
                 "properties": {
                     "path": {
                         "type": "string",
-                        "default": ".",
-                        "description": "Directory to list, relative to the active workspace/root. Omit or pass an empty string for the active workspace/root."
+                        "default": "."
                     },
                     "recursive": {
                         "type": "boolean",
-                        "default": false,
-                        "description": "When true, walk subdirectories while still skipping common generated directories."
+                        "default": false
                     },
                     "max_entries": {
                         "type": "integer",
                         "default": self.default_max_entries,
                         "minimum": 1,
                         "maximum": self.default_max_entries,
-                        "description": "Maximum entries to return; higher values are capped by the tool."
+                        "description": "Max entries (capped by the tool)."
                     },
                     "raw_json": {
                         "type": "boolean",
                         "default": false,
-                        "description": "When true, return structured JSON instead of the compact default text."
+                        "description": "JSON."
                     }
                 }
             }),
@@ -210,38 +208,34 @@ impl Tool for ReadFileTool {
         ToolDefinition {
             name: Self::NAME.to_string(),
             description: format!(
-                "Read a UTF-8 text file under the allowed root ({}). Relative paths resolve from the active request workspace when one is provided, otherwise from the root. Returns compact line-numbered text with stable gents_fs metadata, including content_hash — the raw-byte identity of the whole file, usable as edit_file or write_file expected_content_hash to guard against concurrent changes. Set raw_json=true for structured JSON.",
+                "Read a UTF-8 file under {} (relative paths use workspace/root); returns line-numbered text and content_hash.",
                 context.root().display()
             ),
             parameters: serde_json::json!({
                 "type": "object",
                 "properties": {
                     "path": {
-                        "type": "string",
-                        "description": "File to read, relative to the active workspace/root unless an allowed absolute path is provided."
+                        "type": "string"
                     },
                     "start_line": {
                         "type": "integer",
                         "default": 1,
-                        "minimum": 1,
-                        "description": "First 1-based line to return."
+                        "minimum": 1
                     },
                     "end_line": {
                         "type": "integer",
-                        "minimum": 1,
-                        "description": "Last 1-based line to return. Omit to read through the file end."
+                        "minimum": 1
                     },
                     "max_chars": {
                         "type": "integer",
                         "default": self.default_max_chars,
                         "minimum": 1,
-                        "maximum": self.default_max_chars,
-                        "description": "Maximum bytes of content to return, cut on a character boundary; higher values are capped by the tool."
+                        "maximum": self.default_max_chars
                     },
                     "raw_json": {
                         "type": "boolean",
                         "default": false,
-                        "description": "When true, return structured JSON whose content is the file's text without line numbers."
+                        "description": "JSON (no line nums)."
                     }
                 },
                 "required": ["path"]
@@ -321,30 +315,27 @@ impl Tool for GlobTool {
     async fn definition(&self, _prompt: String) -> ToolDefinition {
         ToolDefinition {
             name: Self::NAME.to_string(),
-            description: "Find files matching a glob pattern (supports *, ?, **, [..], and {a,b} alternation) under the allowed root. Relative paths resolve from the active request workspace when one is provided, otherwise from the root. The pattern is matched against the FULL path relative to that directory, so it must include every leading directory (or start with **/); check the search_dir_entries / pattern_prefix_exists fields on a zero-match result before retrying. Returns compact text with stable gents_fs metadata, skips common generated directories and paths ignored by in-tree .gitignore files by default, and reports walk stats; large walks stop at a budget with partial results (walk.budget_exhausted=true). Set raw_json=true for structured JSON.".to_string(),
+            description: "Find files matching a glob (*,?,**,[..],{a,b}) against full workspace/root-relative paths (use **/ for subdirs); skips generated/.gitignore.".to_string(),
             parameters: serde_json::json!({
                 "type": "object",
                 "properties": {
                     "pattern": {
-                        "type": "string",
-                        "description": "Glob pattern matched against paths displayed relative to the active workspace/root."
+                        "type": "string"
                     },
                     "path": {
                         "type": "string",
-                        "default": ".",
-                        "description": "Directory to search, relative to the active workspace/root. Omit or pass an empty string for the active workspace/root."
+                        "default": "."
                     },
                     "max_matches": {
                         "type": "integer",
                         "default": self.default_max_matches,
                         "minimum": 1,
-                        "maximum": self.default_max_matches,
-                        "description": "Maximum matching paths to return; higher values are capped by the tool."
+                        "maximum": self.default_max_matches
                     },
                     "raw_json": {
                         "type": "boolean",
                         "default": false,
-                        "description": "When true, return structured JSON instead of the compact default text."
+                        "description": "JSON."
                     }
                 },
                 "required": ["pattern"]
@@ -413,35 +404,31 @@ impl Tool for GrepTool {
     async fn definition(&self, _prompt: String) -> ToolDefinition {
         ToolDefinition {
             name: Self::NAME.to_string(),
-            description: "Search text files under the allowed root with a regular expression (Rust regex syntax, case-insensitive by default; a pattern that fails to parse as regex is used as a literal substring — the result metadata reports pattern_syntax accordingly). Relative paths resolve from the active request workspace when one is provided, otherwise from the root. The path may be a directory or a single file; prefer passing the narrowest directory you can. Returns compact path:Lline matches with stable gents_fs metadata, skips common generated directories, paths ignored by in-tree .gitignore files, oversized files, and binary files by default, and reports walk stats; large walks stop at a budget with partial results (walk.budget_exhausted=true). Set raw_json=true for structured JSON.".to_string(),
+            description: "Search text files under workspace/root by Rust regex (literal fallback; case-insensitive default); skips generated/.gitignore/binary files.".to_string(),
             parameters: serde_json::json!({
                 "type": "object",
                 "properties": {
                     "pattern": {
-                        "type": "string",
-                        "description": "Regular expression (Rust regex syntax) matched against each line. Patterns that fail to parse as regex are matched as literal substrings."
+                        "type": "string"
                     },
                     "path": {
                         "type": "string",
-                        "default": ".",
-                        "description": "Directory or file to search, relative to the active workspace/root. Omit or pass an empty string for the active workspace/root."
+                        "default": "."
                     },
                     "case_sensitive": {
                         "type": "boolean",
-                        "default": false,
-                        "description": "When false, match case-insensitively."
+                        "default": false
                     },
                     "max_matches": {
                         "type": "integer",
                         "default": self.default_max_matches,
                         "minimum": 1,
-                        "maximum": self.default_max_matches,
-                        "description": "Maximum matching lines to return; higher values are capped by the tool."
+                        "maximum": self.default_max_matches
                     },
                     "raw_json": {
                         "type": "boolean",
                         "default": false,
-                        "description": "When true, return structured JSON instead of the compact default text."
+                        "description": "JSON."
                     }
                 },
                 "required": ["pattern"]

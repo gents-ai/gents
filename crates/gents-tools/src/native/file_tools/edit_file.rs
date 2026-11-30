@@ -48,52 +48,48 @@ impl Tool for EditFileTool {
     async fn definition(&self, _prompt: String) -> ToolDefinition {
         ToolDefinition {
             name: Self::NAME.to_string(),
-            description: "Edit an existing file under the configured root by replacing old_text with new_text. Relative paths resolve from the active request workspace when one is provided, otherwise from the root. Matching tolerates trailing-whitespace, indentation, and unicode-punctuation drift (the result reports match_strategy; an exact match always wins), and files are matched with normalized line endings, so CRLF files edit cleanly. Use the smallest old_text that uniquely identifies the change; if it matches multiple places the call fails with the locations. On failure the error includes the closest near-match — re-read the file and build new old_text from CURRENT content instead of retrying the same call. Set dry_run=true to preview the diff without writing. Pass expected_content_hash (from read_file) to reject the edit if the file changed since you read it. Set raw_json=true for structured JSON.".to_string(),
+            description: "Edit an existing file under workspace/root by replacing unique old_text with new_text (tolerates whitespace/CRLF drift).".to_string(),
             parameters: serde_json::json!({
                 "type": "object",
                 "properties": {
                     "path": {
-                        "type": "string",
-                        "description": "Existing file to edit, relative to the active workspace/root unless an allowed absolute path is provided."
+                        "type": "string"
                     },
                     "old_text": {
                         "type": "string",
-                        "description": "Text to locate. Whitespace/indentation drift is tolerated; interior wording must match. With match_mode=\"regex\" this is a Rust regex instead."
+                        "description": "Text or regex."
                     },
                     "new_text": {
                         "type": "string",
-                        "description": "Replacement text. With match_mode=\"regex\", capture groups substitute ($1, $2, ...)."
+                        "description": "Replacement (regex: $1..)."
                     },
                     "replace_all": {
                         "type": "boolean",
-                        "default": false,
-                        "description": "When false, old_text must match exactly one location. When true, replace every match."
+                        "default": false
                     },
                     "dry_run": {
                         "type": "boolean",
-                        "default": false,
-                        "description": "When true, return the diff that WOULD be applied without writing the file."
+                        "default": false
                     },
                     "match_mode": {
                         "type": "string",
                         "enum": ["ladder", "regex"],
                         "default": "ladder",
-                        "description": "ladder = tolerant literal matching (default). regex = old_text is a Rust regex."
+                        "description": "ladder (tolerant) or regex."
                     },
                     "operation": {
                         "type": "string",
                         "enum": ["replace", "insert_after", "insert_before", "delete"],
-                        "default": "replace",
-                        "description": "replace swaps old_text for new_text; insert_after/insert_before keep old_text and add new_text after/before it; delete removes old_text (new_text ignored)."
+                        "default": "replace"
                     },
                     "expected_content_hash": {
                         "type": "string",
-                        "description": "Optional content_hash from a prior read_file of this file. If the file's current bytes hash differently, the edit is rejected before matching."
+                        "description": "content_hash guard."
                     },
                     "raw_json": {
                         "type": "boolean",
                         "default": false,
-                        "description": "When true, return structured JSON instead of the compact default text."
+                        "description": "JSON."
                     }
                 },
                 "required": ["path", "old_text", "new_text"]
