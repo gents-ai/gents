@@ -520,6 +520,33 @@ theorem native_replica_requires_authority_and_registration :
       "local-node" "user" true false true true false) =
       (privateReplicaFixture, privateReplicaFixture) := by simp [replicaGrant]
 
+/-- Access state after DefraDB accepts a foreign transport replica on a
+home that permits receiver registration. The receiver owns the local
+registration and grants the authenticated creator maintenance of that row. -/
+private def acceptedForeignReplica (resource : String) : State :=
+  { objects := [⟨resource, "replica", "receiver"⟩,
+      ⟨resource, "other-replica", "receiver"⟩]
+    relations := [⟨resource, "replica", "writer", .actor "creator"⟩]
+    enrolled := [] }
+
+theorem accepted_foreign_replica_is_receiver_owned :
+    ["discovery", "scoped_discovery", "enrollment_records"].all (fun resource =>
+      let state := acceptedForeignReplica resource
+      allowed 5 state "receiver" resource "replica" "owner" &&
+        !(allowed 5 state "creator" resource "replica" "owner")) = true := by
+  native_decide
+
+theorem authenticated_creator_only_maintains_its_own_replica :
+    ["discovery", "scoped_discovery", "enrollment_records"].all (fun resource =>
+      let state := acceptedForeignReplica resource
+      allowed 5 state "creator" resource "replica" "read" &&
+        allowed 5 state "creator" resource "replica" "update" &&
+        allowed 5 state "creator" resource "replica" "delete" &&
+        !(mayManage state "creator" ⟨resource, "replica", "reader", .actor "other"⟩) &&
+        !(allowed 5 state "creator" resource "other-replica" "update") &&
+        !(allowed 5 state "creator" resource "other-replica" "delete")) = true := by
+  native_decide
+
 /-- Document creation and all requested native grants commit together. The
 recipient DID must come from the authenticated protocol; naming an enrolled
 peer alone neither creates nor restores a reader grant. -/
