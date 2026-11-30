@@ -1272,3 +1272,69 @@ async fn generated_store_handoff_release_waits_for_the_engine_directory() {
             .expect("every modeled directory state was observed")
     });
 }
+
+#[cfg(unix)]
+fn engine_lock(data: &std::path::Path) -> std::fs::File {
+    fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(data.join("LOCK"))
+        .unwrap()
+}
+
+/// An expired build leaves its waiter blocked on the engine's lock. The next
+/// build joins that waiter before it observes the directory, so it never
+/// starts a second waiter and never opens over one that still holds the lock.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_build_retry_joins_the_release_waiter_a_deadline_abandoned() {
+    let temp = tempfile::tempdir().unwrap();
+    let data = temp.path().join("data");
+    fs::create_dir_all(&data).unwrap();
+    let engine = crate::local::file_lock::FileLock::exclusive(engine_lock(&data)).unwrap();
+    let abandoned =
+        super::lock::wait_for_engine_release_within(&data, std::time::Duration::from_millis(20))
+            .await;
+    assert!(
+        matches!(abandoned, Err(super::HomeError::EngineStillOpen { .. })),
+        "{abandoned:?}"
+    );
+    assert!(super::lock::has_release_waiter(&data));
+    drop(engine);
+    super::lock::wait_for_engine_release_within(&data, std::time::Duration::from_secs(30))
+        .await
+        .expect("the retry joins the abandoned waiter");
+    assert!(!super::lock::has_release_waiter(&data));
+    crate::local::file_lock::FileLock::try_exclusive(engine_lock(&data))
+        .expect("the joined waiter holds nothing");
+}
+
+/// The store lock's release joins the waiter an expired build abandoned before
+/// it lets go, so the next holder never races a waiter of this one.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_store_release_joins_the_release_waiter_a_deadline_abandoned() {
+    let temp = tempfile::tempdir().unwrap();
+    let data = temp.path().join("data");
+    fs::create_dir_all(&data).unwrap();
+    let held = lock_store(temp.path(), &data).unwrap();
+    let engine = crate::local::file_lock::FileLock::exclusive(engine_lock(&data)).unwrap();
+    let abandoned =
+        super::lock::wait_for_engine_release_within(&data, std::time::Duration::from_millis(20))
+            .await;
+    assert!(
+        matches!(abandoned, Err(super::HomeError::EngineStillOpen { .. })),
+        "{abandoned:?}"
+    );
+    let released = held.release_notice();
+    drop(held);
+    drop(engine);
+    released.released().await;
+    assert!(
+        !super::lock::has_release_waiter(&data),
+        "the release joined the abandoned waiter"
+    );
+    drop(lock_store(temp.path(), &data).expect("a released store is free"));
+}

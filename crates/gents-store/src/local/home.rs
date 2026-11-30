@@ -99,6 +99,8 @@ pub enum HomeError {
     ReleaseWaiterStopped(#[source] tokio::sync::oneshot::error::RecvError),
     #[error("starting store release waiter")]
     StartReleaseWaiter(#[source] std::io::Error),
+    #[error("joining the store release waiter stopped")]
+    JoinReleaseWaiter(#[source] tokio::task::JoinError),
     #[error("waiting for store lock {}", path.display())]
     WaitForLock {
         path: PathBuf,
