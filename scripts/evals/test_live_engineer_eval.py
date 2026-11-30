@@ -273,6 +273,26 @@ class LiveEngineerEvalTests(unittest.TestCase):
         self.assertIn("| engineer-mailbox/kiln-flag-and-question | 2 / 3 (3) | 67% (21%-94%) | 1000.0 / 50.0 | 7.0 |", summary)
         self.assertIn("both/crew_spec_match: 1 of 2 requirements met", summary)
 
+    def test_contained_report_preserves_failed_tool_counts_and_unknowns(self):
+        from live_engineer_eval import contained_row, render_summary
+
+        entry = {"suite": "example", "case_id": "sample", "trial_index": 1, "state": "done",
+                 "attempts": 1, "class": "fail", "score_bp": 0}
+        view = {"report": {"cells": [{"slots": [{"case_id": "sample", "latest": {"trial_id": "trial"}}]}]},
+                "trials": {"trial": {"live": {}}}}
+        result = {"scope": "suites", "outcome": "fail", "reason": "grader failure",
+                  "subject": "shipped Engineer", "trials": 1}
+        for live, expected, cell in [({}, None, "-"), ({"failed_tool_calls": 0}, 0, "0"),
+                                     ({"failed_tool_calls": 2}, 2, "2")]:
+            with self.subTest(live=live):
+                view["trials"]["trial"]["live"] = live
+                row = contained_row(entry, view)
+                self.assertEqual(row["failed_tool_calls"], expected)
+                summary = render_summary(dict(result, trials_detail=[row]))
+                self.assertIn("Failed tool calls |", summary)
+                trial_line = next(line for line in summary.splitlines() if line.startswith("| example / sample"))
+                self.assertTrue(trial_line.endswith(f"| {cell} |"), trial_line)
+
     def test_a_trial_without_provider_usage_reports_its_observed_tokens(self):
         result = self.run_eval("pass", "--trials", "1", NO_USAGE="1")
         self.assertEqual(result.returncode, 0, result.stderr)

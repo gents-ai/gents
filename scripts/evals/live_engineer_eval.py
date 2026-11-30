@@ -364,6 +364,7 @@ def contained_row(entry, view):
         "tool_calls": live.get("tool_calls"), "model_turns": live.get("model_turns"),
         "failed_verdicts": [f"{v.get('stage_id')}/{v.get('check')}: {v.get('detail') or v.get('reason_code')}"
                             for v in entry.get("verdicts", []) if v.get("kind") != "passed"],
+        "failed_tool_calls": live.get("failed_tool_calls"),
     }
 
 
@@ -662,10 +663,13 @@ def render_summary(result):
                          f"{case['input_tokens_per_pass']} / {case['output_tokens_per_pass']} | {case['tool_calls_per_pass']} |")
     contained = result.get("trials_detail") or []
     if contained:
-        lines += ["", "| Suite / case | Trial | State | Grader | Tokens in / out |", "|---|---|---|---|---|"]
+        lines += ["", "| Suite / case | Trial | State | Grader | Tokens in / out | Failed tool calls |",
+                  "|---|---|---|---|---|---|"]
         for row in contained:
+            failed_calls = row.get("failed_tool_calls")
             lines.append(f"| {row['suite']} / {row['case_id']} | {row['trial_index']} | {row['state']} ({row['attempts']} attempt(s)) | "
-                         f"{row['class']} ({row['score_bp']} bp) | {row['tokens']['input']} / {row['tokens']['output']} |")
+                         f"{row['class']} ({row['score_bp']} bp) | {row['tokens']['input']} / {row['tokens']['output']} | "
+                         f"{failed_calls if failed_calls is not None else '-'} |")
         for row in contained:
             if row["failed_verdicts"]:
                 lines += ["", f"{row['suite']} / {row['case_id']} trial {row['trial_index']} missed:"] + \
