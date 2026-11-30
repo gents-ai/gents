@@ -1143,11 +1143,18 @@ pub(crate) async fn install_in_txn(
     )
     .await?;
     let (namespace, _) = crate::pack::registry::split_pack_coordinate(&pack.coordinate);
-    let dropped: BTreeSet<String> = prior
+    let previous_plugins: Vec<String> = prior
         .plugins
         .iter()
-        .filter(|old| !pack.plugins.iter().any(|next| next.name == old.name))
         .map(|old| format!("{namespace}/{}", old.name))
+        .collect();
+    let next_plugins: Vec<String> = pack
+        .plugins
+        .iter()
+        .map(|next| format!("{namespace}/{}", next.name))
+        .collect();
+    let dropped: BTreeSet<String> = removal::dropped_plugin_names(&previous_plugins, &next_plugins)
+        .into_iter()
         .collect();
     if !dropped.is_empty() {
         let mut excluded_agents = BTreeSet::new();
@@ -2059,8 +2066,12 @@ pub async fn referenced_pack_digests(
     home: &Path,
     node: Option<&ConfigAccess>,
 ) -> Result<BTreeSet<String>> {
+    let home_owned = home.to_owned();
+    let installs = tokio::task::spawn_blocking(move || super::list_home_installs(&home_owned))
+        .await
+        .context("listing home pack installs failed")??;
     let mut digests = BTreeSet::new();
-    for record in super::list_home_installs(home)? {
+    for record in installs {
         digests.insert(record.digest);
     }
     if let Some(access) = node {

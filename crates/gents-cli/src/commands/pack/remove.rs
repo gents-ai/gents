@@ -124,12 +124,17 @@ pub(crate) async fn ensure_home_plugins_unreferenced(
     if plugins.is_empty() {
         return Ok(());
     }
-    match gents_pack::pack::observe_home_node(home) {
-        gents_pack::pack::PluginRetirementObservation::NoNode => return Ok(()),
-        gents_pack::pack::PluginRetirementObservation::Unobserved => {
-            return Err(gents_pack::pack::PackRemovalError::NodeUnobserved.into());
-        }
+    let removed: Vec<String> = plugins.iter().cloned().collect();
+    let observation = gents_pack::pack::observe_home_node(home);
+    match observation {
         gents_pack::pack::PluginRetirementObservation::Observed => {}
+        _ => {
+            return match gents_pack::pack::decide_plugin_retirement(observation, &[], &[], &removed)
+            {
+                gents_pack::pack::PluginRetirementDecision::Allow => Ok(()),
+                _ => Err(gents_pack::pack::PackRemovalError::NodeUnobserved.into()),
+            };
+        }
     }
     #[cfg(test)]
     {

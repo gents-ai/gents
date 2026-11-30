@@ -14,6 +14,119 @@ use super::router::RuntimeHttpState;
 
 pub const PATH: &str = "/packs/release";
 
+fn json_error(status: StatusCode, message: impl Into<String>) -> Response {
+    private((status, Json(json!({"error": message.into()}))).into_response())
+}
+
+struct LockedHostRelease {
+    runtime_access: ConfigAccess,
+    guard: gents_pack::plugin::store::StoreGuard,
+    home: std::path::PathBuf,
+    pack_removed: bool,
+    plugins_unselected: bool,
+    refusal: Option<Response>,
+}
+
+async fn check_host_release_preconditions(
+    runtime_access: ConfigAccess,
+    store: gents_pack::plugin::store::StoreWriter,
+    node_did: &str,
+    spec: &ReleasedPackSpec,
+) -> std::result::Result<LockedHostRelease, Box<Response>> {
+    let home = store.home().to_owned();
+    let guard = store
+        .lock_until(tokio::time::Instant::now() + gents_pack::plugin::store::LEASE_WAIT)
+        .await
+        .map_err(|error| {
+            Box::new(json_error(
+                StatusCode::SERVICE_UNAVAILABLE,
+                format!("{error:#}"),
+            ))
+        })?;
+    let inspect_home = home.clone();
+    let inspect_spec = spec.clone();
+    let (guard, inspection) = tokio::task::spawn_blocking(move || {
+        let inspection = gents_pack::pack::home_removal::inspect_documents_release_locked(
+            &guard,
+            &inspect_home,
+            &inspect_spec,
+        )?;
+        Ok::<_, anyhow::Error>((guard, inspection))
+    })
+    .await
+    .map_err(|error| {
+        Box::new(json_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            error.to_string(),
+        ))
+    })?
+    .map_err(|error| {
+        Box::new(json_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("{error:#}"),
+        ))
+    })?;
+
+    let mut refusal = None;
+    let mut pack_removed = false;
+    if !inspection.non_documents.is_empty() {
+        refusal = Some(json_error(
+            StatusCode::CONFLICT,
+            format!(
+                "cannot release non-documents pack(s) through /packs/release: {}",
+                inspection.non_documents.join(", ")
+            ),
+        ));
+    } else {
+        pack_removed = true;
+        for coordinate in spec.coordinates() {
+            match gents_pack::pack::read_installed_pack(&runtime_access, node_did, coordinate).await
+            {
+                Ok(None) => {}
+                Ok(Some(_)) => {
+                    pack_removed = false;
+                    refusal = Some(json_error(
+                        StatusCode::CONFLICT,
+                        "pack installation is still present on this node",
+                    ));
+                    break;
+                }
+                Err(error) => {
+                    return Err(Box::new(json_error(
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        format!("{error:#}"),
+                    )));
+                }
+            }
+        }
+    }
+
+    let mut plugins_unselected = false;
+    if pack_removed {
+        match gents_pack::pack::ensure_plugins_unreferenced(
+            &runtime_access,
+            node_did,
+            &inspection.plugins,
+        )
+        .await
+        {
+            Ok(()) => plugins_unselected = true,
+            Err(error) => {
+                refusal = Some(json_error(StatusCode::CONFLICT, format!("{error:#}")));
+            }
+        }
+    }
+
+    Ok(LockedHostRelease {
+        runtime_access,
+        guard,
+        home,
+        pack_removed,
+        plugins_unselected,
+        refusal,
+    })
+}
+
 /// Releases home-side records, plugin records, unreferenced plugin bytes,
 /// materialized asset caches and unreferenced archives on the host after a
 /// documents pack was removed over GraphQL
@@ -24,84 +137,69 @@ pub async fn release_handler(
     headers: HeaderMap,
     Json(spec): Json<ReleasedPackSpec>,
 ) -> Response {
-    if let Err(refused) = authorize_private_reader(&state, &identity, &headers).await {
-        return *refused;
+    if let Err(error) = spec.validate() {
+        return json_error(StatusCode::BAD_REQUEST, format!("{error:#}"));
     }
-    let Some((runtime_access, store)) = host_release_context(&state) else {
-        let _ = gents_pack::pack::hosted_documents_release_allowed(true, false, false, false);
-        return private(
-            (
-                StatusCode::SERVICE_UNAVAILABLE,
-                Json(json!({"error": "runtime plugin store unavailable"})),
-            )
-                .into_response(),
-        );
+    let auth = authorize_private_reader(&state, &identity, &headers).await;
+    let authorized = auth.is_ok();
+    let mut refusal = auth.err().map(|response| *response);
+
+    let context = if authorized {
+        host_release_context(&state)
+    } else {
+        None
     };
-    let mut pack_removed = true;
-    for coordinate in spec.coordinates() {
-        match gents_pack::pack::read_installed_pack(&runtime_access, &state.node_did, coordinate)
-            .await
-        {
-            Ok(None) => {}
-            Ok(Some(_)) => {
-                pack_removed = false;
-                break;
-            }
-            Err(error) => {
-                return private(
-                    (
-                        StatusCode::INTERNAL_SERVER_ERROR,
-                        Json(json!({"error": format!("{error:#}")})),
-                    )
-                        .into_response(),
-                );
+    let store_available = context.is_some();
+    if authorized && !store_available {
+        refusal = Some(json_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "runtime plugin store unavailable",
+        ));
+    }
+
+    let checked = match context {
+        Some((runtime_access, store)) => {
+            match check_host_release_preconditions(runtime_access, store, &state.node_did, &spec)
+                .await
+            {
+                Ok(checked) => Some(checked),
+                Err(response) => return *response,
             }
         }
-    }
-    if !gents_pack::pack::hosted_documents_release_allowed(true, pack_removed, true, true) {
-        return private(
-            (
-                StatusCode::CONFLICT,
-                Json(json!({"error": "pack installation is still present on this node"})),
-            )
-                .into_response(),
-        );
-    }
-    let plugins = spec.plugin_coordinates();
-    let unselected = match gents_pack::pack::ensure_plugins_unreferenced(
-        &runtime_access,
-        &state.node_did,
-        &plugins,
-    )
-    .await
-    {
-        Ok(()) => true,
-        Err(error) => {
-            if !gents_pack::pack::hosted_documents_release_allowed(true, true, false, true) {
-                return private(
-                    (
-                        StatusCode::CONFLICT,
-                        Json(json!({"error": format!("{error:#}")})),
-                    )
-                        .into_response(),
-                );
-            }
-            false
-        }
+        None => None,
     };
-    if !gents_pack::pack::hosted_documents_release_allowed(true, pack_removed, unselected, true) {
-        return private(
-            (
-                StatusCode::CONFLICT,
-                Json(json!({"error": "pack release precondition not satisfied"})),
-            )
-                .into_response(),
-        );
+
+    let pack_removed = checked.as_ref().is_some_and(|checked| checked.pack_removed);
+    let plugins_unselected = checked
+        .as_ref()
+        .is_some_and(|checked| checked.plugins_unselected);
+    if !gents_pack::pack::hosted_documents_release_allowed(
+        authorized,
+        pack_removed,
+        plugins_unselected,
+        store_available,
+    ) {
+        return refusal
+            .or_else(|| checked.and_then(|checked| checked.refusal))
+            .unwrap_or_else(|| {
+                json_error(
+                    StatusCode::CONFLICT,
+                    "pack release precondition not satisfied",
+                )
+            });
     }
+
+    let Some(checked) = checked else {
+        return json_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "runtime plugin store unavailable",
+        );
+    };
     let release = tokio::spawn(async move {
-        gents_pack::pack::home_removal::release_documents_pack_spec(
-            &store,
-            Some(&runtime_access),
+        gents_pack::pack::home_removal::release_documents_pack_spec_with_guard(
+            checked.guard,
+            &checked.home,
+            Some(&checked.runtime_access),
             &spec,
         )
         .await
@@ -109,20 +207,8 @@ pub async fn release_handler(
     .await;
     match release {
         Ok(Ok(released)) => private(Json(released).into_response()),
-        Ok(Err(error)) => private(
-            (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(json!({"error": format!("{error:#}")})),
-            )
-                .into_response(),
-        ),
-        Err(error) => private(
-            (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(json!({"error": error.to_string()})),
-            )
-                .into_response(),
-        ),
+        Ok(Err(error)) => json_error(StatusCode::INTERNAL_SERVER_ERROR, format!("{error:#}")),
+        Err(error) => json_error(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()),
     }
 }
 

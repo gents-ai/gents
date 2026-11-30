@@ -49,18 +49,32 @@ impl PluginRetirementDecision {
 
 /// Distinguishes a home with no node at all (`NoNode`, where no `Tools`
 /// documents exist) from an initialized home (`Observed`, whose node must be
-/// read) and partial/damaged node state (`Unobserved`, which refuses).
+/// read) and partial/damaged/unreadable node state (`Unobserved`, which
+/// refuses). Uses `symlink_metadata` and a directory read on `home` so I/O
+/// errors and dangling symlinks never fail open as `NoNode`.
 pub fn observe_home_node(home: &Path) -> PluginRetirementObservation {
+    if std::fs::read_dir(home).is_err() {
+        return PluginRetirementObservation::Unobserved;
+    }
     let init_config = gents_store::local::home::init_config_path(home);
-    if init_config.is_file() {
-        return PluginRetirementObservation::Observed;
+    match std::fs::symlink_metadata(&init_config) {
+        Ok(meta) if meta.file_type().is_file() => return PluginRetirementObservation::Observed,
+        Ok(_) => return PluginRetirementObservation::Unobserved,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(_) => return PluginRetirementObservation::Unobserved,
     }
-    let data_dir = gents_store::local::home::default_data_dir(home);
-    if !init_config.exists() && !data_dir.exists() {
-        PluginRetirementObservation::NoNode
-    } else {
-        PluginRetirementObservation::Unobserved
+    let markers = [
+        gents_store::local::home::default_data_dir(home),
+        home.join(gents_store::local::home::RUNTIME_STATE_FILE_NAME),
+        gents_store::local::home::keys_dir(home),
+    ];
+    for marker in markers {
+        match std::fs::symlink_metadata(&marker) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            _ => return PluginRetirementObservation::Unobserved,
+        }
     }
+    PluginRetirementObservation::NoNode
 }
 
 /// Lean `Configuration.droppedPackPlugins`: plugin names installed by a pack's
@@ -158,62 +172,111 @@ where
     if removed.is_empty() {
         return Ok(());
     }
-    let (visible_references, visible_tools_ids) =
-        selected_plugin_references_with_tools(access, owner).await?;
-    let mut selecting = visible_references
-        .into_iter()
-        .filter(|(_, _, reference, _)| removed.contains(&reference.plugin))
-        .map(|(agent, tools, reference, _)| (reference.plugin, agent, tools));
-    if let Some((plugin, agent, tools)) = selecting.next() {
-        let others = selecting
-            .map(|(plugin, agent, tools)| {
-                format!("; Tools {tools:?} of agent {agent:?} selects {plugin}")
-            })
-            .collect::<BTreeSet<_>>()
+    let removed_list: Vec<String> = removed.iter().cloned().collect();
+    let empty = BTreeSet::new();
+    let scan =
+        selected_plugin_references_excluding(access, owner, &empty, &empty, Some(removed)).await?;
+    let visible_plugins: Vec<String> = scan
+        .references
+        .iter()
+        .map(|(_, _, reference, _)| reference.plugin.clone())
+        .collect();
+    if decide_plugin_retirement(
+        PluginRetirementObservation::Observed,
+        &visible_plugins,
+        &[],
+        &removed_list,
+    ) == PluginRetirementDecision::RefuseVisible
+    {
+        let mut selecting = scan
+            .references
             .into_iter()
-            .collect::<String>();
-        anyhow::bail!(
-            "cannot remove plugin {plugin}: agent {agent:?} still selects it through Tools {tools:?}{others}; remove that reference first with `gents config pack wire {plugin} --agent {agent} --remove --home <node-home>`"
-        );
+            .filter(|(_, _, reference, _)| removed.contains(&reference.plugin))
+            .map(|(agent, tools, reference, _)| (reference.plugin, agent, tools));
+        if let Some((plugin, agent, tools)) = selecting.next() {
+            let others = selecting
+                .map(|(plugin, agent, tools)| {
+                    format!("; Tools {tools:?} of agent {agent:?} selects {plugin}")
+                })
+                .collect::<BTreeSet<_>>()
+                .into_iter()
+                .collect::<String>();
+            anyhow::bail!(
+                "cannot remove plugin {plugin}: agent {agent:?} still selects it through Tools {tools:?}{others}; remove that reference first with `gents config pack wire {plugin} --agent {agent} --remove --home <node-home>`"
+            );
+        }
     }
-    if let Some(runtime_access) = access.runtime_reader_access(owner) {
+    let hidden = if let Some(runtime_access) = access.runtime_reader_access(owner) {
+        let mut ignored_agents = excluded_agents.clone();
+        ignored_agents.extend(scan.visible_agent_ids);
         let mut ignored_tools = excluded_tools.clone();
-        ignored_tools.extend(visible_tools_ids);
-        let hidden = hidden_plugin_selection_counts(
+        ignored_tools.extend(scan.visible_clean_tools_ids);
+        hidden_plugin_selection_counts(
             &runtime_access,
             owner,
             removed,
-            excluded_agents,
+            &ignored_agents,
             &ignored_tools,
         )
-        .await?;
-        if !hidden.is_empty() {
-            return Err(super::PackRemovalError::HiddenPluginSelections { counts: hidden }.into());
+        .await?
+    } else {
+        BTreeMap::new()
+    };
+    let hidden_plugins: Vec<String> = hidden.keys().cloned().collect();
+    match decide_plugin_retirement(
+        PluginRetirementObservation::Observed,
+        &visible_plugins,
+        &hidden_plugins,
+        &removed_list,
+    ) {
+        PluginRetirementDecision::Allow => Ok(()),
+        PluginRetirementDecision::RefuseHidden => {
+            Err(super::PackRemovalError::HiddenPluginSelections { counts: hidden }.into())
+        }
+        PluginRetirementDecision::RefuseUnobserved | PluginRetirementDecision::RefuseVisible => {
+            Err(super::PackRemovalError::NodeUnobserved.into())
         }
     }
-    Ok(())
 }
 
 /// Counts distinct `Tools` documents visible to the node's `runtime_reader`
-/// that select each plugin in `removed`, excluding agents in `excluded_agents`
+/// that select each plugin in `removed`, excluding agents in `ignored_agents`
 /// and `Tools` in `ignored_tools` (those deleted in the same transaction or
-/// already checked by the caller's own read). Returns only per-plugin counts
-/// so unreadable `Tools` IDs, agent DIDs and integrations are never disclosed.
+/// already proven clean by the caller's own read). Returns only per-plugin
+/// counts, and maps read errors to `PackRemovalError::NodeUnobserved` so
+/// unreadable `Tools` IDs, `AgentContext` IDs, agent DIDs and integrations are
+/// never disclosed.
 async fn hidden_plugin_selection_counts<R>(
     runtime_access: &R,
     owner: &str,
     removed: &BTreeSet<String>,
-    excluded_agents: &BTreeSet<String>,
+    ignored_agents: &BTreeSet<String>,
     ignored_tools: &BTreeSet<String>,
 ) -> Result<BTreeMap<String, usize>>
 where
     R: ConfigRead + ?Sized,
 {
-    let (references, _) =
-        selected_plugin_references_excluding(runtime_access, owner, excluded_agents, ignored_tools)
-            .await?;
+    let scan = match selected_plugin_references_excluding(
+        runtime_access,
+        owner,
+        ignored_agents,
+        ignored_tools,
+        None,
+    )
+    .await
+    {
+        Ok(scan) => scan,
+        Err(error) => {
+            tracing::warn!(
+                owner,
+                error = %gents_protocol::error_chain::ErrorChain(error.as_ref()),
+                "runtime inventory check failed while verifying hidden plugin selections"
+            );
+            return Err(super::PackRemovalError::NodeUnobserved.into());
+        }
+    };
     let mut by_plugin: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
-    for (_, tools_id, reference, _) in references {
+    for (_, tools_id, reference, _) in scan.references {
         if removed.contains(&reference.plugin) {
             by_plugin
                 .entry(reference.plugin)
@@ -357,24 +420,22 @@ type SelectedPluginReferences = Vec<(
     gents_documents::IntegrationTools,
 )>;
 
+struct SelectedPluginScan {
+    references: SelectedPluginReferences,
+    visible_agent_ids: BTreeSet<String>,
+    visible_clean_tools_ids: BTreeSet<String>,
+}
+
 async fn selected_plugin_references<R>(access: &R, owner: &str) -> Result<SelectedPluginReferences>
 where
     R: ConfigRead + ?Sized,
 {
-    Ok(selected_plugin_references_with_tools(access, owner)
-        .await?
-        .0)
-}
-
-async fn selected_plugin_references_with_tools<R>(
-    access: &R,
-    owner: &str,
-) -> Result<(SelectedPluginReferences, BTreeSet<String>)>
-where
-    R: ConfigRead + ?Sized,
-{
     let empty = BTreeSet::new();
-    selected_plugin_references_excluding(access, owner, &empty, &empty).await
+    Ok(
+        selected_plugin_references_excluding(access, owner, &empty, &empty, None)
+            .await?
+            .references,
+    )
 }
 
 async fn selected_plugin_references_excluding<R>(
@@ -382,7 +443,8 @@ async fn selected_plugin_references_excluding<R>(
     owner: &str,
     excluded_agents: &BTreeSet<String>,
     ignored_tools: &BTreeSet<String>,
-) -> Result<(SelectedPluginReferences, BTreeSet<String>)>
+    removed_filter: Option<&BTreeSet<String>>,
+) -> Result<SelectedPluginScan>
 where
     R: ConfigRead + ?Sized,
 {
@@ -401,7 +463,24 @@ where
         .context("reading Tools before plugin removal")?;
     let context_count = contexts.len();
     let tool_count = tools.len();
-    let visible_tools_ids: BTreeSet<String> = tools.iter().map(|t| t.tools_id.clone()).collect();
+    let visible_agent_ids: BTreeSet<String> =
+        agents.iter().map(|agent| agent.agent_did.clone()).collect();
+    let visible_clean_tools_ids: BTreeSet<String> = match removed_filter {
+        Some(removed) => tools
+            .iter()
+            .filter(|tool| {
+                !tool
+                    .integrations
+                    .as_ref()
+                    .and_then(|integrations| integrations.plugins.as_deref())
+                    .unwrap_or_default()
+                    .iter()
+                    .any(|reference| removed.contains(&reference.plugin))
+            })
+            .map(|tool| tool.tools_id.clone())
+            .collect(),
+        None => BTreeSet::new(),
+    };
     let contexts: BTreeMap<_, _> = contexts
         .iter()
         .map(|context| (&context.context_id, context))
@@ -449,5 +528,9 @@ where
             ));
         }
     }
-    Ok((references, visible_tools_ids))
+    Ok(SelectedPluginScan {
+        references,
+        visible_agent_ids,
+        visible_clean_tools_ids,
+    })
 }

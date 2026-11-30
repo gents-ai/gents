@@ -64,7 +64,7 @@ async fn unconfigured_home_distinguishes_no_node_from_unobserved_node() {
     super::ensure_home_plugins_unreferenced(home.path(), &BTreeSet::new(), &guard)
         .await
         .unwrap();
-    // A fresh home with neither init_config.json nor data/ has no node
+    // A fresh home with neither init.json nor data/ has no node
     // (`NoNode`), so plugins installed there can be retired cleanly.
     super::ensure_home_plugins_unreferenced(
         home.path(),
@@ -73,7 +73,7 @@ async fn unconfigured_home_distinguishes_no_node_from_unobserved_node() {
     )
     .await
     .unwrap();
-    // Once a node store directory exists without init_config.json, the home is
+    // Once a node store directory exists without init.json, the home is
     // `Unobserved` and refuses retirement rather than assuming no Tools exist.
     std::fs::create_dir_all(gents_store::local::home::default_data_dir(home.path())).unwrap();
     let error = super::ensure_home_plugins_unreferenced(
@@ -448,7 +448,7 @@ async fn a_plugins_pack_retires_on_uninitialized_home_and_refuses_when_node_is_u
         .unwrap();
     assert!(gents_pack::plugin::store::read_bytes(home.path(), &digest_hex).is_ok());
 
-    // Partial node state (data/ without init_config.json) is `Unobserved` and refuses.
+    // Partial node state (data/ without init.json) is `Unobserved` and refuses.
     let data_dir = gents_store::local::home::default_data_dir(home.path());
     std::fs::create_dir_all(&data_dir).unwrap();
     let error = remove_pkg(home.path(), "acme/tools").await.unwrap_err();

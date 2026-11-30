@@ -31,6 +31,13 @@ impl PluginStageChanges {
     pub fn has_dropped_plugins(&self) -> bool {
         !self.dropped.is_empty()
     }
+
+    pub fn dropped_plugin_coordinates(&self) -> Vec<String> {
+        self.dropped
+            .iter()
+            .map(|plugin| format!("{}/{}", plugin.namespace, plugin.name))
+            .collect()
+    }
 }
 
 /// How an install of a plugins or assets pack failed, by what it left: the
@@ -459,11 +466,23 @@ pub fn release_plugin_records(
     coordinate: &str,
     plugins: &[InstalledPackPlugin],
 ) -> Result<Vec<InstalledPackPlugin>> {
+    let guard = writer.try_lock()?;
+    release_plugin_records_locked(&guard, writer.home(), coordinate, plugins)
+}
+
+pub(crate) fn release_plugin_records_locked(
+    guard: &store::StoreGuard,
+    home: &Path,
+    coordinate: &str,
+    plugins: &[InstalledPackPlugin],
+) -> Result<Vec<InstalledPackPlugin>> {
+    guard.for_home(home)?;
     let (namespace, _) = crate::pack::registry::split_pack_coordinate(coordinate);
     let mut released = Vec::new();
     for plugin in plugins {
-        if store::remove_record_if_owned(
-            writer,
+        if store::remove_record_if_owned_locked(
+            guard,
+            home,
             namespace,
             &plugin.name,
             coordinate,

@@ -643,18 +643,21 @@ impl<'a> NodePacks<'a> {
                 previous.kind,
                 manifest.metadata.kind
             );
-            let dropped: BTreeSet<String> = previous
+            let previous_plugins: Vec<String> = previous
                 .plugins
                 .iter()
-                .filter(|old| {
-                    !manifest
-                        .metadata
-                        .plugins
-                        .iter()
-                        .any(|plugin| plugin.name == old.name)
-                })
                 .map(|old| format!("{}/{}", manifest.metadata.namespace, old.name))
                 .collect();
+            let next_plugins: Vec<String> = manifest
+                .metadata
+                .plugins
+                .iter()
+                .map(|plugin| format!("{}/{}", manifest.metadata.namespace, plugin.name))
+                .collect();
+            let dropped: BTreeSet<String> =
+                super::dropped_plugin_names(&previous_plugins, &next_plugins)
+                    .into_iter()
+                    .collect();
             if !dropped.is_empty() {
                 if let Err(cause) =
                     super::ensure_plugins_unreferenced(self.access, self.node_did, &dropped).await

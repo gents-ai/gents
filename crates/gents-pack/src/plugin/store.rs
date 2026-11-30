@@ -248,7 +248,7 @@ pub(crate) fn remove_record_if_owned_locked(
         Err(error) => return Err(error).context("reading plugin ownership before removal"),
     };
     let owned = match record.owner_pack_coordinate.as_deref() {
-        Some(owner) => owner == pack_coordinate,
+        Some(owner) => owner == pack_coordinate && record.digest == digest,
         None => record.digest == digest,
     };
     if !owned {

@@ -33,12 +33,24 @@ pub fn remove_plugin_source_build_root(home: &Path, plugin_id: &str) -> Result<b
         gents_documents::pack_spec::is_valid_pack_name(plugin_id),
         "invalid plugin source id {plugin_id:?}"
     );
-    let root = plugin_source_build_root(home, plugin_id);
-    if !root.exists() {
-        return Ok(false);
+    let builds_dir = home.join(gents_store::local::home::PLUGIN_BUILDS_DIR_NAME);
+    let builds = match RootDir::open(&builds_dir) {
+        Ok(root) => root,
+        Err(error) if error.is_not_found() => return Ok(false),
+        Err(error) => {
+            return Err(error).with_context(|| format!("opening {}", builds_dir.display()));
+        }
+    };
+    match builds.remove(plugin_id) {
+        Ok(()) => Ok(true),
+        Err(error) if error.is_not_found() => Ok(false),
+        Err(error) => Err(error).with_context(|| {
+            format!(
+                "removing {}",
+                plugin_source_build_root(home, plugin_id).display()
+            )
+        }),
     }
-    std::fs::remove_dir_all(&root).with_context(|| format!("removing {}", root.display()))?;
-    Ok(true)
 }
 
 /// The manifest entry the build owner compiles for `document`: sealed (no

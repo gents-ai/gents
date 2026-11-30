@@ -460,20 +460,35 @@ pub(crate) async fn stage_pack_graph_with_wait(
                 }
                 previous.push(record);
             }
+        }
+        for input in &inputs {
             let coordinate = format!(
                 "{}/{}",
                 input.manifest.metadata.namespace, input.manifest.name
             );
-            let next_names: std::collections::BTreeSet<&str> = input
+            let next_names: Vec<String> = input
                 .manifest
                 .metadata
                 .plugins
                 .iter()
-                .map(|plugin| plugin.name.as_str())
+                .map(|plugin| plugin.name.clone())
                 .collect();
-            for existing in &existing_records {
-                if existing.owner_pack_coordinate.as_deref() == Some(coordinate.as_str())
-                    && !next_names.contains(existing.name.as_str())
+            let owned_existing: Vec<&InstalledPlugin> = existing_records
+                .iter()
+                .filter(|existing| {
+                    existing.owner_pack_coordinate.as_deref() == Some(coordinate.as_str())
+                })
+                .collect();
+            let previous_names: Vec<String> = owned_existing
+                .iter()
+                .map(|existing| existing.name.clone())
+                .collect();
+            let dropped_names: std::collections::BTreeSet<String> =
+                crate::pack::dropped_plugin_names(&previous_names, &next_names)
+                    .into_iter()
+                    .collect();
+            for existing in owned_existing {
+                if dropped_names.contains(&existing.name)
                     && seen.insert((existing.namespace.clone(), existing.name.clone()))
                 {
                     previous.push((

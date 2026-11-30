@@ -379,25 +379,17 @@ async fn plugin_retirement_decision_conforms_to_lean() {
         let observed_decision = match observation {
             PluginRetirementObservation::NoNode => {
                 let home = tempfile::tempdir().unwrap();
-                assert_eq!(
-                    observe_home_node(home.path()),
-                    PluginRetirementObservation::NoNode
-                );
-                PluginRetirementDecision::Allow
+                let observed = observe_home_node(home.path());
+                assert_eq!(observed, PluginRetirementObservation::NoNode);
+                decide_plugin_retirement(observed, &[], &[], &case.input.removed)
             }
             PluginRetirementObservation::Unobserved => {
                 let home = tempfile::tempdir().unwrap();
                 std::fs::create_dir_all(gents_store::local::home::default_data_dir(home.path()))
                     .unwrap();
-                assert_eq!(
-                    observe_home_node(home.path()),
-                    PluginRetirementObservation::Unobserved
-                );
-                if removed.is_empty() {
-                    PluginRetirementDecision::Allow
-                } else {
-                    PluginRetirementDecision::RefuseUnobserved
-                }
+                let observed = observe_home_node(home.path());
+                assert_eq!(observed, PluginRetirementObservation::Unobserved);
+                decide_plugin_retirement(observed, &[], &[], &case.input.removed)
             }
             PluginRetirementObservation::Observed => {
                 let fixture = AcpRetirementFixture::setup(
@@ -458,25 +450,29 @@ async fn plugin_update_retirement_conforms_to_lean() {
         let observed_decision = match observation {
             PluginRetirementObservation::NoNode => {
                 let home = tempfile::tempdir().unwrap();
-                assert_eq!(
-                    observe_home_node(home.path()),
-                    PluginRetirementObservation::NoNode
-                );
-                PluginRetirementDecision::Allow
+                let observed = observe_home_node(home.path());
+                assert_eq!(observed, PluginRetirementObservation::NoNode);
+                decide_plugin_update_retirement(
+                    observed,
+                    &[],
+                    &[],
+                    &case.input.previous_plugins,
+                    &case.input.next_plugins,
+                )
             }
             PluginRetirementObservation::Unobserved => {
                 let home = tempfile::tempdir().unwrap();
                 std::fs::create_dir_all(gents_store::local::home::default_data_dir(home.path()))
                     .unwrap();
-                assert_eq!(
-                    observe_home_node(home.path()),
-                    PluginRetirementObservation::Unobserved
-                );
-                if dropped.is_empty() {
-                    PluginRetirementDecision::Allow
-                } else {
-                    PluginRetirementDecision::RefuseUnobserved
-                }
+                let observed = observe_home_node(home.path());
+                assert_eq!(observed, PluginRetirementObservation::Unobserved);
+                decide_plugin_update_retirement(
+                    observed,
+                    &[],
+                    &[],
+                    &case.input.previous_plugins,
+                    &case.input.next_plugins,
+                )
             }
             PluginRetirementObservation::Observed => {
                 let fixture = AcpRetirementFixture::setup(
@@ -952,4 +948,191 @@ async fn documents_pack_update_retires_dropped_plugins_or_refuses_when_selected(
     assert!(crate::plugin::store::read_record(home.path(), "acme", "alpha").is_err());
     assert!(crate::plugin::store::read_bytes(home.path(), &alpha_hex).is_err());
     fixture.shutdown().await;
+}
+
+#[tokio::test]
+async fn unreadable_agent_with_readable_tools_refuses_without_disclosing_hidden_ids() {
+    let fixture = AcpRetirementFixture::setup(&[], &["acme/shared_plug".into()]).await;
+
+    // Grant the acting agent reader on `hidden-tools` ONLY (not `hidden_agent`
+    // or `hidden-ctx`), reproducing the case where a readable Tools document is
+    // referenced only by an unreadable sibling Agent.
+    let hidden_tools_doc = fixture
+        .user_access
+        .execute(r#"{ Tools(filter: {tools_id: {_eq: "hidden-tools"}}) { _docID } }"#)
+        .await
+        .unwrap()["data"]["Tools"][0]["_docID"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let actor_did = identity::Did::new(&fixture.visible_agent).unwrap();
+    fixture
+        .user_access
+        .transact_write("test.retirement.grant_shared_tools", |txn| {
+            let doc_id = &hidden_tools_doc;
+            let actor_did = &actor_did;
+            Box::pin(async move {
+                txn.add_actor_relationship("Tools", doc_id, "reader", actor_did)
+                    .await
+            })
+        })
+        .await
+        .unwrap();
+
+    let removed = BTreeSet::from(["acme/shared_plug".to_owned()]);
+    let error = ensure_plugins_unreferenced(&fixture.actor_access, &fixture.owner, &removed)
+        .await
+        .unwrap_err();
+    let counts =
+        gents_protocol::error_chain::find_map_source(error.as_ref(), |cause| match cause
+            .downcast_ref::<PackRemovalError>(
+        ) {
+            Some(PackRemovalError::HiddenPluginSelections { counts }) => Some(counts.clone()),
+            _ => None,
+        })
+        .expect("must refuse with HiddenPluginSelections");
+    assert_eq!(counts, BTreeMap::from([("acme/shared_plug".to_owned(), 1)]));
+    let text = format!("{error:#}");
+    assert!(
+        !text.contains(&fixture.hidden_agent) && !text.contains("hidden-tools"),
+        "hidden refusal must not disclose unreadable agent or Tools IDs: {text}"
+    );
+
+    // Point hidden_agent at a missing context ID and verify the runtime
+    // inventory failure maps to non-disclosing NodeUnobserved without leaking
+    // hidden_agent or the dangling context ID.
+    let hidden_agent_doc = fixture
+        .user_access
+        .execute(&format!(
+            r#"{{ Agent(filter: {{agent_did: {{_eq: "{}"}}}}) {{ _docID }} }}"#,
+            gents_store::graphql::escape_graphql_string(&fixture.hidden_agent)
+        ))
+        .await
+        .unwrap()["data"]["Agent"][0]["_docID"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    fixture
+        .user_access
+        .transact_write("test.retirement.dangling_hidden_ctx", |txn| {
+            let doc_id = &hidden_agent_doc;
+            Box::pin(async move {
+                let mutation = format!(
+                    "mutation($input: AgentMutationInputArg!) {{ update_Agent(docID: \"{}\", input: $input) {{ _docID }} }}",
+                    gents_store::graphql::escape_graphql_string(doc_id)
+                );
+                txn.execute_client_signed_update(
+                    &mutation,
+                    &json!({"input": {"context_id": "secret-missing-context"}}),
+                    gents_protocol::schemas::AGENT,
+                )
+                .await
+                .map(|_| ())
+            })
+        })
+        .await
+        .unwrap();
+
+    let err = ensure_plugins_unreferenced(&fixture.actor_access, &fixture.owner, &removed)
+        .await
+        .unwrap_err();
+    let is_unobserved = gents_protocol::error_chain::find_map_source(err.as_ref(), |cause| {
+        matches!(
+            cause.downcast_ref::<PackRemovalError>(),
+            Some(PackRemovalError::NodeUnobserved)
+        )
+        .then_some(())
+    })
+    .is_some();
+    assert!(
+        is_unobserved,
+        "hidden read error must map to NodeUnobserved, got: {err:#}"
+    );
+    let err_text = format!("{err:#}");
+    assert!(
+        !err_text.contains(&fixture.hidden_agent) && !err_text.contains("secret-missing-context"),
+        "error path must not disclose hidden agent or context IDs: {err_text}"
+    );
+    fixture.shutdown().await;
+}
+
+#[test]
+fn observe_home_node_fails_closed_on_partial_state_symlinks_and_missing_home() {
+    let clean = tempfile::tempdir().unwrap();
+    assert_eq!(
+        observe_home_node(clean.path()),
+        PluginRetirementObservation::NoNode
+    );
+
+    // Regular init.json -> Observed.
+    let initialized = tempfile::tempdir().unwrap();
+    std::fs::write(
+        gents_store::local::home::init_config_path(initialized.path()),
+        b"{}",
+    )
+    .unwrap();
+    assert_eq!(
+        observe_home_node(initialized.path()),
+        PluginRetirementObservation::Observed
+    );
+
+    // Missing home directory -> Unobserved.
+    assert_eq!(
+        observe_home_node(&clean.path().join("does-not-exist")),
+        PluginRetirementObservation::Unobserved
+    );
+
+    // Partial markers (data/, runtime.json, keys/) -> Unobserved.
+    let with_data = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(gents_store::local::home::default_data_dir(with_data.path())).unwrap();
+    assert_eq!(
+        observe_home_node(with_data.path()),
+        PluginRetirementObservation::Unobserved
+    );
+
+    let with_runtime = tempfile::tempdir().unwrap();
+    std::fs::write(
+        with_runtime
+            .path()
+            .join(gents_store::local::home::RUNTIME_STATE_FILE_NAME),
+        b"{}",
+    )
+    .unwrap();
+    assert_eq!(
+        observe_home_node(with_runtime.path()),
+        PluginRetirementObservation::Unobserved
+    );
+
+    let with_keys = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(gents_store::local::home::keys_dir(with_keys.path())).unwrap();
+    assert_eq!(
+        observe_home_node(with_keys.path()),
+        PluginRetirementObservation::Unobserved
+    );
+
+    #[cfg(unix)]
+    {
+        // Dangling symlinks at init.json or data/ must fail closed as Unobserved.
+        let dangling_init = tempfile::tempdir().unwrap();
+        std::os::unix::fs::symlink(
+            dangling_init.path().join("missing-target"),
+            gents_store::local::home::init_config_path(dangling_init.path()),
+        )
+        .unwrap();
+        assert_eq!(
+            observe_home_node(dangling_init.path()),
+            PluginRetirementObservation::Unobserved
+        );
+
+        let dangling_data = tempfile::tempdir().unwrap();
+        std::os::unix::fs::symlink(
+            dangling_data.path().join("missing-data"),
+            gents_store::local::home::default_data_dir(dangling_data.path()),
+        )
+        .unwrap();
+        assert_eq!(
+            observe_home_node(dangling_data.path()),
+            PluginRetirementObservation::Unobserved
+        );
+    }
 }

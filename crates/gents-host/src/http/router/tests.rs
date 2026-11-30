@@ -1631,7 +1631,7 @@ async fn hosted_documents_release_conforms_to_lean() {
         )
         .unwrap();
         if !case.input.pack_removed {
-            let mut doc_pack = gents_pack::pack::PackIdentity {
+            let doc_pack = gents_pack::pack::PackIdentity {
                 installation_doc_id: None,
                 agent_bindings: Default::default(),
                 coordinate: "acme/hosted_doc".into(),
@@ -1645,17 +1645,12 @@ async fn hosted_documents_release_conforms_to_lean() {
                 dependencies: Vec::new(),
                 explicit: true,
             };
-            let empty_config: gents_documents::PackConfig =
-                serde_json::from_value(json!({"node": {"node_did": owner}})).unwrap();
-            let _ = &mut doc_pack;
             home.access
                 .transact_write("test.hosted_release.pack", |txn| {
                     let owner = &owner;
                     let doc_pack = &doc_pack;
                     let installed_digest = &installed.digest;
-                    let empty_config = &empty_config;
                     Box::pin(async move {
-                        let _ = empty_config;
                         let res = txn
                             .execute_client_signed_create(
                                 "mutation($input: PackInstallationMutationInputArg!) { create_PackInstallation(input: $input) { _docID } }",
@@ -2089,4 +2084,320 @@ async fn hosted_documents_pack_removal_over_graphql_enforces_guard_and_releases_
     assert!(!gents_pack::pack::store::PackStore::new(plugin_home.path())
         .contains(&pack_digest)
         .unwrap());
+}
+
+#[tokio::test]
+async fn hosted_documents_release_guards_assets_mismatched_digests_invalid_coords_and_disk_plugins()
+{
+    use gents_store::local::document_acp::DocumentAcp;
+
+    let home = crate::test_support::ClientHome::owned_by_user().await;
+    let identity = home.home.node_identity.clone();
+    let owner = identity.did().to_owned();
+    let binding = home.agent("fixture").await;
+    home.mark_backend_healthy(&binding).await;
+
+    let plugin_home = tempfile::tempdir().unwrap();
+    gents_pack::plugin::store::bootstrap_store(plugin_home.path()).unwrap();
+
+    // Seed a live PackKind::Assets install on disk.
+    let assets_digest = format!("sha256:{}", "1".repeat(64));
+    let assets_rel = format!("packs/acme/live_assets/{}", "1".repeat(64));
+    std::fs::create_dir_all(plugin_home.path().join(&assets_rel)).unwrap();
+    std::fs::write(
+        plugin_home.path().join(&assets_rel).join("README.md"),
+        b"hi",
+    )
+    .unwrap();
+    gents_pack::pack::write_home_install(
+        plugin_home.path(),
+        &gents_pack::pack::HomePackInstall {
+            coordinate: "acme/live_assets".into(),
+            version: "1.0.0".into(),
+            digest: assets_digest.clone(),
+            kind: gents_pack::pack::PackKind::Assets,
+            assets: assets_rel.clone(),
+            dependency_assets: Default::default(),
+            plugins: Vec::new(),
+            ux: Vec::new(),
+            installed_at: "2026-01-01T00:00:00Z".into(),
+            installed_via: Some(gents_pack::pack::InstalledVia::Operator),
+            source: None,
+            source_history: Vec::new(),
+            created_collections: Vec::new(),
+        },
+    )
+    .unwrap();
+
+    // Seed a concurrent v2 Documents install + v2 plugin record on disk.
+    let v1_digest = format!("sha256:{}", "a".repeat(64));
+    let v2_digest = format!("sha256:{}", "b".repeat(64));
+    let v2_wat = gents_pack::plugin::test_fixtures::constant_output_wat(br#"{"v":2}"#);
+    let v2_afb = gents_pack::plugin::test_fixtures::build_plugin_afb(&v2_wat);
+    let v2_plugin_hex = gents_pack::plugin::store::content_digest_hex(&v2_afb);
+    let v2_plugin_decl = gents_pack::pack::PackPlugin {
+        name: "reinstalled_tool".into(),
+        description: "v2 tool".into(),
+        artifact: "plugins/reinstalled_tool.afb".into(),
+        language: "rust".into(),
+        input_schema: json!({"type": "object", "properties": {}, "additionalProperties": false}),
+        ..Default::default()
+    };
+    let v2_installed = gents_pack::plugin::install::install_from_pack(
+        plugin_home.path(),
+        &gents_pack::plugin::install::OwningPack {
+            namespace: "acme",
+            coordinate: "acme/reinstalled_doc",
+            version: "2.0.0",
+            digest: &v2_digest,
+            gents_version: None,
+        },
+        gents_pack::plugin::install::ShippedPlugin {
+            declaration: &v2_plugin_decl,
+            artifact: &v2_afb,
+            instructions: None,
+            data_unique_keys: Default::default(),
+            data_collection_fields: Default::default(),
+            data_collection_schemas: Default::default(),
+        },
+        false,
+    )
+    .unwrap();
+    let v2_assets_rel = format!("packs/acme/reinstalled_doc/{}", "b".repeat(64));
+    std::fs::create_dir_all(plugin_home.path().join(&v2_assets_rel)).unwrap();
+    std::fs::write(
+        plugin_home.path().join(&v2_assets_rel).join("README.md"),
+        b"v2",
+    )
+    .unwrap();
+    gents_pack::pack::write_home_install(
+        plugin_home.path(),
+        &gents_pack::pack::HomePackInstall {
+            coordinate: "acme/reinstalled_doc".into(),
+            version: "2.0.0".into(),
+            digest: v2_digest.clone(),
+            kind: gents_pack::pack::PackKind::Documents,
+            assets: v2_assets_rel.clone(),
+            dependency_assets: Default::default(),
+            plugins: vec![gents_pack::pack::InstalledPackPlugin {
+                name: "reinstalled_tool".into(),
+                digest: v2_installed.digest.clone(),
+            }],
+            ux: Vec::new(),
+            installed_at: "2026-01-01T00:00:00Z".into(),
+            installed_via: Some(gents_pack::pack::InstalledVia::Operator),
+            source: None,
+            source_history: Vec::new(),
+            created_collections: Vec::new(),
+        },
+    )
+    .unwrap();
+
+    // Seed a third Documents pack whose plugin is selected on the node, so we
+    // can test that omitting `spec.plugins` still inspects disk plugins.
+    let selected_digest = format!("sha256:{}", "c".repeat(64));
+    let configuration: gents_documents::PackConfig = serde_json::from_value(json!({
+        "node": {"node_did": owner},
+        "tools": [{"node_did": owner, "tools_id": "disk-guard-tools", "integrations": {"plugins": [{"plugin": "acme/disk_only_plug"}]}}],
+        "contexts": [{"node_did": owner, "context_id": "disk-guard-ctx", "tools_id": "disk-guard-tools"}],
+        "agents": [{"node_did": owner, "agent_did": binding.agent_did,
+            "creation_nonce": binding.creation_nonce, "context_id": "disk-guard-ctx",
+            "inference_profile_id": format!("{}:inference", binding.agent_did), "enabled": true}]
+    }))
+    .unwrap();
+    let plan = gents_documents::DesiredStateApplyPlan::from_pack_config(&configuration).unwrap();
+    home.access
+        .transact_write("test.hosted_release_guards.seed", |txn| {
+            let plan = &plan;
+            Box::pin(async move {
+                gents_documents::apply_desired_state_plan(
+                    txn,
+                    plan,
+                    &gents_inference::resolved::ProviderProfilePolicy,
+                )
+                .await
+            })
+        })
+        .await
+        .unwrap();
+    gents_pack::pack::write_home_install(
+        plugin_home.path(),
+        &gents_pack::pack::HomePackInstall {
+            coordinate: "acme/disk_guard_doc".into(),
+            version: "1.0.0".into(),
+            digest: selected_digest.clone(),
+            kind: gents_pack::pack::PackKind::Documents,
+            assets: String::new(),
+            dependency_assets: Default::default(),
+            plugins: vec![gents_pack::pack::InstalledPackPlugin {
+                name: "disk_only_plug".into(),
+                digest: format!("sha256:{}", "e".repeat(64)),
+            }],
+            ux: Vec::new(),
+            installed_at: "2026-01-01T00:00:00Z".into(),
+            installed_via: Some(gents_pack::pack::InstalledVia::Operator),
+            source: None,
+            source_history: Vec::new(),
+            created_collections: Vec::new(),
+        },
+    )
+    .unwrap();
+
+    let runtime = gents::Gents::builder()
+        .node(home.node().clone())
+        .backend_admission(home.home.backend_admission())
+        .identity(identity.clone())
+        .tool_ceiling(gents_tools::surface::ToolCeiling::meta_only())
+        .agent("fixture")
+        .identity_binding(binding.clone())
+        .backend_id(format!("{}:backend", binding.agent_did))
+        .model_name("test-model")
+        .done()
+        .plugin_home(plugin_home.path())
+        .build()
+        .await
+        .unwrap();
+    let (activation_runtime, activation_observation) = empty_activation_state();
+    assert!(activation_runtime.set(runtime).is_ok());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let graphql = format!("http://{addr}/api/v0/graphql");
+    let app = runtime_contract_router(
+        RouterIdentity {
+            graphql: graphql.clone(),
+            p2p_graphql: GraphqlEndpoint::anonymous(graphql.clone()),
+            node_name: "hosted-release-guards".into(),
+            node_did: owner.clone(),
+            node_identity: None,
+            document_acp: DocumentAcp::Local,
+        },
+        ToolSurface {
+            tool_ceiling: "readwrite".into(),
+            tool_root: Ok(None),
+            cli_tools: Vec::new(),
+            home: Some(plugin_home.path().display().to_string()),
+            store_dir: None,
+            mcp: None,
+        },
+        EnrollmentHandles {
+            offer_issuer: crate::http::enrollment::empty_issuer_handle(),
+            decisions: crate::http::enrollment::empty_decision_service_handle(),
+            p2p_admission: None,
+        },
+        RuntimeActivation {
+            runtime: activation_runtime,
+            observation: activation_observation,
+            replicated_schema: Default::default(),
+            serve_lifecycle: Default::default(),
+        },
+        None,
+        16,
+    )
+    .contract
+    .route(
+        "/api/v0/graphql",
+        post(forward_graphql(home.home.graphql_endpoint().to_owned())),
+    )
+    .route(
+        "/api/v0/acp/node/explain",
+        get(forward_explain(
+            home.home
+                .graphql_endpoint()
+                .replace("/api/v0/graphql", "/api/v0/acp/node/explain"),
+        )),
+    );
+    let _server = tokio_util::task::AbortOnDropHandle::new(tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    }));
+
+    let endpoint = crate::test_support::user_endpoint(&graphql, &home.user);
+    let release_url = format!("http://{addr}{}", crate::http::pack_release::PATH);
+    let client = reqwest::Client::new();
+
+    // (c) Invalid coordinate returns 400 Bad Request, not 500.
+    let invalid_resp = endpoint
+        .authorize(client.post(&release_url).json(&json!({
+            "pack": "../escape",
+            "plugins": [],
+            "digests": [],
+            "dependencies": []
+        })))
+        .unwrap()
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(invalid_resp.status(), reqwest::StatusCode::BAD_REQUEST);
+
+    // (a) Live PackKind::Assets pack is refused (409) and preserved intact.
+    let assets_resp = endpoint
+        .authorize(client.post(&release_url).json(&json!({
+            "pack": "acme/live_assets",
+            "plugins": [],
+            "digests": [assets_digest],
+            "dependencies": []
+        })))
+        .unwrap()
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(assets_resp.status(), reqwest::StatusCode::CONFLICT);
+    assert!(
+        gents_pack::pack::read_home_install(plugin_home.path(), "acme/live_assets")
+            .unwrap()
+            .is_some(),
+        "live Assets home install must not be wiped"
+    );
+    assert!(plugin_home.path().join(&assets_rel).is_dir());
+
+    // (b) Mismatched digest (v1 release racing concurrent v2 reinstall) leaves
+    // v2's HomePackInstall, plugin record, bytes, and asset cache intact.
+    let mismatch_resp = endpoint
+        .authorize(client.post(&release_url).json(&json!({
+            "pack": "acme/reinstalled_doc",
+            "plugins": [{
+                "name": "reinstalled_tool",
+                "digest": format!("sha256:{}", "9".repeat(64))
+            }],
+            "digests": [v1_digest],
+            "dependencies": []
+        })))
+        .unwrap()
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(mismatch_resp.status(), reqwest::StatusCode::OK);
+    let surviving_v2 =
+        gents_pack::pack::read_home_install(plugin_home.path(), "acme/reinstalled_doc")
+            .unwrap()
+            .expect("v2 HomePackInstall must remain intact");
+    assert_eq!(surviving_v2.digest, v2_digest);
+    assert_eq!(
+        gents_pack::plugin::store::read_record(plugin_home.path(), "acme", "reinstalled_tool")
+            .unwrap()
+            .digest,
+        v2_installed.digest
+    );
+    assert!(gents_pack::plugin::store::read_bytes(plugin_home.path(), &v2_plugin_hex).is_ok());
+    assert!(plugin_home.path().join(&v2_assets_rel).is_dir());
+
+    // (d) Client omitting `spec.plugins` cannot bypass selection check for
+    // plugins recorded in `HomePackInstall` on disk.
+    let omitted_plugins_resp = endpoint
+        .authorize(client.post(&release_url).json(&json!({
+            "pack": "acme/disk_guard_doc",
+            "plugins": [],
+            "digests": [selected_digest],
+            "dependencies": []
+        })))
+        .unwrap()
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(omitted_plugins_resp.status(), reqwest::StatusCode::CONFLICT);
+    assert!(
+        gents_pack::pack::read_home_install(plugin_home.path(), "acme/disk_guard_doc")
+            .unwrap()
+            .is_some(),
+        "home install with selected disk plugin must not be released"
+    );
 }
