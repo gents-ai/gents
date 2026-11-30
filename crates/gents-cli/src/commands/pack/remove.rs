@@ -44,15 +44,18 @@ pub(crate) async fn remove(args: PackRemoveArgs) -> Result<(), PackChangeError> 
             &gents_inference::resolved::ProviderProfilePolicy,
         )
         .await?;
-        let released = if args.scope.graphql.is_none() {
-            gents_pack::pack::home_removal::release_documents_pack(
-                &gents_pack::plugin::store::StoreWriter::Offline(home.clone()),
-                Some(&access),
-                &report,
-            )
-            .await?
-        } else {
-            Default::default()
+        let released = match &access {
+            gents_store::config_client::ConfigAccess::Graphql(endpoint) => {
+                gents_host::http::pack_release::release_remote(endpoint, &report).await?
+            }
+            _ => {
+                gents_pack::pack::home_removal::release_documents_pack(
+                    &gents_pack::plugin::store::StoreWriter::Offline(home.clone()),
+                    Some(&access),
+                    &report,
+                )
+                .await?
+            }
         };
         let removed = augment_report(&report, &released)?;
         Ok::<_, PackChangeError>(json!({ "pack": coordinate, "owner": owner, "removed": removed }))
@@ -86,6 +89,16 @@ fn augment_report(
     }
     object.insert("plugin_bytes".to_owned(), json!(released.plugin_bytes));
     object.insert("archives".to_owned(), json!(released.archives));
+    if !released.assets.is_empty() {
+        object.insert("assets".to_owned(), json!(released.assets));
+    }
+    if !released.retained.is_empty() {
+        if let Some(retained) = object.get_mut("retained").and_then(Value::as_array_mut) {
+            for item in &released.retained {
+                retained.push(json!(item));
+            }
+        }
+    }
     Ok(value)
 }
 
@@ -111,8 +124,12 @@ pub(crate) async fn ensure_home_plugins_unreferenced(
     if plugins.is_empty() {
         return Ok(());
     }
-    if !gents_store::local::home::init_config_path(home).is_file() {
-        return Err(gents_pack::pack::PackRemovalError::NodeUnobserved.into());
+    match gents_pack::pack::observe_home_node(home) {
+        gents_pack::pack::PluginRetirementObservation::NoNode => return Ok(()),
+        gents_pack::pack::PluginRetirementObservation::Unobserved => {
+            return Err(gents_pack::pack::PackRemovalError::NodeUnobserved.into());
+        }
+        gents_pack::pack::PluginRetirementObservation::Observed => {}
     }
     #[cfg(test)]
     {

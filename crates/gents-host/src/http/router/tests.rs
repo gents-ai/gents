@@ -1552,3 +1552,541 @@ async fn a_status_read_with_a_nonce_says_whether_the_node_key_signed_it() {
         StatusCode::BAD_REQUEST
     );
 }
+
+#[tokio::test]
+async fn hosted_documents_release_conforms_to_lean() {
+    use gents_store::identity::KeyIdentity;
+    use gents_store::local::document_acp::DocumentAcp;
+
+    let cases = tokio::task::spawn_blocking(|| {
+        gents_lean_vocab::families::contracts_pack_installation_hosted_documents_release::cases()
+    })
+    .await
+    .unwrap();
+    let stranger_dir = tempfile::tempdir().unwrap();
+    let stranger = KeyIdentity::load_or_create(stranger_dir.path().join("stranger"), None).unwrap();
+
+    for case in cases {
+        let home = crate::test_support::ClientHome::owned_by_user().await;
+        let identity = home.home.node_identity.clone();
+        let owner = identity.did().to_owned();
+        let binding = home.agent("fixture").await;
+        home.mark_backend_healthy(&binding).await;
+        let plugins_selection = if case.input.plugins_unselected {
+            Value::Null
+        } else {
+            json!({"plugins": [{"plugin": "acme/hosted_tool"}]})
+        };
+        let configuration: gents_documents::PackConfig = serde_json::from_value(json!({
+            "node": {"node_did": owner},
+            "tools": [{"node_did": owner, "tools_id": "hosted-release-tools", "integrations": plugins_selection}],
+            "contexts": [{"node_did": owner, "context_id": "hosted-release-ctx", "tools_id": "hosted-release-tools"}],
+            "agents": [{"node_did": owner, "agent_did": binding.agent_did,
+                "creation_nonce": binding.creation_nonce, "context_id": "hosted-release-ctx",
+                "inference_profile_id": format!("{}:inference", binding.agent_did), "enabled": true}]
+        }))
+        .unwrap();
+        let plan =
+            gents_documents::DesiredStateApplyPlan::from_pack_config(&configuration).unwrap();
+        home.access
+            .transact_write("test.hosted_release.seed", |txn| {
+                let plan = &plan;
+                Box::pin(async move {
+                    gents_documents::apply_desired_state_plan(
+                        txn,
+                        plan,
+                        &gents_inference::resolved::ProviderProfilePolicy,
+                    )
+                    .await
+                })
+            })
+            .await
+            .unwrap();
+
+        let plugin_home = tempfile::tempdir().unwrap();
+        let (mut plugin, artifact) = gents_pack::plugin::test_fixtures::build_plugin_pack(
+            "hosted_tool",
+            &gents_pack::plugin::test_fixtures::constant_output_wat(br#"{"hosted":true}"#),
+            None,
+        );
+        plugin.name = "hosted_tool".into();
+        let installed = gents_pack::plugin::install::install_from_pack(
+            plugin_home.path(),
+            &gents_pack::plugin::install::OwningPack {
+                namespace: "acme",
+                coordinate: "acme/hosted_doc",
+                version: "1.0.0",
+                digest: &format!("sha256:{}", "d".repeat(64)),
+                gents_version: None,
+            },
+            gents_pack::plugin::install::ShippedPlugin {
+                declaration: &plugin,
+                artifact: &artifact,
+                instructions: None,
+                data_unique_keys: Default::default(),
+                data_collection_fields: Default::default(),
+                data_collection_schemas: Default::default(),
+            },
+            false,
+        )
+        .unwrap();
+        if !case.input.pack_removed {
+            let mut doc_pack = gents_pack::pack::PackIdentity {
+                installation_doc_id: None,
+                agent_bindings: Default::default(),
+                coordinate: "acme/hosted_doc".into(),
+                version: "1.0.0".into(),
+                digest: format!("sha256:{}", "d".repeat(64)),
+                collections: Vec::new(),
+                plugins: vec![gents_pack::pack::InstalledPackPlugin {
+                    name: "hosted_tool".into(),
+                    digest: installed.digest.clone(),
+                }],
+                dependencies: Vec::new(),
+                explicit: true,
+            };
+            let empty_config: gents_documents::PackConfig =
+                serde_json::from_value(json!({"node": {"node_did": owner}})).unwrap();
+            let _ = &mut doc_pack;
+            home.access
+                .transact_write("test.hosted_release.pack", |txn| {
+                    let owner = &owner;
+                    let doc_pack = &doc_pack;
+                    let installed_digest = &installed.digest;
+                    let empty_config = &empty_config;
+                    Box::pin(async move {
+                        let _ = empty_config;
+                        let res = txn
+                            .execute_client_signed_create(
+                                "mutation($input: PackInstallationMutationInputArg!) { create_PackInstallation(input: $input) { _docID } }",
+                                &json!({"input": {
+                                    "node_did": owner,
+                                    "coordinate": doc_pack.coordinate,
+                                    "version": doc_pack.version,
+                                    "digest": doc_pack.digest,
+                                    "plugins": [{"name": "hosted_tool", "digest": installed_digest}],
+                                    "explicit": true,
+                                    "plugin_store": false,
+                                }}),
+                                gents_protocol::schemas::PACK_INSTALLATION,
+                            )
+                            .await?;
+                        let doc = gents_store::graphql::created_doc_id(&res, "PackInstallation")?;
+                        let node_doc = txn
+                            .execute(&format!(
+                                "{{ Node(filter: {{node_did: {{_eq: \"{}\"}}}}) {{ _docID }} }}",
+                                gents_store::graphql::escape_graphql_string(owner)
+                            ))
+                            .await?["data"]["Node"][0]["_docID"]
+                            .as_str()
+                            .unwrap()
+                            .to_owned();
+                        txn.add_resource_relationship(
+                            "PackInstallation",
+                            &doc,
+                            "parent",
+                            "nodes",
+                            &node_doc,
+                        )
+                        .await?;
+                        Ok::<_, anyhow::Error>(())
+                    })
+                })
+                .await
+                .unwrap();
+        }
+
+        let (activation_runtime, activation_observation) = empty_activation_state();
+        if case.input.store_available {
+            let runtime = gents::Gents::builder()
+                .node(home.node().clone())
+                .backend_admission(home.home.backend_admission())
+                .identity(identity.clone())
+                .tool_ceiling(gents_tools::surface::ToolCeiling::meta_only())
+                .agent("fixture")
+                .identity_binding(binding.clone())
+                .backend_id(format!("{}:backend", binding.agent_did))
+                .model_name("test-model")
+                .done()
+                .plugin_home(plugin_home.path())
+                .build()
+                .await
+                .unwrap();
+            assert!(activation_runtime.set(runtime).is_ok());
+        }
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let graphql = format!("http://{addr}/api/v0/graphql");
+        let app = runtime_contract_router(
+            RouterIdentity {
+                graphql: graphql.clone(),
+                p2p_graphql: GraphqlEndpoint::anonymous(graphql.clone()),
+                node_name: "hosted-release".into(),
+                node_did: owner.clone(),
+                node_identity: None,
+                document_acp: DocumentAcp::Local,
+            },
+            ToolSurface {
+                tool_ceiling: "readwrite".into(),
+                tool_root: Ok(None),
+                cli_tools: Vec::new(),
+                home: case
+                    .input
+                    .store_available
+                    .then(|| plugin_home.path().display().to_string()),
+                store_dir: None,
+                mcp: None,
+            },
+            EnrollmentHandles {
+                offer_issuer: crate::http::enrollment::empty_issuer_handle(),
+                decisions: crate::http::enrollment::empty_decision_service_handle(),
+                p2p_admission: None,
+            },
+            RuntimeActivation {
+                runtime: activation_runtime,
+                observation: activation_observation,
+                replicated_schema: Default::default(),
+                serve_lifecycle: Default::default(),
+            },
+            None,
+            16,
+        )
+        .contract
+        .route(
+            "/api/v0/graphql",
+            post(forward_graphql(home.home.graphql_endpoint().to_owned())),
+        )
+        .route(
+            "/api/v0/acp/node/explain",
+            get(forward_explain(
+                home.home
+                    .graphql_endpoint()
+                    .replace("/api/v0/graphql", "/api/v0/acp/node/explain"),
+            )),
+        );
+        let _server = tokio_util::task::AbortOnDropHandle::new(tokio::spawn(async move {
+            axum::serve(listener, app).await.unwrap();
+        }));
+
+        let caller = if case.input.authorized {
+            &home.user
+        } else {
+            &stranger
+        };
+        let endpoint = crate::test_support::user_endpoint(&graphql, caller);
+        let report = gents_pack::pack::RemoveReport {
+            pack: "acme/hosted_doc".into(),
+            documents: gents_pack::pack::InstallReport {
+                plugins: vec![gents_pack::pack::InstalledPackPlugin {
+                    name: "hosted_tool".into(),
+                    digest: installed.digest.clone(),
+                }],
+                ..Default::default()
+            },
+            retained: Vec::new(),
+            dependencies: Vec::new(),
+            digests: vec![format!("sha256:{}", "d".repeat(64))],
+        };
+        let outcome = crate::http::pack_release::release_remote(&endpoint, &report).await;
+        case.check(outcome.is_ok());
+        if outcome.is_ok() {
+            assert!(
+                gents_pack::plugin::store::read_record(plugin_home.path(), "acme", "hosted_tool")
+                    .is_err(),
+                "successful hosted release must remove the plugin record"
+            );
+        } else {
+            assert!(
+                gents_pack::plugin::store::read_record(plugin_home.path(), "acme", "hosted_tool")
+                    .is_ok(),
+                "refused hosted release must keep the plugin record"
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn hosted_documents_pack_removal_over_graphql_enforces_guard_and_releases_host_home() {
+    use gents_store::config_client::ConfigAccess;
+    use gents_store::local::document_acp::DocumentAcp;
+
+    let home = crate::test_support::ClientHome::owned_by_user().await;
+    let identity = home.home.node_identity.clone();
+    let owner = identity.did().to_owned();
+    let binding = home.agent("fixture").await;
+    home.mark_backend_healthy(&binding).await;
+
+    // Create an external agent selecting acme/hosted_plug so removal is initially refused.
+    let configuration: gents_documents::PackConfig = serde_json::from_value(json!({
+        "node": {"node_did": owner},
+        "tools": [{"node_did": owner, "tools_id": "external-tools", "integrations": {"plugins": [{"plugin": "acme/hosted_plug"}]}}],
+        "contexts": [{"node_did": owner, "context_id": "external-ctx", "tools_id": "external-tools"}],
+        "agents": [{"node_did": owner, "agent_did": binding.agent_did,
+            "creation_nonce": binding.creation_nonce, "context_id": "external-ctx",
+            "inference_profile_id": format!("{}:inference", binding.agent_did), "enabled": true}]
+    }))
+    .unwrap();
+    let plan = gents_documents::DesiredStateApplyPlan::from_pack_config(&configuration).unwrap();
+    home.access
+        .transact_write("test.hosted_remove.seed", |txn| {
+            let plan = &plan;
+            Box::pin(async move {
+                gents_documents::apply_desired_state_plan(
+                    txn,
+                    plan,
+                    &gents_inference::resolved::ProviderProfilePolicy,
+                )
+                .await
+            })
+        })
+        .await
+        .unwrap();
+
+    // Build a documents pack shipping a plugin and a materialized asset class.
+    let pack_dir = tempfile::tempdir().unwrap();
+    let root = pack_dir.path().join("pack");
+    std::fs::create_dir_all(root.join("plugins")).unwrap();
+    std::fs::create_dir_all(root.join("templates")).unwrap();
+    let wat = gents_pack::plugin::test_fixtures::constant_output_wat(br#"{"remote":true}"#);
+    let afb = gents_pack::plugin::test_fixtures::build_plugin_afb(&wat);
+    let plugin_hex = gents_pack::plugin::store::content_digest_hex(&afb);
+    std::fs::write(root.join("plugins/hosted_plug.afb"), &afb).unwrap();
+    std::fs::write(root.join("templates/note.txt"), "hosted asset\n").unwrap();
+    std::fs::write(root.join("README.md"), "# hosted_doc\n").unwrap();
+    std::fs::write(
+        root.join("pack_config.json"),
+        serde_json::to_vec(&json!({
+            "node": {"node_did": "${GENTS_PACK_NODE_DID}"},
+            "tools": [{"tools_id": "pack-owned-tools", "display_name": "Pack owned"}],
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("manifest.json"),
+        serde_json::to_vec(&json!({
+            "manifest_version": 1,
+            "name": "hosted_doc",
+            "namespace": "acme",
+            "version": "1.0.0",
+            "description": "Hosted documents pack with plugin and assets",
+            "authors": ["acme"],
+            "tags": [],
+            "kind": "documents",
+            "assets": ["README.md", "pack_config.json", "plugins/hosted_plug.afb", "templates/note.txt"],
+            "config": "pack_config.json",
+            "plugins": [{
+                "name": "hosted_plug",
+                "description": "Hosted plugin",
+                "artifact": "plugins/hosted_plug.afb",
+                "language": "rust",
+                "input_schema": {"type": "object", "properties": {}, "additionalProperties": false},
+            }],
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    let plugin_home = tempfile::tempdir().unwrap();
+    let archive = gents_pack::pack::local::open(
+        &gents_pack::pack::local::LocalName::Path(&root),
+        plugin_home.path(),
+    )
+    .unwrap();
+    let pack_digest = archive.digest().to_owned();
+    let writer = gents_pack::plugin::store::StoreWriter::Offline(plugin_home.path().to_owned());
+    let prepared = gents_pack::pack::prepare_document_pack_archive(
+        &gents_pack::pack::InstallTarget {
+            access: &home.access,
+            owner: &owner,
+            plugin_home: Some(&writer),
+        },
+        &archive,
+        &gents_pack::pack::PackGraphInputs {
+            dependencies: &[],
+            requested: &Default::default(),
+            environment: &|_| None,
+            overrides: &Default::default(),
+        },
+        gents_pack::pack::InstalledVia::Operator,
+    )
+    .await
+    .unwrap();
+    gents_pack::pack::install_prepared_document_pack(
+        &gents_pack::pack::InstallTarget {
+            access: &home.access,
+            owner: &owner,
+            plugin_home: Some(&writer),
+        },
+        &archive,
+        &[],
+        &prepared,
+        false,
+        gents_pack::pack::InstalledVia::Operator,
+        gents_pack::pack::DocumentGraphPolicy {
+            drift: gents_pack::pack::DriftPolicy::Refuse,
+            profiles: &gents_inference::resolved::ProviderProfilePolicy,
+        },
+    )
+    .await
+    .unwrap();
+    let home_record = gents_pack::pack::read_home_install(plugin_home.path(), "acme/hosted_doc")
+        .unwrap()
+        .expect("home install record");
+    let asset_cache_dir = plugin_home.path().join(&home_record.assets);
+    assert!(asset_cache_dir.is_dir());
+    assert!(gents_pack::pack::store::PackStore::new(plugin_home.path())
+        .contains(&pack_digest)
+        .unwrap());
+
+    // Boot runtime and HTTP router serving GraphQL + /packs/release.
+    let runtime = gents::Gents::builder()
+        .node(home.node().clone())
+        .backend_admission(home.home.backend_admission())
+        .identity(identity.clone())
+        .tool_ceiling(gents_tools::surface::ToolCeiling::meta_only())
+        .agent("fixture")
+        .identity_binding(binding.clone())
+        .backend_id(format!("{}:backend", binding.agent_did))
+        .model_name("test-model")
+        .done()
+        .plugin_home(plugin_home.path())
+        .build()
+        .await
+        .unwrap();
+    let (activation_runtime, activation_observation) = empty_activation_state();
+    assert!(activation_runtime.set(runtime).is_ok());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let graphql = format!("http://{addr}/api/v0/graphql");
+    let app = runtime_contract_router(
+        RouterIdentity {
+            graphql: graphql.clone(),
+            p2p_graphql: GraphqlEndpoint::anonymous(graphql.clone()),
+            node_name: "hosted-remove".into(),
+            node_did: owner.clone(),
+            node_identity: None,
+            document_acp: DocumentAcp::Local,
+        },
+        ToolSurface {
+            tool_ceiling: "readwrite".into(),
+            tool_root: Ok(None),
+            cli_tools: Vec::new(),
+            home: Some(plugin_home.path().display().to_string()),
+            store_dir: None,
+            mcp: None,
+        },
+        EnrollmentHandles {
+            offer_issuer: crate::http::enrollment::empty_issuer_handle(),
+            decisions: crate::http::enrollment::empty_decision_service_handle(),
+            p2p_admission: None,
+        },
+        RuntimeActivation {
+            runtime: activation_runtime,
+            observation: activation_observation,
+            replicated_schema: Default::default(),
+            serve_lifecycle: Default::default(),
+        },
+        None,
+        16,
+    )
+    .contract
+    .route(
+        "/api/v0/graphql",
+        post(forward_graphql(home.home.graphql_endpoint().to_owned())),
+    )
+    .route(
+        "/api/v0/acp/node/explain",
+        get(forward_explain(
+            home.home
+                .graphql_endpoint()
+                .replace("/api/v0/graphql", "/api/v0/acp/node/explain"),
+        )),
+    );
+    let _server = tokio_util::task::AbortOnDropHandle::new(tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    }));
+
+    let graphql_endpoint =
+        crate::test_support::user_endpoint(home.home.graphql_endpoint(), &home.user);
+    let release_endpoint = crate::test_support::user_endpoint(&graphql, &home.user);
+    let remote_access = ConfigAccess::Graphql(graphql_endpoint);
+
+    // 1. Over ConfigAccess::Graphql, remove_pack refuses while external-tools selects acme/hosted_plug.
+    let refused = gents_pack::pack::remove_pack(
+        &remote_access,
+        &owner,
+        "acme/hosted_doc",
+        gents_pack::pack::DriftPolicy::Refuse,
+        &gents_inference::resolved::ProviderProfilePolicy,
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        format!("{refused:#}").contains("acme/hosted_plug")
+            && format!("{refused:#}").contains("external-tools"),
+        "{refused:#}"
+    );
+    assert!(
+        gents_pack::plugin::store::read_record(plugin_home.path(), "acme", "hosted_plug").is_ok()
+    );
+
+    // 2. Unwire acme/hosted_plug, then remove over ConfigAccess::Graphql + release_remote.
+    let ext_doc = home
+        .access
+        .execute(r#"{ Tools(filter: {tools_id: {_eq: "external-tools"}}) { _docID } }"#)
+        .await
+        .unwrap()["data"]["Tools"][0]["_docID"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    home.access
+        .transact_write("test.hosted_remove.unwire", |txn| {
+            let ext_doc = &ext_doc;
+            Box::pin(async move {
+                let mutation = format!(
+                    "mutation($input: ToolsMutationInputArg!) {{ update_Tools(docID: \"{}\", input: $input) {{ _docID }} }}",
+                    gents_store::graphql::escape_graphql_string(ext_doc)
+                );
+                txn.execute_client_signed_update(
+                    &mutation,
+                    &json!({"input": {"integrations": null}}),
+                    gents_protocol::schemas::TOOLS,
+                )
+                .await
+                .map(|_| ())
+            })
+        })
+        .await
+        .unwrap();
+
+    let report = gents_pack::pack::remove_pack(
+        &remote_access,
+        &owner,
+        "acme/hosted_doc",
+        gents_pack::pack::DriftPolicy::Refuse,
+        &gents_inference::resolved::ProviderProfilePolicy,
+    )
+    .await
+    .unwrap();
+    let released = crate::http::pack_release::release_remote(&release_endpoint, &report)
+        .await
+        .unwrap();
+    assert_eq!(released.plugins.len(), 1);
+    assert_eq!(released.plugin_bytes, vec![format!("sha256:{plugin_hex}")]);
+    assert_eq!(released.archives, vec![pack_digest.clone()]);
+    assert_eq!(released.assets, vec![home_record.assets]);
+    assert!(
+        gents_pack::pack::read_home_install(plugin_home.path(), "acme/hosted_doc")
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        gents_pack::plugin::store::read_record(plugin_home.path(), "acme", "hosted_plug").is_err()
+    );
+    assert!(gents_pack::plugin::store::read_bytes(plugin_home.path(), &plugin_hex).is_err());
+    assert!(!asset_cache_dir.exists());
+    assert!(!gents_pack::pack::store::PackStore::new(plugin_home.path())
+        .contains(&pack_digest)
+        .unwrap());
+}

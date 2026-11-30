@@ -26,6 +26,21 @@ pub fn plugin_source_build_root(home: &Path, plugin_id: &str) -> PathBuf {
         .join(plugin_id)
 }
 
+/// Removes `<home>/plugin-builds/<plugin_id>` when a `PluginSource` document
+/// is deleted. Returns `true` if a build directory existed and was removed.
+pub fn remove_plugin_source_build_root(home: &Path, plugin_id: &str) -> Result<bool> {
+    anyhow::ensure!(
+        gents_documents::pack_spec::is_valid_pack_name(plugin_id),
+        "invalid plugin source id {plugin_id:?}"
+    );
+    let root = plugin_source_build_root(home, plugin_id);
+    if !root.exists() {
+        return Ok(false);
+    }
+    std::fs::remove_dir_all(&root).with_context(|| format!("removing {}", root.display()))?;
+    Ok(true)
+}
+
 /// The manifest entry the build owner compiles for `document`: sealed (no
 /// manifold), with the document's schema and data declaration.
 pub fn manifest_entry(document: &PluginSourceDocument) -> PackPlugin {
@@ -355,5 +370,19 @@ mod tests {
         assert_eq!(next_version(Some("0.1.0")), "0.1.1");
         assert_eq!(next_version(Some("0.1.41")), "0.1.42");
         assert_eq!(next_version(Some("weird")), "0.1.0");
+    }
+
+    #[test]
+    fn remove_plugin_source_build_root_removes_only_valid_build_dirs() {
+        let home = tempfile::tempdir().unwrap();
+        let root = plugin_source_build_root(home.path(), "double");
+        std::fs::create_dir_all(root.join("double/target")).unwrap();
+        std::fs::write(root.join("double/target/stamp"), "cached").unwrap();
+
+        assert!(remove_plugin_source_build_root(home.path(), "double").unwrap());
+        assert!(!root.exists());
+        assert!(!remove_plugin_source_build_root(home.path(), "double").unwrap());
+        assert!(remove_plugin_source_build_root(home.path(), "../escape").is_err());
+        assert!(remove_plugin_source_build_root(home.path(), "a/b").is_err());
     }
 }

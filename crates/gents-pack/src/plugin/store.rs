@@ -479,8 +479,19 @@ pub fn release_unreferenced_bytes(
     writer: &StoreWriter,
     digests: &BTreeSet<String>,
 ) -> Result<Vec<String>> {
-    let _lock = writer.try_lock()?;
-    let home = writer.home();
+    let lock = writer.try_lock()?;
+    release_unreferenced_bytes_locked(&lock, writer.home(), digests)
+}
+
+pub fn release_unreferenced_bytes_locked(
+    guard: &StoreGuard,
+    home: &Path,
+    digests: &BTreeSet<String>,
+) -> Result<Vec<String>> {
+    guard.for_home(home)?;
+    if digests.is_empty() {
+        return Ok(Vec::new());
+    }
     let referenced: BTreeSet<String> = list_records(home)?
         .into_iter()
         .map(|record| record.digest)

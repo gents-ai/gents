@@ -24,6 +24,13 @@ pub(super) fn installed_plugin(
 pub struct PluginStageChanges {
     pub(crate) previous: Vec<store::InstalledPlugin>,
     pub(crate) installed: Vec<store::InstalledPlugin>,
+    pub(crate) dropped: Vec<store::InstalledPlugin>,
+}
+
+impl PluginStageChanges {
+    pub fn has_dropped_plugins(&self) -> bool {
+        !self.dropped.is_empty()
+    }
 }
 
 /// How an install of a plugins or assets pack failed, by what it left: the
@@ -266,6 +273,7 @@ where
         let changes = PluginStageChanges {
             previous: stage.previous_plugins(),
             installed: plugins.clone(),
+            dropped: stage.dropped.clone(),
         };
         let record = HomePackInstall {
             coordinate: coordinate.clone(),
@@ -319,7 +327,7 @@ where
                     .into());
             }
         };
-        let notification = if record.plugins.is_empty() {
+        let notification = if record.plugins.is_empty() && !changes.has_dropped_plugins() {
             Ok(())
         } else {
             notify(

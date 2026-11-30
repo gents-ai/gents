@@ -1001,14 +1001,33 @@ async fn agent_creates_and_configures_child_with_native_ownership() -> Result<()
             .len(),
         1
     );
-    // A Tools the retirer cannot read does not refuse a retirement
-    // (Lean `Configuration.pluginRetirementAllowed`).
-    gents_pack::pack::ensure_plugins_unreferenced(
+    // A Tools the retirer cannot read still refuses retirement through the
+    // node's runtime_reader inventory without disclosing the unreadable Tools
+    // ID or agent DID (Lean `Configuration.decidePluginRetirement`).
+    let hidden_refusal = gents_pack::pack::ensure_plugins_unreferenced(
         &creator_access,
         runtime.did(),
         &std::collections::BTreeSet::from(["acme/hidden-plugin".to_owned()]),
     )
-    .await?;
+    .await
+    .unwrap_err();
+    let hidden_text = format!("{hidden_refusal:#}");
+    assert!(
+        gents_protocol::error_chain::find_map_source(hidden_refusal.as_ref(), |cause| {
+            matches!(
+                cause.downcast_ref::<gents_pack::pack::PackRemovalError>(),
+                Some(gents_pack::pack::PackRemovalError::HiddenPluginSelections { counts })
+                    if counts.get("acme/hidden-plugin") == Some(&1)
+            )
+            .then_some(())
+        })
+        .is_some(),
+        "expected HiddenPluginSelections(1), got: {hidden_text}"
+    );
+    assert!(
+        !hidden_text.contains(&sibling_tools) && !hidden_text.contains(&sibling.agent_did),
+        "hidden selection refusal must not disclose unreadable Tools or agent IDs: {hidden_text}"
+    );
     let surface_row = user_access
         .execute(
             "{ DatastoreToolSurface(filter: {surface_id: {_eq: \"fixture/surface\"}}) { _docID } }",

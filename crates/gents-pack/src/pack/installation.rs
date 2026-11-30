@@ -45,8 +45,10 @@ pub use hosted::{
 };
 pub use refusal::{EditedDocumentRefusal, HostedRefusal, PackChangeSurface};
 pub use removal::{
-    ensure_plugins_unreferenced, plugin_pin_conflicts, visible_plugin_selections,
-    PluginPinConflict, PluginSelection,
+    decide_plugin_retirement, decide_plugin_update_retirement, dropped_plugin_names,
+    ensure_plugins_unreferenced, hosted_documents_release_allowed, observe_home_node,
+    plugin_pin_conflicts, visible_plugin_selections, PluginPinConflict, PluginRetirementDecision,
+    PluginRetirementObservation, PluginSelection,
 };
 const RECORD: &str = "PackInstallation";
 const HISTORY_LIMIT: usize = 32;
@@ -238,12 +240,48 @@ impl DriftPolicy {
     }
 }
 
+fn format_hidden_plugin_selections(counts: &BTreeMap<String, usize>) -> String {
+    counts
+        .iter()
+        .map(|(plugin, count)| {
+            let noun = if *count == 1 {
+                "Tools document"
+            } else {
+                "Tools documents"
+            };
+            format!(
+                "cannot remove plugin {plugin}: {count} {noun} you cannot read on this node still select it; ask a node administrator to unwire {plugin} before removing it"
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("; ")
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum PackRemovalError {
     #[error("pack-owned {collection} {id:?} is unavailable to the removing actor")]
     OwnedDocumentUnavailable { collection: String, id: String },
-    #[error("plugin retirement reads the node's Tools for selections, and this home has no node configuration to read; initialize the home, then remove the plugin")]
+    #[error("plugin retirement reads the node's Tools for selections, and this home's node configuration could not be observed; initialize or repair the home, then remove the plugin")]
     NodeUnobserved,
+    #[error("{}", format_hidden_plugin_selections(.counts))]
+    HiddenPluginSelections { counts: BTreeMap<String, usize> },
+}
+
+pub(super) fn removed_agent_and_tools_ids<'a>(
+    reports: impl IntoIterator<Item = &'a RemoveReport>,
+) -> (BTreeSet<String>, BTreeSet<String>) {
+    let mut agents = BTreeSet::new();
+    let mut tools = BTreeSet::new();
+    for report in reports {
+        for removed in &report.documents.removed {
+            if let Some(id) = removed.strip_prefix("Agent/") {
+                agents.insert(id.to_owned());
+            } else if let Some(id) = removed.strip_prefix("Tools/") {
+                tools.insert(id.to_owned());
+            }
+        }
+    }
+    (agents, tools)
 }
 
 fn require_owned_document_visible(
@@ -1104,6 +1142,32 @@ pub(crate) async fn install_in_txn(
         profile_policy,
     )
     .await?;
+    let (namespace, _) = crate::pack::registry::split_pack_coordinate(&pack.coordinate);
+    let dropped: BTreeSet<String> = prior
+        .plugins
+        .iter()
+        .filter(|old| !pack.plugins.iter().any(|next| next.name == old.name))
+        .map(|old| format!("{namespace}/{}", old.name))
+        .collect();
+    if !dropped.is_empty() {
+        let mut excluded_agents = BTreeSet::new();
+        let mut excluded_tools = BTreeSet::new();
+        for removed in &report.removed {
+            if let Some(id) = removed.strip_prefix("Agent/") {
+                excluded_agents.insert(id.to_owned());
+            } else if let Some(id) = removed.strip_prefix("Tools/") {
+                excluded_tools.insert(id.to_owned());
+            }
+        }
+        removal::ensure_plugins_unreferenced_excluding(
+            txn,
+            owner,
+            &dropped,
+            &excluded_agents,
+            &excluded_tools,
+        )
+        .await?;
+    }
     Ok(report)
 }
 
@@ -1441,11 +1505,6 @@ async fn record_plugin_store_change_with_stage(
     stage: PluginStageContext<'_>,
     profile_policy: &'static dyn gents_documents::inference_backend::AdvertisedProfilePolicy,
 ) -> std::result::Result<(), PluginStoreChangeError> {
-    let PluginStageContext {
-        node_binding,
-        changes,
-        retired,
-    } = stage;
     if let Some(identity) = identity {
         if access.actor_did().as_deref() != Some(identity.as_str()) {
             return Err(PluginStoreChangeError::Rejected(
@@ -1455,8 +1514,9 @@ async fn record_plugin_store_change_with_stage(
     }
     let result = access
         .transact_write_with_finality("pack.record_plugin_store", |txn| {
+            let stage = &stage;
             Box::pin(async move {
-                if let Some(changes) = changes {
+                if let Some(changes) = stage.changes {
                     txn.stage_plugin_delete_roots(
                         &changes
                             .previous
@@ -1471,16 +1531,7 @@ async fn record_plugin_store_change_with_stage(
                     )
                     .await?;
                 }
-                write_plugin_record(
-                    txn,
-                    owner,
-                    location,
-                    installed,
-                    node_binding,
-                    retired,
-                    profile_policy,
-                )
-                .await
+                write_plugin_record(txn, owner, location, installed, stage, profile_policy).await
             })
         })
         .await;
@@ -1570,11 +1621,29 @@ async fn write_plugin_record(
     owner: &str,
     location: PluginStoreLocation<'_>,
     installed: Option<&PackIdentity>,
-    node_binding: Option<&gents_documents::ConfigurationNodeBinding>,
-    retired: bool,
+    stage: &PluginStageContext<'_>,
     profile_policy: &'static dyn gents_documents::inference_backend::AdvertisedProfilePolicy,
 ) -> std::result::Result<(), PluginStoreChangeError> {
     let PluginStoreLocation { home, coordinate } = location;
+    let PluginStageContext {
+        node_binding,
+        changes,
+        retired,
+    } = *stage;
+    let dropped: BTreeSet<String> = changes
+        .map(|changes| {
+            changes
+                .dropped
+                .iter()
+                .map(|plugin| format!("{}/{}", plugin.namespace, plugin.name))
+                .collect()
+        })
+        .unwrap_or_default();
+    if !dropped.is_empty() {
+        ensure_plugins_unreferenced(txn, owner, &dropped)
+            .await
+            .map_err(PluginStoreChangeError::Rejected)?;
+    }
     if let Some(pack) = installed {
         if let Some(conflict) =
             plugin_replacement_conflict_in_txn(txn, owner, std::slice::from_ref(pack)).await?
@@ -1606,6 +1675,21 @@ async fn write_plugin_record(
     let documents: Vec<RecordedDocument> = prior.documents.values().cloned().collect();
     let own = prior.doc_id.is_none() || prior.plugin_store;
     match installed {
+        Some(pack)
+            if own && pack.plugins.is_empty() && prior.doc_id.is_some() && !dropped.is_empty() =>
+        {
+            return remove_record_in_txn(
+                txn,
+                owner,
+                coordinate,
+                &prior,
+                DriftPolicy::Refuse,
+                profile_policy,
+            )
+            .await
+            .map(|_| ())
+            .map_err(|error| error.into_anyhow().into());
+        }
         Some(pack) if own => {
             return write_record_in_txn(
                 txn,
@@ -1821,7 +1905,17 @@ pub async fn remove_pack(
                             .map(move |plugin| format!("{namespace}/{}", plugin.name))
                     })
                     .collect();
-                ensure_plugins_unreferenced(txn, owner, &released).await?;
+                let (excluded_agents, excluded_tools) = removed_agent_and_tools_ids(
+                    std::iter::once(&report).chain(&report.dependencies),
+                );
+                removal::ensure_plugins_unreferenced_excluding(
+                    txn,
+                    owner,
+                    &released,
+                    &excluded_agents,
+                    &excluded_tools,
+                )
+                .await?;
                 Ok(report)
             })
         })

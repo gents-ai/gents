@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 use gents_store::config_client::ConfigAccess;
 use gents_store::local::file_lock::FileLock;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use super::materialize::{cache_root, cache_root_disposition, lock_exclusive, CacheRelease};
 use super::{HomePackInstall, InstalledPackPlugin};
@@ -84,7 +84,7 @@ pub fn prepare_recorded_cache(
     })
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RetainedAssets {
     pub item: String,
     pub reason: String,
@@ -233,56 +233,246 @@ pub async fn release_archives(
 }
 
 /// What a removed documents pack released from the node home.
-#[derive(Debug, Clone, Default, Serialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct DocumentsRelease {
     pub plugins: Vec<InstalledPackPlugin>,
     pub dependency_plugins: Vec<Vec<InstalledPackPlugin>>,
     pub plugin_bytes: Vec<String>,
     pub archives: Vec<String>,
+    #[serde(default)]
+    pub assets: Vec<String>,
+    #[serde(default)]
+    pub retained: Vec<RetainedAssets>,
+}
+
+/// The pack identifiers, plugin records and archive digests a removed
+/// documents pack and its released dependencies hand to home-side cleanup.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReleasedPackSpec {
+    pub pack: String,
+    pub plugins: Vec<InstalledPackPlugin>,
+    pub digests: Vec<String>,
+    #[serde(default)]
+    pub dependencies: Vec<ReleasedPackSpec>,
+}
+
+impl From<&super::RemoveReport> for ReleasedPackSpec {
+    fn from(report: &super::RemoveReport) -> Self {
+        Self {
+            pack: report.pack.clone(),
+            plugins: report.documents.plugins.clone(),
+            digests: report.digests.clone(),
+            dependencies: report.dependencies.iter().map(Self::from).collect(),
+        }
+    }
+}
+
+impl ReleasedPackSpec {
+    /// Every pack coordinate named by this removal (root and released
+    /// dependencies).
+    pub fn coordinates(&self) -> Vec<&str> {
+        let mut out = vec![self.pack.as_str()];
+        for dependency in &self.dependencies {
+            out.extend(dependency.coordinates());
+        }
+        out
+    }
+
+    /// Every `namespace/plugin` coordinate shipped by this removal (root and
+    /// released dependencies).
+    pub fn plugin_coordinates(&self) -> BTreeSet<String> {
+        let mut out = BTreeSet::new();
+        let (namespace, _) = super::registry::split_pack_coordinate(&self.pack);
+        for plugin in &self.plugins {
+            out.insert(format!("{namespace}/{}", plugin.name));
+        }
+        for dependency in &self.dependencies {
+            out.extend(dependency.plugin_coordinates());
+        }
+        out
+    }
+}
+
+fn prepare_dependency_cache(
+    home: &Path,
+    coordinate: &str,
+    recorded_assets: &str,
+) -> Result<PreparedCacheRelease> {
+    let (namespace, name) = super::registry::split_pack_coordinate(coordinate);
+    anyhow::ensure!(
+        gents_documents::pack_spec::is_valid_pack_name(namespace)
+            && gents_documents::pack_spec::is_valid_pack_name(name),
+        "invalid dependency pack coordinate {coordinate:?}"
+    );
+    let prefix = Path::new(gents_store::local::home::PACKS_DIR_NAME)
+        .join(namespace)
+        .join(name);
+    let recorded = Path::new(recorded_assets);
+    let remainder = recorded.strip_prefix(&prefix).with_context(|| {
+        format!(
+            "{coordinate}'s recorded dependency asset path {} does not stay under {}",
+            recorded.display(),
+            prefix.display()
+        )
+    })?;
+    let mut components = remainder.components();
+    let Some(std::path::Component::Normal(hex)) = components.next() else {
+        anyhow::bail!(
+            "{coordinate}'s recorded dependency asset path {recorded_assets:?} is invalid"
+        );
+    };
+    let hex = hex
+        .to_str()
+        .filter(|hex| hex.len() == 64 && hex.bytes().all(|b| b.is_ascii_hexdigit()))
+        .with_context(|| {
+            format!(
+                "{coordinate}'s recorded dependency asset digest {recorded_assets:?} is invalid"
+            )
+        })?;
+    anyhow::ensure!(
+        components.next().is_none(),
+        "{coordinate}'s recorded dependency asset path {recorded_assets:?} has extra components"
+    );
+    let root = home.join(&prefix).join(hex);
+    let Some(parent) = root.parent().filter(|parent| parent.is_dir()) else {
+        return Ok(PreparedCacheRelease {
+            root,
+            disposition: CacheRelease::Retained("already absent"),
+            _lock: None,
+        });
+    };
+    let lock = lock_exclusive(parent)?;
+    let disposition = cache_root_disposition(&root, || Ok(()))?;
+    Ok(PreparedCacheRelease {
+        root,
+        disposition,
+        _lock: Some(lock),
+    })
+}
+
+fn release_documents_caches(
+    home: &Path,
+    records: &[HomePackInstall],
+) -> Result<(Vec<String>, Vec<RetainedAssets>)> {
+    if records.is_empty() {
+        return Ok((Vec::new(), Vec::new()));
+    }
+    let mut still_referenced = BTreeSet::new();
+    for surviving in super::list_home_installs(home)? {
+        if !surviving.assets.is_empty() {
+            still_referenced.insert(surviving.assets);
+        }
+        for (_, dep_assets) in surviving.dependency_assets {
+            if !dep_assets.is_empty() {
+                still_referenced.insert(dep_assets);
+            }
+        }
+    }
+    let mut assets = Vec::new();
+    let mut retained = Vec::new();
+    let mut seen = BTreeSet::new();
+    for record in records {
+        if !record.assets.is_empty()
+            && !still_referenced.contains(&record.assets)
+            && seen.insert(record.assets.clone())
+        {
+            match prepare_recorded_cache(home, &record.coordinate, record)
+                .and_then(PreparedCacheRelease::finish)
+            {
+                Ok(CacheRelease::Removed) => assets.push(record.assets.clone()),
+                Ok(CacheRelease::Retained(reason)) => retained.push(RetainedAssets {
+                    item: record.assets.clone(),
+                    reason: reason.to_owned(),
+                }),
+                Err(error) => retained.push(RetainedAssets {
+                    item: record.assets.clone(),
+                    reason: format!("{error:#}"),
+                }),
+            }
+        }
+        for (dep_coordinate, dep_assets) in &record.dependency_assets {
+            if dep_assets.is_empty()
+                || still_referenced.contains(dep_assets)
+                || !seen.insert(dep_assets.clone())
+            {
+                continue;
+            }
+            match prepare_dependency_cache(home, dep_coordinate, dep_assets)
+                .and_then(PreparedCacheRelease::finish)
+            {
+                Ok(CacheRelease::Removed) => assets.push(dep_assets.clone()),
+                Ok(CacheRelease::Retained(reason)) => retained.push(RetainedAssets {
+                    item: dep_assets.clone(),
+                    reason: reason.to_owned(),
+                }),
+                Err(error) => retained.push(RetainedAssets {
+                    item: dep_assets.clone(),
+                    reason: format!("{error:#}"),
+                }),
+            }
+        }
+    }
+    Ok((assets, retained))
 }
 
 /// After `report`'s removal transaction retired its plugins (Lean
-/// `Configuration.pluginRetirementAllowed`), forgets its home record and
-/// releases its plugin records and the plugin bytes and archives nothing else
-/// references.
+/// `Configuration.decidePluginRetirement`), forgets its home record and
+/// releases its plugin records, materialized asset caches, and the plugin
+/// bytes and archives nothing else references.
 pub async fn release_documents_pack(
     writer: &StoreWriter,
     access: Option<&ConfigAccess>,
     report: &super::RemoveReport,
 ) -> Result<DocumentsRelease> {
+    let spec = ReleasedPackSpec::from(report);
+    release_documents_pack_spec(writer, access, &spec).await
+}
+
+/// [`release_documents_pack`] driven by a [`ReleasedPackSpec`], shared by
+/// local removal and the host's `/packs/release` endpoint.
+pub async fn release_documents_pack_spec(
+    writer: &StoreWriter,
+    access: Option<&ConfigAccess>,
+    spec: &ReleasedPackSpec,
+) -> Result<DocumentsRelease> {
     let home = writer.home();
-    super::forget_home_install(home, &report.pack)?;
+    let mut forgotten_records = Vec::new();
+    for coordinate in spec.coordinates() {
+        if let Some(record) = super::read_home_install(home, coordinate)? {
+            forgotten_records.push(record);
+        }
+        super::forget_home_install(home, coordinate)?;
+    }
     let mut candidates = BTreeSet::new();
-    let mut release = |removed: &super::RemoveReport| {
-        candidates.extend(
-            removed
-                .documents
-                .plugins
-                .iter()
-                .map(|plugin| plugin.digest.clone()),
-        );
-        super::plugin_lifecycle::release_plugin_records(
-            writer,
-            &removed.pack,
-            &removed.documents.plugins,
-        )
+    let mut release = |removed: &ReleasedPackSpec| {
+        candidates.extend(removed.plugins.iter().map(|plugin| plugin.digest.clone()));
+        super::plugin_lifecycle::release_plugin_records(writer, &removed.pack, &removed.plugins)
     };
-    let plugins = release(report)?;
-    let dependency_plugins = report
+    let plugins = release(spec)?;
+    let dependency_plugins = spec
         .dependencies
         .iter()
         .map(&mut release)
         .collect::<Result<Vec<_>>>()?;
     let plugin_bytes = release_plugin_bytes(writer, &candidates)?;
-    let digests = std::iter::once(report)
-        .chain(&report.dependencies)
+    let (assets, retained) = release_documents_caches(home, &forgotten_records)?;
+    let mut digests: BTreeSet<String> = std::iter::once(spec)
+        .chain(&spec.dependencies)
         .flat_map(|removed| removed.digests.iter().cloned())
         .collect();
+    for record in &forgotten_records {
+        if !record.digest.is_empty() {
+            digests.insert(record.digest.clone());
+        }
+    }
     let archives = release_archives(home, access, &digests).await?;
     Ok(DocumentsRelease {
         plugins,
         dependency_plugins,
         plugin_bytes,
         archives,
+        assets,
+        retained,
     })
 }

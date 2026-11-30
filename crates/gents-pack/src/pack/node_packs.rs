@@ -643,14 +643,43 @@ impl<'a> NodePacks<'a> {
                 previous.kind,
                 manifest.metadata.kind
             );
-            if previous.plugins.iter().any(|old| {
-                !manifest
-                    .metadata
-                    .plugins
-                    .iter()
-                    .any(|plugin| plugin.name == old.name)
-            }) {
-                blockers.push(json!({"reason":"This update drops plugin names; native removal of obsolete plugins is unavailable. Keep the current install and use the owning removal workflow."}));
+            let dropped: BTreeSet<String> = previous
+                .plugins
+                .iter()
+                .filter(|old| {
+                    !manifest
+                        .metadata
+                        .plugins
+                        .iter()
+                        .any(|plugin| plugin.name == old.name)
+                })
+                .map(|old| format!("{}/{}", manifest.metadata.namespace, old.name))
+                .collect();
+            if !dropped.is_empty() {
+                if let Err(cause) =
+                    super::ensure_plugins_unreferenced(self.access, self.node_did, &dropped).await
+                {
+                    let selections =
+                        super::visible_plugin_selections(self.access, self.node_did, &dropped)
+                            .await
+                            .ok()
+                            .unwrap_or_default();
+                    if selections.is_empty() {
+                        blockers.push(json!({"reason": format!("{cause:#}")}));
+                    } else {
+                        for selection in selections {
+                            blockers.push(json!({
+                                "plugin": selection.plugin,
+                                "agent": selection.agent,
+                                "tools": selection.tools,
+                                "reason": format!(
+                                    "dropped plugin {} is still selected by Tools {:?} of agent {}; remove the selection first with pack wire {} --remove",
+                                    selection.plugin, selection.tools, selection.agent, coordinate
+                                ),
+                            }));
+                        }
+                    }
+                }
             }
         }
         blockers.extend(plugin_lifecycle::admission_blockers(

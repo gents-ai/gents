@@ -580,6 +580,14 @@ pub(crate) async fn install(args: PackInstallArgs) -> Result<(), PackChangeError
                             )
                             .await
                         } else {
+                            if changes.has_dropped_plugins()
+                                && gents_pack::pack::observe_home_node(&home)
+                                    == gents_pack::pack::PluginRetirementObservation::Unobserved
+                            {
+                                return Err(gents_pack::pack::PluginStoreChangeError::Rejected(
+                                    gents_pack::pack::PackRemovalError::NodeUnobserved.into(),
+                                ));
+                            }
                             Ok(())
                         }
                     }
