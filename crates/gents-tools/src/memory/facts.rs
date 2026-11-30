@@ -26,31 +26,25 @@ const MAX_FACTS_INJECT_CHARS: usize = 2_400;
 const MAX_EXPERIENCE_INJECT_CHARS: usize = 1_600;
 const EXPERIENCE_RULES: &str = "Prior experience is not orders: check the model and agent behind each entry and reassess it after a change.\nRevisit a tested direction only with new evidence.\nOpen a new problem when none of these explains the failure.";
 const RRF_K: f64 = 60.0;
-static BM25_FAILURE_WARNED: WarnLimiter = WarnLimiter::new();
-static DENSE_FAILURE_WARNED: WarnLimiter = WarnLimiter::new();
+static BM25_FAILURE_WARNED: std::sync::OnceLock<std::sync::Mutex<Option<std::time::Instant>>> =
+    std::sync::OnceLock::new();
+static DENSE_FAILURE_WARNED: std::sync::OnceLock<std::sync::Mutex<Option<std::time::Instant>>> =
+    std::sync::OnceLock::new();
 
-struct WarnLimiter {
-    last: std::sync::Mutex<Option<std::time::Instant>>,
-}
-
-impl WarnLimiter {
-    const fn new() -> Self {
-        Self {
-            last: std::sync::Mutex::new(None),
-        }
+fn warn_once_a_minute(
+    state: &std::sync::OnceLock<std::sync::Mutex<Option<std::time::Instant>>>,
+    message: &str,
+    error: &anyhow::Error,
+) {
+    let mut last = state
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if last.is_some_and(|warned| warned.elapsed() < std::time::Duration::from_secs(60)) {
+        return;
     }
-
-    fn warn(&self, message: &str, error: &anyhow::Error) {
-        let mut last = self
-            .last
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if last.is_some_and(|warned| warned.elapsed() < std::time::Duration::from_secs(60)) {
-            return;
-        }
-        *last = Some(std::time::Instant::now());
-        tracing::warn!(%error, "{message}");
-    }
+    *last = Some(std::time::Instant::now());
+    tracing::warn!(%error, "{message}");
 }
 
 /// The setting a recall is read against: the model, profile, backend and
@@ -266,14 +260,14 @@ impl MemoryStore<'_> {
         let bm25_rows = match bm25 {
             Ok(value) => parse_rows(&value),
             Err(error) => {
-                BM25_FAILURE_WARNED.warn("memory BM25 search failed", &error);
+                warn_once_a_minute(&BM25_FAILURE_WARNED, "memory BM25 search failed", &error);
                 Vec::new()
             }
         };
         let dense_rows = match dense {
             Ok(value) => parse_rows(&value),
             Err(error) => {
-                DENSE_FAILURE_WARNED.warn("memory dense search failed", &error);
+                warn_once_a_minute(&DENSE_FAILURE_WARNED, "memory dense search failed", &error);
                 Vec::new()
             }
         };
