@@ -489,13 +489,13 @@ pub(super) fn page(resource: &str) -> Option<Page> {
         "plugin-source" => Page {
             what: "a plugin's source held on this node as a document: its language, one entry file's text, input schema, data declaration and test cases (tools grant). plugin build NAME compiles, tests and installs it.",
             commands: &[],
-            notes: "The document's ID is the plugin's name; it installs as node/NAME. Each set replaces the whole field. Deleting the document does not uninstall a plugin already built from it.",
+            notes: "The document's ID is the plugin's name; it installs as node/NAME. Each set replaces the whole field. Deleting the document does not uninstall a plugin already built from it. For data access, set data: {collections: [existing application collections], ops: [query|insert|update|delete], stamped?: {field: caller_did|session_id|request_doc_id|tool_call_doc_id|job_row_doc_id|chain_root_doc_id}} (use \"insert\", not \"create\"; there is no unique_keys field in data). Omit stamped fields from write.fields because the host fills them; on_conflict (\"ignore\"|\"fail\") works only on insert and uses @index(unique: true) from the collection's SDL automatically. Never hand-edit ~/.gents/plugin-builds/, afb.toml, manifold.json, or ~/.gents/plugins/installed/ — edit PluginSource and rebuild with config [\"plugin\",\"build\",NAME].",
             next: "plugin build NAME; it reports the digest, the build error, or each failing case.",
         },
         "plugin" => Page {
             what: "build a plugin from source held on this node, then inspect and try installed plugins; installation and model tool selection are separate steps.",
             commands: &["plugin build NAME  set: the plugin-source fields (language, source, input_schema, data, tests, description); saves them as the PluginSource document NAME, compiles in the command sandbox, runs the cases and installs node/NAME. Omit set to rebuild the saved document. Needs the pack and pack authority grants", "plugin list  options: limit, cursor", "plugin get NAMESPACE/NAME", "plugin run NAMESPACE/NAME  options.input: the plugin's JSON input; runs it once as your tool call does, serving its data and granted host requests, and returns its output"],
-            notes: "get returns the exact artifact digest and pinned selection. Read the target Tools document, preserve its other fields and existing integration/plugin entries, then explicitly select integrations.plugins through tools update. Operator authority is enforced by the plugin store; model input cannot grant it.",
+            notes: "get returns the exact artifact digest and pinned selection. For data-reading or data-writing plugins, declare data ({collections, ops: [query|insert|update|delete], stamped?}) in PluginSource (see [\"help\",\"plugin-source\"] for a full example) and rebuild with [\"plugin\",\"build\",NAME]; rebuilds automatically move pins on Tools already selecting node/NAME (selections_moved). For first-time selection, read the target Tools document, preserve its other fields and existing integration/plugin entries, then explicitly select integrations.plugins through tools update. Never hand-edit ~/.gents/plugin-builds/, afb.toml, manifold.json, or ~/.gents/plugins/installed/. Operator authority is enforced by the plugin store; model input cannot grant it.",
             next: "Read tools get and effective config get to verify resolved selection. Call the selected plugin in your next turn.",
         },
         "pack" => Page {
@@ -516,7 +516,7 @@ pub(super) fn page(resource: &str) -> Option<Page> {
                 "pack test [DIR]  compiles plugin source and runs its tests/*.json cases in the command sandbox; options.case: one case file name, for that case's whole returned output and expect",
                 "pack verify PACK  verify a built .pack file in place",
             ],
-            notes: "Bind every declared inference slot to an existing profile whose backend is account-free or its provider's default account. Local paths need file read and the tool root; symlinks/request paths use the file owner. A pack directory must be spelled ./DIR, or the name is looked up as a pack. Authoring runs inside the tool root: scaffold/add/build/test need readwrite files, check/verify read-only, all need pack grant. Compiling plugin source also needs the pack authority grant (self_config.enable_pack_authority): it runs in the command sandbox, writes confined to the tool root and no network, so dependencies must already be in the toolchain's cache. A directory install refuses plugin source: build first, then preview the .pack. A digest opens only the runtime home store. A named pack resolves from the home's pack store first, then the operator's registry; NAME alone means the gents namespace, NAMESPACE/NAME[@VERSION] names any other, and update looks up the newest version on the registry. With the pack authority grant an install grants what each plugin asks for (file, network, environment); preview lists it as would_grant and the install receipt as granted_authority. Without that grant plugin permissions and increased resource limits need operator approval. Inspect installation_blockers; a preview with ready:false supplies no apply call. Installing does not select model tools: pack wire PACKAGE writes integrations.plugins for your next turn. A plugins-only pack can carry workflow plugins: one whose manifest declares `job: true` (a Tools job block on a plugin that does not declare `job: true` is refused at tool resolution). Selecting it exposes it from your next turn as a model tool named after the plugin (the name part of its namespace/name), and its calls run as jobs on the runtime's job driver. No model tool action lists jobs; the operator CLI `gents automation job list` does. Remove deletes the package's documents and retires its plugins once no Tools selects them; its collections stay unless --with-collections, which empties and removes each one nothing else uses (schema tool grant).",
+            notes: "Bind declared inference slots to profiles on account-free or default-account backends. A pack directory must be spelled ./DIR (else looked up by name); local paths stay inside the tool root. Authoring needs pack grant (readwrite files for scaffold/add/build/test, read-only for check/verify); compiling plugins also needs pack authority (self_config.enable_pack_authority) and runs offline in the command sandbox. A directory install refuses plugin source: build first, then preview the .pack. Digests open the home store; names check the home store then registry (bare NAME uses gents/). Pack authority grants plugin permissions (preview: would_grant; receipt: granted_authority); without it permissions and higher limits need operator approval. Inspect installation_blockers; a preview with ready:false supplies no apply call. Installing does not select model tools: pack wire PACKAGE writes integrations.plugins for your next turn. A pack can carry workflow plugins (`job: true` in manifest.json); selecting one exposes a model tool named after the plugin (the name part of its namespace/name) that runs as a background job (list runs via `gents automation job list`). Data-writing plugins declare plugins[].data ({collections, ops: [query|insert|update|delete], stamped?}) matching schemas/*.graphql ([\"help\",\"plugin-source\"]). Never hand-edit ~/.gents/plugin-builds/, afb.toml, manifold.json, or ~/.gents/plugins/installed/; rebuild with pack build or plugin build. Remove deletes pack documents and retires unused plugins; --with-collections removes unreferenced collections (schema grant).",
             next: "Inspect plugin selection with plugin get, or call an installed workflow plugin by its tool name in your next turn and list its runs with gents automation job list.",
         },
         _ => return None,
@@ -549,6 +549,23 @@ pub fn recipes(resource: &str) -> Vec<(&'static str, Vec<Step>)> {
                 (
                     json!({"argv":["ux","preview","page/notes"]}),
                     Some("where this build renders: read the visible text, console errors and each data call's rows"),
+                ),
+            ],
+        )],
+        "plugin-source" => vec![(
+            "build, test, and wire a data-writing plugin",
+            vec![
+                (
+                    json!({"argv":["plugin","build"],"target_id":"log_note","set":{"language":"js","description":"Appends a Note row.","source":"module.exports = (input) => ({ ok: true, writes: [{ op: 'insert', collection: 'Note', fields: { key: input.key, body: input.body }, on_conflict: 'ignore' }] });","input_schema":{"type":"object","properties":{"key":{"type":"string"},"body":{"type":"string"}},"required":["key","body"]},"data":{"collections":["Note"],"ops":["query","insert"],"stamped":{"owner":"caller_did"}},"tests":[{"name":"inserts","input":{"key":"k1","body":"hi"},"expect":{"ok":true,"writes":[{"op":"insert","collection":"Note","fields":{"key":"k1","body":"hi"},"on_conflict":"ignore"}]}}]}}),
+                    Some("Note must exist on this node (with owner: String, and @index(unique: true) on key for on_conflict). Omit stamped fields from write.fields — the host fills them. Rebuilds auto-move pins on Tools already selecting node/log_note."),
+                ),
+                (
+                    json!({"argv":["plugin","run","node/log_note"],"options":{"input":{"key":"k1","body":"hi"}}}),
+                    Some("exercises data_calls and writes with your agent identity"),
+                ),
+                (
+                    json!({"argv":["tools","update"],"set":{"integrations":{"plugins":[{"plugin":"node/log_note","digest":"<DIGEST_FROM_BUILD>"}]}}}),
+                    Some("preserve existing integrations.plugins from tools get; call log_note on your next tool call"),
                 ),
             ],
         )],
@@ -943,6 +960,91 @@ mod pack_page_tests {
             "pack page notes should not contain internal symbols: {}",
             page.notes
         );
+    }
+
+    #[test]
+    fn plugin_source_plugin_and_pack_help_document_data_authoring_and_forbid_internal_edits() {
+        let source = page("plugin-source").expect("plugin-source help page exists");
+        for phrase in [
+            "query|insert|update|delete",
+            "caller_did",
+            "Omit stamped fields from write.fields",
+            "@index(unique: true)",
+            "~/.gents/plugin-builds/",
+            "afb.toml",
+            "manifold.json",
+            "~/.gents/plugins/installed/",
+        ] {
+            assert!(
+                source.notes.contains(phrase),
+                "plugin-source notes missing {phrase:?}: {}",
+                source.notes
+            );
+        }
+        let source_recipes = super::recipes("plugin-source");
+        assert_eq!(source_recipes.len(), 1);
+        let recipe_json = serde_json::to_string(&source_recipes[0].1).unwrap();
+        for token in [
+            "\"plugin\",\"build\"",
+            "\"collections\":[\"Note\"]",
+            "\"ops\":[\"query\",\"insert\"]",
+            "\"stamped\":{\"owner\":\"caller_did\"}",
+            "\"on_conflict\":\"ignore\"",
+            "\"tools\",\"update\"",
+        ] {
+            assert!(
+                recipe_json.contains(token),
+                "plugin-source recipe missing {token:?}: {recipe_json}"
+            );
+        }
+
+        let plugin = page("plugin").expect("plugin help page exists");
+        for phrase in [
+            "[\"help\",\"plugin-source\"]",
+            "selections_moved",
+            "~/.gents/plugin-builds/",
+            "afb.toml",
+            "manifold.json",
+            "~/.gents/plugins/installed/",
+        ] {
+            assert!(
+                plugin.notes.contains(phrase),
+                "plugin notes missing {phrase:?}: {}",
+                plugin.notes
+            );
+        }
+
+        let pack = page("pack").expect("pack help page exists");
+        for phrase in [
+            "plugins[].data",
+            "[\"help\",\"plugin-source\"]",
+            "~/.gents/plugin-builds/",
+            "afb.toml",
+            "manifold.json",
+            "~/.gents/plugins/installed/",
+        ] {
+            assert!(
+                pack.notes.contains(phrase),
+                "pack notes missing {phrase:?}: {}",
+                pack.notes
+            );
+        }
+    }
+
+    #[test]
+    fn engineer_prompt_steers_to_native_tools_over_cli_or_home_internals() {
+        let prompt = gents_protocol::ENGINEER_PROMPT;
+        for phrase in [
+            "`read_file`, `edit_file`, `grep`, `glob`, `list_files`",
+            "`config`, `schema`, `query`, `script`",
+            "do not shell out to the `gents` CLI",
+            "`~/.gents/` internals",
+        ] {
+            assert!(
+                prompt.contains(phrase),
+                "engineer.md missing {phrase:?}: {prompt}"
+            );
+        }
     }
 }
 
