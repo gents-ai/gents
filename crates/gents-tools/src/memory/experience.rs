@@ -230,7 +230,7 @@ pub fn lands_on(problems: &[ProblemRow], root_cause: &str) -> Option<String> {
         .map(|problem| problem.problem_key.clone())
 }
 
-fn next(aliases: &[(String, String)], key: &str) -> Option<String> {
+pub(super) fn next(aliases: &[(String, String)], key: &str) -> Option<String> {
     aliases
         .iter()
         .find(|(from, _)| from == key)

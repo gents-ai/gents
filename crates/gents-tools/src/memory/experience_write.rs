@@ -269,6 +269,8 @@ pub(crate) async fn stage_attempt_in_txn(
 pub(super) struct AliasAdmission {
     pub decision: MergeDecision,
     pub merges: i64,
+    /// The key `from` already merged into, when it has one.
+    pub merged_to: Option<String>,
 }
 
 /// The one admission and write both `memory merge` and `memory carry` run:
@@ -322,6 +324,7 @@ pub(super) async fn admit_alias_in_txn(
         return Ok(AliasAdmission {
             decision,
             merges: 0,
+            merged_to: super::experience::next(&aliases, from),
         });
     }
     let guard_value = txn
@@ -371,7 +374,11 @@ pub(super) async fn admit_alias_in_txn(
             txn.run(&Create::new(guard_input).render()).await?;
         }
     }
-    Ok(AliasAdmission { decision, merges })
+    Ok(AliasAdmission {
+        decision,
+        merges,
+        merged_to: None,
+    })
 }
 
 impl MemoryStore<'_> {

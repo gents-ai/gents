@@ -464,11 +464,30 @@ async fn carry_copies_once_and_lands_on_the_existing_problem() {
         ("problems", again["stored"]["problems"].clone()),
         ("attempts", again["stored"]["attempts"].clone()),
         ("outcomes", again["stored"]["outcomes"].clone()),
-        ("aliases", again["stored"]["aliases"].clone()),
         ("facts", again["stored"]["facts"].clone()),
     ] {
         assert_eq!(stored, json!(0), "re-running {collection} stored {stored}");
     }
+    assert_eq!(
+        again["stored"]["aliases"],
+        json!(1),
+        "an alias carried before still counts as carried, not refused: {again}"
+    );
+    assert!(
+        again["aliases_refused"]
+            .as_array()
+            .expect("the carry lists refused aliases")
+            .is_empty(),
+        "an alias carried before counts as carried, not refused: {again}"
+    );
+    assert!(
+        again["unparsable"]
+            .as_object()
+            .expect("the page states unparsable rows")
+            .values()
+            .all(|count| count == &json!(0)),
+        "every fetched row parsed: {again}"
+    );
     assert_eq!(count(&db, "AgentMemoryProblem").await, 2);
     assert_eq!(count(&db, "AgentMemoryAttempt").await, 1);
     assert_eq!(count(&db, "AgentMemoryOutcome").await, 1);
@@ -712,14 +731,65 @@ async fn a_carry_pages_through_a_cursor_until_exhausted() {
         None,
     )
     .await;
-    for collection in ["problems", "attempts", "outcomes", "aliases", "facts"] {
+    for collection in ["problems", "attempts", "outcomes", "facts"] {
         assert_eq!(
             again["stored"][collection],
             json!(0),
             "a re-run stores no {collection}: {again}"
         );
     }
+    assert_eq!(
+        again["stored"]["aliases"],
+        json!(1),
+        "a re-run counts the alias it already carried: {again}"
+    );
     assert_eq!(again["next_cursor"], Value::Null, "{again}");
+}
+
+#[tokio::test]
+async fn a_cursor_binds_its_source_and_fact_choice() {
+    let db = AgentHome::start("memory-carry-cursor-binding").await;
+    let source_binding = db
+        .create_agent(
+            "Cursor source",
+            &gents_inference::resolved::ProviderProfilePolicy,
+        )
+        .await;
+    let source = seed_source(&db, &source_binding).await;
+    let caller = agent_tool(&db, &db.binding).await;
+    call(
+        source.tool.as_ref(),
+        json!({"action": "share", "to_agent": db.agent_did()}),
+        None,
+    )
+    .await;
+
+    let page = call(
+        caller.as_ref(),
+        json!({"action": "carry", "from_agent": source.binding.agent_did, "limit": 1}),
+        None,
+    )
+    .await;
+    let cursor = page["next_cursor"]
+        .as_str()
+        .expect("a first page of two problems has a cursor")
+        .to_owned();
+    let refused = call_error(
+        caller.as_ref(),
+        json!({
+            "action": "carry",
+            "from_agent": source.binding.agent_did,
+            "include_facts": true,
+            "cursor": cursor
+        }),
+        None,
+    )
+    .await;
+    assert!(
+        refused.contains("cursor belongs to a carry from")
+            && refused.contains("include_facts=false"),
+        "{refused}"
+    );
 }
 
 #[tokio::test]

@@ -204,6 +204,26 @@ pub(crate) const FENCES: &[(&str, usize, &str)] = &[
         "SingleWriter(AgentMemoryAliasGuard(agent_did)): every admitted merge writes the agent's one guard row, so a concurrent merge conflicts and rebuilds its admission read",
     ),
     (
+        "crates/gents-tools/src/memory/carry.rs::copy_problems",
+        1,
+        "UniqueIndex(AgentMemoryProblem(agent_doc_id, problem_key)): a carried problem is created only under its unique key, so a concurrent carry of the same problem conflicts and rebuilds the existing-key read",
+    ),
+    (
+        "crates/gents-tools/src/memory/carry.rs::copy_attempts",
+        1,
+        "UniqueIndex(AgentMemoryAttempt(agent_doc_id, attempt_key)): a carried attempt is created only under its unique key, so a concurrent carry of the same attempt conflicts and rebuilds the existing-key read",
+    ),
+    (
+        "crates/gents-tools/src/memory/carry.rs::copy_outcomes",
+        1,
+        "UniqueIndex(AgentMemoryOutcome(agent_doc_id, outcome_key)): a carried outcome is created only under its unique key, so a concurrent carry of the same outcome conflicts and rebuilds the existing-key read",
+    ),
+    (
+        "crates/gents-tools/src/memory/carry.rs::copy_facts",
+        1,
+        "UniqueIndex(AgentMemory(agent_doc_id, content_hash)): a carried fact is created only under its unique key, so a concurrent carry of the same fact conflicts and rebuilds the existing-key read",
+    ),
+    (
         "crates/gents/src/runtime/agent/session_input_edit.rs::process_command_with_now::transact_idempotent",
         1,
         "UniqueIndex(AgentSessionInputEdit(command_id)): no twin of the command can exist, so the twin scan only reads",

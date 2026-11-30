@@ -1,143 +1,24 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use base64::Engine as _;
-use chrono::Utc;
 use gents_memory_embed::{DIMENSIONS, MODEL_ID};
 use gents_protocol::document_query::{
     fields::{agent_memory, agent_memory_attempt, agent_memory_outcome, agent_memory_problem},
-    Create, Field, Filter, Input, Query, Rendered, Selection,
+    Create, Field, Filter, Input, Query, Selection,
 };
 use gents_store::config_client::TransactionFailure;
-use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use super::experience::{normalize, problem_key, MergeDecision};
-use super::experience_rows::{
-    ALIAS_COLLECTION, ATTEMPT_COLLECTION, OUTCOME_COLLECTION, PROBLEM_COLLECTION,
+use super::carry_read::{
+    limit, read_page, translation, CarryCursor, CarryPage, SourceAlias, SourceFact, SourceProblem,
+    Unparsable,
 };
+use super::experience::{normalize, problem_key, MergeDecision};
+use super::experience_rows::{ATTEMPT_COLLECTION, OUTCOME_COLLECTION, PROBLEM_COLLECTION};
 use super::experience_write::admit_alias_in_txn;
 use super::query::scoped;
 use super::{
     content_hash, digest_key, refuse, MemoryParams, MemoryStore, MAX_PAGE, MEMORY_COLLECTION,
 };
-
-const DEFAULT_CARRY_LIMIT: usize = 25;
-const EXHAUSTED: &str = "~";
-
-#[derive(Clone, Default, Serialize, Deserialize)]
-struct CarryCursor {
-    problems: Option<String>,
-    attempts: Option<String>,
-    outcomes: Option<String>,
-    aliases: Option<String>,
-    facts: Option<String>,
-}
-
-impl CarryCursor {
-    fn exhausted(&self) -> bool {
-        [
-            &self.problems,
-            &self.attempts,
-            &self.outcomes,
-            &self.aliases,
-            &self.facts,
-        ]
-        .into_iter()
-        .all(|position| position.as_deref() == Some(EXHAUSTED))
-    }
-
-    fn encode(&self) -> anyhow::Result<String> {
-        let bytes = serde_json::to_vec(self).map_err(anyhow::Error::from)?;
-        Ok(base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes))
-    }
-
-    fn decode(cursor: Option<&str>) -> anyhow::Result<Self> {
-        match cursor.map(str::trim).filter(|cursor| !cursor.is_empty()) {
-            None => Ok(Self::default()),
-            Some(text) => {
-                let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD
-                    .decode(text)
-                    .map_err(|_| {
-                        anyhow::anyhow!(
-                            "cursor is not one this tool returned; omit it for the first page"
-                        )
-                    })?;
-                serde_json::from_slice(&bytes).map_err(|_| {
-                    anyhow::anyhow!(
-                        "cursor is not one this tool returned; omit it for the first page"
-                    )
-                })
-            }
-        }
-    }
-}
-
-#[derive(Clone)]
-struct SourceProblem {
-    problem_key: String,
-    name: String,
-    provenance: Value,
-    opened_request_id: Option<String>,
-    opened_session_id: Option<String>,
-    created_at: String,
-}
-
-#[derive(Clone)]
-struct SourceAttempt {
-    attempt_key: String,
-    problem_key: String,
-    what: String,
-    rationale: String,
-    targets: Value,
-    predicted: Value,
-    accepted: bool,
-    provenance: Value,
-    request_id: Option<String>,
-    session_id: Option<String>,
-    created_at: String,
-}
-
-#[derive(Clone)]
-struct SourceOutcome {
-    outcome_key: String,
-    attempt_key: String,
-    fixed: Value,
-    missed: Value,
-    passed: Option<i64>,
-    total: Option<i64>,
-    note: String,
-    provenance: Value,
-    request_id: Option<String>,
-    created_at: String,
-}
-
-#[derive(Clone)]
-struct SourceAlias {
-    from_problem_key: String,
-    to_problem_key: String,
-    request_id: Option<String>,
-    created_at: String,
-}
-
-#[derive(Clone)]
-struct SourceFact {
-    memory_key: String,
-    text: String,
-    kind: String,
-    source: String,
-    metadata: Value,
-    created_at: String,
-}
-
-#[derive(Clone)]
-struct CarryPage {
-    problems: Vec<SourceProblem>,
-    attempts: Vec<SourceAttempt>,
-    outcomes: Vec<SourceOutcome>,
-    aliases: Vec<SourceAlias>,
-    facts: Vec<SourceFact>,
-    next: CarryCursor,
-}
 
 struct CarryWrite {
     problems: usize,
@@ -147,358 +28,7 @@ struct CarryWrite {
     next: CarryCursor,
     aliases: Vec<SourceAlias>,
     translated: BTreeMap<String, String>,
-}
-
-impl SourceProblem {
-    fn parse(row: &Value) -> Option<Self> {
-        Some(Self {
-            problem_key: row.get("problem_key")?.as_str()?.to_owned(),
-            name: row.get("name")?.as_str()?.to_owned(),
-            provenance: field(row, "provenance"),
-            opened_request_id: optional_string(row, "opened_request_id"),
-            opened_session_id: optional_string(row, "opened_session_id"),
-            created_at: timestamp(row),
-        })
-    }
-}
-
-impl SourceAttempt {
-    fn parse(row: &Value) -> Option<Self> {
-        Some(Self {
-            attempt_key: row.get("attempt_key")?.as_str()?.to_owned(),
-            problem_key: row.get("problem_key")?.as_str()?.to_owned(),
-            what: string(row, "what"),
-            rationale: string(row, "rationale"),
-            targets: field(row, "targets"),
-            predicted: field(row, "predicted"),
-            accepted: row.get("accepted").and_then(Value::as_bool).unwrap_or(true),
-            provenance: field(row, "provenance"),
-            request_id: optional_string(row, "request_id"),
-            session_id: optional_string(row, "session_id"),
-            created_at: timestamp(row),
-        })
-    }
-}
-
-impl SourceOutcome {
-    fn parse(row: &Value) -> Option<Self> {
-        Some(Self {
-            outcome_key: row.get("outcome_key")?.as_str()?.to_owned(),
-            attempt_key: row.get("attempt_key")?.as_str()?.to_owned(),
-            fixed: field(row, "fixed"),
-            missed: field(row, "missed"),
-            passed: row.get("passed").and_then(Value::as_i64),
-            total: row.get("total").and_then(Value::as_i64),
-            note: string(row, "note"),
-            provenance: field(row, "provenance"),
-            request_id: optional_string(row, "request_id"),
-            created_at: timestamp(row),
-        })
-    }
-}
-
-impl SourceAlias {
-    fn parse(row: &Value) -> Option<Self> {
-        Some(Self {
-            from_problem_key: row.get("from_problem_key")?.as_str()?.to_owned(),
-            to_problem_key: row.get("to_problem_key")?.as_str()?.to_owned(),
-            request_id: optional_string(row, "request_id"),
-            created_at: timestamp(row),
-        })
-    }
-}
-
-impl SourceFact {
-    fn parse(row: &Value) -> Option<Self> {
-        Some(Self {
-            memory_key: row.get("memory_key")?.as_str()?.to_owned(),
-            text: row.get("text")?.as_str()?.to_owned(),
-            kind: string(row, "kind"),
-            source: string(row, "source"),
-            metadata: field(row, "metadata"),
-            created_at: timestamp(row),
-        })
-    }
-}
-
-fn string(row: &Value, field: &str) -> String {
-    row.get(field)
-        .and_then(Value::as_str)
-        .unwrap_or_default()
-        .to_owned()
-}
-
-fn optional_string(row: &Value, field: &str) -> Option<String> {
-    row.get(field)
-        .and_then(Value::as_str)
-        .filter(|value| !value.is_empty())
-        .map(str::to_owned)
-}
-
-fn field(row: &Value, name: &str) -> Value {
-    row.get(name).cloned().unwrap_or(Value::Null)
-}
-
-fn timestamp(row: &Value) -> String {
-    row.get("created_at")
-        .and_then(Value::as_str)
-        .filter(|value| !value.is_empty())
-        .map(str::to_owned)
-        .unwrap_or_else(|| Utc::now().to_rfc3339())
-}
-
-fn parse_array<T>(value: &Value, collection: &str, parse: impl Fn(&Value) -> Option<T>) -> Vec<T> {
-    value
-        .pointer(&format!("/data/{collection}"))
-        .and_then(Value::as_array)
-        .map(|rows| rows.iter().filter_map(parse).collect())
-        .unwrap_or_default()
-}
-
-fn limit(args: &MemoryParams) -> usize {
-    args.limit.unwrap_or(DEFAULT_CARRY_LIMIT).clamp(1, MAX_PAGE)
-}
-
-fn escape(value: &str) -> String {
-    gents_store::graphql::escape_graphql_string(value)
-}
-
-fn source_filter(source: &str, source_doc: &str, after: Option<&str>, key_field: &str) -> String {
-    match after.filter(|after| *after != EXHAUSTED) {
-        Some(after) => format!(
-            "{{_and: [{{agent_did: {{_eq: \"{}\"}}}}, {{agent_doc_id: {{_eq: \"{}\"}}}}, {{{key_field}: {{_gt: \"{}\"}}}}]}}",
-            escape(source),
-            escape(source_doc),
-            escape(after),
-        ),
-        None => format!(
-            "{{_and: [{{agent_did: {{_eq: \"{}\"}}}}, {{agent_doc_id: {{_eq: \"{}\"}}}}]}}",
-            escape(source),
-            escape(source_doc),
-        ),
-    }
-}
-
-fn source_problems_query(
-    source: &str,
-    source_doc: &str,
-    limit: usize,
-    after: Option<&str>,
-) -> String {
-    format!(
-        "{{AgentMemoryProblem(filter: {}, order: [{{problem_key: ASC}}], limit: {limit}) {{ problem_key name provenance opened_request_id opened_session_id created_at }}}}",
-        source_filter(source, source_doc, after, "problem_key"),
-    )
-}
-
-fn source_attempts_query(
-    source: &str,
-    source_doc: &str,
-    limit: usize,
-    after: Option<&str>,
-) -> String {
-    format!(
-        "{{AgentMemoryAttempt(filter: {}, order: [{{attempt_key: ASC}}], limit: {limit}) {{ attempt_key problem_key what rationale targets predicted accepted provenance request_id session_id created_at }}}}",
-        source_filter(source, source_doc, after, "attempt_key"),
-    )
-}
-
-fn source_outcomes_query(
-    source: &str,
-    source_doc: &str,
-    limit: usize,
-    after: Option<&str>,
-) -> String {
-    format!(
-        "{{AgentMemoryOutcome(filter: {}, order: [{{outcome_key: ASC}}], limit: {limit}) {{ outcome_key attempt_key fixed missed passed total note provenance request_id created_at }}}}",
-        source_filter(source, source_doc, after, "outcome_key"),
-    )
-}
-
-fn source_aliases_query(
-    source: &str,
-    source_doc: &str,
-    limit: usize,
-    after: Option<&str>,
-) -> String {
-    format!(
-        "{{AgentMemoryAlias(filter: {}, order: [{{from_problem_key: ASC}}], limit: {limit}) {{ from_problem_key to_problem_key request_id created_at }}}}",
-        source_filter(source, source_doc, after, "from_problem_key"),
-    )
-}
-
-fn source_facts_query(source: &str, source_doc: &str, limit: usize, after: Option<&str>) -> String {
-    format!(
-        "{{{MEMORY_COLLECTION}(filter: {}, order: [{{memory_key: ASC}}], limit: {limit}) {{ memory_key text kind source metadata created_at }}}}",
-        source_filter(source, source_doc, after, "memory_key"),
-    )
-}
-
-fn source_names_query(source: &str, source_doc: &str, keys: &[String]) -> Rendered {
-    Query::select(Selection::owned("problem_key name"))
-        .filter(
-            scoped(
-                agent_memory_problem::AGENT_DID,
-                agent_memory_problem::AGENT_DOC_ID,
-                source,
-                source_doc,
-            )
-            .and(Filter::any_of(agent_memory_problem::PROBLEM_KEY, keys)),
-        )
-        .render()
-}
-
-async fn execute_unless_exhausted(
-    txn: &gents_store::config_client::ConfigApplyTxn<'_>,
-    position: Option<&str>,
-    query: String,
-) -> anyhow::Result<Value> {
-    match position {
-        Some(EXHAUSTED) => Ok(Value::Null),
-        _ => txn.execute(&query).await.map_err(anyhow::Error::from),
-    }
-}
-
-/// One page of each collection, each read with `key > position` and ordered by
-/// its unique key. A position of `~` means that collection is finished, so no
-/// query runs for it and no row is copied twice.
-async fn read_page(
-    txn: &gents_store::config_client::ConfigApplyTxn<'_>,
-    source: &str,
-    source_doc: &str,
-    page_limit: usize,
-    position: &CarryCursor,
-    include_facts: bool,
-) -> anyhow::Result<CarryPage> {
-    let probe = page_limit + 1;
-    let (problems, attempts, outcomes) = tokio::try_join!(
-        execute_unless_exhausted(
-            txn,
-            position.problems.as_deref(),
-            source_problems_query(source, source_doc, probe, position.problems.as_deref()),
-        ),
-        execute_unless_exhausted(
-            txn,
-            position.attempts.as_deref(),
-            source_attempts_query(source, source_doc, probe, position.attempts.as_deref()),
-        ),
-        execute_unless_exhausted(
-            txn,
-            position.outcomes.as_deref(),
-            source_outcomes_query(source, source_doc, probe, position.outcomes.as_deref()),
-        ),
-    )?;
-    let facts = match include_facts {
-        true => {
-            execute_unless_exhausted(
-                txn,
-                position.facts.as_deref(),
-                source_facts_query(source, source_doc, probe, position.facts.as_deref()),
-            )
-            .await?
-        }
-        false => Value::Null,
-    };
-    let mut problems = parse_array(&problems, PROBLEM_COLLECTION, SourceProblem::parse);
-    let mut attempts = parse_array(&attempts, ATTEMPT_COLLECTION, SourceAttempt::parse);
-    let mut outcomes = parse_array(&outcomes, OUTCOME_COLLECTION, SourceOutcome::parse);
-    let mut facts = parse_array(&facts, MEMORY_COLLECTION, SourceFact::parse);
-    let mut next = CarryCursor {
-        problems: advance(&mut problems, page_limit, |row| row.problem_key.clone()),
-        attempts: advance(&mut attempts, page_limit, |row| row.attempt_key.clone()),
-        outcomes: advance(&mut outcomes, page_limit, |row| row.outcome_key.clone()),
-        aliases: position.aliases.clone(),
-        facts: match include_facts {
-            true => advance(&mut facts, page_limit, |row| row.memory_key.clone()),
-            false => Some(EXHAUSTED.to_owned()),
-        },
-    };
-    let mut aliases = Vec::new();
-    if next.problems.as_deref() == Some(EXHAUSTED) {
-        let value = execute_unless_exhausted(
-            txn,
-            position.aliases.as_deref(),
-            source_aliases_query(source, source_doc, probe, position.aliases.as_deref()),
-        )
-        .await?;
-        aliases = parse_array(&value, ALIAS_COLLECTION, SourceAlias::parse);
-        next.aliases = advance(&mut aliases, page_limit, |row| row.from_problem_key.clone());
-    }
-    Ok(CarryPage {
-        problems,
-        attempts,
-        outcomes,
-        aliases,
-        facts,
-        next,
-    })
-}
-
-fn advance<T>(rows: &mut Vec<T>, limit: usize, key: impl Fn(&T) -> String) -> Option<String> {
-    let more = rows.len() > limit;
-    rows.truncate(limit);
-    match more {
-        true => rows.last().map(key),
-        false => Some(EXHAUSTED.to_owned()),
-    }
-}
-
-async fn translation(
-    txn: &gents_store::config_client::ConfigApplyTxn<'_>,
-    caller: &str,
-    source: &str,
-    source_doc: &str,
-    page: &CarryPage,
-) -> anyhow::Result<BTreeMap<String, String>> {
-    let mut translated = BTreeMap::new();
-    for problem in &page.problems {
-        translated.insert(
-            problem.problem_key.clone(),
-            problem_key(caller, &problem.name),
-        );
-    }
-    let mut needed = BTreeSet::new();
-    for attempt in &page.attempts {
-        if !translated.contains_key(&attempt.problem_key) {
-            needed.insert(attempt.problem_key.clone());
-        }
-    }
-    for alias in &page.aliases {
-        for key in [&alias.from_problem_key, &alias.to_problem_key] {
-            if !translated.contains_key(key) {
-                needed.insert(key.clone());
-            }
-        }
-    }
-    if !needed.is_empty() {
-        let keys: Vec<String> = needed.into_iter().collect();
-        let value = txn
-            .run(&source_names_query(source, source_doc, &keys))
-            .await?;
-        for problem in parse_array(&value, PROBLEM_COLLECTION, SourceProblem::parse) {
-            translated.insert(problem.problem_key, problem_key(caller, &problem.name));
-        }
-    }
-    for attempt in &page.attempts {
-        translated
-            .entry(attempt.problem_key.clone())
-            .or_insert_with(|| carried_problem_key(caller, &attempt.problem_key));
-    }
-    for alias in &page.aliases {
-        for key in [&alias.from_problem_key, &alias.to_problem_key] {
-            translated
-                .entry(key.clone())
-                .or_insert_with(|| carried_problem_key(caller, key));
-        }
-    }
-    Ok(translated)
-}
-
-/// A deterministic key for a cited problem whose source row no longer exists:
-/// Lean `fold` files the attempt under its cited key, and the carried row needs
-/// a key in this agent's namespace that a retry reproduces.
-fn carried_problem_key(caller: &str, source_key: &str) -> String {
-    content_hash(caller, &format!("carried-problem:{source_key}"))
+    unparsable: Unparsable,
 }
 
 async fn existing_keys<C>(
@@ -536,18 +66,6 @@ where
                 .collect()
         })
         .unwrap_or_default())
-}
-
-async fn insert<C>(
-    txn: &gents_store::config_client::ConfigApplyTxn<'_>,
-    input: Input<C>,
-) -> anyhow::Result<()>
-where
-    C: gents_protocol::document_query::Collection,
-{
-    let created = txn.run(&Create::new(input).render()).await?;
-    gents_store::graphql::created_doc_id(&created, C::NAME)?;
-    Ok(())
 }
 
 async fn copy_problems(
@@ -632,7 +150,8 @@ async fn copy_problems(
                 &problem.problem_key,
             )
             .set(agent_memory_problem::CREATED_AT, &problem.created_at);
-        insert(txn, input).await?;
+        let created = txn.run(&Create::new(input).render()).await?;
+        gents_store::graphql::created_doc_id(&created, PROBLEM_COLLECTION)?;
         stored += 1;
     }
     Ok(stored)
@@ -698,7 +217,8 @@ async fn copy_attempts(
                 attempt.session_id.as_deref(),
             )
             .set(agent_memory_attempt::CREATED_AT, &attempt.created_at);
-        insert(txn, input).await?;
+        let created = txn.run(&Create::new(input).render()).await?;
+        gents_store::graphql::created_doc_id(&created, ATTEMPT_COLLECTION)?;
         stored += 1;
     }
     Ok(stored)
@@ -754,7 +274,8 @@ async fn copy_outcomes(
                 outcome.request_id.as_deref(),
             )
             .set(agent_memory_outcome::CREATED_AT, &outcome.created_at);
-        insert(txn, input).await?;
+        let created = txn.run(&Create::new(input).render()).await?;
+        gents_store::graphql::created_doc_id(&created, OUTCOME_COLLECTION)?;
         stored += 1;
     }
     Ok(stored)
@@ -833,7 +354,8 @@ async fn copy_facts(
             .set(agent_memory::SOURCE_MEMORY_KEY, &fact.memory_key)
             .set(agent_memory::CREATED_AT, &fact.created_at)
             .set(agent_memory::METADATA, &fact.metadata);
-        insert(txn, input).await?;
+        let created = txn.run(&Create::new(input).render()).await?;
+        gents_store::graphql::created_doc_id(&created, MEMORY_COLLECTION)?;
         stored += 1;
     }
     Ok(stored)
@@ -1000,8 +522,8 @@ impl MemoryStore<'_> {
         }
         let source_doc = self.require_memory_read(&source).await?;
         let page_limit = limit(&args);
-        let position = CarryCursor::decode(args.cursor.as_deref())?;
         let include_facts = args.include_facts.unwrap_or(false);
+        let position = CarryCursor::decode(args.cursor.as_deref(), &source, include_facts)?;
         let facts_granted = match include_facts {
             true => self.holds_fact_read(&source_doc).await?,
             false => false,
@@ -1067,6 +589,7 @@ impl MemoryStore<'_> {
                         next: page.next,
                         aliases: page.aliases,
                         translated,
+                        unparsable: page.unparsable,
                     })
                 })
             })
@@ -1079,6 +602,7 @@ impl MemoryStore<'_> {
             next,
             aliases,
             translated,
+            unparsable,
         } = write;
         let mut aliases_stored = 0usize;
         let mut refused = Vec::new();
@@ -1122,13 +646,25 @@ impl MemoryStore<'_> {
                         .await
                     })
                 })
-                .await?;
-            match admission.decision {
-                MergeDecision::Admitted => aliases_stored += 1,
-                decision => refused.push(json!({
+                .await;
+            match admission {
+                Ok(admission) => match admission.decision {
+                    MergeDecision::Admitted => aliases_stored += 1,
+                    MergeDecision::AlreadyMerged
+                        if admission.merged_to.as_deref() == Some(to.as_str()) =>
+                    {
+                        aliases_stored += 1
+                    }
+                    decision => refused.push(json!({
+                        "from": from,
+                        "to": to,
+                        "decision": decision.as_str(),
+                    })),
+                },
+                Err(error) => refused.push(json!({
                     "from": from,
                     "to": to,
-                    "decision": decision.as_str(),
+                    "error": format!("{error:#}"),
                 })),
             }
         }
@@ -1152,6 +688,13 @@ impl MemoryStore<'_> {
                 "facts": facts,
             },
             "aliases_refused": refused,
+            "unparsable": {
+                "problems": unparsable.problems,
+                "attempts": unparsable.attempts,
+                "outcomes": unparsable.outcomes,
+                "aliases": unparsable.aliases,
+                "facts": unparsable.facts,
+            },
             "limit": page_limit,
             "max_per_collection": MAX_PAGE,
             "next_cursor": next_cursor,

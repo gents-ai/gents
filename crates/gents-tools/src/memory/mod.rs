@@ -26,6 +26,7 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 mod carry;
+mod carry_read;
 mod experience;
 mod experience_rows;
 mod experience_store;
@@ -858,7 +859,7 @@ fn help_text(topic: Option<&str>) -> String {
             "share grants the agent DID in to_agent memory_read on this agent's memory until unshare revokes it. ACP decides: only this agent's executor may grant on its own Agent document. Then the other agent runs memory carry from_agent with this agent_did.",
         ),
         "carry" => Some(
-            "carry copies another agent's problems, attempts, outcomes and aliases into this agent's memory, one page at a time through from_agent and the optional cursor and limit (at most 100 rows per collection per page); the source must share memory first. Facts are copied only with include_facts and a memory_fact_reader grant from the source; without it the result says facts were not copied. Copies are owned by this agent and marked carried_from, with source keys kept, and re-running stores nothing twice. Each carried alias is admitted like memory merge, and aliases refused by that check are listed with their decision. An identical normalized problem name lands on this agent's existing problem, and carried attempts cite it. next_cursor is null on the last page; a page states every stored count.",
+            "carry copies another agent's problems, attempts, outcomes and aliases into this agent's memory, one page at a time through from_agent and the optional cursor and limit (at most 100 rows per collection per page); the source must share memory first. Facts are copied only with include_facts and a memory_fact_reader grant from the source; without it the result says facts were not copied. Copies are owned by this agent and marked carried_from, with source keys kept, and re-running stores nothing twice. Each carried alias is admitted like memory merge; an alias already carried from the same source counts in stored.aliases, one that check refuses is listed with its decision, and one that fails to write is listed with its error, while the page still returns its counts and cursor. unparsable counts fetched source rows the page could not parse; they are not carried and a non-zero count says the page is incomplete. The cursor binds from_agent and include_facts, so pass the same values with it. An identical normalized problem name lands on this agent's existing problem, and carried attempts cite it. next_cursor is null on the last page; a page states every stored count.",
         ),
         "remember" | "search" | "forget" | "list" | "ingest" => Some(
             "Flat facts: remember stores text with kind and metadata; search fuses DefraDB BM25 and the vector index; forget deletes by memory_key; list is newest first; ingest pages session messages into bounded chunks, idempotent by content hash. The result states the ranking mode.",
