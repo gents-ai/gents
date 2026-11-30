@@ -1,15 +1,17 @@
 //! Raw API keys cannot be changed or returned.
 
 pub mod agent;
+mod agent_admission;
+mod agent_clone;
+mod agent_entry;
 pub mod agent_management;
+mod agent_params;
 mod agent_queries;
-pub use agent_management::holds_agent_catalog;
-use agent_management::load_agent_catalog;
-pub use agent_management::ObservedAdmission;
-pub use agent_management::{
-    apply_agent, apply_agent_in_txn, create_agent, observe_admission, preview_agent,
-};
-pub use agent_management::{configure_agent, grant_own_self_configuration};
+pub use agent_admission::holds_agent_catalog;
+use agent_admission::load_agent_catalog;
+pub use agent_clone::grant_own_self_configuration;
+pub use agent_entry::{apply_agent_in_txn, observe_admission, ObservedAdmission};
+pub use agent_management::{apply_agent, configure_agent, create_agent, preview_agent};
 use agent_queries::{agent_inspect, agent_list, guard_agent_profile_choice};
 use gents_protocol::tool_names::CONFIG_TOOL_NAME;
 pub mod command;
