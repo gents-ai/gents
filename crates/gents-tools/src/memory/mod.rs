@@ -186,6 +186,7 @@ pub(crate) const MAX_RATIONALE_CHARS: usize = 8192;
 pub(crate) const MAX_NOTE_CHARS: usize = 8192;
 pub(crate) const MAX_LIST_ITEMS: usize = 32;
 pub(crate) const MAX_LIST_ITEM_CHARS: usize = 512;
+pub(crate) const MAX_METADATA_CHARS: usize = 8_192;
 
 fn bounded(label: &str, value: Option<&str>, limit: usize) -> Result<(), MemoryError> {
     match value {
@@ -221,6 +222,21 @@ impl MemoryParams {
     /// Every free-text and list input is capped where it arrives, so a caller
     /// cannot store an unbounded value or an unbounded page of them.
     pub(crate) fn validate_bounds(&self) -> Result<(), MemoryError> {
+        let texts = self.texts.as_ref().map_or(0, Vec::len) + usize::from(self.text.is_some());
+        if texts > MAX_LIST_ITEMS {
+            return Err(MemoryError::refused(format!(
+                "remember takes at most {MAX_LIST_ITEMS} texts"
+            )));
+        }
+        if let Some(metadata) = &self.metadata {
+            let size =
+                serde_json::to_string(metadata).map_or(usize::MAX, |text| text.chars().count());
+            if size > MAX_METADATA_CHARS {
+                return Err(MemoryError::refused(format!(
+                    "metadata exceeds {MAX_METADATA_CHARS} characters; shorten it and retry"
+                )));
+            }
+        }
         bounded("name", self.name.as_deref(), MAX_PROBLEM_NAME_CHARS)?;
         bounded(
             "new_problem",
@@ -903,6 +919,32 @@ mod tests {
         assert_eq!(params.problem_key.as_deref(), Some("p"));
         assert_eq!(params.predicted, Some(vec!["a".to_owned()]));
         assert_eq!(params.accepted, Some(false));
+    }
+
+    #[test]
+    fn remember_bounds_texts_and_metadata() {
+        let many = MemoryParams {
+            texts: Some(vec!["x".to_owned(); MAX_LIST_ITEMS + 1]),
+            ..MemoryParams::default()
+        };
+        assert!(many.validate_bounds().is_err());
+        let combined = MemoryParams {
+            text: Some("x".to_owned()),
+            texts: Some(vec!["x".to_owned(); MAX_LIST_ITEMS]),
+            ..MemoryParams::default()
+        };
+        assert!(combined.validate_bounds().is_err());
+        let big = MemoryParams {
+            metadata: Some(json!({"note": "x".repeat(MAX_METADATA_CHARS)})),
+            ..MemoryParams::default()
+        };
+        assert!(big.validate_bounds().is_err());
+        let ok = MemoryParams {
+            text: Some("x".to_owned()),
+            metadata: Some(json!({"note": "ok"})),
+            ..MemoryParams::default()
+        };
+        assert!(ok.validate_bounds().is_ok());
     }
 
     #[test]

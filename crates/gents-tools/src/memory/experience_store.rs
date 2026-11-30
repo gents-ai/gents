@@ -23,7 +23,7 @@ const DEFAULT_PAGE: usize = 25;
 const RRF_K: f64 = 60.0;
 const RECALL_ATTEMPTS_PER_PROBLEM: usize = 6;
 const RECALL_OUTCOMES_PER_ATTEMPT: usize = 4;
-const NEWEST_UNRESOLVED_SCAN: usize = 50;
+pub(super) const NEWEST_UNRESOLVED_SCAN: usize = 50;
 /// Alias links one recall, show or list call follows. Each link is one indexed
 /// point read forward or one indexed reverse page, so the work is bounded by
 /// the keys the caller cites rather than by every alias the agent ever wrote;
@@ -35,14 +35,15 @@ pub(super) struct AliasResolution {
     pub(super) capped: bool,
 }
 
-fn page(args: &MemoryParams) -> (usize, usize) {
+fn page(args: &MemoryParams) -> anyhow::Result<(usize, usize)> {
     let limit = args.limit.unwrap_or(DEFAULT_PAGE).clamp(1, MAX_PAGE);
-    let offset = args
-        .cursor
-        .as_deref()
-        .and_then(|cursor| cursor.parse::<usize>().ok())
-        .unwrap_or(0);
-    (limit, offset)
+    let offset = match args.cursor.as_deref() {
+        None => 0,
+        Some(cursor) => cursor.parse::<usize>().map_err(|_| {
+            refuse("cursor must be the next_cursor from the previous page; omit it to start at the first page")
+        })?,
+    };
+    Ok((limit, offset))
 }
 
 fn citation_keys(aliases: &[(String, String)], canonical: &str) -> Vec<String> {
@@ -65,7 +66,14 @@ fn score_json(score: Option<Score>) -> Value {
 }
 
 fn latest_json(latest: Option<Observation>) -> Value {
-    score_json(latest.and_then(|observation| observation.score))
+    match latest {
+        Some(observation) => json!({
+            "outcome_key": observation.outcome_key,
+            "score": score_json(observation.score),
+            "provenance": observation.provenance,
+        }),
+        None => Value::Null,
+    }
 }
 
 pub(super) struct RecallPage {
@@ -75,6 +83,7 @@ pub(super) struct RecallPage {
     pub(super) history_truncated: bool,
     pub(super) aliases_capped: bool,
     pub(super) retrieval_capped: bool,
+    pub(super) unresolved_scan_capped: bool,
 }
 
 pub(super) struct NewProblem<'a> {
@@ -472,15 +481,16 @@ impl MemoryStore<'_> {
         Ok(json!({"ranking": ranking, "hits": hits}))
     }
 
-    async fn newest_problem_keys(&self, limit: usize) -> anyhow::Result<Vec<String>> {
+    async fn newest_problem_keys(&self, limit: usize) -> anyhow::Result<(Vec<String>, bool)> {
         let value = self
             .read_document(&format!(
-                "{{AgentMemoryProblem(filter: {{_and: [{{agent_did: {{_eq: \"{agent}\"}}}}, {{agent_doc_id: {{_eq: \"{doc}\"}}}}]}}, order: [{{created_at: DESC}}], limit: {limit}) {{ problem_key }}}}",
+                "{{AgentMemoryProblem(filter: {{_and: [{{agent_did: {{_eq: \"{agent}\"}}}}, {{agent_doc_id: {{_eq: \"{doc}\"}}}}]}}, order: [{{created_at: DESC}}], limit: {probe}) {{ problem_key }}}}",
                 agent = gents_store::graphql::escape_graphql_string(self.agent_did),
                 doc = gents_store::graphql::escape_graphql_string(&self.agent_doc_id),
+                probe = limit + 1,
             ))
             .await?;
-        Ok(value
+        let mut keys: Vec<String> = value
             .pointer("/data/AgentMemoryProblem")
             .and_then(Value::as_array)
             .map(|rows| {
@@ -492,7 +502,10 @@ impl MemoryStore<'_> {
                     })
                     .collect()
             })
-            .unwrap_or_default())
+            .unwrap_or_default();
+        let capped = keys.len() > limit;
+        keys.truncate(limit);
+        Ok((keys, capped))
     }
 
     async fn hybrid_problems(
@@ -554,6 +567,7 @@ impl MemoryStore<'_> {
         let retrieval_capped = hits.len() > MAX_RECALL_PROBLEMS;
         hits.truncate(MAX_RECALL_PROBLEMS);
         let newest = self.newest_problem_keys(NEWEST_UNRESOLVED_SCAN).await?;
+        let (newest, unresolved_scan_capped) = newest;
         let mut seeds: Vec<String> = hits.iter().map(|hit| hit.problem_key.clone()).collect();
         seeds.extend(newest.iter().cloned());
         seeds.sort();
@@ -585,6 +599,7 @@ impl MemoryStore<'_> {
                 history_truncated: false,
                 aliases_capped,
                 retrieval_capped,
+                unresolved_scan_capped,
             });
         }
         keys.sort();
@@ -622,6 +637,7 @@ impl MemoryStore<'_> {
             history_truncated: attempts_truncated || outcomes_truncated,
             aliases_capped,
             retrieval_capped,
+            unresolved_scan_capped,
         })
     }
 
@@ -747,7 +763,7 @@ impl MemoryStore<'_> {
             )));
         };
         let nearest = self.nearest_problems(&record.name, &keys).await?;
-        let (limit, offset) = page(&args);
+        let (limit, offset) = page(&args)?;
         let attempts = self.attempts_for_keys(&keys, limit + 1, offset).await?;
         let attempts_truncated = attempts.len() > limit;
         let attempts: Vec<AttemptRow> = attempts.into_iter().take(limit).collect();
@@ -806,7 +822,7 @@ impl MemoryStore<'_> {
         args: MemoryParams,
         runtime: Option<&gents_loop::tool_call_lifecycle::runtime::CurrentToolRuntimeContext>,
     ) -> anyhow::Result<Value> {
-        let (limit, offset) = page(&args);
+        let (limit, offset) = page(&args)?;
         let value = self
             .read_document(&format!(
                 "{{AgentMemoryProblem(filter: {{_and: [{{agent_did: {{_eq: \"{agent}\"}}}}, {{agent_doc_id: {{_eq: \"{doc}\"}}}}]}}, order: [{{created_at: DESC}}], limit: {limit}, offset: {offset}) {{ problem_key name carried_from created_at }}}}",

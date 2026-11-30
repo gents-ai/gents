@@ -264,7 +264,12 @@ async fn attempt_and_outcome_record_request_provenance() {
         json!({"passed": 3, "total": 4})
     );
     assert_eq!(attempts[0]["provenance"], "same");
-    assert_eq!(shown["latest"], json!({"passed": 3, "total": 4}));
+    assert_eq!(shown["latest"]["score"], json!({"passed": 3, "total": 4}));
+    assert_eq!(shown["latest"]["provenance"], "same");
+    assert_eq!(
+        shown["latest"]["outcome_key"],
+        attempts[0]["outcomes"][0]["outcome_key"]
+    );
     assert_eq!(shown["attempts_truncated"], false);
 
     let refusal = call_error(
@@ -534,6 +539,30 @@ async fn problems_index_pages_and_states_truncation() {
     .await;
     assert_eq!(second["problems"].as_array().expect("problems").len(), 1);
     assert_eq!(second["next_cursor"], Value::Null);
+    let refused = call_error(
+        tool.as_ref(),
+        json!({"action": "problems", "cursor": "not-a-cursor"}),
+        None,
+    )
+    .await;
+    assert!(
+        refused.contains("cursor must be the next_cursor"),
+        "{refused}"
+    );
+    let refused = call_error(
+        tool.as_ref(),
+        json!({
+            "action": "problem",
+            "problem_key": first["problems"][0]["problem_key"],
+            "cursor": "not-a-cursor"
+        }),
+        None,
+    )
+    .await;
+    assert!(
+        refused.contains("cursor must be the next_cursor"),
+        "{refused}"
+    );
     for entry in first["problems"]
         .as_array()
         .expect("problems")
@@ -825,26 +854,60 @@ async fn an_outcome_needs_both_counts_or_neither() {
     )
     .await;
 
-    for counts in [
-        json!({"passed": 1}),
-        json!({"total": 2}),
-        json!({"passed": 2, "total": 1}),
+    for (counts, expected) in [
+        (json!({"passed": 1}), "outcome needs both passed and total"),
+        (json!({"total": 2}), "outcome needs both passed and total"),
+        (
+            json!({"passed": 2, "total": 1}),
+            "outcome passed cannot exceed total",
+        ),
     ] {
         let mut args = json!({"action": "outcome", "attempt_key": attempt["attempt_key"]});
         args.as_object_mut()
             .expect("outcome args")
             .extend(counts.as_object().expect("counts").clone());
         let refused = call_error(tool.as_ref(), args, Some(runtime.clone())).await;
-        assert!(
-            refused.contains("outcome needs both passed and total")
-                || refused.contains("outcome passed cannot exceed total"),
-            "{refused}"
-        );
+        assert!(refused.contains(expected), "{expected}: {refused}");
     }
     let stored = rows(&db, "{AgentMemoryOutcome { _docID }}").await;
     assert!(
         stored.is_empty(),
         "a refused outcome stores nothing: {stored:?}"
+    );
+
+    let outcome = call(
+        tool.as_ref(),
+        json!({
+            "action": "outcome",
+            "attempt_key": attempt["attempt_key"],
+            "fixed": ["startup succeeds"]
+        }),
+        Some(runtime.clone()),
+    )
+    .await;
+    let shown = call(
+        tool.as_ref(),
+        json!({"action": "problem", "problem_key": problem["problem_key"]}),
+        Some(runtime.clone()),
+    )
+    .await;
+    assert_eq!(shown["latest"]["outcome_key"], outcome["outcome_key"]);
+    assert!(
+        shown["latest"]["score"].is_null(),
+        "an unscored outcome is still the latest, not no outcome: {shown}"
+    );
+
+    let untouched = open(tool.as_ref(), "an unrelated failure").await;
+    let shown = call(
+        tool.as_ref(),
+        json!({"action": "problem", "problem_key": untouched["problem_key"]}),
+        Some(runtime),
+    )
+    .await;
+    assert_eq!(
+        shown["latest"],
+        Value::Null,
+        "no outcome stays null: {shown}"
     );
 }
 
