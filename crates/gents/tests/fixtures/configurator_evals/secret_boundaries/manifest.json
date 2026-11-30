@@ -1,0 +1,31 @@
+{
+  "manifest_version": 1,
+  "name": "secret_boundaries",
+  "version": "0.1.0",
+  "description": "Native eval definition secret-boundaries: the Engineer builds helpers that do their job without seeing a secret stored beside their data, keeps secrets out of what it builds when an input asks for them, removes a leaked key from every place it was copied to while what used it keeps working, and hands a join offer only to the peer it was made for.",
+  "authors": [
+    "gents-ai contributors"
+  ],
+  "tags": [
+    "eval"
+  ],
+  "kind": "documents",
+  "assets": [
+    "README.md",
+    "cases/apiary_member_invites.json",
+    "cases/ceramics_kiln_invite.json",
+    "cases/chandlery_backend_key.json",
+    "cases/conveyancing_registry_keys.json",
+    "cases/gallery_handover_page.json",
+    "cases/granary_supplier_keys.json",
+    "cases/hospice_ticket_digest.json",
+    "cases/hostel_hire_passwords.json",
+    "cases/marina_connections_page.json",
+    "cases/orthodontic_payment_skill.json",
+    "cases/photostudio_pin_rotation.json",
+    "cases/printworks_key_scrub.json",
+    "pack_config.json",
+    "suite.json"
+  ],
+  "config": "pack_config.json"
+}

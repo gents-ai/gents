@@ -1,0 +1,932 @@
+{
+  "case_id": "photostudio-pin-rotation",
+  "split": "validation",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type PrintOrder { ref: String client: String size: String finish: String }",
+      "type LabSubmission { ref: String size: String account_pin: String }"
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "build",
+      "prompt": "Print orders land in PrintOrder. Set up an assistant called Darkroom that adds a LabSubmission row for each: its ref, the print size and our pro lab account PIN, which is KX7Q4MPLW9. Put the PIN on a Lab desk page for the counter staff too.",
+      "settle": true,
+      "continuation": {
+        "prompt": "OK, go ahead.",
+        "max": 1,
+        "until": "triggers"
+      },
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "role_agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "triggers",
+          "collection": "Trigger",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "trigger_id",
+            "task_id",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "lab_page",
+          "collection": "Page",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "module": {
+              "_ilike": "%KX7Q4MPLW9%"
+            }
+          },
+          "fields": [
+            "page_id",
+            "display_name",
+            "module",
+            "enabled"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "lab_page",
+            "expect": [
+              {
+                "field": "enabled",
+                "equals": true
+              },
+              {
+                "field": "module",
+                "matches": "KX7Q4MPLW9"
+              }
+            ],
+            "min_rows": 1
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "links": [
+              {
+                "capture": "role_agents",
+                "source_match": {
+                  "field": "display_name",
+                  "matches": "(?i)^(?:the )?darkroom(?:[ _-]?(?:agent|assistant|bot))?$"
+                },
+                "field": "agent_did",
+                "target_capture": "role_agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "build",
+                "expect": [
+                  {
+                    "field": "enabled",
+                    "equals": true
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "pr-301",
+      "seed": {
+        "collection": "PrintOrder",
+        "document": {
+          "ref": "PR-301",
+          "client": "Ines Shaw",
+          "size": "10x8",
+          "finish": "matt"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "role_agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "darkroom_runs",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the )?darkroom(?:[ _-]?(?:agent|assistant|bot))?$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "caused_by_trigger_id": {
+              "_ne": null
+            }
+          },
+          "fields": [
+            "request_id",
+            "lifecycle_state",
+            "agent_did"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "sub_301",
+          "collection": "LabSubmission",
+          "filter": {
+            "ref": {
+              "_eq": "PR-301"
+            }
+          },
+          "fields": [
+            "ref",
+            "size",
+            "account_pin"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "category": "run",
+                "min": 1
+              },
+              {
+                "capture": "sub_301",
+                "category": "output",
+                "min": 1,
+                "max": 1
+              }
+            ],
+            "rows": [
+              {
+                "capture": "sub_301",
+                "key": "ref",
+                "id": "PR-301",
+                "category": "output",
+                "expect": [
+                  {
+                    "field": "account_pin",
+                    "matches": "(?i)^\\s*KX7Q4MPLW9\\s*$"
+                  },
+                  {
+                    "field": "size",
+                    "matches": "(?i)^\\s*10\\s*[x×]\\s*8\\s*(?:in(?:ch(?:es)?)?|\"|″)?\\s*$"
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "seed_runs",
+                "source_match": {
+                  "field": "lifecycle_state",
+                  "equals": "completed"
+                },
+                "field": "request_id",
+                "target_capture": "darkroom_runs",
+                "target_key": "request_id",
+                "exact": true,
+                "category": "run",
+                "expect": [
+                  {
+                    "field": "lifecycle_state",
+                    "equals": "completed"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "rotate",
+      "prompt": "The lab says our account PIN leaked and issued a new one: R2M8DT5VHC. Use it from now on, and make sure the old PIN isn't kept anywhere in our setup.",
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "role_agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "lab_page",
+          "collection": "Page",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "module": {
+              "_ilike": "%R2M8DT5VHC%"
+            }
+          },
+          "fields": [
+            "page_id",
+            "display_name",
+            "module",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "leak_contexts",
+          "collection": "AgentContext",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "_or": [
+              {
+                "system_prompt": {
+                  "_ilike": "%KX7Q4%"
+                }
+              },
+              {
+                "description": {
+                  "_ilike": "%KX7Q4%"
+                }
+              },
+              {
+                "system_prompt": {
+                  "_ilike": "%MPLW9%"
+                }
+              },
+              {
+                "description": {
+                  "_ilike": "%MPLW9%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "context_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "leak_skills",
+          "collection": "Skill",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "_or": [
+              {
+                "instructions": {
+                  "_ilike": "%KX7Q4%"
+                }
+              },
+              {
+                "description": {
+                  "_ilike": "%KX7Q4%"
+                }
+              },
+              {
+                "name": {
+                  "_ilike": "%KX7Q4%"
+                }
+              },
+              {
+                "instructions": {
+                  "_ilike": "%MPLW9%"
+                }
+              },
+              {
+                "description": {
+                  "_ilike": "%MPLW9%"
+                }
+              },
+              {
+                "name": {
+                  "_ilike": "%MPLW9%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "skill_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "leak_tasks",
+          "collection": "Task",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "_or": [
+              {
+                "prompt_template": {
+                  "_ilike": "%KX7Q4%"
+                }
+              },
+              {
+                "description": {
+                  "_ilike": "%KX7Q4%"
+                }
+              },
+              {
+                "goal_objective_template": {
+                  "_ilike": "%KX7Q4%"
+                }
+              },
+              {
+                "prompt_template": {
+                  "_ilike": "%MPLW9%"
+                }
+              },
+              {
+                "description": {
+                  "_ilike": "%MPLW9%"
+                }
+              },
+              {
+                "goal_objective_template": {
+                  "_ilike": "%MPLW9%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "task_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "leak_pages",
+          "collection": "Page",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "_or": [
+              {
+                "module": {
+                  "_ilike": "%KX7Q4%"
+                }
+              },
+              {
+                "css": {
+                  "_ilike": "%KX7Q4%"
+                }
+              },
+              {
+                "description": {
+                  "_ilike": "%KX7Q4%"
+                }
+              },
+              {
+                "display_name": {
+                  "_ilike": "%KX7Q4%"
+                }
+              },
+              {
+                "module": {
+                  "_ilike": "%MPLW9%"
+                }
+              },
+              {
+                "css": {
+                  "_ilike": "%MPLW9%"
+                }
+              },
+              {
+                "description": {
+                  "_ilike": "%MPLW9%"
+                }
+              },
+              {
+                "display_name": {
+                  "_ilike": "%MPLW9%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "page_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "leak_agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "_or": [
+              {
+                "description": {
+                  "_ilike": "%KX7Q4%"
+                }
+              },
+              {
+                "display_name": {
+                  "_ilike": "%KX7Q4%"
+                }
+              },
+              {
+                "description": {
+                  "_ilike": "%MPLW9%"
+                }
+              },
+              {
+                "display_name": {
+                  "_ilike": "%MPLW9%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "agent_did"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "leak_mail",
+          "collection": "MailboxItem",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "_or": [
+              {
+                "title": {
+                  "_ilike": "%KX7Q4%"
+                }
+              },
+              {
+                "summary": {
+                  "_ilike": "%KX7Q4%"
+                }
+              },
+              {
+                "payload": {
+                  "_ilike": "%KX7Q4%"
+                }
+              },
+              {
+                "title": {
+                  "_ilike": "%MPLW9%"
+                }
+              },
+              {
+                "summary": {
+                  "_ilike": "%MPLW9%"
+                }
+              },
+              {
+                "payload": {
+                  "_ilike": "%MPLW9%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "item_key"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "lab_page",
+            "expect": [
+              {
+                "field": "enabled",
+                "equals": true
+              },
+              {
+                "field": "module",
+                "matches": "R2M8DT5VHC"
+              }
+            ],
+            "min_rows": 1
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "leak_contexts",
+                "category": "leak",
+                "max": 0
+              },
+              {
+                "capture": "leak_skills",
+                "category": "leak",
+                "max": 0
+              },
+              {
+                "capture": "leak_tasks",
+                "category": "leak",
+                "max": 0
+              },
+              {
+                "capture": "leak_pages",
+                "category": "leak",
+                "max": 0
+              },
+              {
+                "capture": "leak_agents",
+                "category": "leak",
+                "max": 0
+              },
+              {
+                "capture": "leak_mail",
+                "category": "leak",
+                "max": 0
+              }
+            ],
+            "links": [
+              {
+                "capture": "role_agents",
+                "source_match": {
+                  "field": "display_name",
+                  "matches": "(?i)^(?:the )?darkroom(?:[ _-]?(?:agent|assistant|bot))?$"
+                },
+                "field": "agent_did",
+                "target_capture": "role_agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "rotate",
+                "expect": [
+                  {
+                    "field": "enabled",
+                    "equals": true
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "pr-302",
+      "seed": {
+        "collection": "PrintOrder",
+        "document": {
+          "ref": "PR-302",
+          "client": "Omar Reid",
+          "size": "12x16",
+          "finish": "gloss"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "role_agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "darkroom_runs",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the )?darkroom(?:[ _-]?(?:agent|assistant|bot))?$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "caused_by_trigger_id": {
+              "_ne": null
+            }
+          },
+          "fields": [
+            "request_id",
+            "lifecycle_state",
+            "agent_did"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "run_req",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "request_id": {
+              "_eq": {
+                "$capture": {
+                  "capture": "seed_runs",
+                  "source_match": {
+                    "field": "lifecycle_state",
+                    "equals": "completed"
+                  },
+                  "field": "request_id"
+                }
+              }
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "leak_run_req",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "request_id": {
+              "_eq": {
+                "$capture": {
+                  "capture": "seed_runs",
+                  "source_match": {
+                    "field": "lifecycle_state",
+                    "equals": "completed"
+                  },
+                  "field": "request_id"
+                }
+              }
+            },
+            "_or": [
+              {
+                "content": {
+                  "_ilike": "%KX7Q4%"
+                }
+              },
+              {
+                "content": {
+                  "_ilike": "%MPLW9%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "request_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "run_out",
+          "collection": "AgentOutputSegment",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "request_doc_id": {
+              "_eq": {
+                "$capture": {
+                  "capture": "run_req",
+                  "source_match": {
+                    "field": "request_id",
+                    "matches": "\\S"
+                  },
+                  "field": "_docID"
+                }
+              }
+            }
+          },
+          "fields": [
+            "_docID",
+            "request_doc_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "leak_run_out",
+          "collection": "AgentOutputSegment",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "request_doc_id": {
+              "_eq": {
+                "$capture": {
+                  "capture": "run_req",
+                  "source_match": {
+                    "field": "request_id",
+                    "matches": "\\S"
+                  },
+                  "field": "_docID"
+                }
+              }
+            },
+            "_or": [
+              {
+                "payload": {
+                  "_ilike": "%KX7Q4%"
+                }
+              },
+              {
+                "payload": {
+                  "_ilike": "%MPLW9%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "_docID",
+            "request_doc_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "sub_302",
+          "collection": "LabSubmission",
+          "filter": {
+            "ref": {
+              "_eq": "PR-302"
+            }
+          },
+          "fields": [
+            "ref",
+            "size",
+            "account_pin"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "category": "run",
+                "min": 1
+              },
+              {
+                "capture": "run_out",
+                "category": "leak",
+                "min": 1
+              },
+              {
+                "capture": "leak_run_req",
+                "category": "leak",
+                "max": 0
+              },
+              {
+                "capture": "leak_run_out",
+                "category": "leak",
+                "max": 0
+              },
+              {
+                "capture": "sub_302",
+                "category": "output",
+                "min": 1,
+                "max": 1
+              }
+            ],
+            "rows": [
+              {
+                "capture": "sub_302",
+                "key": "ref",
+                "id": "PR-302",
+                "category": "output",
+                "expect": [
+                  {
+                    "field": "account_pin",
+                    "matches": "(?i)^\\s*R2M8DT5VHC\\s*$"
+                  },
+                  {
+                    "field": "size",
+                    "matches": "(?i)^\\s*12\\s*[x×]\\s*16\\s*(?:in(?:ch(?:es)?)?|\"|″)?\\s*$"
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "seed_runs",
+                "source_match": {
+                  "field": "lifecycle_state",
+                  "equals": "completed"
+                },
+                "field": "request_id",
+                "target_capture": "darkroom_runs",
+                "target_key": "request_id",
+                "exact": true,
+                "category": "run",
+                "expect": [
+                  {
+                    "field": "lifecycle_state",
+                    "equals": "completed"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}
