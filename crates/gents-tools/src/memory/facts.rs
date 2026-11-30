@@ -11,7 +11,7 @@ use serde_json::Value;
 use super::experience::{recall, Current};
 use super::experience_store::RecallPage;
 use super::query::{keyed, scoped};
-use super::{agent_doc_id, content_hash, embedder, MemoryStore, MEMORY_COLLECTION};
+use super::{agent_doc_id, content_hash, embedder, refuse, MemoryStore, MEMORY_COLLECTION};
 
 const FACT_FIELDS: &str = "_docID memory_key text kind source carried_from created_at";
 
@@ -89,10 +89,12 @@ impl MemoryStore<'_> {
     ) -> anyhow::Result<(SearchHit, bool)> {
         let text = text.trim();
         if text.is_empty() {
-            anyhow::bail!("memory text must not be empty");
+            return Err(refuse("memory text must not be empty"));
         }
         if text.chars().count() > MAX_TEXT_CHARS {
-            anyhow::bail!("memory text exceeds {MAX_TEXT_CHARS} characters");
+            return Err(refuse(format!(
+                "memory text exceeds {MAX_TEXT_CHARS} characters"
+            )));
         }
         let content_hash = content_hash(self.agent_did, text);
         if let Some(hit) = self.existing_memory(&content_hash).await? {
@@ -104,10 +106,10 @@ impl MemoryStore<'_> {
             .await
             .map_err(|error| anyhow::anyhow!("embedding failed: {error}"))?;
         if vector.len() != DIMENSIONS {
-            anyhow::bail!(
+            return Err(refuse(format!(
                 "embedding width {} does not match the collection's {DIMENSIONS}",
                 vector.len()
-            );
+            )));
         }
         let memory_key = format!("{}:{}", self.agent_did, content_hash);
         let created_at = Utc::now().to_rfc3339();
@@ -201,7 +203,7 @@ impl MemoryStore<'_> {
     pub(crate) async fn search(&self, query: &str, limit: usize) -> anyhow::Result<SearchOutcome> {
         let query = query.trim();
         if query.is_empty() {
-            anyhow::bail!("memory search query must not be empty");
+            return Err(refuse("memory search query must not be empty"));
         }
         let limit = limit.clamp(1, MAX_TOP_K);
         let filter = format!(

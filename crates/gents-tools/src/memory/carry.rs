@@ -17,7 +17,9 @@ use super::experience_rows::{
 };
 use super::experience_write::admit_alias_in_txn;
 use super::query::scoped;
-use super::{content_hash, digest_key, MemoryParams, MemoryStore, MAX_PAGE, MEMORY_COLLECTION};
+use super::{
+    content_hash, digest_key, refuse, MemoryParams, MemoryStore, MAX_PAGE, MEMORY_COLLECTION,
+};
 
 const DEFAULT_CARRY_LIMIT: usize = 25;
 const EXHAUSTED: &str = "~";
@@ -589,19 +591,21 @@ async fn copy_problems(
         .embed(names)
         .await
         .map_err(|error| anyhow::anyhow!("embedding failed: {error}"))?;
-    anyhow::ensure!(
-        vectors.len() == missing.len(),
-        "embedding returned {} vectors for {} problem names",
-        vectors.len(),
-        missing.len()
-    );
+    if vectors.len() != missing.len() {
+        return Err(refuse(format!(
+            "embedding returned {} vectors for {} problem names",
+            vectors.len(),
+            missing.len()
+        )));
+    }
     let mut stored = 0;
     for ((key, problem), vector) in missing.drain(..).zip(vectors) {
-        anyhow::ensure!(
-            vector.len() == DIMENSIONS,
-            "embedding width {} does not match the collection's {DIMENSIONS}",
-            vector.len()
-        );
+        if vector.len() != DIMENSIONS {
+            return Err(refuse(format!(
+                "embedding width {} does not match the collection's {DIMENSIONS}",
+                vector.len()
+            )));
+        }
         let input = Input::new()
             .set(agent_memory_problem::PROBLEM_KEY, &key)
             .set(agent_memory_problem::AGENT_DID, caller)
@@ -796,20 +800,22 @@ async fn copy_facts(
         .embed(texts)
         .await
         .map_err(|error| anyhow::anyhow!("embedding failed: {error}"))?;
-    anyhow::ensure!(
-        vectors.len() == missing.len(),
-        "embedding returned {} vectors for {} facts",
-        vectors.len(),
-        missing.len()
-    );
+    if vectors.len() != missing.len() {
+        return Err(refuse(format!(
+            "embedding returned {} vectors for {} facts",
+            vectors.len(),
+            missing.len()
+        )));
+    }
     let node_did = store.node_did;
     let mut stored = 0;
     for ((hash, fact), vector) in missing.drain(..).zip(vectors) {
-        anyhow::ensure!(
-            vector.len() == DIMENSIONS,
-            "embedding width {} does not match the collection's {DIMENSIONS}",
-            vector.len()
-        );
+        if vector.len() != DIMENSIONS {
+            return Err(refuse(format!(
+                "embedding width {} does not match the collection's {DIMENSIONS}",
+                vector.len()
+            )));
+        }
         let memory_key = format!("{caller}:{hash}");
         let input = Input::new()
             .set(agent_memory::MEMORY_KEY, &memory_key)
@@ -850,10 +856,11 @@ impl MemoryStore<'_> {
         let other_did = identity::Did::new(&other).map_err(|error| {
             anyhow::anyhow!("to_agent must be an agent DID, so {verb} cannot name {other}: {error}")
         })?;
-        anyhow::ensure!(
-            other != self.agent_did,
-            "{verb} changes what another agent may read; this agent already reads its own memory, so pass to_agent naming a different agent"
-        );
+        if other == self.agent_did {
+            return Err(refuse(format!(
+                "{verb} changes what another agent may read; this agent already reads its own memory, so pass to_agent naming a different agent"
+            )));
+        }
         let caller = self.agent_did.to_owned();
         let node_did = self.node_did.to_owned();
         let next_call = format!("memory carry from_agent={caller}");
@@ -947,11 +954,12 @@ impl MemoryStore<'_> {
         let held = observed
             .map(|observed| observed.held.first().copied().unwrap_or(false))
             .unwrap_or(false);
-        anyhow::ensure!(
-            held,
-            "agent {source} has not shared memory with this agent; ask it to run memory share to_agent={}, then retry memory carry from_agent={source}",
-            self.agent_did
-        );
+        if !held {
+            return Err(refuse(format!(
+                "agent {source} has not shared memory with this agent; ask it to run memory share to_agent={}, then retry memory carry from_agent={source}",
+                self.agent_did
+            )));
+        }
         Ok(source_doc)
     }
 
@@ -985,10 +993,11 @@ impl MemoryStore<'_> {
             })?
             .to_owned();
         identity::Did::new(&source)?;
-        anyhow::ensure!(
-            source != self.agent_did,
-            "carry copies another agent's memory; this agent already reads its own, so pass from_agent naming a different agent"
-        );
+        if source == self.agent_did {
+            return Err(refuse(
+                "carry copies another agent's memory; this agent already reads its own, so pass from_agent naming a different agent",
+            ));
+        }
         let source_doc = self.require_memory_read(&source).await?;
         let page_limit = limit(&args);
         let position = CarryCursor::decode(args.cursor.as_deref())?;

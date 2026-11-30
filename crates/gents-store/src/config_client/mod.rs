@@ -209,6 +209,15 @@ pub use relationship_fence::{decide_grant, CompletionDecision, GrantOrigin};
 pub use relationships::ConfigRelationshipGrant;
 pub(crate) use retry::access_owner;
 pub use retry::TransactionFailure;
+
+/// The DefraDB access failure an erased error carries, if any. Callers that
+/// must classify a failure without downcasting ask this instead of naming a
+/// store type.
+pub fn access_error<'a>(
+    error: &'a (dyn std::error::Error + 'static),
+) -> Option<&'a ConfigClientError> {
+    gents_protocol::error_chain::find_map_source(error, access_owner)
+}
 pub use self_config_permission::{AgentSelfConfigPermission, AgentSelfConfigPermissionError};
 pub use stored_create::StoredCreateCommands;
 pub use write_telemetry::WriteTelemetryError;

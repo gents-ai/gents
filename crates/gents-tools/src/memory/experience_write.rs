@@ -15,8 +15,8 @@ use super::experience_rows::{alias_chain_in_txn, ATTEMPT_COLLECTION, OUTCOME_COL
 use super::experience_store::{caller_context_in_txn, ensure_problem_in_txn, NewProblem};
 use super::query::{keyed, scoped};
 use super::{
-    agent_doc_id_in_txn, digest_key, ExperienceArgs, ExperienceTarget, MemoryParams, MemoryStore,
-    StagedAttempt,
+    agent_doc_id_in_txn, digest_key, refuse, ExperienceArgs, ExperienceTarget, MemoryParams,
+    MemoryStore, StagedAttempt,
 };
 
 /// The facts one attempt is staged with: the agent whose memory it joins, the
@@ -123,7 +123,9 @@ pub(crate) async fn stage_attempt_in_txn(
         (None, Some(name)) => {
             let normalized = normalize(name);
             if normalized.is_empty() {
-                anyhow::bail!("experience.new_problem must contain non-whitespace text");
+                return Err(refuse(
+                    "experience.new_problem must contain non-whitespace text",
+                ));
             }
             (
                 problem_key(agent_did, name),
@@ -131,14 +133,14 @@ pub(crate) async fn stage_attempt_in_txn(
             )
         }
         (Some(_), Some(_)) => {
-            anyhow::bail!(
-                "experience takes problem_key or new_problem, not both; call memory problems for an index"
-            )
+            return Err(refuse(
+                "experience takes problem_key or new_problem, not both; call memory problems for an index",
+            ));
         }
         (None, None) => {
-            anyhow::bail!(
-                "experience needs problem_key from memory problems, or new_problem when none explains the failure"
-            )
+            return Err(refuse(
+                "experience needs problem_key from memory problems, or new_problem when none explains the failure",
+            ));
         }
     };
     let what = match experience
@@ -149,10 +151,11 @@ pub(crate) async fn stage_attempt_in_txn(
     {
         Some(what) => what.to_owned(),
         None => {
-            anyhow::ensure!(
-                !summary.trim().is_empty(),
-                "attempt requires what: the committed change, in one line"
-            );
+            if summary.trim().is_empty() {
+                return Err(refuse(
+                    "attempt requires what: the committed change, in one line",
+                ));
+            }
             summary.to_owned()
         }
     };
@@ -202,9 +205,9 @@ pub(crate) async fn stage_attempt_in_txn(
             .pointer("/data/AgentMemoryProblem/0/problem_key")
             .is_none()
         {
-            anyhow::bail!(
+            return Err(refuse(format!(
                 "no problem {problem_key}; call memory problems to list the index or memory problem with name to open one"
-            );
+            )));
         }
     }
     let content = attempt_content(experience, accepted, summary, targets);
@@ -456,15 +459,21 @@ impl MemoryStore<'_> {
         let admission = score_admitted(args.passed, args.total);
         match admission.decision {
             ScoreDecision::Scored | ScoreDecision::Unscored => {}
-            ScoreDecision::Unpaired => anyhow::bail!(
-                "outcome needs both passed and total, or neither for an unscored outcome; pass both counts from the same run"
-            ),
-            ScoreDecision::Negative => anyhow::bail!(
-                "outcome counts cannot be negative; pass passed and total from the same run"
-            ),
-            ScoreDecision::ExceedsTotal => anyhow::bail!(
-                "outcome passed cannot exceed total; pass the counts from the same run"
-            ),
+            ScoreDecision::Unpaired => {
+                return Err(refuse(
+                    "outcome needs both passed and total, or neither for an unscored outcome; pass both counts from the same run",
+                ));
+            }
+            ScoreDecision::Negative => {
+                return Err(refuse(
+                    "outcome counts cannot be negative; pass passed and total from the same run",
+                ));
+            }
+            ScoreDecision::ExceedsTotal => {
+                return Err(refuse(
+                    "outcome passed cannot exceed total; pass the counts from the same run",
+                ));
+            }
         }
         let (passed, total) = match admission.score {
             Some(score) => (Some(score.passed as i64), Some(score.total as i64)),
@@ -533,9 +542,9 @@ impl MemoryStore<'_> {
                         .pointer("/data/AgentMemoryAttempt/0/attempt_key")
                         .is_none()
                     {
-                        anyhow::bail!(
+                        return Err(refuse(format!(
                             "no attempt {attempt_key} under this agent; call memory problem with problem_key to show its attempts, or memory attempt to record one"
-                        );
+                        )));
                     }
                     let outcome_key = outcome_key(
                         &agent_did,

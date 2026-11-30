@@ -45,31 +45,73 @@ pub(crate) const MAX_OUTCOMES_PER_PAGE: usize = 1000;
 pub(crate) const PROBLEM_NEIGHBORS: usize = 3;
 pub(crate) const MAX_RECALL_PROBLEMS: usize = 25;
 
-#[derive(Debug, thiserror::Error)]
+#[derive(Debug, Clone, thiserror::Error)]
 pub enum MemoryError {
     #[error("{message}")]
     Refused { message: String },
-    #[error("agent memory could not be read or written")]
-    Store { source: anyhow::Error },
-    #[error("agent memory failed")]
-    Failed { source: anyhow::Error },
+    #[error("agent memory could not be read or written: {message}")]
+    Store { message: String },
+    #[error("agent memory failed: {message}")]
+    Failed { message: String },
+}
+
+impl MemoryError {
+    /// A refusal the caller can repair by changing the call. Built where the
+    /// rule was checked; never inferred from what an error wraps.
+    pub fn refused(message: impl Into<String>) -> Self {
+        Self::Refused {
+            message: message.into(),
+        }
+    }
+
+    fn store(error: &anyhow::Error) -> Self {
+        Self::Store {
+            message: format!("{error:#}"),
+        }
+    }
+
+    fn failed(error: &anyhow::Error) -> Self {
+        Self::Failed {
+            message: format!("{error:#}"),
+        }
+    }
 }
 
 impl From<anyhow::Error> for MemoryError {
     fn from(error: anyhow::Error) -> Self {
         let cause: &(dyn std::error::Error + 'static) = error.as_ref();
-        let store = gents_protocol::error_chain::find_map_source(
-            cause,
-            gents_protocol::error_chain::as_owner::<gents_store::config_client::ConfigClientError>,
-        );
-        match (store, cause.source()) {
-            (Some(_), _) => Self::Store { source: error },
-            (None, None) => Self::Refused {
-                message: format!("{error:#}"),
-            },
-            (None, Some(_)) => Self::Failed { source: error },
+        if let Some(memory) = gents_protocol::error_chain::find_map_source(cause, |cause| {
+            cause.downcast_ref::<MemoryError>()
+        }) {
+            return memory.clone();
         }
+        if let Some(refusal) = gents_protocol::error_chain::find_map_source(cause, |cause| {
+            cause.downcast_ref::<MemoryRefusal>()
+        }) {
+            return Self::Refused {
+                message: refusal.message.clone(),
+            };
+        }
+        if gents_store::config_client::access_error(cause).is_some() {
+            return Self::store(&error);
+        }
+        Self::failed(&error)
     }
+}
+
+/// Marks a failure the caller can repair. Application functions return it as
+/// an `anyhow` error, and [`MemoryError`] reads the marker at the tool
+/// boundary so the refusal keeps its own variant.
+#[derive(Debug, thiserror::Error)]
+#[error("{message}")]
+pub struct MemoryRefusal {
+    message: String,
+}
+
+pub(crate) fn refuse(message: impl Into<String>) -> anyhow::Error {
+    anyhow::Error::new(MemoryRefusal {
+        message: message.into(),
+    })
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -144,30 +186,32 @@ pub(crate) const MAX_NOTE_CHARS: usize = 8192;
 pub(crate) const MAX_LIST_ITEMS: usize = 32;
 pub(crate) const MAX_LIST_ITEM_CHARS: usize = 512;
 
-fn bounded(label: &str, value: Option<&str>, limit: usize) -> anyhow::Result<()> {
+fn bounded(label: &str, value: Option<&str>, limit: usize) -> Result<(), MemoryError> {
     match value {
-        Some(text) if text.chars().count() > limit => {
-            anyhow::bail!("{label} exceeds {limit} characters; shorten it and retry")
-        }
+        Some(text) if text.chars().count() > limit => Err(MemoryError::refused(format!(
+            "{label} exceeds {limit} characters; shorten it and retry"
+        ))),
         _ => Ok(()),
     }
 }
 
-fn bounded_list(label: &str, items: &[String]) -> anyhow::Result<()> {
-    anyhow::ensure!(
-        items.len() <= MAX_LIST_ITEMS,
-        "{label} has {} items; pass at most {MAX_LIST_ITEMS}",
-        items.len()
-    );
+fn bounded_list(label: &str, items: &[String]) -> Result<(), MemoryError> {
+    if items.len() > MAX_LIST_ITEMS {
+        return Err(MemoryError::refused(format!(
+            "{label} has {} items; pass at most {MAX_LIST_ITEMS}",
+            items.len()
+        )));
+    }
     all_bounded(label, items, MAX_LIST_ITEM_CHARS)
 }
 
-fn all_bounded(label: &str, items: &[String], limit: usize) -> anyhow::Result<()> {
+fn all_bounded(label: &str, items: &[String], limit: usize) -> Result<(), MemoryError> {
     for item in items {
-        anyhow::ensure!(
-            item.chars().count() <= limit,
-            "{label} has an item over {limit} characters; shorten it and retry"
-        );
+        if item.chars().count() > limit {
+            return Err(MemoryError::refused(format!(
+                "{label} has an item over {limit} characters; shorten it and retry"
+            )));
+        }
     }
     Ok(())
 }
@@ -175,7 +219,7 @@ fn all_bounded(label: &str, items: &[String], limit: usize) -> anyhow::Result<()
 impl MemoryParams {
     /// Every free-text and list input is capped where it arrives, so a caller
     /// cannot store an unbounded value or an unbounded page of them.
-    pub(crate) fn validate_bounds(&self) -> anyhow::Result<()> {
+    pub(crate) fn validate_bounds(&self) -> Result<(), MemoryError> {
         bounded("name", self.name.as_deref(), MAX_PROBLEM_NAME_CHARS)?;
         bounded(
             "new_problem",
@@ -215,22 +259,30 @@ pub struct ExperienceArgs {
 }
 
 impl ExperienceArgs {
-    pub fn validate(&self) -> anyhow::Result<()> {
+    pub fn validate(&self) -> Result<(), MemoryError> {
         match (&self.problem_key, &self.new_problem) {
-            (Some(key), None) => anyhow::ensure!(
-                !key.trim().is_empty(),
-                "experience.problem_key must not be blank"
-            ),
-            (None, Some(name)) => anyhow::ensure!(
-                !normalize(name).is_empty(),
-                "experience.new_problem must contain non-whitespace text"
-            ),
-            (Some(_), Some(_)) => anyhow::bail!(
-                "experience takes problem_key or new_problem, not both; call memory problems for an index"
-            ),
-            (None, None) => anyhow::bail!(
-                "experience needs problem_key from memory problems, or new_problem when none explains the failure"
-            ),
+            (Some(key), None) if key.trim().is_empty() => {
+                return Err(MemoryError::refused(
+                    "experience.problem_key must not be blank",
+                ));
+            }
+            (Some(_), None) => {}
+            (None, Some(name)) if normalize(name).is_empty() => {
+                return Err(MemoryError::refused(
+                    "experience.new_problem must contain non-whitespace text",
+                ));
+            }
+            (None, Some(_)) => {}
+            (Some(_), Some(_)) => {
+                return Err(MemoryError::refused(
+                    "experience takes problem_key or new_problem, not both; call memory problems for an index",
+                ));
+            }
+            (None, None) => {
+                return Err(MemoryError::refused(
+                    "experience needs problem_key from memory problems, or new_problem when none explains the failure",
+                ));
+            }
         }
         bounded(
             "experience.new_problem",
@@ -499,8 +551,8 @@ impl<'a> MemoryStore<'a> {
             .map(str::to_owned)
             .or_else(|| runtime.and_then(|runtime| runtime.session_id.clone()))
             .ok_or_else(|| {
-                anyhow::anyhow!(
-                    "memory writes need a session; call from a session request or pass session_id"
+                refuse(
+                    "memory writes need a session; call from a session request or pass session_id",
                 )
             })?;
         let value = self
@@ -537,7 +589,9 @@ impl<'a> MemoryStore<'a> {
                 }
             }
         }
-        anyhow::bail!("session {session_id} has no readable document")
+        Err(refuse(format!(
+            "session {session_id} has no readable document"
+        )))
     }
 }
 
@@ -672,7 +726,7 @@ impl Tool for MemoryTool {
                     texts.push(text);
                 }
                 if texts.is_empty() {
-                    return Err(anyhow::anyhow!("remember requires text or texts").into());
+                    return Err(MemoryError::refused("remember requires text or texts"));
                 }
                 let mut stored = Vec::new();
                 for text in texts {
@@ -696,7 +750,7 @@ impl Tool for MemoryTool {
                 let query = args
                     .query
                     .as_deref()
-                    .ok_or_else(|| anyhow::anyhow!("search requires query"))?;
+                    .ok_or_else(|| MemoryError::refused("search requires query"))?;
                 let outcome = store
                     .search(query, args.limit.unwrap_or(facts::DEFAULT_TOP_K))
                     .await?;
@@ -706,7 +760,7 @@ impl Tool for MemoryTool {
                 let key = args
                     .memory_key
                     .as_deref()
-                    .ok_or_else(|| anyhow::anyhow!("forget requires memory_key"))?;
+                    .ok_or_else(|| MemoryError::refused("forget requires memory_key"))?;
                 json!({"deleted": store.forget(key).await?})
             }
             "list" => {
@@ -740,7 +794,9 @@ impl Tool for MemoryTool {
             "unshare" => store.share(args, true).await?,
             "carry" => store.carry(args).await?,
             other => {
-                return Err(anyhow::anyhow!("unsupported memory action {other}; use help").into())
+                return Err(MemoryError::refused(format!(
+                    "unsupported memory action {other}; use help"
+                )))
             }
         };
         Ok(serde_json::to_string(&value).map_err(anyhow::Error::from)?)

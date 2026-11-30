@@ -15,7 +15,7 @@ use super::experience_rows::{
 };
 use super::query::{keyed, scoped, PROBLEM_FIELDS};
 use super::{
-    agent_doc_id_in_txn, created_at_millis, vector_literal, MemoryParams, MemoryStore,
+    agent_doc_id_in_txn, created_at_millis, refuse, vector_literal, MemoryParams, MemoryStore,
     MAX_ATTEMPTS_PER_PAGE, MAX_OUTCOMES_PER_PAGE, MAX_PAGE, MAX_RECALL_PROBLEMS, PROBLEM_NEIGHBORS,
 };
 
@@ -642,10 +642,10 @@ impl MemoryStore<'_> {
         })?;
         let normalized = normalize(name);
         if normalized.is_empty() {
-            anyhow::bail!("problem name must contain non-whitespace text");
+            return Err(refuse("problem name must contain non-whitespace text"));
         }
         if normalized.chars().count() > 4_000 {
-            anyhow::bail!("problem name exceeds 4000 characters");
+            return Err(refuse("problem name exceeds 4000 characters"));
         }
         let problem_key = problem_key(self.agent_did, name);
         let vector = self
@@ -742,9 +742,9 @@ impl MemoryStore<'_> {
             .find(|record| record.problem_key == canonical)
             .cloned()
         else {
-            anyhow::bail!(
+            return Err(refuse(format!(
                 "no problem {requested_key}; call memory problem with name to open one or memory problems to list the index"
-            );
+            )));
         };
         let nearest = self.nearest_problems(&record.name, &keys).await?;
         let (limit, offset) = page(&args);
