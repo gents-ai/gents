@@ -50,15 +50,14 @@ pub enum Intent {
     Refresh,
     /// Closes the mailbox item a prompt shows.
     Dismiss {
-        session: String,
         item: String,
     },
     /// Answers the mailbox item a prompt shows with what the user typed.
     Reply {
-        session: String,
-        agent: String,
         item: String,
         text: String,
+        /// The ticked options' 0-based positions; empty when the text alone answers.
+        picks: Vec<usize>,
     },
     /// The Diff view shows the working tree: `agent`'s connection reads its tool root's.
     WorkingTree {
@@ -193,6 +192,8 @@ pub enum Update {
         session: String,
         prompts: Vec<Prompt>,
     },
+    /// The open mailbox items asked of this node, oldest first, replaced whole.
+    Mailbox(Vec<MailboxEntry>),
     /// The Workflows view's jobs, replaced whole. `as_of` says how current they are, in the
     /// view's header: `live`, `as of 14:05`, or nothing.
     Jobs {
@@ -305,9 +306,6 @@ pub enum MenuAct {
         profile: String,
         label: String,
     },
-    Dismiss {
-        item: String,
-    },
     /// Handled by the shell.
     Open(FormRef),
     /// Handled by the shell: asks for `name` typed before it deletes.
@@ -321,10 +319,6 @@ pub enum MenuAct {
     ChooseProfile {
         agent: String,
         name: String,
-    },
-    /// Handled by the shell.
-    OpenSession {
-        session: String,
     },
     /// Handled by the shell: the active tab's message box gets `text`.
     Insert {
@@ -584,21 +578,35 @@ pub struct BackgroundCall {
     pub done: bool,
 }
 
-/// A mailbox item that asks the user something, shown under the conversation.
+/// A mailbox item as it is answered: under the conversation that asked it, or in the Mailbox view.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Prompt {
     pub item: String,
-    pub kind: PromptKind,
+    /// The item's kind as the mailbox names it: `ask`, `gate`, `finished`, …
+    pub kind: String,
     pub title: String,
     pub summary: Option<String>,
     pub answer: Answer,
     pub dismissable: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PromptKind {
-    Ask,
-    Gate,
+/// A mailbox item as the list shows it. `prompt.item` is its doc id and `agent` the id of the
+/// agent it was asked for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MailboxEntry {
+    pub prompt: Prompt,
+    pub agent: String,
+    pub day: Day,
+    pub opens: Option<ItemSession>,
+}
+
+/// Where an item's session opens: the root session's tab, on that session's agent, and for a
+/// subagent's item its own session shown beside it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ItemSession {
+    pub root: String,
+    pub agent: String,
+    pub child: Option<String>,
 }
 
 /// How the item is answered.
@@ -608,6 +616,8 @@ pub enum Answer {
     Reply,
     Choose {
         options: Vec<String>,
+        /// Several options may be ticked.
+        multi_select: bool,
         free_text: bool,
         skip: bool,
     },

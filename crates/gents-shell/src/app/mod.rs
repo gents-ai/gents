@@ -3,14 +3,20 @@ pub mod fields;
 pub mod form;
 pub mod input;
 pub mod layers;
+mod mailbox;
+pub(crate) mod markdown;
 mod mouse;
+mod picks;
 mod prompt;
 pub mod search;
+pub(crate) mod selection;
 pub mod setup;
+mod table;
 pub mod transcript;
 pub mod work;
 
 use std::sync::mpsc::Sender;
+use std::time::Instant;
 
 use rapidhash::{HashMapExt, RapidHashMap};
 use ratatui::crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
@@ -28,8 +34,8 @@ use crate::sample::{
     answer, note, row, MenuId, Opens, RowAction, Scope, SidebarRow, Tone, View, START_SESSION,
 };
 use crate::source::{
-    Agent, BackgroundCall, Change, Connection, Day, Intent, Job, MenuRow, Session, SessionState,
-    Skill, Update,
+    Agent, BackgroundCall, Change, Connection, Day, Intent, Job, MailboxEntry, MenuRow, Session,
+    SessionState, Skill, Update,
 };
 use fields::Field;
 use form::FormState;
@@ -127,7 +133,10 @@ pub struct App {
     pub view: View,
     pub scope: Scope,
     pub sessions_sel: usize,
-    pub view_sel: [usize; 4],
+    /// The selected row of the left pane's Mailbox box, while the selection is there and not on
+    /// a session.
+    pub mailbox_sel: Option<usize>,
+    pub view_sel: [usize; 5],
     pub notice: Option<String>,
     pub tabs: Vec<Tab>,
     pub active: usize,
@@ -153,6 +162,18 @@ pub struct App {
     pub job_open: Option<String>,
     pub background: Vec<BackgroundCall>,
     pub background_as_of: String,
+    /// The open mailbox items asked of this node, as last told.
+    pub mailbox: Vec<MailboxEntry>,
+    /// The doc id of the item the Mailbox view shows.
+    pub shown_item: Option<String>,
+    /// The Mailbox view's first row.
+    pub item_scroll: usize,
+    /// The row of the shown item's list under the cursor.
+    item_cursor: usize,
+    /// The shown item's ticked options, in order.
+    item_ticks: Vec<usize>,
+    /// The view the first shown item replaced, which an emptied mailbox goes back to.
+    before_item: View,
     /// Every tab's tools share one root, so its working tree is the app's. `None` until read.
     pub working_tree: Option<Result<Vec<Change>, String>>,
     /// Each menu's rows as last read; a menu not read yet has none.
@@ -175,6 +196,10 @@ pub struct App {
     intents: Option<Sender<Intent>>,
     pub connection: Connection,
     pub branch: Option<String>,
+    /// The conversation text a left drag covers; kept after the release until the next press.
+    pub(crate) selection: Option<selection::Selection>,
+    /// The time the shell last drew at, for the working row's count. Set by the input loop only.
+    now: Option<Instant>,
     /// Text the terminal copies after this input.
     clipboard: Option<String>,
     next_tab: u64,
@@ -249,7 +274,8 @@ impl App {
             view: View::Diff,
             scope: Scope::Session,
             sessions_sel: START_SESSION,
-            view_sel: [0; 4],
+            mailbox_sel: None,
+            view_sel: [0; 5],
             notice: None,
             tabs: Vec::new(),
             active: 0,
@@ -268,6 +294,12 @@ impl App {
             job_open: None,
             background: crate::sample::background(),
             background_as_of: String::new(),
+            mailbox: Vec::new(),
+            shown_item: None,
+            item_scroll: 0,
+            item_cursor: 0,
+            item_ticks: Vec::new(),
+            before_item: View::Diff,
             working_tree: None,
             menus: RapidHashMap::new(),
             more: None,
@@ -280,6 +312,8 @@ impl App {
             intents: None,
             connection: Connection::Sample,
             branch: None,
+            selection: None,
+            now: None,
             clipboard: None,
             next_tab: 0,
             quit: false,
@@ -305,8 +339,14 @@ impl App {
     }
 
     fn start_view_rows(&mut self) {
-        self.view_sel = [View::Diff, View::Workflows, View::Agents, View::Subagent]
-            .map(|view| first_selectable(&self.view_rows(view)));
+        self.view_sel = [
+            View::Diff,
+            View::Workflows,
+            View::Agents,
+            View::Subagent,
+            View::Mailbox,
+        ]
+        .map(|view| first_selectable(&self.view_rows(view)));
     }
 
     /// A tab with no picked agent starts on the default one, once the agents are known.
@@ -412,6 +452,7 @@ impl App {
                     tab.prompts = prompts;
                 }
             }
+            Update::Mailbox(entries) => self.set_mailbox(entries),
             Update::Jobs { jobs, as_of } => self.set_jobs(jobs, as_of),
             Update::Background { calls, as_of } => self.set_background(calls, as_of),
             Update::Begin { agent, prompt } => self.begin(agent, prompt),
@@ -442,6 +483,7 @@ impl App {
                 tone,
                 item: Some(item),
                 change: None,
+                under: None,
             }),
         }
     }
@@ -508,6 +550,7 @@ impl App {
             let first = &mut self.tabs[0];
             first.starting = true;
             first.following = true;
+            first.since = Some(Instant::now());
             let intent = Intent::Send {
                 tab: first.id,
                 session: None,
@@ -630,7 +673,10 @@ impl App {
 
     pub fn handle(&mut self, event: Event) {
         match event {
-            Event::Key(key) if key.kind == KeyEventKind::Press => self.handle_key(key),
+            Event::Key(key) if key.kind == KeyEventKind::Press => {
+                self.selection = None;
+                self.handle_key(key);
+            }
             Event::Paste(text) => self.paste(&text),
             Event::Mouse(mouse) => self.handle_mouse(mouse),
             Event::Resize(width, height) => {
@@ -695,7 +741,6 @@ impl App {
         }
     }
 
-    /// A subagent opens on its parent tab's connection, which serves the whole session tree.
     pub(crate) fn activate_running(&mut self) {
         let tab = &self.tabs[self.active];
         let Some(row) = tab
@@ -706,31 +751,35 @@ impl App {
             return;
         };
         match row.opens {
-            Opens::Agent(session) => {
-                if self.says_lost() {
-                    return;
-                }
-                let tab = &self.tabs[self.active];
-                if self.subagent.is_none() {
-                    self.before_subagent = (tab.sidebar, self.view);
-                }
-                let shown = Tab {
-                    id: tab.id,
-                    session: Some(session.clone()),
-                    agent: row.name,
-                    agent_id: tab.agent_id.clone(),
-                    ..Tab::new_session()
-                };
-                let agent = shown.agent_id.clone();
-                self.subagent = Some(shown);
-                self.show_beside(View::Subagent);
-                self.emit(Intent::Open { session, agent });
-            }
+            Opens::Agent(session) => self.open_subagent(session, row.name),
             Opens::Workflow(address) => {
                 self.show_beside(View::Workflows);
                 self.select_job(&address);
             }
         }
+    }
+
+    /// The right pane shows subagent `session` as `name`. A subagent opens on its parent tab's
+    /// connection, which serves the whole session tree.
+    fn open_subagent(&mut self, session: String, name: String) {
+        if self.says_lost() {
+            return;
+        }
+        let tab = &self.tabs[self.active];
+        if self.subagent.is_none() {
+            self.before_subagent = (tab.sidebar, self.view);
+        }
+        let shown = Tab {
+            id: tab.id,
+            session: Some(session.clone()),
+            agent: name,
+            agent_id: tab.agent_id.clone(),
+            ..Tab::new_session()
+        };
+        let agent = shown.agent_id.clone();
+        self.subagent = Some(shown);
+        self.show_beside(View::Subagent);
+        self.emit(Intent::Open { session, agent });
     }
 
     /// The sidebar shows what a running row opens, and takes the keys where it docks.
@@ -840,7 +889,7 @@ impl App {
             }
             KeyCtx::Menu if !self.layers.is_empty() => {}
             KeyCtx::Menu | KeyCtx::Normal | KeyCtx::Input => {
-                if self.ctx() != KeyCtx::Input {
+                if self.ctx() != KeyCtx::Input || self.item_takes_text() {
                     self.act(Action::EnterInput);
                 }
                 self.focus = Pane::Agent;
@@ -876,6 +925,7 @@ impl App {
         } else {
             self.act_on_layer(action);
         }
+        self.release_emptied_boxes();
     }
 
     /// Regular has no key for the keys overlay but `?` before anything is typed, as chat apps do.
@@ -888,6 +938,14 @@ impl App {
     fn act(&mut self, action: Action) {
         match action {
             Action::Insert('?') if self.question_opens_keys() => self.push_layer(LayerKind::Keys),
+            Action::Insert(c) if self.item_takes_text() || (c == '/' && self.item_has_keys()) => {
+                self.start_answer();
+                self.edit(action);
+            }
+            Action::Typed(c) if c.is_ascii_digit() && self.item_takes_text() => {
+                self.start_answer();
+                self.edit(Action::Insert(c));
+            }
             Action::Insert(_)
             | Action::Backspace
             | Action::Delete
@@ -930,12 +988,8 @@ impl App {
                     self.notice = Some(NOTHING_RUNNING.to_string());
                 }
             }
-            Action::EnterInput => {
-                self.search = None;
-                self.tabs[self.active].running_sel = None;
-                self.focus = Pane::Agent;
-                self.mode = Mode::Input;
-            }
+            Action::EnterInput if self.item_takes_text() => self.start_answer(),
+            Action::EnterInput => self.enter_input(),
             Action::MoveFocus(dir) => self.move_focus(dir),
             Action::NextPane => self.next_pane(),
             Action::NewTab => self.push_layer(LayerKind::Picker),
@@ -950,16 +1004,19 @@ impl App {
             Action::SearchPrev if self.search.is_some() => self.step_match(false),
             Action::SearchNext if self.shown_prompt().is_some() => self.dismiss(),
             Action::Accept if self.shown_prompt().is_some() => self.accept(),
+            Action::SecondAct if self.item_has_keys() => self.dismiss(),
+            Action::OpenSession if self.item_has_keys() => self.open_item_session(),
             Action::NextTab => self.step_tab(1),
             Action::PrevTab => self.step_tab(self.tabs.len() - 1),
             Action::ClosePane => self.close_pane(),
-            Action::ToggleSessions => self.toggle_sessions(),
-            Action::ToggleSidebar => self.toggle_sidebar(),
+            Action::Bracket(forward) if self.item_has_keys() => self.step_item(forward),
+            Action::ToggleSessions | Action::Bracket(false) => self.toggle_sessions(),
+            Action::ToggleSidebar | Action::Bracket(true) => self.toggle_sidebar(),
             Action::PageUp if self.focus == Pane::Agent => self.scroll_agent(true, By::Page),
             Action::PageDown if self.focus == Pane::Agent => self.scroll_agent(false, By::Page),
-            Action::PageUp if self.focus == Pane::Sidebar => self.scroll_subagent(true, By::Page),
+            Action::PageUp if self.focus == Pane::Sidebar => self.scroll_sidebar(true, By::Page),
             Action::PageDown if self.focus == Pane::Sidebar => {
-                self.scroll_subagent(false, By::Page);
+                self.scroll_sidebar(false, By::Page);
             }
             Action::Top => self.jump_to_edge(true),
             Action::Bottom => self.jump_to_edge(false),
@@ -976,6 +1033,14 @@ impl App {
         let input = &self.tabs[self.active].input;
         let edge = if down { input.lines().len() - 1 } else { 0 };
         self.ctx() == KeyCtx::Input && self.focus == Pane::Agent && input.row() != edge
+    }
+
+    /// The message box takes the keys, typing.
+    fn enter_input(&mut self) {
+        self.search = None;
+        self.tabs[self.active].running_sel = None;
+        self.focus = Pane::Agent;
+        self.mode = Mode::Input;
     }
 
     fn edit(&mut self, action: Action) {
@@ -1127,6 +1192,7 @@ impl App {
                 self.slash = Some(0);
             }
             Effect::DismissPrompt => self.dismiss(),
+            Effect::OpenItemSession => self.open_item_session(),
             Effect::Quit => self.quit = true,
         }
     }
@@ -1169,8 +1235,15 @@ impl App {
             self.diff = None;
         } else if self.focus == Pane::Sidebar && self.subagent.is_some() {
             self.close_subagent();
+        } else if self.focus == Pane::Sidebar && self.view == View::Mailbox {
+            self.back_to_mailbox();
+        } else if self.focus == Pane::Agent && self.note_held() {
+            self.focus_pane(Pane::Sidebar);
         } else {
             self.mode = Mode::Normal;
+            if self.focus == Pane::Agent {
+                self.tabs[self.active].answering = None;
+            }
         }
     }
 
@@ -1188,20 +1261,42 @@ impl App {
         self.send_as(Sending::Text, text);
     }
 
-    /// A refusal leaves the box as typed.
+    /// A refusal leaves the box as typed. A box bound to a mailbox item sends only its answer.
     fn send_as(&mut self, sending: Sending, text: String) {
         let message = matches!(sending, Sending::Text);
         let typed = !self.tabs[self.active].input.text().trim().is_empty();
+        let typed = typed || !self.bound_ticks().is_empty();
         // A reply to a prompt is a mailbox request, not a turn, so it may answer a subagent's,
         // whose thread the runtime refuses turns on.
         if let Some(reply) = self.prompt_reply().filter(|_| message && typed) {
             if self.says_lost() {
                 return;
             }
+            if !self.bound_ticks().is_empty() {
+                self.clear_picks();
+            }
             let tab = &mut self.tabs[self.active];
             tab.input.clear();
             tab.scroll = 0;
+            tab.answering = None;
             return self.emit(reply);
+        }
+        if self.tabs[self.active].answering.is_some() {
+            if !message || typed {
+                self.notice = match self.bound_entry() {
+                    Some(entry) => Some(format!(
+                        "the box answers \"{}\": {} to message the agent",
+                        entry.prompt.title,
+                        if self.note_held() {
+                            "empty it and esc"
+                        } else {
+                            "esc"
+                        }
+                    )),
+                    None => self.answering(usize::MAX),
+                };
+            }
+            return;
         }
         // A message has no agent to go to, so enter opens what connects one. The box keeps
         // what was typed.
@@ -1224,6 +1319,7 @@ impl App {
         let (id, session, agent) = (tab.id, tab.session.clone(), tab.agent_id.clone());
         // A goal's first request is the runtime's, not a turn this connection started.
         tab.following = !matches!(sending, Sending::Goal);
+        tab.since = tab.following.then(Instant::now);
         let intent = match sending {
             Sending::Text => Intent::Send {
                 tab: id,
@@ -1431,18 +1527,24 @@ impl App {
         self.recheck_focus();
     }
 
-    /// The untouched starter tab may become the session's. Any other keeps its draft and its
-    /// picked agent, because a tab cannot switch agent.
+    /// The session on `row` of the session rows, under its tab name.
     pub fn open_session(&mut self, row: usize) {
         let RowAction::OpenSession(index) = self.session_rows()[row].action else {
             return;
         };
-        self.layers.clear();
         let session = self.sessions[index].clone();
+        self.open_tab_on(session.id, Some(session.tab), session.agent);
+    }
+
+    /// `session`, of `agent`, shows in the tab that has it, else in a tab, named `name` where one
+    /// is given. The untouched starter tab may become the session's. Any other keeps its draft
+    /// and its picked agent, because a tab cannot switch agent.
+    fn open_tab_on(&mut self, session: String, name: Option<String>, agent: String) {
+        self.layers.clear();
         let shown = self
             .tabs
             .iter()
-            .position(|tab| tab.session.as_ref() == Some(&session.id));
+            .position(|tab| tab.session.as_ref() == Some(&session));
         if let Some(index) = shown {
             self.activate_tab(index);
             // Picking it again reads it again, for what other clients added. A resume under a
@@ -1451,10 +1553,7 @@ impl App {
             let tab = &self.tabs[index];
             let (streaming, agent) = (tab.following, tab.agent_id.clone());
             if self.intents.is_some() && !streaming && !self.says_lost() {
-                self.emit(Intent::Open {
-                    session: session.id,
-                    agent,
-                });
+                self.emit(Intent::Open { session, agent });
             }
             return;
         }
@@ -1471,17 +1570,16 @@ impl App {
             self.active = self.push_tab(Tab::new_session());
             self.diff = None;
         }
-        let agent = self.agent_name(&session.agent);
+        let agent_name = self.agent_name(&agent);
         let tab = &mut self.tabs[self.active];
-        tab.session = Some(session.id.clone());
-        tab.name = session.tab;
-        tab.agent = agent;
-        tab.agent_id = session.agent.clone();
+        tab.session = Some(session.clone());
+        if let Some(name) = name {
+            tab.name = name;
+        }
+        tab.agent = agent_name;
+        tab.agent_id = agent.clone();
         self.activate_tab(self.active);
-        self.emit(Intent::Open {
-            session: session.id,
-            agent: session.agent,
-        });
+        self.emit(Intent::Open { session, agent });
     }
 
     /// An agent the list does not hold shows by its id.
@@ -1525,8 +1623,13 @@ impl App {
     }
 
     /// A diff belongs to the Diff view, and a subagent to the Subagent view, so each closes when
-    /// the view changes. The source rereads a work view, or the working tree, as it is shown.
+    /// the view changes. The source rereads a work view, or the working tree, as it is shown. A
+    /// Mailbox view with no item to show is the view the first item replaced.
     pub fn set_view(&mut self, view: View) {
+        let view = match view {
+            View::Mailbox if self.shown_item.is_none() => self.before_item,
+            view => view,
+        };
         self.view = view;
         self.diff = None;
         if view != View::Subagent {
@@ -1546,24 +1649,36 @@ impl App {
         self.subagent.as_ref().filter(|_| self.right_pane_shown())
     }
 
-    /// Whether the shown subagent's view has the keys: docked and focused, or the top layer.
-    pub(super) fn subagent_has_keys(&self) -> bool {
-        let sidebar = match self.layers.last() {
+    /// Whether the right pane has the keys: docked and focused with no layers open, or the top
+    /// layer.
+    pub(super) fn sidebar_has_keys(&self) -> bool {
+        match self.layers.last() {
             Some(top) => top.kind == LayerKind::Sidebar,
             None => self.focus == Pane::Sidebar,
-        };
-        sidebar && self.subagent_shown().is_some()
+        }
+    }
+
+    /// Whether the message box has the keys: no layer is open and the agent pane is focused.
+    pub(super) fn box_has_keys(&self) -> bool {
+        self.layers.is_empty() && self.focus == Pane::Agent
+    }
+
+    /// Whether the shown subagent's view has the keys.
+    pub(super) fn subagent_has_keys(&self) -> bool {
+        self.sidebar_has_keys() && self.subagent_shown().is_some()
+    }
+
+    /// Whether the right pane is open as a layer, on top or under another.
+    pub(super) fn sidebar_layer_open(&self) -> bool {
+        self.layers
+            .iter()
+            .any(|layer| layer.kind == LayerKind::Sidebar)
     }
 
     /// Docked or as a layer: the rail shows only the session's totals.
     fn right_pane_shown(&self) -> bool {
         let docked = self.panes().map(|panes| panes.right);
-        let docked = matches!(docked, Some(Right::Sidebar(_)));
-        docked
-            || self
-                .layers
-                .iter()
-                .any(|layer| layer.kind == LayerKind::Sidebar)
+        matches!(docked, Some(Right::Sidebar(_))) || self.sidebar_layer_open()
     }
 
     /// While the Diff view lists the working tree, unless the source is lost.
@@ -1583,13 +1698,29 @@ impl App {
         }
     }
 
+    /// The mailbox lists below the sessions: a step on from the last session enters it, and a
+    /// step back from its first row returns to the session left.
     fn step_session(&mut self, forward: bool) {
-        self.sessions_sel = step_row(&self.session_rows(), self.sessions_sel, forward);
+        let last = self.mailbox.len().checked_sub(1);
+        match (self.mailbox_sel, last) {
+            (Some(0), _) if !forward => self.mailbox_sel = None,
+            (Some(row), Some(last)) => self.mailbox_sel = Some(stepped(row, forward, last)),
+            _ => {
+                let next = step_row(&self.session_rows(), self.sessions_sel, forward);
+                if forward && next == self.sessions_sel && last.is_some() {
+                    self.mailbox_sel = Some(0);
+                }
+                self.sessions_sel = next;
+            }
+        }
     }
 
     fn step_sidebar(&mut self, forward: bool) {
-        if self.view == View::Subagent {
-            return self.scroll_subagent(!forward, By::Row);
+        if self.view == View::Mailbox && self.picks_shown() {
+            return self.step_pick(forward);
+        }
+        if matches!(self.view, View::Subagent | View::Mailbox) {
+            return self.scroll_sidebar(!forward, By::Row);
         }
         let Some(file) = self.diff else {
             let rows = self.view_rows(self.view);
@@ -1626,12 +1757,18 @@ impl App {
         };
         match self.focus {
             Pane::Agent => self.scroll_agent(top, By::End),
-            Pane::Sessions => {
-                if let Some(row) = edge(&self.session_rows()) {
-                    self.sessions_sel = row;
+            Pane::Sessions => match self.mailbox.len().checked_sub(1) {
+                Some(last) if !top => self.mailbox_sel = Some(last),
+                _ => {
+                    self.mailbox_sel = None;
+                    if let Some(row) = edge(&self.session_rows()) {
+                        self.sessions_sel = row;
+                    }
                 }
+            },
+            Pane::Sidebar if matches!(self.view, View::Subagent | View::Mailbox) => {
+                self.scroll_sidebar(top, By::End);
             }
-            Pane::Sidebar if self.view == View::Subagent => self.scroll_subagent(top, By::End),
             Pane::Sidebar if self.diff.is_some() => {
                 self.diff_scroll = if top { 0 } else { usize::MAX };
             }
@@ -1668,6 +1805,9 @@ impl App {
     }
 
     fn activate_session_row(&mut self) {
+        if let Some(index) = self.mailbox_sel {
+            return self.show_item(index);
+        }
         match self.session_rows()[self.sessions_sel].action {
             RowAction::NewSession => self.push_layer(LayerKind::Picker),
             RowAction::OpenSession(_) => self.open_session(self.sessions_sel),

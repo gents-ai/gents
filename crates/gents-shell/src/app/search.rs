@@ -3,7 +3,7 @@ use ratatui::layout::{Margin, Rect};
 use super::input::LineInput;
 use super::{App, Pane};
 use crate::keys::{Action, KeySet};
-use crate::layout::{sidebar_rows_area, Right};
+use crate::layout::{left_boxes, sidebar_rows_area, Right};
 use crate::sample::{SidebarRow, Tone};
 
 /// `start` and `end` count characters, not bytes or columns.
@@ -147,6 +147,7 @@ impl App {
             (Pane::Sessions, _) => {
                 let rows = self.session_rows();
                 select_at_or_after(&rows, found.row, &mut self.sessions_sel);
+                self.mailbox_sel = None;
             }
             (Pane::Sidebar, Some(_)) => self.diff_scroll = found.row.min(max),
             (Pane::Sidebar, None) => {
@@ -188,7 +189,10 @@ impl App {
         let panes = self.panes()?;
         match (pane, panes.right) {
             (Pane::Agent, _) => Some(self.conversation_rect(panes.agent)),
-            (Pane::Sessions, _) => Some(panes.sessions?.inner(Margin::new(1, 1))),
+            (Pane::Sessions, _) => {
+                let (sessions, _) = left_boxes(panes.sessions?, self.mailbox.len());
+                Some(sessions.inner(Margin::new(1, 1)))
+            }
             (Pane::Sidebar, Right::Sidebar(rect)) => Some(sidebar_rows_area(rect, self.view)),
             (Pane::Sidebar, _) => None,
         }
@@ -216,7 +220,7 @@ mod tests {
     use crate::keys::KeySet::{Emacs, Vim};
     use crate::sample::View;
     use crate::testing::{
-        buffer, find, numbered, press, screen, session_row, type_text, with_right_pane,
+        buffer, click_text, find, numbered, press, screen, session_row, type_text, with_right_pane,
         with_sample_session,
     };
     use ratatui::backend::TestBackend;
@@ -577,6 +581,7 @@ mod tests {
             tone: Tone::Plain,
             item: None,
             change: None,
+            under: None,
         }];
         press(&mut app, "esc /");
         type_text(&mut app, "本");
@@ -623,6 +628,25 @@ mod tests {
     }
 
     #[test]
+    fn a_session_found_down_a_scrolled_list_shows_and_clicks_above_the_line() {
+        let mut app = App::new(Vim, 132, 16);
+        press(&mut app, "esc ctrl-w h /");
+        type_text(&mut app, "review notes");
+        let s = screen(&app);
+        assert_eq!(
+            find(&s, "pack review notes").map(|(row, _)| row),
+            Some(9),
+            "{s:#?}"
+        );
+        assert_eq!(cell_bg(&app, "pack review notes", 5), theme::MATCH);
+        click_text(&mut app, "pack review notes");
+        assert_eq!(
+            app.tabs[app.active].session.as_deref(),
+            Some("pack review notes")
+        );
+    }
+
+    #[test]
     fn the_line_sits_where_each_pane_keeps_it() {
         let mut app = with_right_pane(App::new(Vim, 132, 36));
         press(&mut app, "esc /");
@@ -632,7 +656,7 @@ mod tests {
         let mut app = with_right_pane(App::new(Vim, 132, 36));
         press(&mut app, "esc ctrl-w h /");
         type_text(&mut app, "q");
-        assert_eq!(find(&screen(&app), "search: q"), Some((33, 1)));
+        assert_eq!(find(&screen(&app), "search: q"), Some((30, 1)));
 
         let mut app = with_right_pane(App::new(Vim, 132, 36));
         press(&mut app, "esc ctrl-w l ctrl-w l /");
@@ -663,6 +687,7 @@ mod tests {
             tone: Tone::Plain,
             item: None,
             change: None,
+            under: None,
         }];
         press(&mut app, "esc /");
         type_text(&mut app, "TEST");

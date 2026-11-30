@@ -5,9 +5,9 @@ use crate::app::NOT_WIRED;
 use crate::keys::KeySet;
 use crate::source::{
     Agent, Answer, BackgroundCall, Change, ChangeKind, Day, Discovered, Doc, FieldKind, Form,
-    FormAct, FormAction, FormField, FormRef, Intent, Job, MenuAct, MenuRow, Prompt, PromptKind,
-    SavedAccount, Session, SessionState, SettingKey, SetupAuth, SetupMethod, SetupModel,
-    SetupProvider, SetupSetting, Update,
+    FormAct, FormAction, FormField, FormRef, Intent, Job, MenuAct, MenuRow, Prompt, SavedAccount,
+    Session, SessionState, SettingKey, SetupAuth, SetupMethod, SetupModel, SetupProvider,
+    SetupSetting, Update,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -33,6 +33,8 @@ pub enum RowAction {
     NewSession,
     /// A position in `App.sessions`.
     OpenSession(usize),
+    /// A position in `App.mailbox`.
+    ShowItem(usize),
     OpenDiff(usize),
     /// A position in `App.jobs`.
     OpenJob(usize),
@@ -66,6 +68,8 @@ pub enum View {
     Agents,
     /// The conversation of a subagent opened from the tab's running rows.
     Subagent,
+    /// The mailbox item the left pane's list opened.
+    Mailbox,
 }
 
 /// What the Diff view lists: this tab's session, or the folder its tools work in.
@@ -81,7 +85,6 @@ pub enum MenuId {
     Agents,
     Tools,
     Tasks,
-    Mailbox,
     Status,
     NodeSettings,
     AppSettings,
@@ -115,7 +118,6 @@ impl MenuId {
             MenuId::Agents => "Agents",
             MenuId::Tools => "Tools",
             MenuId::Tasks => "Tasks",
-            MenuId::Mailbox => "Mailbox",
             MenuId::Status => "Status",
             MenuId::NodeSettings => "Node settings",
             MenuId::AppSettings => "App settings",
@@ -273,6 +275,7 @@ pub fn changes() -> Vec<ChatLine> {
             kind,
             diff.to_string(),
         )),
+        under: None,
     };
     vec![
         edit(
@@ -456,7 +459,7 @@ const SAMPLE_REPLY: &str = " sample reply: nothing is wired to an agent yet.";
 pub(crate) fn approval(agent: &str) -> Prompt {
     Prompt {
         item: "sample:approval".to_string(),
-        kind: PromptKind::Gate,
+        kind: "gate".to_string(),
         title: format!("Allow {agent} to run `cargo test -p gents-cli`?"),
         summary: None,
         answer: Answer::Ack,
@@ -471,6 +474,7 @@ fn chat_lines(chat: Chat) -> Vec<ChatLine> {
             tone,
             item: None,
             change: None,
+            under: None,
         })
         .collect()
 }
@@ -484,7 +488,13 @@ pub fn answer(intent: &Intent) -> Vec<Update> {
                 .find(|(name, ..)| session.strip_prefix("child:") == Some(name));
             let (lines, rows, prompts) = match child {
                 Some(&(.., chat)) => (chat_lines(chat), Vec::new(), Vec::new()),
-                None => (sample_chat(), running(), vec![approval(agent)]),
+                None => {
+                    let approval = Prompt {
+                        item: format!("sample:approval:{session}"),
+                        ..approval(agent)
+                    };
+                    (sample_chat(), running(), vec![approval])
+                }
             };
             vec![
                 Update::Opened {
@@ -531,6 +541,7 @@ pub fn answer(intent: &Intent) -> Vec<Update> {
                     tone,
                     item: None,
                     change: None,
+                    under: None,
                 };
                 updates.push(Update::Item {
                     session: session.clone(),
@@ -539,25 +550,36 @@ pub fn answer(intent: &Intent) -> Vec<Update> {
             }
             updates
         }
-        Intent::Dismiss { session, .. } => vec![Update::Prompts {
-            session: session.clone(),
-            prompts: Vec::new(),
-        }],
-        Intent::Reply { session, text, .. } => vec![
-            Update::Prompts {
-                session: session.clone(),
+        Intent::Dismiss { item } => {
+            let Some(session) = item.strip_prefix("sample:approval:") else {
+                return Vec::new();
+            };
+            vec![Update::Prompts {
+                session: session.to_string(),
                 prompts: Vec::new(),
-            },
-            Update::Item {
-                session: session.clone(),
-                line: ChatLine {
-                    text: text.clone(),
-                    tone: Tone::You,
-                    item: None,
-                    change: None,
+            }]
+        }
+        Intent::Reply { item, text, .. } => {
+            let Some(session) = item.strip_prefix("sample:approval:") else {
+                return Vec::new();
+            };
+            vec![
+                Update::Prompts {
+                    session: session.to_string(),
+                    prompts: Vec::new(),
                 },
-            },
-        ],
+                Update::Item {
+                    session: session.to_string(),
+                    line: ChatLine {
+                        text: text.clone(),
+                        tone: Tone::You,
+                        item: None,
+                        change: None,
+                        under: None,
+                    },
+                },
+            ]
+        }
         Intent::WorkingTree { .. } => vec![Update::WorkingTree(Ok(Vec::new()))],
         Intent::ReadMenu(id) => vec![Update::Menu {
             menu: *id,
@@ -1002,12 +1024,11 @@ fn menu_rows(id: MenuId) -> Vec<MenuRow> {
 
 pub const PICKER_FOOTER: &str = " enter open in a new tab · esc back";
 
-pub const MENUS: [MenuId; 6] = [
+pub const MENUS: [MenuId; 5] = [
     MenuId::Accounts,
     MenuId::Agents,
     MenuId::Tools,
     MenuId::Tasks,
-    MenuId::Mailbox,
     MenuId::Status,
 ];
 
@@ -1075,11 +1096,6 @@ const TASKS: &[SidebarRow] = &[
     item(" pack sync         idle", Tone::Label),
 ];
 
-const MAILBOX: &[SidebarRow] = &[
-    item(" ! approve: cargo test", Tone::Warn),
-    item(" ! pack registry sign-in", Tone::Warn),
-];
-
 const STATUS: &[SidebarRow] = &[
     item(" ○ runtime    not connected", Tone::Label),
     item(" ○ DefraDB    not connected", Tone::Label),
@@ -1091,7 +1107,6 @@ pub fn menu(id: MenuId) -> (&'static [SidebarRow], &'static str) {
         MenuId::Agents => (AGENTS_MENU, " enter make default · . more · esc back"),
         MenuId::Tools => (TOOLS, " esc back"),
         MenuId::Tasks => (TASKS, " enter run now · d on/off · esc back"),
-        MenuId::Mailbox => (MAILBOX, " enter open its session · d dismiss · esc back"),
         MenuId::Status => (STATUS, " esc back"),
         MenuId::NodeSettings => (NODE_SETTINGS, " enter open · esc back"),
         MenuId::AppSettings => (APP_SETTINGS, " enter open · esc back"),

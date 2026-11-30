@@ -116,10 +116,11 @@ fn draw_search(app: &App, search: &Search, buf: &mut Buffer) {
         (Pane::Agent, _) => {
             agent::first_line(lines.len(), visible.height, app.tabs[app.active].scroll)
         }
+        (Pane::Sessions, _) => layers::list_start(app.sessions_sel, usize::from(visible.height)),
         (Pane::Sidebar, Some(_)) => {
             sidebar::first_diff_row(app.diff_scroll, lines.len(), visible.height)
         }
-        _ => 0,
+        (Pane::Sidebar, None) => 0,
     };
     for (index, found) in found.iter().enumerate() {
         if found.row >= first {
@@ -275,7 +276,7 @@ mod tests {
         let mut buf = Buffer::empty(Rect::new(0, 0, 14, 20));
         let app = App::new(Vim, 90, 30);
         sessions::draw(&app, Rect::new(0, 0, 12, 20), false, &mut buf);
-        for y in 1..19 {
+        for y in (1..16).chain(18..19) {
             assert_eq!(buf[(11, y)].symbol(), "│", "sessions row {y}");
             assert_eq!(buf[(12, y)].symbol(), " ", "sessions row {y}");
         }
