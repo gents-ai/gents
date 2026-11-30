@@ -634,16 +634,17 @@ pub async fn apply_pack_graph_schemas(
     packs: &[PackSchemaInput],
 ) -> Result<AppliedPackGraphSchemas> {
     let plan = plan_pack_graph_schemas(access, owner, packs).await?;
-    apply_planned_pack_graph_schemas(access, plan).await
+    apply_planned_pack_graph_schemas(access, Some(owner), plan).await
 }
 
 pub(crate) async fn apply_planned_pack_graph_schemas(
     access: &ConfigAccess,
+    owner: Option<&str>,
     plan: PackGraphSchemaPlan,
 ) -> Result<AppliedPackGraphSchemas> {
     for policy in &plan.policies {
         let registered = access
-            .ensure_document_policy(&policy.yaml)
+            .ensure_document_policy_for_owner(&policy.yaml, owner)
             .await
             .with_context(|| {
                 format!(

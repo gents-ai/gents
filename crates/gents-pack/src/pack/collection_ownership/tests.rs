@@ -805,7 +805,7 @@ async fn rollback_skips_collections_already_published_before_or_during_apply() {
         .await
         .unwrap();
 
-    let applied_raced = apply_planned_pack_graph_schemas(&node_access, plan)
+    let applied_raced = apply_planned_pack_graph_schemas(&node_access, Some(owner), plan)
         .await
         .unwrap();
     assert_eq!(
