@@ -172,6 +172,37 @@ impl ClientStore {
         ClientStore::from_rows(rows)
     }
 
+    /// The store with `goal_sessions` cleared and `incoming_goals` upserted,
+    /// keeping every other session's goals intact.
+    pub fn patch_goals(
+        &self,
+        goal_sessions: &std::collections::BTreeSet<String>,
+        incoming_goals: Vec<GoalRow>,
+    ) -> Self {
+        let mut rows = self.to_rows();
+        if !goal_sessions.is_empty() {
+            rows.goals
+                .retain(|row| !goal_sessions.contains(&row.session_id));
+        }
+        if !incoming_goals.is_empty() {
+            upsert_goal_rows(&mut rows.goals, incoming_goals);
+        }
+        ClientStore::from_rows(rows)
+    }
+
+    /// The store with `incoming` requests upserted by physical identity (or
+    /// optimistic key), retiring matching optimistic placeholders without
+    /// wiping unrelated requests in the store.
+    pub fn patch_requests(&self, incoming: Vec<AgentRequestRow>) -> Self {
+        if incoming.is_empty() {
+            return self.clone();
+        }
+        let mut rows = self.to_rows();
+        retire_request_placeholders(&mut rows.requests, &incoming);
+        upsert_rows_by_key(&mut rows.requests, incoming, request_merge_key);
+        ClientStore::from_rows(rows)
+    }
+
     /// Whether the store holds a request of `scopes` that a trigger caused
     /// (`SessionRequestReload.derivesAlone`, `heldTriggered`).
     pub fn holds_triggered_request(
@@ -224,7 +255,10 @@ impl ClientStore {
     }
 }
 
-fn request_in_scope(row: &AgentRequestRow, scope: &gents_protocol::session::SessionScope) -> bool {
+pub(crate) fn request_in_scope(
+    row: &AgentRequestRow,
+    scope: &gents_protocol::session::SessionScope,
+) -> bool {
     row.node_did.as_deref() == Some(scope.node_did.as_str())
         && row.session_id.as_deref() == Some(scope.session_id.as_str())
         && row.requester_did == scope.requester_did

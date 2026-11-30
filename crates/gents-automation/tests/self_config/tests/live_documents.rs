@@ -385,6 +385,33 @@ async fn plugin_build_saves_the_source_and_reports_build_and_case_failures() {
             && data_call_failure.contains("input.data_results"),
         "{data_call_failure}"
     );
+
+    // Deleting the PluginSource document removes its scratch build directory
+    // under <home>/plugin-builds/<name>, while preview delete leaves it intact.
+    let build_root = home.path().join("plugin-builds/double");
+    assert!(build_root.is_dir(), "build directory exists before delete");
+    let preview_delete = ok(
+        &tools,
+        json!({"argv":["plugin-source","preview","delete"],"target_id":"double"}),
+    )
+    .await;
+    assert!(
+        build_root.is_dir(),
+        "preview delete must keep the build directory"
+    );
+    let digest = preview_delete["plan_digest"]
+        .as_str()
+        .expect("plan_digest")
+        .to_owned();
+    ok(
+        &tools,
+        json!({"argv":["plugin-source","delete"],"target_id":"double","options":{"digest":digest}}),
+    )
+    .await;
+    assert!(
+        !build_root.exists(),
+        "deleting PluginSource must remove its build directory"
+    );
 }
 
 /// A plugin built from a source document has no pack: its `data.collections`

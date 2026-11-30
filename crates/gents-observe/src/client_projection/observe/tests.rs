@@ -216,6 +216,7 @@ struct ObservedRuntime {
     runtime: Arc<defra_node::Node>,
     access: ConfigAccess,
     physical: String,
+    direct_url: String,
     peers: RuntimeDirectory,
     proxy_commands: ProxyCommands,
     proxy_task: tokio::task::JoinHandle<()>,
@@ -256,7 +257,7 @@ impl ObservedRuntime {
             .await
             .unwrap();
         let access = ConfigAccess::Graphql(
-            GraphqlEndpoint::as_principal(url, runtime_identity.did())
+            GraphqlEndpoint::as_principal(url.clone(), runtime_identity.did())
                 .with_client_signing_capability(
                     runtime_identity.client_signing_capability().unwrap(),
                 )
@@ -302,6 +303,7 @@ impl ObservedRuntime {
             runtime,
             access,
             physical,
+            direct_url: url,
             peers,
             proxy_commands,
             proxy_task,
@@ -1688,6 +1690,7 @@ async fn generated_observer_resync_traces_match_the_lean_owner() {
     let op = |op: &str, node: usize, result: &str| serde_json::json!({"op": op, "node": node, "result": result});
     let alphabet = [
         op("armed", 0, ""),
+        op("renewed", 0, ""),
         op("start", 0, ""),
         op("start", 1, ""),
         op("deliver", 0, ""),
@@ -1826,7 +1829,10 @@ async fn generated_observer_resync_traces_match_the_lean_owner() {
                 if sources.entries[&node_did].ended() {
                     *generation = sources.start_inert(&node_did);
                 }
-                if SourceNotice::of(event) != Some(SourceNotice::Armed) {
+                if !matches!(
+                    SourceNotice::of(event),
+                    Some(SourceNotice::Armed | SourceNotice::Renewed)
+                ) {
                     store.observe_request_event();
                 }
                 let kind = apply_source_notice(
@@ -1860,6 +1866,19 @@ async fn generated_observer_resync_traces_match_the_lean_owner() {
                     &mut generation[node],
                     RuntimeConnectionEvent::SubscriptionsReady,
                 ),
+                "renewed" => {
+                    if queue.armed.get(&node_did) == Some(&generation[node])
+                        && !sources.entries[&node_did].ended()
+                    {
+                        notice(
+                            &mut queue,
+                            &mut sources,
+                            &mut in_flight,
+                            &mut generation[node],
+                            RuntimeConnectionEvent::Renewed,
+                        );
+                    }
+                }
                 "stream_failed" => notice(
                     &mut queue,
                     &mut sources,
@@ -2090,4 +2109,367 @@ fn runtime_status(key_path: &std::path::Path) -> axum::Router {
     gents_store::test_support::local_authentication_route(Arc::new(
         KeyIdentity::load_or_create(key_path.to_path_buf(), None).unwrap(),
     ))
+}
+
+#[tokio::test]
+async fn node_update_reloads_only_nodes_and_node_delete_refuses() {
+    let fixture = ObservedRuntime::start().await;
+    let store = ObservedStores::new();
+    let handle = spawn_observer(
+        store.clone(),
+        fixture.peers.clone(),
+        Arc::new(
+            gents_store::config_client::runtime_endpoints::RuntimeEndpoints::new(
+                fixture.client.client_signing_capability().unwrap(),
+            ),
+        ),
+    );
+    wait_for_name(&store, Some("remote")).await;
+    wait_for_connection(
+        &store,
+        &fixture.runtime_did,
+        RuntimeConnectionStatus::Connected,
+    )
+    .await;
+    let before = handle.metrics_snapshot();
+
+    let physical = gents_store::graphql::escape_graphql_string(&fixture.physical);
+    fixture
+        .access
+        .write(
+            "test.observer.node_update",
+            &format!(
+                "mutation {{ update_Node(docID: \"{physical}\", input: {{display_name: \"narrow-node\"}}) {{ _docID }} }}"
+            ),
+        )
+        .await
+        .unwrap();
+    wait_for_name(&store, Some("narrow-node")).await;
+    assert_eq!(
+        handle.metrics_snapshot().scope_reloads,
+        before.scope_reloads,
+        "Node update must reload only CollectionRoot::Nodes without a full 25-collection resync"
+    );
+
+    fixture
+        .access
+        .write(
+            "test.observer.node_delete",
+            &format!("mutation {{ delete_Node(docID: \"{physical}\") {{ _docID }} }}"),
+        )
+        .await
+        .unwrap();
+    wait_for_name(&store, None).await;
+    wait_for_connection(
+        &store,
+        &fixture.runtime_did,
+        RuntimeConnectionStatus::Refused,
+    )
+    .await;
+
+    handle.shutdown().await;
+    fixture.stop().await;
+}
+
+#[tokio::test]
+async fn trigger_update_reloads_only_triggers_without_full_resync() {
+    let fixture = ObservedRuntime::start().await;
+    let store = ObservedStores::new();
+    let handle = spawn_observer(
+        store.clone(),
+        fixture.peers.clone(),
+        Arc::new(
+            gents_store::config_client::runtime_endpoints::RuntimeEndpoints::new(
+                fixture.client.client_signing_capability().unwrap(),
+            ),
+        ),
+    );
+    wait_for_connection(
+        &store,
+        &fixture.runtime_did,
+        RuntimeConnectionStatus::Connected,
+    )
+    .await;
+
+    let trigger_input = gents_protocol::graphql::graphql_input_literal(&serde_json::json!({
+        "node_did": fixture.runtime_did,
+        "trigger_id": "trg-1",
+        "task_id": "task-1",
+        "source": {"kind": "schedule", "schedule_id": "sched-1"},
+        "enabled": true,
+        "fire_count": 1,
+        "next_run_at": "2026-11-28T10:00:00Z",
+    }))
+    .unwrap();
+    let created = fixture
+        .access
+        .write(
+            "test.observer.trigger_create",
+            &format!("mutation {{ create_Trigger(input: {trigger_input}) {{ _docID }} }}"),
+        )
+        .await
+        .unwrap();
+    let trigger_doc = gents_store::graphql::created_doc_id(&created, "Trigger").unwrap();
+    ConfigAccess::local_as(
+        fixture.runtime.clone(),
+        fixture.runtime_did.parse().unwrap(),
+    )
+    .add_actor_relationship(
+        "Trigger",
+        &trigger_doc,
+        "reader",
+        &fixture.client.did().parse().unwrap(),
+    )
+    .await
+    .unwrap();
+    let mut updates = store.subscribe();
+    tokio::time::timeout(Duration::from_secs(15), async {
+        while store
+            .snapshot(&fixture.runtime_did)
+            .trigger_observations
+            .iter()
+            .all(|obs| obs.fire_count != Some(1))
+        {
+            updates.changed().await.unwrap();
+        }
+    })
+    .await
+    .expect("trigger creation reaches store");
+    let before = handle.metrics_snapshot();
+
+    let update_input = gents_protocol::graphql::graphql_input_literal(&serde_json::json!({
+        "fire_count": 7,
+        "last_status": "succeeded",
+        "next_run_at": "2026-11-28T11:00:00Z",
+    }))
+    .unwrap();
+    fixture
+        .access
+        .write(
+            "test.observer.trigger_update",
+            &format!(
+                "mutation {{ update_Trigger(docID: \"{trigger_doc}\", input: {update_input}) {{ _docID }} }}"
+            ),
+        )
+        .await
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(15), async {
+        while store
+            .snapshot(&fixture.runtime_did)
+            .trigger_observations
+            .iter()
+            .all(|obs| obs.fire_count != Some(7))
+        {
+            updates.changed().await.unwrap();
+        }
+    })
+    .await
+    .expect("trigger runtime update reaches store");
+    let snapshot = store.snapshot(&fixture.runtime_did);
+    assert_eq!(snapshot.triggers.len(), 1);
+    assert_eq!(snapshot.trigger_observations.len(), 1);
+    assert_eq!(
+        snapshot.trigger_observations[0].last_status.as_deref(),
+        Some("succeeded")
+    );
+    assert_eq!(snapshot.schedule_observations.len(), 1);
+    assert_eq!(
+        snapshot.schedule_observations[0].next_run_at.as_deref(),
+        Some("2026-11-28T11:00:00Z")
+    );
+    assert_eq!(
+        handle.metrics_snapshot().scope_reloads,
+        before.scope_reloads,
+        "Trigger update must reload only CollectionRoot::Triggers without a full resync"
+    );
+
+    handle.shutdown().await;
+    fixture.stop().await;
+}
+
+#[tokio::test]
+async fn triggered_request_updates_patch_narrowly_without_full_resync() {
+    let fixture = ObservedRuntime::start().await;
+    let store = ObservedStores::new();
+    let handle = spawn_observer(
+        store.clone(),
+        fixture.peers.clone(),
+        Arc::new(
+            gents_store::config_client::runtime_endpoints::RuntimeEndpoints::new(
+                fixture.client.client_signing_capability().unwrap(),
+            ),
+        ),
+    );
+    wait_for_connection(
+        &store,
+        &fixture.runtime_did,
+        RuntimeConnectionStatus::Connected,
+    )
+    .await;
+
+    let trigger_input = gents_protocol::graphql::graphql_input_literal(&serde_json::json!({
+        "node_did": fixture.runtime_did,
+        "trigger_id": "trg-narrow",
+        "task_id": "task-narrow",
+        "source": {"kind": "schedule", "schedule_id": "sched-narrow"},
+        "enabled": true,
+    }))
+    .unwrap();
+    let trigger_created = fixture
+        .access
+        .write(
+            "test.observer.trg_seed",
+            &format!("mutation {{ create_Trigger(input: {trigger_input}) {{ _docID }} }}"),
+        )
+        .await
+        .unwrap();
+    let trigger_doc = gents_store::graphql::created_doc_id(&trigger_created, "Trigger").unwrap();
+    let owner = ConfigAccess::local_as(
+        fixture.runtime.clone(),
+        fixture.runtime_did.parse().unwrap(),
+    );
+    let reader = fixture.client.did().parse().unwrap();
+    owner
+        .add_actor_relationship("Trigger", &trigger_doc, "reader", &reader)
+        .await
+        .unwrap();
+    let req_input = gents_protocol::graphql::graphql_input_literal(&serde_json::json!({
+        "request_id": "req-trg-1",
+        "purpose": "normal",
+        "node_did": fixture.runtime_did,
+        "requester_did": fixture.client.did(),
+        "agent_did": "default",
+        "session_id": "sess-trg",
+        "content": "run trigger",
+        "lifecycle_state": "processing",
+        "caused_by_trigger_id": "trg-narrow",
+        "created_at": "2026-11-28T09:00:00Z",
+    }))
+    .unwrap();
+    let created = fixture
+        .access
+        .write(
+            "test.observer.trg_req_create",
+            &format!("mutation {{ create_AgentRequest(input: {req_input}) {{ _docID }} }}"),
+        )
+        .await
+        .unwrap();
+    let req_doc = gents_store::graphql::created_doc_id(&created, "AgentRequest").unwrap();
+    owner
+        .add_actor_relationship("AgentRequest", &req_doc, "reader", &reader)
+        .await
+        .unwrap();
+    let mut updates = store.subscribe();
+    tokio::time::timeout(Duration::from_secs(15), async {
+        while store
+            .snapshot(&fixture.runtime_did)
+            .request_row("req-trg-1")
+            .is_none()
+        {
+            updates.changed().await.unwrap();
+        }
+    })
+    .await
+    .expect("triggered request reaches store");
+    let before = handle.metrics_snapshot();
+
+    for update in [
+        serde_json::json!({"execution_lease_expires_at": "2026-11-28T09:05:00Z"}),
+        serde_json::json!({"lifecycle_state": "completed"}),
+    ] {
+        let input = gents_protocol::graphql::graphql_input_literal(&update).unwrap();
+        fixture
+            .access
+            .write(
+                "test.observer.trg_req_update",
+                &format!(
+                    "mutation {{ update_AgentRequest(docID: \"{req_doc}\", input: {input}) {{ _docID }} }}"
+                ),
+            )
+            .await
+            .unwrap();
+    }
+    tokio::time::timeout(Duration::from_secs(15), async {
+        while !store
+            .snapshot(&fixture.runtime_did)
+            .request_row("req-trg-1")
+            .is_some_and(|row| row.is_terminal())
+        {
+            updates.changed().await.unwrap();
+        }
+    })
+    .await
+    .expect("triggered request completion reaches store");
+    assert_eq!(
+        handle.metrics_snapshot().scope_reloads,
+        before.scope_reloads,
+        "Trigger-caused AgentRequest lease renewals and completions must not trigger 25-collection resyncs"
+    );
+
+    handle.shutdown().await;
+    fixture.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn steady_state_renewal_increments_renewals_with_zero_scope_reloads() {
+    let fixture = ObservedRuntime::start().await;
+    let mut peer = fixture
+        .peers
+        .records()
+        .into_iter()
+        .find(|peer| peer.node_did == fixture.runtime_did)
+        .unwrap();
+    peer.graphql = fixture.direct_url.clone();
+    fixture.peers.upsert(peer).await.unwrap();
+    let store = ObservedStores::new();
+    let endpoints = gents_store::config_client::runtime_endpoints::RuntimeEndpoints::new(
+        fixture.client.client_signing_capability().unwrap(),
+    )
+    .with_bearer_lifetime(Duration::from_secs(6));
+    let handle = spawn_observer(store.clone(), fixture.peers.clone(), Arc::new(endpoints));
+    wait_for_connection(
+        &store,
+        &fixture.runtime_did,
+        RuntimeConnectionStatus::Connected,
+    )
+    .await;
+    let before = handle.metrics_snapshot();
+    assert_eq!(before.scope_reloads, 1);
+
+    let mut changes = store.subscribe();
+    let waited = tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            let notified = handle.metrics_notified();
+            tokio::pin!(notified);
+            notified.as_mut().enable();
+            if handle.metrics_snapshot().subscription_renewals > before.subscription_renewals {
+                break;
+            }
+            tokio::select! {
+                changed = changes.changed() => changed.unwrap(),
+                () = &mut notified => {}
+            }
+        }
+    })
+    .await;
+    if waited.is_err() {
+        panic!(
+            "subscriptions reach steady-state renewal: before={before:?} after={:?} status={:?}",
+            handle.metrics_snapshot(),
+            store.runtime_connection(&fixture.runtime_did),
+        );
+    }
+    let after = handle.metrics_snapshot();
+    assert!(after.subscription_renewals > before.subscription_renewals);
+    assert_eq!(
+        after.scope_reloads, before.scope_reloads,
+        "steady-state Renewed must not trigger a 25-collection resync"
+    );
+    assert_eq!(
+        store.runtime_connection(&fixture.runtime_did),
+        Some(RuntimeConnectionStatus::Connected)
+    );
+
+    handle.shutdown().await;
+    fixture.stop().await;
 }

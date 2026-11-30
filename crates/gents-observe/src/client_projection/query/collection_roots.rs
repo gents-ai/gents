@@ -1,19 +1,21 @@
 use std::collections::BTreeSet;
 
-use super::snapshot_loaders::selected_node_root;
+use super::partial_read::{load_partial_read_on, PartialRead};
 use super::*;
 use gents_documents::views::agents::AgentList;
 use gents_documents::views::config::{
     AgentContextList, AgentTargetList, CompactionConfigList, DatastoreToolSurfaceList,
     DefaultAgentSelectionList, NodeList, SkillList, ToolsList,
 };
-use gents_documents::views::tasks::{EventSourceList, ScheduleList, TaskList};
+use gents_documents::views::tasks::{EventSourceList, ScheduleList, TaskList, TriggerList};
 use gents_inference::views::backends::{BackendList, ObservationList};
 use gents_inference::views::profiles::ProfileList;
 use gents_inference::views::settings::{ExecutionList, SamplingList};
+use gents_protocol::document_query::QuerySet;
 use gents_protocol::views::View;
 use gents_store::config_client::ConfigAccess;
 use gents_store::views::runtime::{NodeReadinessList, NodeRuntimeList};
+use gents_store::views::ViewError;
 
 /// One self-contained root of the node snapshot: the view the snapshot reads
 /// for it, the rows it fills and how a reload of it replaces them. The full
@@ -32,9 +34,41 @@ pub(super) trait Root {
     fn take(from: &mut ClientStoreRows, into: &mut ClientStoreRows);
 }
 
+pub(super) fn decode_view_root<V>(
+    view: &V,
+    response: &serde_json::Value,
+    root: &str,
+) -> std::result::Result<Vec<V::Row>, ViewError>
+where
+    V: View,
+{
+    let collection = <V::Collection as gents_protocol::document_query::Collection>::NAME;
+    let data = response.get("data").unwrap_or(response);
+    if !data.is_object() {
+        return Err(ViewError::InvalidResponse);
+    }
+    let value = match data.get(root) {
+        None | Some(serde_json::Value::Null) => return Ok(view.finish(Vec::new())),
+        Some(value @ serde_json::Value::Array(_)) => value.clone(),
+        Some(_) => {
+            return Err(ViewError::Decode {
+                collection,
+                source: <serde_json::Error as serde::de::Error>::custom("expected view rows"),
+            });
+        }
+    };
+    let rows =
+        serde_json::from_value(value).map_err(|source| ViewError::Decode { collection, source })?;
+    Ok(view.finish(rows))
+}
+
 macro_rules! collection_roots {
     ($lt:lifetime; $($root:ident($collection:pat) => $field:ident: $view:ty =
-        |$node:ident| $make:expr, |$row:ident| $map:expr;)+) => {
+        |$node:ident| $make:expr, |$row:ident| $map:expr;)+
+     @extra $($extra_root:ident($extra_collection:pat) => $extra_view:ty =
+        |$extra_node:ident| $extra_make:expr,
+        store($extra_rows:ident, $extra_into:ident) $extra_store:block,
+        take($extra_from:ident, $extra_take_into:ident) $extra_take:block;)*) => {
         /// A configuration collection whose node snapshot root is one
         /// self-contained view (`ObserverResync.Change.collection`): its rows
         /// depend on no other root and no other root's follow-up read depends
@@ -42,6 +76,7 @@ macro_rules! collection_roots {
         #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
         pub enum CollectionRoot {
             $($root,)+
+            $($extra_root,)*
         }
 
         pub(super) mod root {
@@ -70,6 +105,25 @@ macro_rules! collection_roots {
                     }
                 }
             )+
+
+            $(
+                pub(in crate::client_projection::query) struct $extra_root;
+
+                impl Root for $extra_root {
+                    type View<$lt> = $extra_view;
+
+                    fn view($extra_node: &str) -> Self::View<'_> {
+                        $extra_make
+                    }
+
+                    fn store<$lt>(
+                        $extra_rows: Vec<<Self::View<$lt> as View>::Row>,
+                        $extra_into: &mut ClientStoreRows,
+                    ) -> Result<()> $extra_store
+
+                    fn take($extra_from: &mut ClientStoreRows, $extra_take_into: &mut ClientStoreRows) $extra_take
+                }
+            )*
         }
 
         impl CollectionRoot {
@@ -77,24 +131,57 @@ macro_rules! collection_roots {
             pub fn of(collection: &str) -> Option<Self> {
                 match collection {
                     $($collection => Some(Self::$root),)+
+                    $($extra_collection => Some(Self::$extra_root),)*
                     _ => None,
                 }
             }
 
-            async fn read(
+            pub(super) fn add_to_query_set(
                 self,
-                access: &ConfigAccess,
+                queries: QuerySet,
+                index: usize,
                 node_did: &str,
+                reader_did: &str,
+            ) -> QuerySet {
+                match self {
+                    $(Self::$root => queries.indexed(index, &<root::$root as Root>::view(node_did).query(reader_did)),)+
+                    $(Self::$extra_root => queries.indexed(index, &<root::$extra_root as Root>::view(node_did).query(reader_did)),)*
+                }
+            }
+
+            pub(super) fn decode_into(
+                self,
+                response: &serde_json::Value,
+                index: usize,
+                node_did: &str,
+                reader_did: &str,
                 into: &mut ClientStoreRows,
             ) -> std::result::Result<(), SnapshotReadError> {
+                let alias = format!("view_{index}");
                 match self {
-                    $(Self::$root => read_root::<root::$root>(access, node_did, into).await,)+
+                    $(Self::$root => {
+                        let view = <root::$root as Root>::view(node_did);
+                        let _ = reader_did;
+                        let rows = decode_view_root(&view, response, &alias)
+                            .map_err(anyhow::Error::from)?;
+                        <root::$root as Root>::store(rows, into)?;
+                        Ok(())
+                    })+
+                    $(Self::$extra_root => {
+                        let view = <root::$extra_root as Root>::view(node_did);
+                        let _ = reader_did;
+                        let rows = decode_view_root(&view, response, &alias)
+                            .map_err(anyhow::Error::from)?;
+                        <root::$extra_root as Root>::store(rows, into)?;
+                        Ok(())
+                    })*
                 }
             }
 
             fn take(self, from: &mut ClientStoreRows, into: &mut ClientStoreRows) {
                 match self {
                     $(Self::$root => <root::$root as Root>::take(from, into),)+
+                    $(Self::$extra_root => <root::$extra_root as Root>::take(from, into),)*
                 }
             }
         }
@@ -148,26 +235,35 @@ collection_roots! { 'n;
     DatastoreToolSurfaces("DatastoreToolSurface") => datastore_tool_surfaces:
         DatastoreToolSurfaceList = |node| DatastoreToolSurfaceList::new(node),
         |row| Ok(row.document);
-}
-
-/// Reads one root with the Node root beside it: like the full snapshot, a
-/// collection reload of a Node this client cannot observe is a refusal, not
-/// an empty collection.
-async fn read_root<R>(
-    access: &ConfigAccess,
-    node_did: &str,
-    into: &mut ClientStoreRows,
-) -> std::result::Result<(), SnapshotReadError>
-where
-    R: Root,
-{
-    let (nodes, rows) = access
-        .read_views(&(NodeList::new(node_did), R::view(node_did)))
-        .await
-        .map_err(anyhow::Error::from)?;
-    selected_node_root(!nodes.is_empty())?;
-    R::store(rows, into)?;
-    Ok(())
+    @extra
+    Nodes(NODE_NAME) => NodeList =
+        |node| NodeList::new(node),
+        store(rows, into) {
+            into.nodes = rows.into_iter().map(|row| row.document).collect();
+            Ok(())
+        },
+        take(from, into) {
+            into.nodes = std::mem::take(&mut from.nodes);
+        };
+    Triggers(TRIGGER_NAME) => TriggerList =
+        |node| TriggerList::new(node),
+        store(rows, into) {
+            into.triggers.clear();
+            into.trigger_observations.clear();
+            into.schedule_observations.clear();
+            for row in rows {
+                let (trigger, observation, schedule) = row.into_parts();
+                into.triggers.push(trigger);
+                into.trigger_observations.push(observation);
+                into.schedule_observations.push(schedule);
+            }
+            Ok(())
+        },
+        take(from, into) {
+            into.triggers = std::mem::take(&mut from.triggers);
+            into.trigger_observations = std::mem::take(&mut from.trigger_observations);
+            into.schedule_observations = std::mem::take(&mut from.schedule_observations);
+        };
 }
 
 /// The rows of `roots` alone, as the node snapshot reads them
@@ -177,11 +273,15 @@ pub async fn load_collection_roots_on(
     node_did: &str,
     roots: &BTreeSet<CollectionRoot>,
 ) -> std::result::Result<ClientStore, SnapshotReadError> {
-    let mut rows = ClientStoreRows::default();
-    for root in roots {
-        root.read(access, node_did, &mut rows).await?;
-    }
-    Ok(ClientStore::from_rows(rows))
+    load_partial_read_on(
+        access,
+        node_did,
+        &PartialRead {
+            roots: roots.clone(),
+            ..Default::default()
+        },
+    )
+    .await
 }
 
 /// `current` with the rows of `roots` replaced by `incoming`'s, every other
@@ -238,11 +338,16 @@ mod tests {
             .filter(|collection| CollectionRoot::of(collection).is_some())
             .collect();
         assert!(alone.contains(&&INFERENCE_BACKEND_OBSERVATION_NAME));
+        assert!(alone.contains(&&NODE_NAME));
+        assert!(alone.contains(&&TRIGGER_NAME));
+        assert_eq!(CollectionRoot::of(NODE_NAME), Some(CollectionRoot::Nodes));
+        assert_eq!(
+            CollectionRoot::of(TRIGGER_NAME),
+            Some(CollectionRoot::Triggers)
+        );
         for collection in [
-            NODE_NAME,
             AGENT_REQUEST_NAME,
             AGENT_SESSION_NAME,
-            TRIGGER_NAME,
             AGENT_MESSAGE_NAME,
             AGENT_OUTPUT_SEGMENT_NAME,
             AGENT_TOOL_CALL_NAME,

@@ -325,6 +325,17 @@ pub(crate) mod tests {
         Query(params): Query<BTreeMap<String, String>>,
         headers: HeaderMap,
     ) -> Response {
+        if headers
+            .get(axum::http::header::CONTENT_LENGTH)
+            .and_then(|value| value.to_str().ok())
+            != Some("0")
+        {
+            return (
+                StatusCode::LENGTH_REQUIRED,
+                "POST requests require a Content-length header.",
+            )
+                .into_response();
+        }
         let Some(token) = bearer_token(&headers) else {
             return StatusCode::UNAUTHORIZED.into_response();
         };

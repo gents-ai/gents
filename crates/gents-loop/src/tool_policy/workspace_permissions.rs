@@ -255,6 +255,11 @@ where
     })
 }
 
+/// Lean `ToolPolicy.WorkspacePermissions.approvalGateActive`.
+pub fn approval_gate_active(has_approval_home: bool, unrestricted_run: bool) -> bool {
+    has_approval_home && !unrestricted_run
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

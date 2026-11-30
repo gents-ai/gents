@@ -211,6 +211,10 @@ pub fn validate_pack_manifest(manifest: &PackManifest) -> Result<()> {
                 manifest.schemas.is_empty(),
                 "asset-only pack cannot declare installed schemas"
             );
+            anyhow::ensure!(
+                manifest.policies.is_empty(),
+                "asset-only pack cannot declare document access policies"
+            );
         }
     }
     let mut schemas = BTreeSet::new();
@@ -220,6 +224,14 @@ pub fn validate_pack_manifest(manifest: &PackManifest) -> Result<()> {
             "schema asset must be declared: {schema}"
         );
         anyhow::ensure!(schemas.insert(schema), "duplicate schema asset: {schema}");
+    }
+    let mut policies = BTreeSet::new();
+    for policy in &manifest.policies {
+        anyhow::ensure!(
+            manifest.metadata.assets.contains(policy),
+            "policy asset must be declared: {policy}"
+        );
+        anyhow::ensure!(policies.insert(policy), "duplicate policy asset: {policy}");
     }
     Ok(())
 }

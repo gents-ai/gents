@@ -160,7 +160,7 @@ async fn discover_stored_backend(args: &BackendDiscoverModelsArgs, id: &str) -> 
         _ => {
             let discovery = gents_inference::operations::discover(&access, &owner, id)
                 .await
-                .map_err(failure("discover"))?;
+                .map_err(failure("discover-models"))?;
             let written = discovery.answer
                 == gents_protocol::operations::inference::DiscoveryAnswer::ContactsProvider;
             (

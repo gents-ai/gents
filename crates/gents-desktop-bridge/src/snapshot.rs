@@ -212,7 +212,7 @@ pub(crate) use session::inference_activity::read_activity as read_session_infere
 pub use session::load_session_context_details;
 #[cfg(test)]
 pub(crate) use session::render_transcript_rows;
-pub(crate) use session::{attach_context_history_rows, render_transcript_rows_with_provenance};
+pub(crate) use session::{attach_page_context_markers, render_transcript_rows_with_provenance};
 pub use session::{build_session_live_delta, LiveDeltaBase};
 #[cfg(test)]
 pub(crate) use session::{build_session_live_delta_from_store, LiveDeltaStores};

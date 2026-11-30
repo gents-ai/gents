@@ -40,19 +40,20 @@ pub(super) struct MetricsQueryEnvelope {
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct MetricsRuntimeRow {
+    #[serde(default, deserialize_with = "null_string_as_empty")]
     pub node_did: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_string_as_empty")]
     pub reconcile_phase: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_string_as_empty")]
     pub last_reconcile_result: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_string_as_empty")]
     pub last_reconcile_completed_at: String,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct MetricsBackendRow {
     pub backend_id: String,
-    #[serde(default)]
+    #[serde(default = "default_true", deserialize_with = "null_bool_as_true")]
     pub enabled: bool,
     #[serde(default)]
     pub max_concurrent: Option<i64>,
@@ -60,7 +61,26 @@ pub struct MetricsBackendRow {
     pub max_queue_depth: Option<i64>,
     #[serde(default, deserialize_with = "null_string_as_unknown")]
     pub probe_status: String,
+    #[serde(default)]
     pub last_probe: Option<String>,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+fn null_bool_as_true<'de, D>(deserializer: D) -> std::result::Result<bool, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    Ok(Option::<bool>::deserialize(deserializer)?.unwrap_or(true))
+}
+
+pub(super) fn null_string_as_empty<'de, D>(deserializer: D) -> std::result::Result<String, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    Ok(Option::<String>::deserialize(deserializer)?.unwrap_or_default())
 }
 
 pub(super) fn null_string_as_unknown<'de, D>(

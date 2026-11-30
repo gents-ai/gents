@@ -6,6 +6,7 @@ import Proofs.Automation.Triggers.CommandRun
 import Proofs.Automation.GoalAutomation.ReadinessGate
 import Proofs.Automation.GoalAutomation.Operations
 import Proofs.Automation.Triggers.MaterializedLineage
+import Proofs.Automation.EventDelivery.ReadAccess
 import Proofs.Automation.Process
 import Proofs.Conformance.Family
 
@@ -71,3 +72,16 @@ attribute [conformance_function]
   GoalAutomation.ReadinessGate.publishes
   GoalAutomation.Operations.startDecision
   GoalAutomation.Operations.setDecision
+
+namespace EventDelivery.ReadAccess
+
+deriving instance Lean.ToJson for SourceProbeOutcome, ProbeAction, Step, TraceInput, StepObservation
+
+attribute [conformance_function] classifyProbe probeAction cursorMayAdvance
+
+@[conformance_family]
+def readAccessTrace : Conformance.Family TraceInput (List StepObservation) where
+  inputs := traceInputs
+  model := runTrace
+
+end EventDelivery.ReadAccess

@@ -241,7 +241,7 @@ jobs:
               --platform "${platform}" \
               --env OTEL_EXPORTER_OTLP_ENDPOINT= \
               --env OTEL_EXPORTER_OTLP_TRACES_ENDPOINT= \
-              "${IMAGE_REF}" version)"
+              "${IMAGE_REF}" runtime version)"
             printf '%s: %s\n' "${platform}" "${version_output}"
             expected_prefix="gents ${RELEASE_VERSION} ("
             if [[ "${version_output}" != "${expected_prefix}"* ]]; then

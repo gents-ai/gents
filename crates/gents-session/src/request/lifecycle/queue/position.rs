@@ -155,10 +155,27 @@ pub(crate) async fn effective_slots(
         }} }}"#,
         ))
         .await?;
-    let rows: Vec<AgentRequestRow> =
-        serde_json::from_value(response["data"]["AgentRequest"].clone())?;
-    let mut result = Vec::with_capacity(rows.len());
-    for row in rows {
+    let values = response["data"]["AgentRequest"]
+        .as_array()
+        .context("queue slot query omitted AgentRequest rows")?;
+    let mut result = Vec::with_capacity(values.len());
+    for value in values {
+        let row = match serde_json::from_value::<AgentRequestRow>(value.clone()) {
+            Ok(row) => row,
+            Err(error) => {
+                let id = value
+                    .get("_docID")
+                    .and_then(serde_json::Value::as_str)
+                    .map(str::to_owned)
+                    .ok_or_else(|| anyhow::Error::new(error))?;
+                tracing::warn!(
+                    doc_id = %id,
+                    "queue slot row failed deserialization; falling back to physical identity"
+                );
+                result.push((id.clone(), id));
+                continue;
+            }
+        };
         let id = row
             .doc_id
             .clone()
@@ -240,7 +257,56 @@ mod tests {
         )
         .await
         .unwrap();
-        assert_eq!(slots, vec![(requested.clone(), requested)]);
+        assert_eq!(slots, vec![(requested.clone(), requested.clone())]);
+
+        let malformed_create = r#"mutation { create_AgentRequest(input: {
+            purpose: "normal", request_id: "malformed-input-slot",
+            node_did: "did:test:node", requester_did: "did:test:requester",
+            agent_did: "worker", session_id: "queue", content: "work",
+            input: "not-an-object",
+            lifecycle_state: "pending", backend_id: "",
+            execution_origin: "interactive", failure_reason: "",
+            created_at: "2026-10-10T00:00:01Z", retry_count: 0
+        }) { _docID } }"#;
+        let created = ConfigAccess::write_local_response(
+            &node,
+            "test.queue_position_malformed",
+            malformed_create,
+        )
+        .await
+        .unwrap();
+        let malformed = created
+            .data
+            .as_ref()
+            .and_then(|data| data.as_object())
+            .and_then(|obj| obj.values().next())
+            .and_then(|rows| rows[0]["_docID"].as_str())
+            .unwrap_or_else(|| {
+                panic!(
+                    "malformed create failed: data={:?} errors={:?}",
+                    created.data, created.errors
+                )
+            })
+            .to_owned();
+        let mixed_ids = vec![requested.clone(), malformed.clone()];
+        let mixed_slots = ConfigAccess::transact_local_readonly(
+            &node,
+            None,
+            "test.queue_position_mixed_malformed",
+            |txn| {
+                let ids = mixed_ids.clone();
+                Box::pin(async move { effective_slots(txn, &ids).await })
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            mixed_slots,
+            vec![
+                (requested.clone(), requested),
+                (malformed.clone(), malformed),
+            ]
+        );
         node.shutdown().await.expect("shut down test node");
     }
 }

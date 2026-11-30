@@ -26,6 +26,33 @@ pub fn plugin_source_build_root(home: &Path, plugin_id: &str) -> PathBuf {
         .join(plugin_id)
 }
 
+/// Removes `<home>/plugin-builds/<plugin_id>` when a `PluginSource` document
+/// is deleted. Returns `true` if a build directory existed and was removed.
+pub fn remove_plugin_source_build_root(home: &Path, plugin_id: &str) -> Result<bool> {
+    anyhow::ensure!(
+        gents_documents::pack_spec::is_valid_pack_name(plugin_id),
+        "invalid plugin source id {plugin_id:?}"
+    );
+    let builds_dir = home.join(gents_store::local::home::PLUGIN_BUILDS_DIR_NAME);
+    let builds = match RootDir::open(&builds_dir) {
+        Ok(root) => root,
+        Err(error) if error.is_not_found() => return Ok(false),
+        Err(error) => {
+            return Err(error).with_context(|| format!("opening {}", builds_dir.display()));
+        }
+    };
+    match builds.remove(plugin_id) {
+        Ok(()) => Ok(true),
+        Err(error) if error.is_not_found() => Ok(false),
+        Err(error) => Err(error).with_context(|| {
+            format!(
+                "removing {}",
+                plugin_source_build_root(home, plugin_id).display()
+            )
+        }),
+    }
+}
+
 /// The manifest entry the build owner compiles for `document`: sealed (no
 /// manifold), with the document's schema and data declaration.
 pub fn manifest_entry(document: &PluginSourceDocument) -> PackPlugin {
@@ -355,5 +382,19 @@ mod tests {
         assert_eq!(next_version(Some("0.1.0")), "0.1.1");
         assert_eq!(next_version(Some("0.1.41")), "0.1.42");
         assert_eq!(next_version(Some("weird")), "0.1.0");
+    }
+
+    #[test]
+    fn remove_plugin_source_build_root_removes_only_valid_build_dirs() {
+        let home = tempfile::tempdir().unwrap();
+        let root = plugin_source_build_root(home.path(), "double");
+        std::fs::create_dir_all(root.join("double/target")).unwrap();
+        std::fs::write(root.join("double/target/stamp"), "cached").unwrap();
+
+        assert!(remove_plugin_source_build_root(home.path(), "double").unwrap());
+        assert!(!root.exists());
+        assert!(!remove_plugin_source_build_root(home.path(), "double").unwrap());
+        assert!(remove_plugin_source_build_root(home.path(), "../escape").is_err());
+        assert!(remove_plugin_source_build_root(home.path(), "a/b").is_err());
     }
 }

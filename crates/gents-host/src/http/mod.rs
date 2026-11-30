@@ -20,6 +20,7 @@ mod owed_settlement;
 pub mod pack_install;
 pub mod pack_install_client;
 pub mod pack_record;
+pub mod pack_release;
 mod pack_watch;
 pub mod pack_wire_client;
 pub mod private_reader;

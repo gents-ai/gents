@@ -1,4 +1,5 @@
 import Proofs.Pack.AllowedFolders
+import Proofs.Pack.CollectionOwnership
 import Proofs.Pack.DependencyClaims
 import Proofs.Pack.PluginOwnership
 import Proofs.Pack.PluginWiring
@@ -47,6 +48,13 @@ deriving instance ToJson for Origin, Resolution, RegistryInput, RegistrySource
 attribute [conformance_function] registrySource
 
 end Pack.Resolve
+
+namespace Pack.CollectionOwnership
+
+deriving instance ToJson for LiveCollection, RecordedCollection, PackRecord, CollectionDecl,
+  PackDecl
+
+end Pack.CollectionOwnership
 
 namespace Conformance.Pack
 
@@ -744,5 +752,152 @@ def pluginBytesRelease : Family BytesInput BytesResult where
       remaining :=
         (PluginOwnership.remaining input.referenced input.stored input.candidates).mergeSort
           fun a b => a ≤ b }
+
+/-! ## Pack-declared collection ownership and lifecycle -/
+
+section CollectionLifecycle
+
+open CollectionOwnership
+
+inductive CollectionAction | install | remove
+  deriving DecidableEq, Repr, ToJson
+
+structure CollectionStep where
+  action : CollectionAction
+  packs : List PackDecl
+  commitSucceeds : Bool
+  coordinate : String
+  withCollections : Bool
+  externalUsers : List String
+  deriving ToJson
+
+structure CollectionScript where
+  name : String
+  preExisting : List LiveCollection
+  steps : List CollectionStep
+  deriving ToJson
+
+inductive CollectionStepOutcome
+  | installed
+  | refusedRuntime
+  | refusedConflict
+  | rolledBack
+  | removed
+  | notInstalled
+  deriving DecidableEq, Repr, ToJson
+
+structure CollectionScriptResult where
+  outcomes : List CollectionStepOutcome
+  live : List String
+  installations : List PackRecord
+  deriving ToJson
+
+private def runCollectionSteps (state : CollectionOwnership.State) :
+    List CollectionStep → CollectionOwnership.State × List CollectionStepOutcome
+  | [] => (state, [])
+  | step :: rest =>
+    let (outcome, next) := match step.action with
+      | .install =>
+        match installGraph state step.packs step.commitSucceeds with
+        | (.installed _, s) => (.installed, s)
+        | (.refusedBeforePublish (.runtimeCollision _ _), s) => (.refusedRuntime, s)
+        | (.refusedBeforePublish (.schemaConflict _ _), s) => (.refusedConflict, s)
+        | (.rolledBackAfterRejectedCommit _, s) => (.rolledBack, s)
+      | .remove =>
+        match removePack state step.coordinate step.withCollections step.externalUsers with
+        | (.removed _, s) => (.removed, s)
+        | (.notInstalled, s) => (.notInstalled, s)
+    let (finalState, tail) := runCollectionSteps next rest
+    (finalState, outcome :: tail)
+
+private def decl (name : String) (schemaDigest : String := "v1") : CollectionDecl :=
+  { name, schemaDigest }
+
+private def packDecl (coordinate : String) (collections : List CollectionDecl) : PackDecl :=
+  { coordinate, collections }
+
+private def installStep (packs : List PackDecl) (commitSucceeds : Bool := true) : CollectionStep :=
+  { action := .install, packs, commitSucceeds, coordinate := "", withCollections := false, externalUsers := [] }
+
+private def removeStep (coordinate : String) (withCollections : Bool := false)
+    (externalUsers : List String := []) : CollectionStep :=
+  { action := .remove, packs := [], commitSucceeds := true, coordinate, withCollections, externalUsers }
+
+private def alpha := packDecl "acme/alpha" [decl "SharedItem" "v1"]
+private def bravo := packDecl "beta/bravo" [decl "SharedItem" "v1"]
+private def bravoConflict := packDecl "beta/bravo" [decl "SharedItem" "v2"]
+private def runtimePack := packDecl "acme/runtime_clash" [decl "Tools" "v1"]
+private def docOnly := packDecl "acme/doc_only" []
+
+@[conformance_family]
+def collectionLifecycle : Family CollectionScript CollectionScriptResult where
+  inputs :=
+    [ ⟨"single pack install creates collection, default remove keeps it, reinstall adopts it as external",
+        [],
+        [ installStep [alpha]
+        , removeStep "acme/alpha" false
+        , installStep [alpha]
+        , removeStep "acme/alpha" true ]⟩
+    , ⟨"single pack install and removal with collections cleans up",
+        [],
+        [ installStep [alpha]
+        , removeStep "acme/alpha" true ]⟩
+    , ⟨"built-in runtime collection declaration is refused before publish",
+        [],
+        [ installStep [runtimePack] ]⟩
+    , ⟨"matching schema across independent packs shares ownership and survives first removal (A then B)",
+        [],
+        [ installStep [alpha]
+        , installStep [bravo]
+        , removeStep "acme/alpha" true
+        , removeStep "beta/bravo" true ]⟩
+    , ⟨"matching schema across independent packs shares ownership symmetrically (B then A)",
+        [],
+        [ installStep [alpha]
+        , installStep [bravo]
+        , removeStep "beta/bravo" true
+        , removeStep "acme/alpha" true ]⟩
+    , ⟨"incompatible schema from a second independent pack is refused without affecting the first",
+        [],
+        [ installStep [alpha]
+        , installStep [bravoConflict] ]⟩
+    , ⟨"dependency graph with incompatible root schema refuses before publishing dependency collection",
+        [],
+        [ installStep
+            [ packDecl "acme/dep" [decl "DepOnly" "v1", decl "SharedItem" "v1"]
+            , packDecl "acme/root" [decl "SharedItem" "v2"] ] ]⟩
+    , ⟨"dependency graph with runtime collision in root refuses before publishing dependency collection",
+        [],
+        [ installStep
+            [ packDecl "acme/dep" [decl "DepOnly" "v1"]
+            , packDecl "acme/root" [decl "Tools" "v1"] ] ]⟩
+    , ⟨"confirmed rejected document commit rolls back newly published collections while keeping pre-existing ones",
+        [{ name := "PreExisting", schemaDigest := "v1" }],
+        [ installStep [packDecl "acme/rollback" [decl "PreExisting" "v1", decl "Ephemeral" "v1"]] false ]⟩
+    , ⟨"pre-existing collection matched by a pack stays preserved on removal with collections",
+        [{ name := "PreExisting", schemaDigest := "v1" }],
+        [ installStep [packDecl "acme/adopter" [decl "PreExisting" "v1"]]
+        , removeStep "acme/adopter" true ]⟩
+    , ⟨"external node user preserves a pack-owned collection on removal with collections",
+        [],
+        [ installStep [alpha]
+        , removeStep "acme/alpha" true ["SharedItem"] ]⟩
+    , ⟨"document-only pack owns no collection and leaves existing collections untouched",
+        [{ name := "PreExisting", schemaDigest := "v1" }],
+        [ installStep [docOnly]
+        , removeStep "acme/doc_only" true ]⟩ ]
+  model := fun script =>
+    let start : CollectionOwnership.State :=
+      { runtimeCollections := ["Tools", "Agent", "AgentContext", "PackInstallation"]
+        live := script.preExisting
+        installations := [] }
+    let (finalState, outcomes) := runCollectionSteps start script.steps
+    let live := (finalState.live.map (·.name)).mergeSort fun a b => a ≤ b
+    let installations := (finalState.installations.map fun rec =>
+      { rec with collections := rec.collections.mergeSort fun a b => a.name ≤ b.name }).mergeSort
+      fun a b => a.coordinate ≤ b.coordinate
+    { outcomes, live, installations }
+
+end CollectionLifecycle
 
 end Conformance.Pack

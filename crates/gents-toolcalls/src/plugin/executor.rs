@@ -467,7 +467,9 @@ impl PluginExecutor {
                 "Runtime permission files cannot be shared with a plugin.".into(),
             ));
         }
-        let approval_context = gents_tools::runtime_context::host(call).approval;
+        let host_context = gents_tools::runtime_context::host(call);
+        let unrestricted_run = host_context.unrestricted_run;
+        let approval_context = host_context.approval;
         let approval_context = approval_context.as_ref();
         let scope = self
             .bind_scope(
@@ -499,7 +501,7 @@ impl PluginExecutor {
         )
         .map_err(|error| refuse(format!("{error:#}")))?;
         let mut consent = None;
-        if route.is_some() || !covered {
+        if !unrestricted_run && (route.is_some() || !covered) {
             let allowed = match route {
                 Some(decision) => {
                     let binding = decision.binding.clone();

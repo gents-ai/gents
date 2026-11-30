@@ -19,6 +19,19 @@ fn callback_checkpoint_claim_markers_match_lean() {
     });
 }
 
+#[test]
+fn read_access_probe_decisions_match_lean() {
+    gents_lean_vocab::families::event_delivery_read_access_classify_probe::replay(|i| {
+        classify_probe(i.policy_protected, i.has_filter, i.visible, i.matched)
+    });
+    gents_lean_vocab::families::event_delivery_read_access_probe_action::replay(|i| {
+        probe_action(i.source_probe_outcome)
+    });
+    gents_lean_vocab::families::event_delivery_read_access_cursor_may_advance::replay(|i| {
+        cursor_may_advance(i.all_visible, i.outcome, i.admitted)
+    });
+}
+
 #[tokio::test]
 async fn held_agent_cursor_seed_uses_runtime_observed_node_binding() -> Result<()> {
     let fixture = fixture(false)

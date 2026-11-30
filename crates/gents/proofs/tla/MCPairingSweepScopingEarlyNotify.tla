@@ -1,0 +1,4 @@
+---- MODULE MCPairingSweepScopingEarlyNotify ----
+EXTENDS PairingSweepScoping
+
+====

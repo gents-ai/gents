@@ -757,19 +757,16 @@ pub async fn load_recent_titles_for_agent(
     exclude_session_id: &str,
     limit: usize,
 ) -> Result<Vec<String>> {
-    // Activity lives in the observation JSON. Rank the complete owner scope
-    // before limiting; a creation-time window can omit recently active sessions.
-    let query = {
-        use gents_protocol::document_query::{
-            fields::agent_session as fields, Filter, Query, Selection,
-        };
-        Query::select(Selection::owned(SESSION_SCOPE_FIELDS))
-            .filter(Filter::eq(fields::NODE_DID, node_did))
-            .filter(Filter::ne(fields::SESSION_ID, exclude_session_id))
-            .render()
-    };
+    if limit == 0 {
+        return Ok(Vec::new());
+    }
+    let fetch_limit = limit.saturating_mul(4).clamp(20, 100);
+    let escaped_node_did = gents_store::graphql::escape_graphql_string(node_did);
+    let query = format!(
+        r#"{{ AgentSession(filter: {{ node_did: {{ _eq: "{escaped_node_did}" }}, created_at: {{ _ne: null }} }}, order: [{{ created_at: DESC }}, {{ session_id: DESC }}], limit: {fetch_limit}) {{ {SESSION_SCOPE_FIELDS} }} }}"#
+    );
 
-    let resp = access.read(&query).await?;
+    let resp = access.execute(&query).await?;
     let rows = resp["data"]["AgentSession"]
         .as_array()
         .context("recent title query omitted AgentSession rows")?;
@@ -780,7 +777,10 @@ pub async fn load_recent_titles_for_agent(
                 .map(|row| row.session)
                 .map_err(anyhow::Error::from)
         })
-        .collect::<Result<_>>()?;
+        .collect::<Result<Vec<_>>>()?
+        .into_iter()
+        .filter(|session| session.session_id != exclude_session_id)
+        .collect();
     sessions.sort_by(|a, b| {
         let key = |session: &gents_protocol::session::AgentSession| {
             let time = session

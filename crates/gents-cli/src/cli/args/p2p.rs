@@ -228,7 +228,7 @@ Each row is one Agent's opt-in to replicate application collections toward one \
 enrolled peer, with its status (active, or inactive and why). Judging an \
 author's grant needs permission to explain node grants, which the node's owner \
 holds; without it a row reads `unverifiable`. \
-`gents p2p pairings remove <PEER_ID>` deletes one as you."
+`gents runtime p2p pairings remove <PEER_ID>` deletes one as you."
     )]
     Applications(P2pPairingsListArgs),
     #[command(

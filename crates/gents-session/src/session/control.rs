@@ -285,9 +285,12 @@ async fn session_request_unsettled_in_txn(
     node_did: &str,
     session_id: &str,
 ) -> Result<bool> {
+    let unsettled =
+        gents_protocol::request_lifecycle::RequestLifecycleState::unsettled_execution_graphql_list(
+        );
     let response = txn
         .execute(&format!(
-            r#"{{ AgentRequest(filter: {{ node_did: {{ _eq: "{}" }}, session_id: {{ _eq: "{}" }} }}) {{ lifecycle_state }} }}"#,
+            r#"{{ AgentRequest(filter: {{ node_did: {{ _eq: "{}" }}, session_id: {{ _eq: "{}" }}, lifecycle_state: {{ _in: {unsettled} }} }}, limit: 1) {{ lifecycle_state }} }}"#,
             gents_store::graphql::escape_graphql_string(node_did),
             gents_store::graphql::escape_graphql_string(session_id),
         ))

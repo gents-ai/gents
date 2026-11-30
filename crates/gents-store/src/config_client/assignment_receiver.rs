@@ -163,19 +163,16 @@ async fn load(txn: &ConfigApplyTxn<'_>, key: &str) -> Result<Option<Stored>, Rec
     stored(row).map(Some)
 }
 
-/// The floor position of every scope `subject` has accepted, keyed by scope,
-/// as read in `txn`.
-pub async fn placement_floors(
-    txn: &ConfigApplyTxn<'_>,
-    subject: &str,
-) -> Result<PlacementFloors, ReceiverError> {
-    let query = format!(
-        "{{ CertifiedAssignmentState(filter: {{owner_did: {{_eq: \"{}\"}}}}) {{ _docID scope_key term height block_hash timestamp assigned }} }}",
+pub fn placement_floors_query_root(subject: &str) -> String {
+    format!(
+        r#"CertifiedAssignmentState(filter: {{owner_did: {{_eq: "{}"}}}}) {{ _docID scope_key term height block_hash timestamp assigned }}"#,
         crate::graphql::escape_graphql_string(subject)
-    );
-    let response = txn.execute(&query).await?;
+    )
+}
+
+pub fn parse_placement_floors_response(response: &Value) -> Result<PlacementFloors, ReceiverError> {
     let mut floors = PlacementFloors::new();
-    for row in state_rows(&response)? {
+    for row in state_rows(response)? {
         let scope = row
             .get("scope_key")
             .and_then(Value::as_str)
@@ -185,6 +182,17 @@ pub async fn placement_floors(
         }
     }
     Ok(floors)
+}
+
+/// The floor position of every scope `subject` has accepted, keyed by scope,
+/// as read in `txn`.
+pub async fn placement_floors(
+    txn: &ConfigApplyTxn<'_>,
+    subject: &str,
+) -> Result<PlacementFloors, ReceiverError> {
+    let query = format!("{{ {} }}", placement_floors_query_root(subject));
+    let response = txn.execute(&query).await?;
+    parse_placement_floors_response(&response)
 }
 
 fn state_rows(response: &Value) -> Result<&Vec<Value>, ReceiverError> {

@@ -1,0 +1,4 @@
+---- MODULE MCPairingSweepScopingUnresetInterval ----
+EXTENDS PairingSweepScoping
+
+====

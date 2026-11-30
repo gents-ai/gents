@@ -83,6 +83,10 @@ impl GraphqlEndpoint {
         }
     }
 
+    pub async fn no_redirect_http_client(&self) -> Result<&'static reqwest::Client> {
+        discovery_client().await
+    }
+
     /// Discover the runtime's client authentication again, holding the
     /// held audience's status lock as every status read does (TLA+
     /// `HeldAudienceReads`).

@@ -1,3 +1,4 @@
+use gents_store::node_scope::ContextCalls as _;
 mod agent_home;
 mod claimed_request;
 #[cfg(test)]
@@ -640,7 +641,7 @@ pub async fn fork_reader_node(
 
 pub async fn assert_block_signer(node: &defra_node::Node, cid: &str, signer: &str) {
     let (block, signature) = node
-        .authorized_signed_block_bytes(cid, Some(signer))
+        .authorized_signed_block_bytes_by(cid, signer)
         .await
         .unwrap();
     let block = defra_core::block::Block::from_dag_cbor(&block).unwrap();
@@ -651,7 +652,7 @@ pub async fn assert_block_signer(node: &defra_node::Node, cid: &str, signer: &st
     );
 }
 
-pub async fn test_p2p_db(name: &str) -> gents_store::test_support::TestStore {
+pub async fn test_p2p_home(name: &str) -> gents_documents::test_support::SignedHome {
     let db = gents_store::test_support::TestStore::start_configured(
         name,
         crate::test_support::no_lifecycle_plugins(),
@@ -663,10 +664,11 @@ pub async fn test_p2p_db(name: &str) -> gents_store::test_support::TestStore {
         }),
     )
     .await;
-    let (db, _user, _access) = gents_documents::test_support::SignedHome::enroll(db, name)
-        .await
-        .into_parts();
-    db
+    gents_documents::test_support::SignedHome::enroll(db, name).await
+}
+
+pub async fn test_p2p_db(name: &str) -> gents_store::test_support::TestStore {
+    test_p2p_home(name).await.into_parts().0
 }
 
 /// Interrupts the request `request_doc_id` through the production owner, as

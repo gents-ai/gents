@@ -243,21 +243,16 @@ pub async fn decide_managed_enrollment(
     request_id: &str,
     decision: ManagedEnrollmentDecision,
 ) -> Result<ManagedEnrollmentDecisionOutcome> {
-    let (action, lease_seconds) = match decision {
+    let action = match decision {
         ManagedEnrollmentDecision::Approve { lease_seconds } => {
-            (EnrollmentOperatorAction::Approve, lease_seconds)
+            return admit_managed_enrollment(home, graphql, request_id, lease_seconds).await;
         }
-        ManagedEnrollmentDecision::Deny => (EnrollmentOperatorAction::Deny, 0),
-        ManagedEnrollmentDecision::Revoke => (EnrollmentOperatorAction::Revoke, 0),
+        ManagedEnrollmentDecision::Deny => EnrollmentOperatorAction::Deny,
+        ManagedEnrollmentDecision::Revoke => EnrollmentOperatorAction::Revoke,
     };
-    let body = crate::enrollment_admin::submit_enrollment_decision(
-        home,
-        graphql,
-        request_id,
-        action,
-        lease_seconds,
-    )
-    .await?;
+    let owner = crate::home_state::home_graphql_endpoint(home, graphql).await?;
+    let body =
+        crate::enrollment_admin::decide_verified_client(home, owner, request_id, action).await?;
     serde_json::from_value(body).context("decoding managed enrollment decision")
 }
 

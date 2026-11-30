@@ -174,6 +174,8 @@ import Proofs.Automation.Hooks
 import Proofs.Pack.Operations
 import Proofs.Pack.CorePacks
 import Proofs.Pack.HostedRefusal
+import Proofs.Pack.CollectionOwnership
+import Proofs.Pack.CollectionPolicy
 
 import Proofs.Session.Request.PreclaimBoundary
 

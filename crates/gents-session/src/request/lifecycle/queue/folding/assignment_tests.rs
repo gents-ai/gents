@@ -140,3 +140,65 @@ async fn goal_assignment_steering_follows_the_lean_model() {
         );
     }
 }
+
+#[tokio::test]
+async fn unrestricted_run_mismatch_refuses_folding_and_steering() {
+    let temp = tempfile::tempdir().unwrap();
+    let identity = KeyIdentity::load_or_create(temp.path().join("owner.key"), None).unwrap();
+    let now = chrono::Utc::now();
+    for (head_unrestricted, candidate_unrestricted, expected_match) in [
+        (false, false, true),
+        (true, true, true),
+        (false, true, false),
+        (true, false, false),
+    ] {
+        let mut head_row = row(&identity, "head-physical", &Value::Null, None).await;
+        head_row
+            .input
+            .get_or_insert_with(RequestInput::default)
+            .unrestricted_run = head_unrestricted;
+        let head = AgentRequest::try_from(head_row).unwrap();
+        let mut candidate = row(
+            &identity,
+            "candidate-physical",
+            &Value::Null,
+            Some(QueueDelivery::Steer),
+        )
+        .await;
+        candidate
+            .input
+            .get_or_insert_with(RequestInput::default)
+            .unrestricted_run = candidate_unrestricted;
+
+        assert_eq!(
+            folds_into(&head, &candidate, now),
+            expected_match,
+            "folds_into head={head_unrestricted} candidate={candidate_unrestricted}"
+        );
+        assert_eq!(
+            super::super::intake::steering_compatible(&head, &candidate, now),
+            expected_match,
+            "steering_compatible head={head_unrestricted} candidate={candidate_unrestricted}"
+        );
+        let reachable = super::super::intake::steer_reachable(
+            &head,
+            vec![candidate],
+            "candidate-physical",
+            now,
+        );
+        if expected_match {
+            assert!(
+                reachable.is_ok(),
+                "matching unrestricted_run={head_unrestricted} must be reachable: {reachable:?}"
+            );
+        } else {
+            assert!(
+                matches!(
+                    reachable,
+                    Err(super::super::intake::SteerAdmissionRefusal::Incompatible)
+                ),
+                "mismatched head={head_unrestricted} candidate={candidate_unrestricted} must refuse Incompatible, got {reachable:?}"
+            );
+        }
+    }
+}

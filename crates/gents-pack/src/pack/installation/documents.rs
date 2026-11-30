@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::pack::archive::PackArchive;
 use gents_documents::PackConfig;
-use gents_store::config_client::{ConfigAccess, SchemaInstallPlan};
+use gents_store::config_client::ConfigAccess;
 
 use super::super::home_install::materialize_asset_pack;
 use super::super::{
@@ -27,6 +27,20 @@ pub(crate) fn sdl_paths(manifest: &super::super::PackManifest) -> std::collectio
         })
         .collect();
     paths.extend(manifest.schemas.iter().map(String::as_str));
+    paths
+}
+
+pub(crate) fn policy_paths(
+    manifest: &super::super::PackManifest,
+) -> std::collections::BTreeSet<&str> {
+    let mut paths: std::collections::BTreeSet<&str> = manifest
+        .metadata
+        .assets
+        .iter()
+        .map(String::as_str)
+        .filter(|path| path.starts_with("policies/") && path.ends_with(".json"))
+        .collect();
+    paths.extend(manifest.policies.iter().map(String::as_str));
     paths
 }
 
@@ -63,26 +77,6 @@ fn archive_declared_collections(
         declared.extend(query::parse_sdl(sdl)?.into_iter().map(|schema| schema.name));
     }
     Ok(declared)
-}
-
-/// The collections `archive`'s SDL declares that are not on the node yet:
-/// the ones installing it creates. Read before the install applies its
-/// schemas and kept in the pack's home record, it is what later tells a
-/// collection the pack brought from one it found
-/// ([`HomePackInstall::created_collections`]).
-pub async fn collections_install_creates(
-    access: &ConfigAccess,
-    archive: &PackArchive,
-) -> Result<Vec<String>> {
-    // One read per declared collection, the read the schema preview makes:
-    // an installer needs no wider collection permission for this.
-    let mut created = Vec::new();
-    for collection in archive_declared_collections(archive)? {
-        if access.collection_version(&collection).await?.is_none() {
-            created.push(collection);
-        }
-    }
-    Ok(created)
 }
 
 /// The fields of a declared collection and the field sets of its unique
@@ -202,7 +196,7 @@ pub struct PreparedDependency {
     pub(crate) coordinate: String,
     pub config: PackConfig,
     pub inference: PackInferenceBindingPreview,
-    pub(crate) schemas: Vec<(String, SchemaInstallPlan)>,
+    pub(crate) collections: Vec<super::super::collection_ownership::RecordedCollection>,
     pub(crate) manifest: super::super::PackManifest,
     pub(crate) digest: String,
     pub(crate) assets: BTreeMap<String, Vec<u8>>,
@@ -220,6 +214,7 @@ pub struct PreparedDocumentPackInstall {
     pub inference: PackInferenceBindingPreview,
     pub dependency_inference: BTreeMap<String, PackInferenceBindingPreview>,
     pub dependencies: Vec<PreparedDependency>,
+    pub(crate) collections: Vec<super::super::collection_ownership::RecordedCollection>,
     pub sources: BTreeMap<String, super::PackSource>,
     pub(super) root_snapshot: Option<super::InstalledDependencySnapshot>,
     pub(super) variables: BTreeMap<String, Option<String>>,
@@ -1312,20 +1307,14 @@ async fn prepare_document_pack_install_inner(
                     &preview.bindings,
                 )?
             };
-            let mut schemas = Vec::new();
             let mut assets = BTreeMap::new();
             for path in document_pack_schema_paths(archive.manifest())? {
                 let sdl = archive.asset(path)?;
-                schemas.push((
-                    path.to_owned(),
-                    gents_store::config_client::preview_schema_install(
-                        access,
-                        std::str::from_utf8(sdl).map_err(anyhow::Error::from)?,
-                    )
-                    .await
-                    .map_err(anyhow::Error::from)?,
-                ));
                 assets.insert(path.to_owned(), sdl.to_vec());
+            }
+            for path in policy_paths(archive.manifest()) {
+                let policy = archive.asset(path)?;
+                assets.insert(path.to_owned(), policy.to_vec());
             }
             for plugin in &archive.manifest().metadata.plugins {
                 for path in std::iter::once(&plugin.artifact).chain(&plugin.instructions) {
@@ -1342,7 +1331,7 @@ async fn prepare_document_pack_install_inner(
                 ),
                 config,
                 inference: preview.clone(),
-                schemas,
+                collections: Vec::new(),
                 manifest: archive.manifest().clone(),
                 digest: archive.digest().to_owned(),
                 assets,
@@ -1429,6 +1418,48 @@ async fn prepare_document_pack_install_inner(
         hosted.map(|facts| &facts.plugin_digests),
     )?
     .map_err(PackChangeError::PluginReference)?;
+    let mut schema_inputs = Vec::new();
+    for dependency in &prepared_dependencies {
+        let mut sdl_files = Vec::new();
+        for path in document_pack_schema_paths(&dependency.manifest)? {
+            let sdl = std::str::from_utf8(&dependency.assets[path])
+                .map_err(anyhow::Error::from)?
+                .to_owned();
+            sdl_files.push((path.to_owned(), sdl));
+        }
+        let mut policy_files = Vec::new();
+        for path in policy_paths(&dependency.manifest) {
+            let policy = std::str::from_utf8(&dependency.assets[path])
+                .map_err(anyhow::Error::from)?
+                .to_owned();
+            policy_files.push((path.to_owned(), policy));
+        }
+        schema_inputs.push(super::super::collection_ownership::PackSchemaInput {
+            coordinate: dependency.coordinate.clone(),
+            sdl_files,
+            patch_files: Vec::new(),
+            policy_files,
+        });
+    }
+    if let Some(archive) = root_archive {
+        schema_inputs
+            .push(super::super::collection_ownership::PackSchemaInput::from_archive(archive)?);
+    }
+    let schema_plan =
+        super::super::collection_ownership::plan_pack_graph_schemas(access, owner, &schema_inputs)
+            .await?;
+    for dependency in &mut prepared_dependencies {
+        dependency.collections = schema_plan
+            .pack_collections
+            .get(&dependency.coordinate)
+            .cloned()
+            .unwrap_or_default();
+    }
+    let root_collections = schema_plan
+        .pack_collections
+        .get(&coordinate)
+        .cloned()
+        .unwrap_or_default();
     Ok(PreparedDocumentPackInstall {
         installation_doc_id,
         agent_bindings,
@@ -1437,6 +1468,7 @@ async fn prepare_document_pack_install_inner(
         inference,
         dependency_inference,
         dependencies: prepared_dependencies,
+        collections: root_collections,
         sources: BTreeMap::new(),
         root_snapshot: root.snapshot,
         variables: root.variables,
@@ -1672,38 +1704,61 @@ pub async fn install_prepared_document_pack(
             leases.push(lease);
         }
     }
-    let created_collections = collections_install_creates(access, archive).await?;
-    apply_prepared_dependency_schemas(access, prepared).await?;
-    let mut schemas = Vec::new();
-    for path in document_pack_schema_paths(archive.manifest())? {
-        let sdl = std::str::from_utf8(archive.asset(path)?)?;
-        schemas.push((
-            path,
-            gents_store::config_client::preview_schema_install(access, sdl).await?,
-        ));
-    }
-    for (path, plan) in schemas {
-        gents_store::config_client::apply_schema_install(
-            access,
-            std::str::from_utf8(archive.asset(path)?)?,
-            &plan.artifact_digest,
-        )
-        .await?;
-    }
-    let dependency_coordinates = prepared
-        .dependencies
-        .iter()
-        .map(|dependency| dependency.coordinate.clone())
-        .collect::<Vec<_>>();
-    let (report, plugins) =
-        install_prepared_document_graph(target, archive, prepared, policy, grant_authority, true)
-            .await
-            .map_err(|error| error.into_anyhow())?;
+    // Validate that the root pack carries no schema patches (CLI-only) and build
+    // document stages before applying any schemas across the graph so no `?` can
+    // exit between schema publication and document commit without rollback.
+    document_pack_schema_paths(archive.manifest())?;
+    let mut stages = document_graph_stages(archive, prepared, true)?;
+    let applied_schemas =
+        apply_pack_graph_schemas_for_prepared(access, owner, archive, prepared).await?;
     let root_coordinate = format!(
         "{}/{}",
         archive.manifest().metadata.namespace,
         archive.manifest().name
     );
+    let created_collections = applied_schemas.plan.owned_collections_for(&root_coordinate);
+    let dependency_coordinates = prepared
+        .dependencies
+        .iter()
+        .map(|dependency| dependency.coordinate.clone())
+        .collect::<Vec<_>>();
+    for stage in &mut stages {
+        let coordinate = format!(
+            "{}/{}",
+            stage.manifest.metadata.namespace, stage.manifest.name
+        );
+        if stage.collections.is_empty() {
+            if let Some(recorded) = applied_schemas.plan.pack_collections.get(&coordinate) {
+                stage.collections = recorded.clone();
+            }
+        }
+    }
+    let (reports, plugins) = match install_document_graph_with_finality(
+        target.access,
+        target.owner,
+        stages,
+        policy,
+        target.plugin_home,
+        grant_authority,
+        prepared.node_binding.clone(),
+    )
+    .await
+    {
+        Ok(done) => done,
+        Err((error, rejected)) => {
+            if rejected {
+                if let Err(rollback_err) = applied_schemas.rollback(access).await {
+                    tracing::warn!(
+                        error = %gents_protocol::error_chain::ErrorChain(rollback_err.as_ref()),
+                        collections = ?applied_schemas.published_collections,
+                        "failed to roll back newly published pack collections after rejected document transaction"
+                    );
+                }
+            }
+            return Err((*error).into_anyhow());
+        }
+    };
+    let report = assemble_document_graph_report(prepared, reports)?;
     let mut identity = PackIdentity::new(
         archive.manifest(),
         archive.digest(),
@@ -1796,21 +1851,35 @@ pub(super) struct InstallationPause {
 pub(super) static INSTALLATION_PAUSE: std::sync::Mutex<Option<InstallationPause>> =
     std::sync::Mutex::new(None);
 
-pub async fn apply_prepared_dependency_schemas(
+/// Collects every schema SDL across `prepared`'s dependencies and `root` and
+/// validates and publishes them through the single collection ownership owner.
+pub async fn apply_pack_graph_schemas_for_prepared(
     access: &ConfigAccess,
+    owner: &str,
+    root: &PackArchive,
     prepared: &PreparedDocumentPackInstall,
-) -> Result<()> {
+) -> Result<super::super::collection_ownership::AppliedPackGraphSchemas> {
+    let mut inputs = Vec::new();
     for dependency in &prepared.dependencies {
-        for (path, plan) in &dependency.schemas {
-            gents_store::config_client::apply_schema_install(
-                access,
-                std::str::from_utf8(&dependency.assets[path])?,
-                &plan.artifact_digest,
-            )
-            .await?;
+        let mut sdl_files = Vec::new();
+        for path in document_pack_schema_paths(&dependency.manifest)? {
+            let sdl = std::str::from_utf8(&dependency.assets[path])?.to_owned();
+            sdl_files.push((path.to_owned(), sdl));
         }
+        let mut policy_files = Vec::new();
+        for path in policy_paths(&dependency.manifest) {
+            let policy = std::str::from_utf8(&dependency.assets[path])?.to_owned();
+            policy_files.push((path.to_owned(), policy));
+        }
+        inputs.push(super::super::collection_ownership::PackSchemaInput {
+            coordinate: dependency.coordinate.clone(),
+            sdl_files,
+            patch_files: Vec::new(),
+            policy_files,
+        });
     }
-    Ok(())
+    inputs.push(super::super::collection_ownership::PackSchemaInput::from_archive(root)?);
+    super::super::collection_ownership::apply_pack_graph_schemas(access, owner, &inputs).await
 }
 
 pub async fn install_prepared_document_graph(
@@ -1821,8 +1890,27 @@ pub async fn install_prepared_document_graph(
     consent: bool,
     explicit: bool,
 ) -> Result<(InstallReport, Vec<crate::plugin::store::InstalledPlugin>), PackChangeError> {
-    let stages = document_graph_stages(archive, prepared, explicit)?;
-    let (reports, plugins) = install_document_graph(
+    install_prepared_document_graph_with_finality(
+        target, archive, prepared, policy, consent, explicit,
+    )
+    .await
+    .map_err(|(error, _)| *error)
+}
+
+pub async fn install_prepared_document_graph_with_finality(
+    target: &InstallTarget<'_>,
+    archive: &PackArchive,
+    prepared: &PreparedDocumentPackInstall,
+    policy: DocumentGraphPolicy,
+    consent: bool,
+    explicit: bool,
+) -> std::result::Result<
+    (InstallReport, Vec<crate::plugin::store::InstalledPlugin>),
+    (Box<PackChangeError>, bool),
+> {
+    let stages = document_graph_stages(archive, prepared, explicit)
+        .map_err(|error| (Box::new(PackChangeError::from(error)), true))?;
+    let (reports, plugins) = install_document_graph_with_finality(
         target.access,
         target.owner,
         stages,
@@ -1832,7 +1920,9 @@ pub async fn install_prepared_document_graph(
         prepared.node_binding.clone(),
     )
     .await?;
-    Ok((assemble_document_graph_report(prepared, reports)?, plugins))
+    let report = assemble_document_graph_report(prepared, reports)
+        .map_err(|error| (Box::new(PackChangeError::from(error)), false))?;
+    Ok((report, plugins))
 }
 
 pub fn assemble_document_graph_report(
@@ -1862,6 +1952,7 @@ pub(super) fn document_graph_stages(
             agent_bindings: dependency.agent_bindings.clone(),
             manifest: dependency.manifest.clone(),
             digest: dependency.digest.clone(),
+            collections: dependency.collections.clone(),
             config: dependency.config.clone(),
             assets: dependency.assets.clone(),
             bindings: dependency.inference.bindings.clone(),
@@ -1884,6 +1975,7 @@ pub(super) fn document_graph_stages(
         agent_bindings: prepared.agent_bindings.clone(),
         manifest: archive.manifest().clone(),
         digest: archive.digest().to_owned(),
+        collections: prepared.collections.clone(),
         config: prepared.config.clone(),
         assets,
         bindings: prepared.inference.bindings.clone(),
@@ -1916,6 +2008,7 @@ pub(super) struct DocumentPackStage {
     pub(super) agent_bindings: super::super::PackAgentBindings,
     pub(super) manifest: super::super::PackManifest,
     pub(super) digest: String,
+    pub(super) collections: Vec<super::super::collection_ownership::RecordedCollection>,
     pub(super) config: PackConfig,
     pub(super) assets: BTreeMap<String, Vec<u8>>,
     pub(super) bindings: PackInferenceBindings,
@@ -2000,6 +2093,7 @@ pub(super) fn hosted_document_graph_from_stages(
         let mut identity = PackIdentity::new(&stage.manifest, &stage.digest, plugins);
         identity.installation_doc_id = stage.installation_doc_id.clone();
         identity.agent_bindings = stage.agent_bindings.clone();
+        identity.collections = stage.collections.clone();
         identity.dependencies = stage.dependencies.clone();
         identity.explicit = stage.explicit;
         identities.push(identity);
@@ -2101,9 +2195,28 @@ pub(super) async fn stage_document_plugins(
     consent: bool,
     owner: &str,
 ) -> Result<Option<crate::plugin::install::StagedPluginInstall>> {
+    let owned_packs: std::collections::BTreeSet<String> = match home {
+        Some(writer) => {
+            let home_path = writer.home().to_owned();
+            tokio::task::spawn_blocking(move || crate::plugin::store::list_records(&home_path))
+                .await
+                .map_err(anyhow::Error::from)??
+                .into_iter()
+                .filter_map(|record| record.owner_pack_coordinate)
+                .collect()
+        }
+        None => std::collections::BTreeSet::new(),
+    };
     let input = stages
         .iter()
-        .filter(|stage| !stage.reuse_plugins && !stage.manifest.metadata.plugins.is_empty())
+        .filter(|stage| {
+            !stage.reuse_plugins
+                && (!stage.manifest.metadata.plugins.is_empty()
+                    || owned_packs.contains(&format!(
+                        "{}/{}",
+                        stage.manifest.metadata.namespace, stage.manifest.name
+                    )))
+        })
         .map(|stage| crate::plugin::install::PluginStageInput {
             manifest: stage.manifest.clone(),
             digest: stage.digest.clone(),
@@ -2195,6 +2308,7 @@ pub(super) async fn apply_document_graph_in_txn(
     Ok(reports)
 }
 
+#[cfg(test)]
 pub(super) async fn install_document_graph(
     access: &ConfigAccess,
     owner: &str,
@@ -2210,6 +2324,26 @@ pub(super) async fn install_document_graph(
     ),
     PackChangeError,
 > {
+    install_document_graph_with_finality(access, owner, stages, policy, home, consent, node_binding)
+        .await
+        .map_err(|(error, _)| *error)
+}
+
+pub(super) async fn install_document_graph_with_finality(
+    access: &ConfigAccess,
+    owner: &str,
+    stages: Vec<DocumentPackStage>,
+    policy: DocumentGraphPolicy,
+    home: Option<&crate::plugin::store::StoreWriter>,
+    consent: bool,
+    node_binding: Option<gents_documents::ConfigurationNodeBinding>,
+) -> std::result::Result<
+    (
+        Vec<InstallReport>,
+        Vec<crate::plugin::store::InstalledPlugin>,
+    ),
+    (Box<PackChangeError>, bool),
+> {
     let access = access.clone();
     let owner = owner.to_owned();
     let home = home.cloned();
@@ -2217,9 +2351,11 @@ pub(super) async fn install_document_graph(
         let documents = stages
             .iter()
             .map(|stage| super::installable_documents(&stage.config))
-            .collect::<Result<Vec<_>>>()?;
-        let plugin_stage =
-            stage_document_plugins(&stages, home.as_ref(), consent, &owner).await?;
+            .collect::<Result<Vec<_>>>()
+            .map_err(|error| (Box::new(PackChangeError::from(error)), true))?;
+        let plugin_stage = stage_document_plugins(&stages, home.as_ref(), consent, &owner)
+            .await
+            .map_err(|error| (Box::new(PackChangeError::from(error)), true))?;
         #[cfg(test)]
         let pause = {
             let mut slot = INSTALLATION_PAUSE.lock().unwrap();
@@ -2294,6 +2430,7 @@ pub(super) async fn install_document_graph(
                 );
                 identity.installation_doc_id = stage.installation_doc_id.clone();
                 identity.agent_bindings = stage.agent_bindings.clone();
+                identity.collections = stage.collections.clone();
                 identity.dependencies = stage.dependencies.clone();
                 identity.explicit = stage.explicit;
                 identity
@@ -2375,13 +2512,19 @@ pub(super) async fn install_document_graph(
             .is_some_and(|error| !error.unconfirmed);
         if let Some(stage) = plugin_stage {
             if let Err(cleanup) = stage.finish(!rejected).await {
-                return Err(match result {
-                    Err(failure) => anyhow::Error::from(failure.error)
-                        .context(format!("plugin store cleanup failed: {cleanup:#}")),
-                    Ok(_) => cleanup
-                        .context("plugin store cleanup failed after committed pack transaction"),
-                }
-                .into());
+                return Err((
+                    Box::new(
+                        match result {
+                            Err(failure) => anyhow::Error::from(failure.error)
+                                .context(format!("plugin store cleanup failed: {cleanup:#}")),
+                            Ok(_) => cleanup.context(
+                                "plugin store cleanup failed after committed pack transaction",
+                            ),
+                        }
+                        .into(),
+                    ),
+                    rejected,
+                ));
             }
         }
         #[cfg(test)]
@@ -2390,19 +2533,29 @@ pub(super) async fn install_document_graph(
         }
         result
             .map(|reports| (reports, plugins))
-            .map_err(|failure| match failure.error {
-                PackChangeError::Other(error) => {
-                    PackChangeError::Other(error.context(if rejected {
-                        "pack document transaction was rejected; local plugin records were restored"
-                    } else {
-                        "pack document outcome was not confirmed; local plugins remain published"
-                    }))
-                }
-                refusal => refusal,
+            .map_err(|failure| {
+                let error = match failure.error {
+                    PackChangeError::Other(error) => {
+                        PackChangeError::Other(error.context(if rejected {
+                            "pack document transaction was rejected; local plugin records were restored"
+                        } else {
+                            "pack document outcome was not confirmed; local plugins remain published"
+                        }))
+                    }
+                    refusal => refusal,
+                };
+                (Box::new(error), rejected)
             })
     })
     .await
-    .context("owned pack installation task failed")?
+    .map_err(|error| {
+        (
+            Box::new(PackChangeError::from(
+                anyhow::Error::new(error).context("owned pack installation task failed"),
+            )),
+            false,
+        )
+    })?
 }
 
 #[cfg(test)]
@@ -2420,6 +2573,7 @@ pub async fn install_documents_with_plugins(
         agent_bindings: BTreeMap::new(),
         manifest: manifest.clone(),
         digest: digest.into(),
+        collections: Vec::new(),
         config: config.clone(),
         assets,
         bindings: bindings.clone(),

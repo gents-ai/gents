@@ -29,6 +29,7 @@ pub struct BaselineCollection<'a> {
     pub name: &'a str,
     pub sdl: &'a str,
     pub expected_version: Option<&'a str>,
+    pub expected_collection_id: Option<&'a str>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -80,17 +81,45 @@ static BASELINE_SCHEMAS: LazyLock<Vec<(&'static str, &'static str)>> = LazyLock:
         .collect()
 });
 
-// The native parser derives version IDs from the complete bundled SDL, including
-// policy bindings and relation identities, so each set of policy IDs has its own
-// version IDs. Keep the parsed roots alive for the static baseline instead of
-// maintaining a second list of version IDs.
-fn build_catalog(ids: &gents_protocol::schemas::HomePolicyIds) -> Catalog<'static> {
-    let sdl = BASELINE_SCHEMAS
+fn parse_baseline(ids: &gents_protocol::schemas::HomePolicyIds) -> Vec<schema::CollectionVersion> {
+    let render = |declarations: Vec<&str>| ids.render(&declarations.join("\n"));
+    if ids != gents_protocol::schemas::HomePolicyIds::embedded_vera_transport_v2() {
+        let sdl = render(BASELINE_SCHEMAS.iter().map(|(_, sdl)| *sdl).collect());
+        return query::parse_sdl(&sdl).expect("bundled baseline SDL must parse");
+    }
+
+    let (admission, remaining): (Vec<_>, Vec<_>) = BASELINE_SCHEMAS
         .iter()
-        .map(|(_, sdl)| *sdl)
-        .collect::<Vec<_>>()
-        .join("\n");
-    let parsed = query::parse_sdl(&ids.render(&sdl)).expect("bundled baseline SDL must parse");
+        .copied()
+        .partition(|(name, _)| shared_transport::ADMISSION_COLLECTIONS.contains(name));
+    let (shared, remaining): (Vec<_>, Vec<_>) = remaining
+        .into_iter()
+        .partition(|(name, _)| shared_transport::resource(ids, name).is_some());
+    let mut parsed = query::parse_sdl(&render(admission.into_iter().map(|(_, sdl)| sdl).collect()))
+        .expect("bundled admission SDL must parse");
+    // Both publisher and follower derive collection IDs in the order the store
+    // installs them. A relation to an installed collection commits to its ID.
+    for sdl in shared
+        .into_iter()
+        .map(|(_, sdl)| ids.render(sdl))
+        .chain(std::iter::once(render(
+            remaining.into_iter().map(|(_, sdl)| sdl).collect(),
+        )))
+    {
+        let known = parsed
+            .iter()
+            .map(|schema| (schema.name.clone(), schema.collection_id.clone()))
+            .collect();
+        parsed.extend(
+            query::parse_sdl_with_known_collections(&sdl, known)
+                .expect("bundled staged SDL must parse"),
+        );
+    }
+    parsed
+}
+
+fn build_catalog(ids: &gents_protocol::schemas::HomePolicyIds) -> Catalog<'static> {
+    let parsed = parse_baseline(ids);
     assert_eq!(
         parsed.len(),
         BASELINE_SCHEMAS.len(),
@@ -112,6 +141,9 @@ fn build_catalog(ids: &gents_protocol::schemas::HomePolicyIds) -> Catalog<'stati
                 name,
                 sdl,
                 expected_version: Some(root),
+                expected_collection_id: Some(Box::leak(
+                    schema.collection_id.clone().into_boxed_str(),
+                )),
             }
         })
         .collect();

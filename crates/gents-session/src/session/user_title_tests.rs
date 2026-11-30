@@ -1,3 +1,4 @@
+use gents_store::node_scope::ContextCalls as _;
 use std::sync::Arc;
 
 use super::model_test_support::{model_session, model_time, wire_session};
@@ -263,9 +264,7 @@ async fn verified_signer_as_user(
     cid: &str,
     user_did: &str,
 ) -> anyhow::Result<String> {
-    let (block, signature) = node
-        .authorized_signed_block_bytes(cid, Some(user_did))
-        .await?;
+    let (block, signature) = node.authorized_signed_block_bytes_by(cid, user_did).await?;
     let block = defra_core::block::Block::from_dag_cbor(&block)?;
     let signature = defra_core::block::Signature::from_dag_cbor(&signature)?;
     db::block::verify::verified_signature_signer_did(&block, &signature).map_err(anyhow::Error::msg)
@@ -654,6 +653,15 @@ async fn title_observation_uses_selected_agent_session_access() {
         .unwrap(),
         vec!["Prior title"]
     );
+    assert!(super::observations::load_recent_titles_for_agent(
+        &first_access,
+        node_did,
+        "title-target",
+        0,
+    )
+    .await
+    .unwrap()
+    .is_empty());
     owner
         .transact_write("test.title_observation.rename", |txn| {
             let user_did = &user_did;

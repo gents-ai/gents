@@ -132,4 +132,36 @@ theorem contained_commands_protect_credentials
   | workspaceWrite => decide
   | artifactWrite => decide
 
+/-- Effective command execution mode when a request runs under
+`unrestrictedRun` (`gents --yolo`).
+
+Decision (gents#3629): `--yolo` reuses the Engineer itself and disables
+command sandboxing for that run without mutating its persisted `Tools`
+document. Write-capable sandboxed commands (`workspaceWrite`) run
+`unrestricted` (unsandboxed); `readOnly` and `artifactWrite` retain their own
+modes so `--yolo` never widens a read-only tool or breaks an artifact grant. -/
+def effectiveModeForRun (mode : ExecutionMode) (unrestrictedRun : Bool) : ExecutionMode :=
+  match mode, unrestrictedRun with
+  | .workspaceWrite, true => .unrestricted
+  | mode, _ => mode
+
+theorem normal_run_keeps_configured_mode (mode : ExecutionMode) :
+    effectiveModeForRun mode false = mode := by
+  cases mode <;> rfl
+
+theorem unrestricted_run_lifts_workspace_write_sandbox :
+    effectiveModeForRun .workspaceWrite true = .unrestricted := rfl
+
+theorem unrestricted_run_preserves_read_only :
+    effectiveModeForRun .readOnly true = .readOnly := rfl
+
+theorem unrestricted_run_preserves_artifact_write :
+    effectiveModeForRun .artifactWrite true = .artifactWrite := rfl
+
+theorem unrestricted_run_selects_unsandboxed_for_workspace_write (support : RuntimeSupport) :
+    selectSandbox support (effectiveModeForRun .workspaceWrite true) =
+      .selected .unsandboxedUnrestricted := by
+  cases support with
+  | mk backend => cases backend <;> rfl
+
 end CommandPolicy

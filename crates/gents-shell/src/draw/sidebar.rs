@@ -6,7 +6,7 @@ use crate::app::changes::rail_rows;
 use crate::app::transcript::Tab;
 use crate::app::{App, Pane};
 use crate::layout::sidebar_rows_area;
-use crate::sample::{Scope, SidebarRow, View};
+use crate::sample::{note, Scope, SidebarRow, Tone, View};
 
 const SCOPES: [(Scope, &str); 2] = [(Scope::Session, "session"), (Scope::Tree, "working tree")];
 
@@ -51,6 +51,7 @@ pub fn draw(app: &App, area: Rect, focused: bool, buf: &mut Buffer) {
                 .map_or("", |shown| shown.agent.as_str());
             format!("Subagent: {name}")
         }
+        View::Mailbox => "Mailbox".to_string(),
     };
     pane_box(buf, area, &title, focused);
     if app.view == View::Diff {
@@ -63,6 +64,8 @@ pub fn draw(app: &App, area: Rect, focused: bool, buf: &mut Buffer) {
     let rows = sidebar_rows_area(area, app.view);
     if let (View::Subagent, Some(shown)) = (app.view, &app.subagent) {
         draw_subagent(app, shown, app.visible_rows(Pane::Sidebar, rows), buf);
+    } else if app.view == View::Mailbox {
+        draw_item(app, app.visible_rows(Pane::Sidebar, rows), buf);
     } else if let Some(file) = app.diff {
         draw_diff(app, app.visible_rows(Pane::Sidebar, rows), file, buf);
     } else {
@@ -97,13 +100,27 @@ fn draw_diff(app: &App, area: Rect, file: usize, buf: &mut Buffer) {
     }
 }
 
+/// The shown item's rows from its scroll, as a diff draws from its own.
+fn draw_item(app: &App, area: Rect, buf: &mut Buffer) {
+    let Some(entry) = app.shown_entry() else {
+        draw_rows(buf, area, &[note(" nothing waiting", Tone::Label)], None);
+        return;
+    };
+    let rows = app.item_rows(entry, area.width);
+    let first = first_diff_row(app.item_scroll, rows.len(), area.height);
+    for ((text, tone), y) in rows[first..].iter().zip(area.top()..area.bottom()) {
+        draw_row(buf, area, y, text, *tone, false);
+    }
+}
+
 /// Its first prompt at the top, then its conversation, drawn as the tab draws one.
 fn draw_subagent(app: &App, shown: &Tab, area: Rect, buf: &mut Buffer) {
     let (prompt, below) = app.subagent_rows(area);
     for ((text, tone), y) in prompt.iter().zip(area.top()..below.top()) {
         draw_row(buf, area, y, text, *tone, false);
     }
-    agent::chat(&shown.wrapped_rows(below.width), shown.scroll, below, buf);
+    let (rows, marks) = shown.marked_rows(below.width);
+    agent::chat(&rows, &marks, shown.scroll, below, buf);
 }
 
 pub fn draw_rail(app: &App, area: Rect, buf: &mut Buffer) {

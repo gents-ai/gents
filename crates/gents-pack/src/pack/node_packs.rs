@@ -539,10 +539,26 @@ impl<'a> NodePacks<'a> {
         distribution: &Distribution,
     ) -> Result<Vec<SchemaInstallPlan>> {
         let mut schemas = Vec::new();
+        let input =
+            super::collection_ownership::PackSchemaInput::from_archive(distribution.archive())?;
+        let declared_policies = super::collection_policy::DeclaredPackPolicies::parse_for_access(
+            self.access,
+            Some(self.node_did),
+            &input.coordinate,
+            &input.policy_files,
+        )
+        .await?;
+        super::collection_ownership::plan_pack_graph_schemas(self.access, self.node_did, &[input])
+            .await?;
         for path in super::document_pack_schema_paths(distribution.manifest())? {
-            let sdl = std::str::from_utf8(distribution.archive().asset(path)?)?;
+            let raw_sdl = std::str::from_utf8(distribution.archive().asset(path)?)?;
+            let sdl = if declared_policies.is_empty() {
+                raw_sdl.to_owned()
+            } else {
+                declared_policies.render_sdl(raw_sdl)
+            };
             schemas
-                .push(gents_store::config_client::preview_schema_install(self.access, sdl).await?);
+                .push(gents_store::config_client::preview_schema_install(self.access, &sdl).await?);
         }
         Ok(schemas)
     }
@@ -639,14 +655,46 @@ impl<'a> NodePacks<'a> {
                 previous.kind,
                 manifest.metadata.kind
             );
-            if previous.plugins.iter().any(|old| {
-                !manifest
-                    .metadata
-                    .plugins
-                    .iter()
-                    .any(|plugin| plugin.name == old.name)
-            }) {
-                blockers.push(json!({"reason":"This update drops plugin names; native removal of obsolete plugins is unavailable. Keep the current install and use the owning removal workflow."}));
+            let previous_plugins: Vec<String> = previous
+                .plugins
+                .iter()
+                .map(|old| format!("{}/{}", manifest.metadata.namespace, old.name))
+                .collect();
+            let next_plugins: Vec<String> = manifest
+                .metadata
+                .plugins
+                .iter()
+                .map(|plugin| format!("{}/{}", manifest.metadata.namespace, plugin.name))
+                .collect();
+            let dropped: BTreeSet<String> =
+                super::dropped_plugin_names(&previous_plugins, &next_plugins)
+                    .into_iter()
+                    .collect();
+            if !dropped.is_empty() {
+                if let Err(cause) =
+                    super::ensure_plugins_unreferenced(self.access, self.node_did, &dropped).await
+                {
+                    let selections =
+                        super::visible_plugin_selections(self.access, self.node_did, &dropped)
+                            .await
+                            .ok()
+                            .unwrap_or_default();
+                    if selections.is_empty() {
+                        blockers.push(json!({"reason": format!("{cause:#}")}));
+                    } else {
+                        for selection in selections {
+                            blockers.push(json!({
+                                "plugin": selection.plugin,
+                                "agent": selection.agent,
+                                "tools": selection.tools,
+                                "reason": format!(
+                                    "dropped plugin {} is still selected by Tools {:?} of agent {}; remove the selection first with pack wire {} --remove",
+                                    selection.plugin, selection.tools, selection.agent, coordinate
+                                ),
+                            }));
+                        }
+                    }
+                }
             }
         }
         blockers.extend(plugin_lifecycle::admission_blockers(

@@ -24,15 +24,12 @@ use gents_service::home_state::{default_home, read_finished_init_config, resolve
 use gents_protocol::node_readiness::{
     AgentReadinessState, AgentReadinessUnavailableReason, NodeReadinessSnapshot,
 };
+use gents_protocol::row::decode_node_readiness_snapshot;
 use gents_service::state::StoredInitConfig;
 use progress::TerminalProgress;
 
 mod progress;
 mod setup;
-mod yolo;
-
-pub(crate) use yolo::default_agent;
-pub(crate) use yolo::node_readiness;
 
 /// A runtime publishes the agents it can run a little after its GraphQL answers.
 const PUBLISH_WAIT: Duration = Duration::from_secs(5);
@@ -74,33 +71,39 @@ pub(crate) async fn run(mut args: StartArgs, runtime: Handle) -> Result<()> {
     .await?;
     let Some(message) = args.print.take() else {
         report_ignored_client_setting(&home);
-        let agent = chosen_agent(&home, &config, &graphql, &args).await?;
+        let agent = chosen_agent(&config, &graphql, &args).await?;
         wait_for_its_agent(&graphql, &config.node_did, agent.as_deref(), PUBLISH_WAIT).await;
-        let shown =
-            crate::commands::shell::open(&home, agent, args.prompt, args.continue_session, runtime)
-                .await?;
+        let shown = crate::commands::shell::open(
+            &home,
+            agent,
+            args.prompt,
+            args.continue_session,
+            args.yolo,
+            runtime,
+        )
+        .await?;
         if let Some(hint) = continue_hint(shown.as_deref(), home_flag.as_deref()) {
             eprintln!("{hint}");
         }
         return Ok(());
     };
-    let agent = chosen_agent(&home, &config, &graphql, &args).await?;
-    crate::commands::chat::print_reply(
-        &home,
-        &graphql,
-        &config.node_did,
-        agent.as_deref(),
-        args.continue_session.as_deref(),
-        &message,
-        args.steer,
-    )
+    let agent = chosen_agent(&config, &graphql, &args).await?;
+    crate::commands::chat::print_reply(crate::commands::chat::PrintReply {
+        home: &home,
+        graphql: &graphql,
+        node_did: &config.node_did,
+        agent_did: agent.as_deref(),
+        session: args.continue_session.as_deref(),
+        message: &message,
+        steer: args.steer,
+        unrestricted_run: args.yolo,
+    })
     .await
 }
 
-/// The agent a run talks to: a continued session's own agent, the yolo agent, or `--agent`,
-/// else the node's default.
+/// The agent a run talks to: a continued session's own agent, the node's default
+/// agent (The Engineer) under `--yolo`, `--agent`, or else the node's default.
 async fn chosen_agent(
-    home: &Path,
     config: &gents_service::state::StoredInitConfig,
     graphql: &GraphqlEndpoint,
     args: &StartArgs,
@@ -113,7 +116,41 @@ async fn chosen_agent(
             session_agent(graphql, &config.node_did, session).await?,
         ));
     }
-    Ok(Some(yolo::ensure_agent(home, config, graphql).await?))
+    let access = ConfigAccess::Graphql(graphql.clone());
+    Ok(Some(default_agent(&access, &config.node_did).await?))
+}
+
+/// The node's default agent, as its DefaultAgentSelection document names it.
+pub(crate) async fn default_agent(access: &ConfigAccess, node_did: &str) -> Result<String> {
+    access
+        .read_view(
+            &gents_documents::views::config::DefaultAgentSelectionList::new(node_did).limit(1),
+        )
+        .await?
+        .into_iter()
+        .next()
+        .and_then(|row| row.document.default_agent_did)
+        .map(|did| did.trim().to_owned())
+        .filter(|did| !did.is_empty())
+        .with_context(|| format!("node {node_did} names no default agent"))
+}
+
+/// The node's latest published readiness, once its router has taken on the active generation.
+pub(crate) async fn node_readiness(
+    access: &ConfigAccess,
+    node_did: &str,
+) -> Result<Option<NodeReadinessSnapshot>> {
+    let Some(row) = access
+        .read_view(&gents_store::views::runtime::NodeReadinessList::new(node_did).limit(1))
+        .await?
+        .into_iter()
+        .next()
+    else {
+        return Ok(None);
+    };
+    Ok(decode_node_readiness_snapshot(&row, node_did)
+        .ok()
+        .filter(|snapshot| snapshot.router_generation == snapshot.active_generation))
 }
 
 /// `gents config client set` once chose between the built-in shell and Codex in this file.
@@ -186,7 +223,7 @@ pub(crate) async fn shell(args: ShellArgs, runtime: Handle) -> Result<()> {
     )
     .await?;
     wait_for_its_agent(&graphql, &config.node_did, None, PUBLISH_WAIT).await;
-    let shown = crate::commands::shell::open(&home, None, None, None, runtime).await?;
+    let shown = crate::commands::shell::open(&home, None, None, None, false, runtime).await?;
     if let Some(hint) = continue_hint(shown.as_deref(), None) {
         eprintln!("{hint}");
     }
@@ -615,7 +652,7 @@ async fn wait_for_its_agent(
     let access = ConfigAccess::Graphql(graphql.clone());
     let deadline = Instant::now() + wait;
     loop {
-        let Ok(snapshot) = yolo::node_readiness(&access, node_did).await else {
+        let Ok(snapshot) = node_readiness(&access, node_did).await else {
             return;
         };
         if can_run(snapshot.as_ref(), agent) || Instant::now() >= deadline {

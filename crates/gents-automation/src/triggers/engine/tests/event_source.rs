@@ -404,19 +404,25 @@ async fn scenario_selection_seeding_and_branchable(node: &Arc<defra_node::Node>)
     );
     let (_tx, rx) = watch::channel(snapshot_with_event_triggers(1, RapidHashMap::default()));
     let source = EventSource::new(rx, node.clone(), CancellationToken::new());
-    assert!(event_delivery::probe_document(
-        node,
-        &trigger.source_collection,
-        &id,
-        trigger.filter.as_deref(),
-        Some(identity::Did::new(agent_did).unwrap()),
-    )
-    .await
-    .unwrap()
-    .is_some());
+    let agent_access = gents_store::config_client::ConfigAccess::local_as(
+        node.clone(),
+        identity::Did::new(agent_did).unwrap(),
+    );
+    assert_eq!(
+        event_delivery::probe_document(
+            &agent_access,
+            &trigger.source_collection,
+            &id,
+            trigger.filter.as_deref(),
+        )
+        .await
+        .unwrap()
+        .outcome(),
+        gents_documents::event_source_cursor::SourceProbeOutcome::Matched
+    );
     assert_eq!(
         source
-            .read_source_doc("SelectionProbe", &id, agent_did)
+            .read_source_doc(&agent_access, "SelectionProbe", &id)
             .await
             .unwrap()
             .unwrap()["message"],
@@ -1815,6 +1821,91 @@ fn source_fields_query_refuses_a_hostile_collection_name() {
     let query =
         crate::triggers::engine::event_source::source_fields_query("Job").expect("a plain name");
     assert!(query.contains(r#"__type(name: "Job")"#), "{query}");
+}
+
+#[tokio::test]
+async fn event_source_scopes_subscription_and_keeps_durable_ready_false_on_filtered_updates() {
+    let db = configured_event_node().await;
+    let node = &db.node;
+    node.add_collection("type WatchedEvent { value: String }")
+        .await
+        .unwrap();
+    node.add_collection("type UnrelatedEvent { value: String }")
+        .await
+        .unwrap();
+    let watched_id = node
+        .get_collection("WatchedEvent")
+        .unwrap()
+        .expect("WatchedEvent schema")
+        .collection_id;
+    let unrelated_id = node
+        .get_collection("UnrelatedEvent")
+        .unwrap()
+        .expect("UnrelatedEvent schema")
+        .collection_id;
+
+    let trigger = resolved_event_trigger(
+        "trigger-watched",
+        "WatchedEvent",
+        ResolvedTask {
+            emit_outcome: false,
+            ..resolved_task("go")
+        },
+    );
+    let snapshot = configured_event_snapshot(
+        node,
+        1,
+        RapidHashMap::from_iter([("trigger-watched".to_string(), trigger)]),
+    )
+    .await;
+    let (_tx, rx) = watch::channel(snapshot.clone());
+    let subs = Arc::new(MockUpdateSubscriptionSource::new());
+    let mut source = EventSource::with_subscription_source(
+        subs.clone(),
+        rx,
+        node.clone(),
+        CancellationToken::new(),
+    );
+    source.reconcile_subscriptions(snapshot.as_ref()).await;
+
+    // Initial reconcile marks ready collections dirty; draining next_durable_fire clears both.
+    assert_eq!(source.dirty_collection_names(), vec!["WatchedEvent"]);
+    assert!(source.conformance_rescan().await.is_none());
+    assert!(!source.is_durable_ready());
+    assert!(source.dirty_collection_names().is_empty());
+
+    // An unrelated collection update is filtered by ChangeSubscription and never wakes durable_ready.
+    subs.publish_update(unrelated_id.clone(), "doc-unrelated");
+    // An empty doc_id on a watched collection is delivered by ChangeSubscription, but ignored.
+    subs.publish_update(watched_id.clone(), "");
+    assert!(tokio::time::timeout(
+        Duration::from_millis(200),
+        source.conformance_notification()
+    )
+    .await
+    .expect("empty doc_id update reaches ChangeSubscription")
+    .is_none());
+    assert!(!source.is_durable_ready());
+    assert!(source.dirty_collection_names().is_empty());
+
+    // A real document write on the watched collection marks only WatchedEvent dirty and wakes.
+    let resp = node
+        .execute(r#"mutation { add_WatchedEvent(input: { value: "hi" }) { _docID } }"#)
+        .await;
+    assert!(!resp.has_errors(), "{:?}", resp.errors);
+    let doc_id = resp.data.unwrap()["add_WatchedEvent"][0]["_docID"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    subs.publish_update(watched_id, doc_id);
+    let intent = tokio::time::timeout(STALL_CEILING, source.conformance_notification())
+        .await
+        .expect("watched update must deliver")
+        .expect("watched intent");
+    assert_eq!(intent.trigger_id.as_deref(), Some("trigger-watched"));
+    assert_eq!(source.dirty_collection_names(), vec!["WatchedEvent"]);
+    let result = admit_observed_event(node, &intent).await;
+    (intent.on_result)(result);
 }
 
 #[path = "event_source/resumed_goal.rs"]

@@ -54,6 +54,21 @@ impl PackSchemaPhase {
                 .iter()
                 .any(|patch| patch.status != "already_exists")
     }
+
+    pub fn mark_published(&mut self, published: &[String]) {
+        if published.is_empty() {
+            return;
+        }
+        for file in &mut self.schema_files {
+            if file
+                .collections
+                .iter()
+                .any(|collection| published.contains(collection))
+            {
+                file.status = "applied";
+            }
+        }
+    }
 }
 
 pub async fn apply_pack_schemas_if_present(
@@ -71,9 +86,46 @@ pub async fn apply_pack_schemas_if_present(
             pack_root.display()
         );
     }
+    let policies = discover_pack_policies(access, pack_root).await?;
     Ok(Some(
-        apply_schema_inputs(access, &schemas_dir, &inputs).await?,
+        apply_schema_inputs_with_policies(access, &schemas_dir, &inputs, &policies).await?,
     ))
+}
+
+async fn discover_pack_policies(
+    access: &ConfigAccess,
+    pack_root: &Path,
+) -> Result<crate::pack::collection_policy::DeclaredPackPolicies> {
+    let policies_dir = pack_root.join("policies");
+    if !policies_dir.is_dir() {
+        return Ok(crate::pack::collection_policy::DeclaredPackPolicies::default());
+    }
+    let mut entries = fs::read_dir(&policies_dir)
+        .with_context(|| format!("reading policy directory {}", policies_dir.display()))?
+        .collect::<std::result::Result<Vec<_>, _>>()
+        .with_context(|| {
+            format!(
+                "reading policy directory entries from {}",
+                policies_dir.display()
+            )
+        })?;
+    entries.sort_by_key(|entry| entry.path());
+    let mut files = Vec::new();
+    for entry in entries {
+        let path = entry.path();
+        if path.is_file() && path.extension().and_then(|ext| ext.to_str()) == Some("json") {
+            let raw = fs::read_to_string(&path)
+                .with_context(|| format!("reading pack policy {}", path.display()))?;
+            files.push((path.display().to_string(), raw));
+        }
+    }
+    crate::pack::collection_policy::DeclaredPackPolicies::parse_for_access(
+        access,
+        None,
+        &pack_root.display().to_string(),
+        &files,
+    )
+    .await
 }
 
 pub async fn apply_schema_inputs(
@@ -81,15 +133,136 @@ pub async fn apply_schema_inputs(
     root: &Path,
     inputs: &[SchemaInput],
 ) -> Result<PackSchemaPhase> {
+    let policies = crate::pack::collection_policy::DeclaredPackPolicies::default();
+    apply_schema_inputs_with_policies(access, root, inputs, &policies).await
+}
+
+async fn apply_schema_inputs_with_policies(
+    access: &ConfigAccess,
+    root: &Path,
+    inputs: &[SchemaInput],
+    policies: &crate::pack::collection_policy::DeclaredPackPolicies,
+) -> Result<PackSchemaPhase> {
     let patches = inputs
         .iter()
         .any(|input| input.kind == SchemaInputKind::Patch);
-    let mut schema_files = Vec::new();
+
+    // Pre-validate all SDL files, policy bindings, and patches before publishing any policy or schema.
+    let mut rendered_sdls = Vec::new();
+    let mut referenced_policies = BTreeSet::new();
+    let mut planned_digests = BTreeMap::<String, String>::new();
+    let pack_label = root.display().to_string();
     for input in inputs
         .iter()
         .filter(|input| input.kind == SchemaInputKind::Sdl)
     {
-        schema_files.push(apply_sdl_file(access, &input.path, patches).await?);
+        let raw_sdl = fs::read_to_string(&input.path)
+            .with_context(|| format!("reading schema SDL {}", input.path.display()))?;
+        let raw_parsed = query::parse_sdl(&raw_sdl)
+            .with_context(|| format!("parsing schema SDL {}", input.path.display()))?;
+        referenced_policies.extend(policies.validate_collections(&pack_label, &raw_parsed)?);
+        let sdl = if policies.is_empty() {
+            raw_sdl
+        } else {
+            policies.render_sdl(&raw_sdl)
+        };
+        let parsed = if policies.is_empty() {
+            raw_parsed
+        } else {
+            query::parse_sdl(&sdl)
+                .with_context(|| format!("parsing rendered schema SDL {}", input.path.display()))?
+        };
+        for collection in &parsed {
+            if gents_store::schema::catalog::is_runtime_collection(&collection.name) {
+                return Err(
+                    crate::pack::collection_ownership::CollectionOwnershipError::RuntimeCollision {
+                        pack: pack_label.clone(),
+                        collection: collection.name.clone(),
+                    }
+                    .into(),
+                );
+            }
+            let digest = gents_store::config_client::collection_schema_contract_digest(
+                &serde_json::to_value(collection)?,
+            )?;
+            if let Some(previous) = planned_digests.insert(collection.name.clone(), digest.clone())
+            {
+                if previous != digest {
+                    return Err(
+                        crate::pack::collection_ownership::CollectionOwnershipError::SchemaConflict {
+                            pack: pack_label.clone(),
+                            collection: collection.name.clone(),
+                            existing_owner: "another schema file in this pack".to_owned(),
+                            detail: "declared schema contract differs".to_owned(),
+                        }
+                        .into(),
+                    );
+                }
+            }
+        }
+        rendered_sdls.push((input.path.clone(), sdl));
+    }
+    for input in inputs
+        .iter()
+        .filter(|input| input.kind == SchemaInputKind::Patch)
+    {
+        let raw = fs::read_to_string(&input.path)
+            .with_context(|| format!("reading schema patch {}", input.path.display()))?;
+        let path_label = input.path.display().to_string();
+        parse_and_validate_patch_targets(&pack_label, &path_label, &raw)?;
+    }
+
+    // Preview every schema using predicted deterministic policy IDs BEFORE registering
+    // any policy, so a schema conflict never leaves orphan policies behind.
+    let mut sdl_plans = Vec::new();
+    for (path, sdl) in rendered_sdls {
+        let plan = gents_store::config_client::preview_client_schema_install(access, &sdl, patches)
+            .await
+            .with_context(|| format!("preview schema SDL {}", path.display()))?;
+        sdl_plans.push((path, sdl, plan));
+    }
+
+    if !referenced_policies.is_empty() {
+        policies
+            .register(access, &pack_label, Some(&referenced_policies))
+            .await?;
+    }
+
+    let mut schema_files = Vec::new();
+    let mut published_collections = Vec::new();
+    for (path, sdl, plan) in &sdl_plans {
+        let receipt = match gents_store::config_client::apply_client_schema_install(
+            access,
+            sdl,
+            &plan.artifact_digest,
+            patches,
+        )
+        .await
+        .with_context(|| format!("publish schema SDL {}", path.display()))
+        {
+            Ok(receipt) => receipt,
+            Err(error) => {
+                let _ = crate::pack::collection_ownership::rollback_published_collections(
+                    access,
+                    &published_collections,
+                )
+                .await;
+                return Err(error);
+            }
+        };
+        let collections: Vec<String> = receipt.collection_contracts.into_keys().collect();
+        if receipt.requires_publication {
+            published_collections.extend(collections.iter().cloned());
+        }
+        schema_files.push(SchemaApplyFileResult {
+            path: path.display().to_string(),
+            status: if receipt.requires_publication {
+                "applied"
+            } else {
+                "already_exists"
+            },
+            collections,
+        });
     }
 
     let mut patch_files = Vec::new();
@@ -97,18 +270,35 @@ pub async fn apply_schema_inputs(
         .iter()
         .filter(|input| input.kind == SchemaInputKind::Patch)
     {
-        patch_files.push(apply_patch_file(access, &input.path).await?);
+        match apply_patch_file(access, &input.path).await {
+            Ok(patch) => patch_files.push(patch),
+            Err(error) => {
+                let _ = crate::pack::collection_ownership::rollback_published_collections(
+                    access,
+                    &published_collections,
+                )
+                .await;
+                return Err(error);
+            }
+        }
     }
 
-    for input in inputs
-        .iter()
-        .filter(|input| input.kind == SchemaInputKind::Sdl)
-    {
-        let sdl = fs::read_to_string(&input.path)?;
-        gents_store::config_client::preview_client_schema_install(access, &sdl, patches)
-            .await?
-            .require_satisfied()
-            .with_context(|| format!("schema series did not satisfy {}", input.path.display()))?;
+    for (path, sdl, _) in &sdl_plans {
+        let check = gents_store::config_client::preview_client_schema_install(access, sdl, patches)
+            .await
+            .map_err(anyhow::Error::from)
+            .and_then(|plan| {
+                plan.require_satisfied()
+                    .with_context(|| format!("schema series did not satisfy {}", path.display()))
+            });
+        if let Err(error) = check {
+            let _ = crate::pack::collection_ownership::rollback_published_collections(
+                access,
+                &published_collections,
+            )
+            .await;
+            return Err(error);
+        }
     }
 
     Ok(PackSchemaPhase {
@@ -188,6 +378,7 @@ fn classify_schema_input(path: &Path) -> Option<SchemaInputKind> {
     }
 }
 
+#[cfg(test)]
 async fn apply_sdl_file(
     access: &ConfigAccess,
     path: &Path,
@@ -282,6 +473,40 @@ async fn current_collection_version(
                 .and_then(Value::as_str)
                 .map(str::to_owned)
         }))
+}
+
+pub(crate) fn parse_and_validate_patch_targets(
+    pack_label: &str,
+    path_label: &str,
+    raw: &str,
+) -> Result<(Value, String)> {
+    let value = serde_json::from_str::<Value>(raw)
+        .with_context(|| format!("parsing schema patch JSON {path_label}"))?;
+    let patch = normalize_patch_value(value)?;
+    let collection = collection_name_from_patch(&patch)?;
+    let ops = patch
+        .as_array()
+        .ok_or_else(|| anyhow::anyhow!("schema patch must be a JSON Patch array"))?;
+    for op in ops {
+        for key in ["path", "from"] {
+            if let Some(target) = op
+                .get(key)
+                .and_then(Value::as_str)
+                .and_then(|path| path.split('/').find(|segment| !segment.is_empty()))
+            {
+                if gents_store::schema::catalog::is_runtime_collection(target) {
+                    return Err(
+                        crate::pack::collection_ownership::CollectionOwnershipError::RuntimeCollision {
+                            pack: pack_label.to_owned(),
+                            collection: target.to_owned(),
+                        }
+                        .into(),
+                    );
+                }
+            }
+        }
+    }
+    Ok((patch, collection))
 }
 
 fn normalize_patch_value(value: Value) -> Result<Value> {

@@ -20,7 +20,6 @@
       "action": "Tick",
       "actor": null,
       "after": {
-        "claimedAt": 0,
         "deadline": 0,
         "gen": 0,
         "live": false,
@@ -34,7 +33,6 @@
         "synced": false
       },
       "before": {
-        "claimedAt": 0,
         "deadline": 0,
         "gen": 0,
         "live": false,
@@ -52,7 +50,6 @@
       "action": "Tick",
       "actor": null,
       "after": {
-        "claimedAt": 0,
         "deadline": 0,
         "gen": 0,
         "live": false,
@@ -66,7 +63,6 @@
         "synced": false
       },
       "before": {
-        "claimedAt": 0,
         "deadline": 0,
         "gen": 0,
         "live": false,
@@ -84,7 +80,6 @@
       "action": "SyncStart",
       "actor": null,
       "after": {
-        "claimedAt": 0,
         "deadline": 0,
         "gen": 0,
         "live": false,
@@ -98,7 +93,6 @@
         "synced": false
       },
       "before": {
-        "claimedAt": 0,
         "deadline": 0,
         "gen": 0,
         "live": false,
@@ -116,7 +110,6 @@
       "action": "SyncEnd",
       "actor": null,
       "after": {
-        "claimedAt": 0,
         "deadline": 0,
         "gen": 0,
         "live": false,
@@ -130,7 +123,6 @@
         "synced": true
       },
       "before": {
-        "claimedAt": 0,
         "deadline": 0,
         "gen": 0,
         "live": false,
@@ -148,7 +140,6 @@
       "action": "Tick",
       "actor": null,
       "after": {
-        "claimedAt": 0,
         "deadline": 0,
         "gen": 0,
         "live": false,
@@ -162,7 +153,6 @@
         "synced": true
       },
       "before": {
-        "claimedAt": 0,
         "deadline": 0,
         "gen": 0,
         "live": false,
@@ -180,11 +170,10 @@
       "action": "Claim",
       "actor": null,
       "after": {
-        "claimedAt": 3,
         "deadline": 7,
         "gen": 1,
         "live": false,
-        "nextPoll": 4,
+        "nextPoll": 5,
         "now": 3,
         "outcome": "none",
         "pc": "claimed",
@@ -194,7 +183,6 @@
         "synced": true
       },
       "before": {
-        "claimedAt": 0,
         "deadline": 0,
         "gen": 0,
         "live": false,
@@ -212,11 +200,10 @@
       "action": "Publish",
       "actor": null,
       "after": {
-        "claimedAt": 3,
         "deadline": 7,
         "gen": 1,
         "live": true,
-        "nextPoll": 4,
+        "nextPoll": 5,
         "now": 3,
         "outcome": "accepted",
         "pc": "published",
@@ -226,11 +213,10 @@
         "synced": true
       },
       "before": {
-        "claimedAt": 3,
         "deadline": 7,
         "gen": 1,
         "live": false,
-        "nextPoll": 4,
+        "nextPoll": 5,
         "now": 3,
         "outcome": "none",
         "pc": "claimed",
@@ -244,11 +230,10 @@
       "action": "Tick",
       "actor": null,
       "after": {
-        "claimedAt": 3,
         "deadline": 7,
         "gen": 1,
         "live": true,
-        "nextPoll": 4,
+        "nextPoll": 5,
         "now": 4,
         "outcome": "accepted",
         "pc": "published",
@@ -258,11 +243,10 @@
         "synced": true
       },
       "before": {
-        "claimedAt": 3,
         "deadline": 7,
         "gen": 1,
         "live": true,
-        "nextPoll": 4,
+        "nextPoll": 5,
         "now": 3,
         "outcome": "accepted",
         "pc": "published",

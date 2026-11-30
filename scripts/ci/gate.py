@@ -69,7 +69,7 @@ def __getattr__(name):
 # registering a runner with a role's labels.
 INVENTORY = ROOT / ".github/ci-runners.json"
 # Roles the CI workflow's non-matrix jobs run on.
-WORKFLOW_ROLES = ("linux", "browser", "macos", "portable", "ios")
+WORKFLOW_ROLES = ("linux", "browser", "macos", "portable", "linux_lint", "ios")
 HOSTED_LINUX = "ubuntu-latest"
 CI_WORKFLOW = ROOT / ".github/workflows/ci.yml"
 

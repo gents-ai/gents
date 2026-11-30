@@ -15,11 +15,10 @@
       "action": "Claim",
       "actor": null,
       "after": {
-        "claimedAt": 0,
         "deadline": 4,
         "gen": 1,
         "live": false,
-        "nextPoll": 1,
+        "nextPoll": 2,
         "now": 0,
         "outcome": "none",
         "pc": "claimed",
@@ -29,7 +28,6 @@
         "synced": false
       },
       "before": {
-        "claimedAt": 0,
         "deadline": 0,
         "gen": 0,
         "live": false,
@@ -47,39 +45,6 @@
       "action": "Tick",
       "actor": null,
       "after": {
-        "claimedAt": 0,
-        "deadline": 4,
-        "gen": 1,
-        "live": false,
-        "nextPoll": 1,
-        "now": 1,
-        "outcome": "none",
-        "pc": "claimed",
-        "renewing": true,
-        "ret": "init",
-        "syncTicks": 0,
-        "synced": false
-      },
-      "before": {
-        "claimedAt": 0,
-        "deadline": 4,
-        "gen": 1,
-        "live": false,
-        "nextPoll": 1,
-        "now": 0,
-        "outcome": "none",
-        "pc": "claimed",
-        "renewing": true,
-        "ret": "init",
-        "syncTicks": 0,
-        "synced": false
-      }
-    },
-    {
-      "action": "Poll",
-      "actor": null,
-      "after": {
-        "claimedAt": 0,
         "deadline": 4,
         "gen": 1,
         "live": false,
@@ -93,12 +58,11 @@
         "synced": false
       },
       "before": {
-        "claimedAt": 0,
         "deadline": 4,
         "gen": 1,
         "live": false,
-        "nextPoll": 1,
-        "now": 1,
+        "nextPoll": 2,
+        "now": 0,
         "outcome": "none",
         "pc": "claimed",
         "renewing": true,
@@ -111,7 +75,6 @@
       "action": "Tick",
       "actor": null,
       "after": {
-        "claimedAt": 0,
         "deadline": 4,
         "gen": 1,
         "live": false,
@@ -125,7 +88,6 @@
         "synced": false
       },
       "before": {
-        "claimedAt": 0,
         "deadline": 4,
         "gen": 1,
         "live": false,
@@ -143,7 +105,6 @@
       "action": "SyncStart",
       "actor": null,
       "after": {
-        "claimedAt": 0,
         "deadline": 4,
         "gen": 1,
         "live": false,
@@ -157,7 +118,6 @@
         "synced": false
       },
       "before": {
-        "claimedAt": 0,
         "deadline": 4,
         "gen": 1,
         "live": false,
@@ -175,7 +135,6 @@
       "action": "Tick",
       "actor": null,
       "after": {
-        "claimedAt": 0,
         "deadline": 4,
         "gen": 1,
         "live": false,
@@ -189,7 +148,6 @@
         "synced": false
       },
       "before": {
-        "claimedAt": 0,
         "deadline": 4,
         "gen": 1,
         "live": false,
@@ -207,7 +165,6 @@
       "action": "Tick",
       "actor": null,
       "after": {
-        "claimedAt": 0,
         "deadline": 4,
         "gen": 1,
         "live": false,
@@ -221,7 +178,6 @@
         "synced": false
       },
       "before": {
-        "claimedAt": 0,
         "deadline": 4,
         "gen": 1,
         "live": false,
@@ -239,7 +195,6 @@
       "action": "SyncEnd",
       "actor": null,
       "after": {
-        "claimedAt": 0,
         "deadline": 4,
         "gen": 1,
         "live": false,
@@ -253,7 +208,6 @@
         "synced": true
       },
       "before": {
-        "claimedAt": 0,
         "deadline": 4,
         "gen": 1,
         "live": false,

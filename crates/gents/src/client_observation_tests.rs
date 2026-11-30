@@ -209,8 +209,10 @@ async fn request_events_during_every_snapshot_load_still_publish() {
     runtime
         .publish_node(serde_json::json!({"display_name": "before"}))
         .await;
-    let mut proxy =
-        GatedRuntimeProxy::start(runtime.graphql(), GatedRuntimeProxy::node_snapshot).await;
+    let mut proxy = GatedRuntimeProxy::start(runtime.graphql(), |body| {
+        GatedRuntimeProxy::node_snapshot(body) || body.contains("node_root: Node(")
+    })
+    .await;
     let directory = tempfile::tempdir().unwrap();
     let peers = RuntimeDirectory::open(directory.path().join("connections.json"))
         .await
@@ -244,21 +246,30 @@ async fn request_events_during_every_snapshot_load_still_publish() {
             held.body.contains(&node),
             "the held read is this node's snapshot"
         );
+        let expected_name = format!("during load {load}");
         runtime
-            .publish_node(serde_json::json!({"display_name": format!("during load {load}")}))
+            .publish_node(serde_json::json!({"display_name": expected_name}))
             .await;
         resyncs.changed().await.unwrap();
         runtime.publish_foreign_node().await;
         resyncs.changed().await.unwrap();
-        held.release();
         let mut notices = store.subscribe();
+        held.release();
         tokio::time::timeout(Duration::from_secs(15), async {
-            while handle.metrics_snapshot().scope_reloads < load {
+            while store
+                .snapshot(&node)
+                .nodes
+                .first()
+                .and_then(|row| row.display_name.as_deref())
+                != Some(expected_name.as_str())
+                || handle.metrics_snapshot().scope_reloads < 1
+            {
                 notices.changed().await.unwrap();
             }
         })
         .await
         .expect("a load overlapping request events publishes");
+        assert_eq!(handle.metrics_snapshot().scope_reloads, 1);
         assert_eq!(
             store.runtime_connection(&node),
             Some(RuntimeConnectionStatus::Connected)

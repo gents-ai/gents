@@ -525,7 +525,15 @@ impl ClientClaimAdmission {
                 && row.agent_did.as_deref() == Some(request.agent_did.as_str())
         });
         if retained.signer_did == request.agent_did {
-            return Ok(if bound { Allowed } else { Denied });
+            let unrestricted = row
+                .input
+                .as_ref()
+                .is_some_and(|input| input.unrestricted_run);
+            return Ok(if bound && !unrestricted {
+                Allowed
+            } else {
+                Denied
+            });
         }
         let owners = txn
             .document_owners("AgentRequest", std::slice::from_ref(&request.doc_id))
@@ -604,6 +612,29 @@ impl ClientClaimAdmission {
             || *agent_permission == AccessDenied
         {
             return Ok(Denied);
+        }
+        if row
+            .input
+            .as_ref()
+            .is_some_and(|input| input.unrestricted_run)
+        {
+            let admin_permission = txn
+                .observe_document_access(
+                    &subject,
+                    "Agent",
+                    &[agent_doc.to_owned()],
+                    named("session_admin"),
+                )
+                .await?;
+            let [admin_permission @ (AccessAllowed | AccessDenied)] = admin_permission.as_slice()
+            else {
+                return Ok(Unavailable);
+            };
+            let has_admin_standing = *admin_permission == AccessAllowed
+                && row.requester_did.as_deref() == Some(retained.signer_did.as_str());
+            if !unrestricted_run_admitted(true, true, true, has_admin_standing) {
+                return Ok(Denied);
+            }
         }
         Ok(Allowed)
     }
@@ -1017,6 +1048,16 @@ fn client_claim_queue_candidate(
     })
 }
 
+/// Lean `Enrollment.unrestrictedRunAdmitted`.
+pub fn unrestricted_run_admitted(
+    requested: bool,
+    is_direct_client: bool,
+    targets_default_agent: bool,
+    has_admin_standing: bool,
+) -> bool {
+    !requested || (is_direct_client && targets_default_agent && has_admin_standing)
+}
+
 async fn verify_request_input(
     node: &Arc<EmbeddedNode>,
     row: &AgentRequestRow,
@@ -1035,6 +1076,35 @@ async fn verify_request_input(
     validate_authored_content(input)?;
     let owner = required_row_string(row.node_did.as_deref(), "node_did")?;
     let agent = required_row_string(row.agent_did.as_deref(), "agent_did")?;
+    if input.unrestricted_run {
+        let is_direct_client = admission.kind == AgentRequestAdmissionKind::Client
+            && row.purpose == Some(RequestPurpose::Normal)
+            && row.requester_did.as_deref() == Some(admission.signer_did.as_str())
+            && row.caused_by_parent_request_doc_id.is_none()
+            && row.caused_by_parent_tool_call_doc_id.is_none()
+            && row.caused_by_trigger_doc_id.is_none()
+            && input.session_creation.is_none()
+            && input.goal_continuation.is_none()
+            && input.started_by.is_none()
+            && input
+                .queue
+                .as_ref()
+                .is_none_or(|queue| queue.source == QueueSource::User)
+            && row.agent_did.as_deref() != Some(admission.signer_did.as_str());
+        let default_agent = gents_documents::load_default_agent_did(node, owner)
+            .await
+            .map_err(AgentRequestAdmissionError::unavailable)?;
+        let targets_default_agent = default_agent.as_deref() == Some(agent);
+        deny_if(
+            unrestricted_run_admitted(
+                input.unrestricted_run,
+                is_direct_client,
+                targets_default_agent,
+                true,
+            ),
+            "unrestricted run requires a direct client request to the default agent",
+        )?;
+    }
     let (context, tools, _) = load_request_context(node, owner, agent).await?;
     let skills = context
         .as_ref()
@@ -1688,6 +1758,408 @@ mod tests {
         AgentRequestAdmissionRecord, AgentRequestCreate, RequestScope,
     };
     use gents_store::identity::{KeyIdentity, NodeIdentity};
+
+    #[tokio::test]
+    async fn unrestricted_run_admits_only_direct_client_requests_to_the_default_agent() {
+        let fixture = AdmissionFixture::new("unrestricted-run-admission").await;
+        let verifier = AgentRequestAdmissionVerifier::new(
+            fixture.node().clone(),
+            fixture.runtime().clone(),
+            enrollment_authority_channel().1,
+        );
+        let default_did = fixture.agent().did().to_owned();
+        let node_did = fixture.runtime().did().to_owned();
+        let user_did = fixture.home.user.did().to_owned();
+
+        // 1. Direct User-signed Client request targeting the default Agent -> admitted.
+        let yolo_input = gents_protocol::request_input::RequestInput {
+            unrestricted_run: true,
+            ..Default::default()
+        };
+        let create = crate::request::lifecycle::build_signed_reserved_client_request(
+            &fixture.home.user_access,
+            crate::request::lifecycle::RequestSpec {
+                input: yolo_input.clone(),
+                ..crate::request::lifecycle::RequestSpec::new(
+                    gents_protocol::request_admission::RequestPurpose::Normal,
+                    crate::request::lifecycle::RequestIdentity {
+                        request_id: "yolo-client-default".into(),
+                        node_did: node_did.clone(),
+                        requester_did: Some(user_did.clone()),
+                        agent_did: default_did.clone(),
+                        session_id: "yolo-client-session".into(),
+                        content: "run yolo".into(),
+                        execution_origin: crate::request::lifecycle::ExecutionOrigin::Interactive,
+                        created_at: "2026-09-01T00:00:01Z".into(),
+                    },
+                    AgentRequestAdmissionRecord::client(&user_did),
+                )
+            },
+            crate::request::lifecycle::RequestSigner::Identity(&fixture.home.user),
+        )
+        .await
+        .unwrap();
+        crate::request::lifecycle::submit_client_request(&fixture.home.user_access, &create)
+            .await
+            .unwrap();
+        let escaped = gents_store::graphql::escape_graphql_string(&create.request_id);
+        let row = fixture
+            .home
+            .user_access
+            .execute(&format!(
+                r#"{{ AgentRequest(filter: {{request_id: {{_eq: "{escaped}"}}}}) {{ _docID }} }}"#
+            ))
+            .await
+            .unwrap();
+        let doc_id = row["data"]["AgentRequest"][0]["_docID"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let loaded = super::load_signed_request_as(fixture.node(), &doc_id, &default_did)
+            .await
+            .unwrap();
+        let request = gents_protocol::row::AgentRequest::try_from(loaded).unwrap();
+        let (admitted, client_claim) = verifier
+            .verify_fresh_for_claim_with_identity(&request, fixture.agent().as_ref())
+            .await
+            .expect("direct User Client request to default Agent with unrestricted_run must admit");
+        assert!(admitted.input.unrestricted_run);
+        let client_claim = client_claim.expect("direct Client request retains claim admission");
+        let authz = fixture
+            .home
+            .agent_access
+            .transact_readonly("test.unrestricted_run.owner_authz", |txn| {
+                let admitted = &admitted;
+                let client_claim = &client_claim;
+                Box::pin(async move { client_claim.authorize_in_txn(txn, admitted).await })
+            })
+            .await
+            .unwrap();
+        assert_eq!(authz, super::ClientClaimAuthorization::Allowed);
+
+        // 2. LocalSelf request signed by the Agent itself with unrestricted_run -> denied.
+        fixture
+            .ensure_agent_session("yolo-local-self-session", Some(&default_did))
+            .await;
+        let mut local_self = fixture.local_self_create(
+            "yolo-local-self",
+            "yolo-local-self-session",
+            &default_did,
+            Some(serde_json::json!({ "unrestricted_run": true })),
+        );
+        local_self.requester_did = default_did.clone();
+        local_self.admission = AgentRequestAdmissionRecord::local_self(&default_did);
+        super::sign_agent_request_create(fixture.agent().as_ref(), &mut local_self)
+            .await
+            .unwrap();
+        let self_doc_id = fixture.insert_signed_request(&local_self).await;
+        let self_loaded = super::load_signed_request_as(fixture.node(), &self_doc_id, &default_did)
+            .await
+            .unwrap();
+        let self_req = gents_protocol::row::AgentRequest::try_from(self_loaded).unwrap();
+        let self_err = verifier
+            .verify_fresh_for_claim_with_identity(&self_req, fixture.agent().as_ref())
+            .await
+            .expect_err("LocalSelf request with unrestricted_run must be denied");
+        assert!(self_err.is_denied(), "{self_err}");
+
+        // 3. Direct User-signed Client request targeting a non-default sibling Agent -> denied.
+        let sibling_binding = gents_store::identity::provision_agent_identity_authorized(
+            fixture.node(),
+            fixture.runtime().as_ref(),
+            &identity::Did::new(&user_did).unwrap(),
+        )
+        .await
+        .unwrap();
+        let sibling_did = sibling_binding.agent_did.clone();
+        let sibling_identity = gents_store::identity::resolve_agent_identity(
+            fixture.runtime().as_ref(),
+            &sibling_binding,
+        )
+        .unwrap();
+        let sibling_doc = serde_json::json!({
+            "node_did": node_did,
+            "agent_did": sibling_did,
+            "creation_nonce": sibling_binding.creation_nonce,
+            "display_name": "Sibling",
+            "inference_profile_id": format!("{default_did}:inference"),
+            "enabled": true,
+        });
+        let plan = gents_documents::DesiredStateApplyPlan::new(vec![
+            gents_documents::DesiredStateApplyDocument {
+                collection: gents_store::collection::Collection::Agent,
+                add: sibling_doc.clone(),
+                update: sibling_doc,
+            },
+        ])
+        .unwrap();
+        fixture
+            .home
+            .user_access
+            .transact_write("test.unrestricted_run.sibling", |txn| {
+                let plan = &plan;
+                Box::pin(async move {
+                    gents_documents::apply_desired_state_plan(
+                        txn,
+                        plan,
+                        &gents_inference::resolved::ProviderProfilePolicy,
+                    )
+                    .await
+                })
+            })
+            .await
+            .unwrap();
+        let sibling_create = crate::request::lifecycle::build_signed_reserved_client_request(
+            &fixture.home.user_access,
+            crate::request::lifecycle::RequestSpec {
+                input: yolo_input,
+                ..crate::request::lifecycle::RequestSpec::new(
+                    gents_protocol::request_admission::RequestPurpose::Normal,
+                    crate::request::lifecycle::RequestIdentity {
+                        request_id: "yolo-client-sibling".into(),
+                        node_did: node_did.clone(),
+                        requester_did: Some(user_did.clone()),
+                        agent_did: sibling_did.clone(),
+                        session_id: "yolo-sibling-session".into(),
+                        content: "run yolo on sibling".into(),
+                        execution_origin: crate::request::lifecycle::ExecutionOrigin::Interactive,
+                        created_at: "2026-09-01T00:00:02Z".into(),
+                    },
+                    AgentRequestAdmissionRecord::client(&user_did),
+                )
+            },
+            crate::request::lifecycle::RequestSigner::Identity(&fixture.home.user),
+        )
+        .await
+        .unwrap();
+        crate::request::lifecycle::submit_client_request(
+            &fixture.home.user_access,
+            &sibling_create,
+        )
+        .await
+        .unwrap();
+        let escaped_sibling =
+            gents_store::graphql::escape_graphql_string(&sibling_create.request_id);
+        let sibling_row = fixture
+            .home
+            .user_access
+            .execute(&format!(
+                r#"{{ AgentRequest(filter: {{request_id: {{_eq: "{escaped_sibling}"}}}}) {{ _docID }} }}"#
+            ))
+            .await
+            .unwrap();
+        let sibling_doc_id = sibling_row["data"]["AgentRequest"][0]["_docID"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let sibling_loaded =
+            super::load_signed_request_as(fixture.node(), &sibling_doc_id, &sibling_did)
+                .await
+                .unwrap();
+        let sibling_req = gents_protocol::row::AgentRequest::try_from(sibling_loaded).unwrap();
+        let sibling_err = verifier
+            .verify_fresh_for_claim_with_identity(&sibling_req, sibling_identity.as_ref())
+            .await
+            .expect_err("non-default sibling Agent with unrestricted_run must be denied");
+        assert!(sibling_err.is_denied(), "{sibling_err}");
+
+        // 4. A sibling Agent holding only `session_writer` (`agents.invoke`) on
+        // the default Agent can invoke normal requests, but is denied at
+        // claim-transaction authorization when setting `unrestricted_run: true`.
+        gents_store::identity::GrantSet::AgentBaseline
+            .grant(&fixture.admin, &identity::Did::new(&sibling_did).unwrap())
+            .await
+            .unwrap();
+        let default_agent_doc = fixture
+            .home
+            .user_access
+            .transact_readonly("test.unrestricted_run.default_doc", |txn| {
+                let node_did = &node_did;
+                let default_did = &default_did;
+                Box::pin(async move {
+                    let (doc_id, _) = gents_documents::read_desired_state_record_in_txn(
+                        txn,
+                        gents_store::collection::Collection::Agent,
+                        node_did,
+                        default_did,
+                    )
+                    .await?
+                    .ok_or_else(|| anyhow::anyhow!("default Agent document is missing"))?;
+                    Ok::<_, anyhow::Error>(doc_id)
+                })
+            })
+            .await
+            .unwrap();
+        fixture
+            .home
+            .user_access
+            .add_actor_relationship(
+                "Agent",
+                &default_agent_doc,
+                "session_writer",
+                &identity::Did::new(&sibling_did).unwrap(),
+            )
+            .await
+            .unwrap();
+        let sibling_access = gents_store::config_client::ConfigAccess::local_managed_agent(
+            fixture.node().clone(),
+            identity::Did::new(&sibling_did).unwrap(),
+            sibling_identity.as_ref(),
+        )
+        .unwrap();
+        for (request_id, session_id, unrestricted_run, expected_authz) in [
+            (
+                "sibling-invoke-normal",
+                "sibling-invoke-normal-session",
+                false,
+                super::ClientClaimAuthorization::Allowed,
+            ),
+            (
+                "sibling-invoke-yolo",
+                "sibling-invoke-yolo-session",
+                true,
+                super::ClientClaimAuthorization::Denied,
+            ),
+        ] {
+            let create = crate::request::lifecycle::build_signed_reserved_client_request(
+                &sibling_access,
+                crate::request::lifecycle::RequestSpec {
+                    input: gents_protocol::request_input::RequestInput {
+                        unrestricted_run,
+                        ..Default::default()
+                    },
+                    ..crate::request::lifecycle::RequestSpec::new(
+                        gents_protocol::request_admission::RequestPurpose::Normal,
+                        crate::request::lifecycle::RequestIdentity {
+                            request_id: request_id.into(),
+                            node_did: node_did.clone(),
+                            requester_did: Some(sibling_did.clone()),
+                            agent_did: default_did.clone(),
+                            session_id: session_id.into(),
+                            content: "invoke default agent".into(),
+                            execution_origin:
+                                crate::request::lifecycle::ExecutionOrigin::Interactive,
+                            created_at: "2026-09-01T00:00:03Z".into(),
+                        },
+                        AgentRequestAdmissionRecord::client(&sibling_did),
+                    )
+                },
+                crate::request::lifecycle::RequestSigner::Identity(sibling_identity.as_ref()),
+            )
+            .await
+            .unwrap();
+            crate::request::lifecycle::submit_client_request(&sibling_access, &create)
+                .await
+                .unwrap();
+            let escaped = gents_store::graphql::escape_graphql_string(&create.request_id);
+            let row = sibling_access
+                .execute(&format!(
+                    r#"{{ AgentRequest(filter: {{request_id: {{_eq: "{escaped}"}}}}) {{ _docID }} }}"#
+                ))
+                .await
+                .unwrap();
+            let doc_id = row["data"]["AgentRequest"][0]["_docID"]
+                .as_str()
+                .unwrap()
+                .to_owned();
+            let loaded = super::load_signed_request_as(fixture.node(), &doc_id, &default_did)
+                .await
+                .unwrap();
+            let req = gents_protocol::row::AgentRequest::try_from(loaded).unwrap();
+            let (admitted, claim) = verifier
+                .verify_fresh_for_claim_with_identity(&req, fixture.agent().as_ref())
+                .await
+                .unwrap();
+            let claim = claim.expect("sibling Client request retains claim admission");
+            let authz = fixture
+                .home
+                .agent_access
+                .transact_readonly("test.unrestricted_run.sibling_authz", |txn| {
+                    let admitted = &admitted;
+                    let claim = &claim;
+                    Box::pin(async move { claim.authorize_in_txn(txn, admitted).await })
+                })
+                .await
+                .unwrap();
+            assert_eq!(
+                authz, expected_authz,
+                "{request_id}: unrestricted_run={unrestricted_run}"
+            );
+        }
+
+        // 5. Direct Client request with `started_by` and `unrestricted_run: true` -> denied.
+        let started_by_create = crate::request::lifecycle::build_signed_reserved_client_request(
+            &fixture.home.user_access,
+            crate::request::lifecycle::RequestSpec {
+                input: gents_protocol::request_input::RequestInput {
+                    unrestricted_run: true,
+                    started_by: Some(gents_protocol::session::SessionReference {
+                        node_did: node_did.clone(),
+                        session_id: "parent-session".into(),
+                        requester_did: None,
+                    }),
+                    ..Default::default()
+                },
+                ..crate::request::lifecycle::RequestSpec::new(
+                    gents_protocol::request_admission::RequestPurpose::Normal,
+                    crate::request::lifecycle::RequestIdentity {
+                        request_id: "yolo-client-started-by".into(),
+                        node_did: node_did.clone(),
+                        requester_did: Some(user_did.clone()),
+                        agent_did: default_did.clone(),
+                        session_id: "yolo-started-by-session".into(),
+                        content: "run yolo with started_by".into(),
+                        execution_origin: crate::request::lifecycle::ExecutionOrigin::Interactive,
+                        created_at: "2026-09-01T00:00:04Z".into(),
+                    },
+                    AgentRequestAdmissionRecord::client(&user_did),
+                )
+            },
+            crate::request::lifecycle::RequestSigner::Identity(&fixture.home.user),
+        )
+        .await
+        .unwrap();
+        crate::request::lifecycle::submit_client_request(
+            &fixture.home.user_access,
+            &started_by_create,
+        )
+        .await
+        .unwrap();
+        let escaped_sb = gents_store::graphql::escape_graphql_string(&started_by_create.request_id);
+        let sb_row = fixture
+            .home
+            .user_access
+            .execute(&format!(
+                r#"{{ AgentRequest(filter: {{request_id: {{_eq: "{escaped_sb}"}}}}) {{ _docID }} }}"#
+            ))
+            .await
+            .unwrap();
+        let sb_doc_id = sb_row["data"]["AgentRequest"][0]["_docID"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let sb_loaded = super::load_signed_request_as(fixture.node(), &sb_doc_id, &default_did)
+            .await
+            .unwrap();
+        let sb_req = gents_protocol::row::AgentRequest::try_from(sb_loaded).unwrap();
+        let sb_err = verifier
+            .verify_fresh_for_claim_with_identity(&sb_req, fixture.agent().as_ref())
+            .await
+            .expect_err("started_by request with unrestricted_run must be denied");
+        assert!(sb_err.is_denied(), "{sb_err}");
+    }
+
+    #[test]
+    fn unrestricted_run_admission_matches_lean() {
+        gents_lean_vocab::families::enrollment_unrestricted_run_admitted::replay(|case| {
+            super::unrestricted_run_admitted(
+                case.requested,
+                case.is_direct_client,
+                case.targets_default_agent,
+                case.has_admin_standing,
+            )
+        });
+    }
 
     #[test]
     fn generated_client_claim_queue_candidates_match_the_model() {

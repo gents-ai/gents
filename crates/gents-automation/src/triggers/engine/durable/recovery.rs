@@ -31,31 +31,142 @@ pub async fn recover_outcomes_with_access(
         access.actor_did().as_deref() == Some(agent_did),
         "trigger recovery actor differs from access actor"
     );
-    let response = {
-        use gents_protocol::document_query::{
-            fields::trigger_fire as fields, Filter, Query, Selection,
-        };
-        access
-            .read(
-                &Query::select(Selection::owned(FIRE_FIELDS))
-                    .filter(Filter::eq(fields::OWNER_DID, owner))
-                    .filter(Filter::eq(fields::EMIT_OUTCOME, true))
-                    .render(),
-            )
-            .await?
-    };
-    let fires: Vec<TriggerFire> = serde_json::from_value(response["data"]["TriggerFire"].clone())?;
+    const PAGE: usize = 64;
+    let limit = PAGE + 1;
+    let escaped_owner = gents_store::graphql::escape_graphql_string(owner);
+    let mut seen_doc_ids: Vec<String> = Vec::new();
     let now = chrono::Utc::now().to_rfc3339();
     let mut recovered = 0;
-    for fire in fires {
-        recovered += access
-            .transact_write("trigger.recover_outcomes", |txn| {
-                let (fire, now) = (&fire, &now);
-                Box::pin(async move {
-                    recover_fire_outcome_in_txn(txn, owner, fire, now, Some(agent_did)).await
-                })
+
+    loop {
+        let seek = if seen_doc_ids.is_empty() {
+            String::new()
+        } else {
+            let quoted = seen_doc_ids
+                .iter()
+                .map(|id| format!(r#""{}""#, gents_store::graphql::escape_graphql_string(id)))
+                .collect::<Vec<_>>()
+                .join(", ");
+            format!(r#", _docID: {{ _nin: [{quoted}] }}"#)
+        };
+        let query = format!(
+            "{{ TriggerFire(filter: {{ owner_did: {{ _eq: \"{escaped_owner}\" }}, emit_outcome: {{ _eq: true }}{seek} }}, order: [{{ _docID: ASC }}], limit: {limit}) {{ _docID {FIRE_FIELDS} }} }}"
+        );
+        let response = access.execute(&query).await?;
+        let mut raw_rows = response["data"]["TriggerFire"]
+            .as_array()
+            .context("TriggerFire recovery query omitted rows")?
+            .clone();
+        let more = raw_rows.len() > PAGE;
+        raw_rows.truncate(PAGE);
+        let mut fires = Vec::with_capacity(raw_rows.len());
+        let mut advanced = false;
+        for row in raw_rows {
+            if let Some(doc_id) = row.get("_docID").and_then(serde_json::Value::as_str) {
+                seen_doc_ids.push(doc_id.to_owned());
+                advanced = true;
+            }
+            fires.push(serde_json::from_value::<TriggerFire>(row)?);
+        }
+        if fires.is_empty() {
+            break;
+        }
+
+        // Batch read-only checks before opening any write transaction.
+        let outcome_ids = fires
+            .iter()
+            .map(|fire| {
+                format!(
+                    r#""{}""#,
+                    gents_store::graphql::escape_graphql_string(&fire.identity.outcome_id())
+                )
             })
+            .collect::<rapidhash::RapidHashSet<_>>()
+            .into_iter()
+            .collect::<Vec<_>>()
+            .join(", ");
+        let outcomes_response = access
+            .execute(&format!(
+                "{{ FireOutcome(filter: {{ handoff_id: {{ _in: [{outcome_ids}] }} }}) {{ handoff_id }} }}"
+            ))
             .await?;
+        let published_outcomes = outcomes_response["data"]["FireOutcome"]
+            .as_array()
+            .context("FireOutcome recovery batch query omitted rows")?
+            .iter()
+            .filter_map(|row| row["handoff_id"].as_str().map(str::to_owned))
+            .collect::<rapidhash::RapidHashSet<_>>();
+        fires.retain(|fire| !published_outcomes.contains(&fire.identity.outcome_id()));
+
+        if !fires.is_empty() {
+            let request_ids = fires
+                .iter()
+                .map(|fire| {
+                    format!(
+                        r#""{}""#,
+                        gents_store::graphql::escape_graphql_string(&fire.request_id)
+                    )
+                })
+                .collect::<rapidhash::RapidHashSet<_>>()
+                .into_iter()
+                .collect::<Vec<_>>()
+                .join(", ");
+            let requests_response = access
+                .execute(&format!(
+                    "{{ AgentRequest(filter: {{ node_did: {{ _eq: \"{escaped_owner}\" }}, request_id: {{ _in: [{request_ids}] }} }}) {{ request_id agent_did lifecycle_state }} }}"
+                ))
+                .await?;
+            let request_rows: Vec<gents_protocol::row::AgentRequestRow> = serde_json::from_value(
+                requests_response
+                    .pointer("/data/AgentRequest")
+                    .cloned()
+                    .unwrap_or_else(|| serde_json::Value::Array(Vec::new())),
+            )
+            .context("decoding TriggerFire recovery AgentRequest rows")?;
+            let mut requests_by_id: rapidhash::RapidHashMap<
+                String,
+                Vec<gents_protocol::row::AgentRequestRow>,
+            > = rapidhash::RapidHashMap::default();
+            for row in request_rows {
+                requests_by_id
+                    .entry(row.request_id.clone())
+                    .or_default()
+                    .push(row);
+            }
+            fires.retain(|fire| {
+                let Some(matching) = requests_by_id.get(&fire.request_id) else {
+                    return false;
+                };
+                if matching.len() != 1 {
+                    return true;
+                }
+                let request = &matching[0];
+                if request.agent_did.as_deref() != Some(agent_did) {
+                    return false;
+                }
+                if !fire.goal_assignment_applied || fire.goal_id.is_none() {
+                    return request
+                        .lifecycle_state
+                        .is_none_or(|state| state.is_terminal());
+                }
+                true
+            });
+        }
+
+        for fire in fires {
+            recovered += access
+                .transact_write("trigger.recover_outcomes", |txn| {
+                    let (fire, now) = (&fire, &now);
+                    Box::pin(async move {
+                        recover_fire_outcome_in_txn(txn, owner, fire, now, Some(agent_did)).await
+                    })
+                })
+                .await?;
+        }
+
+        if !more || !advanced {
+            break;
+        }
     }
     Ok(recovered)
 }

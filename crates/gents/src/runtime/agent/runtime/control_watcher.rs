@@ -1,4 +1,4 @@
-use rapidhash::RapidHashMap;
+use rapidhash::{RapidHashMap, RapidHashSet};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Duration;
@@ -191,6 +191,35 @@ pub(super) async fn run_control_watcher_with_timing(
                 pending_since = None;
                 backend_admission.validate(&node).await?;
                 replicated_pending = false;
+                let now = tokio::time::Instant::now();
+                let deadline = epoch_deadline(publication_epoch, now, timing.publication_wait);
+                publication_epoch = Some(deadline);
+                let (publication, busy) = match tool_runtime.plugin_store_pin() {
+                    None => (None, false),
+                    Some(pin) => {
+                        let (guard, observed) = match pin.try_shared() {
+                            Ok(guard) => (Some(guard), ReadOutcome::Acquired),
+                            Err(error) => (None, observed_store(&node_did, &error)),
+                        };
+                        match watch_store(pin.is_captured(), observed) {
+                            StoreWatch::Reconcile => (guard, false),
+                            StoreWatch::Contended => (None, true),
+                            StoreWatch::Stop => {
+                                tracing::info!(node_did = %node_did, ?observed, "stopping control watcher: its plugin store is gone or replaced");
+                                return Ok(());
+                            }
+                        }
+                    }
+                };
+                let disposition = reconcile(busy, now, deadline);
+                if disposition == Disposition::KeepPrevious || (busy && awaiting_release) {
+                    if disposition == Disposition::KeepPrevious {
+                        tracing::debug!(node_did = %node_did, "plugin store is held by an installer; keeping the active runtime generation");
+                    }
+                    dirty = true;
+                    sleep.as_mut().reset(next_publication_poll(now, deadline, timing.settle_retry));
+                    continue;
+                }
                 if resync_required || pending_visibility || settle_deadline.is_some() {
                     match document_view::load_document_runtime_view_as(
                         &node, &node_did, resolve_context.identity.did()
@@ -215,6 +244,8 @@ pub(super) async fn run_control_watcher_with_timing(
                             } else {
                                 dirty = false;
                                 settle_deadline = None;
+                                publication_epoch = None;
+                                awaiting_release = false;
                                 sleep.as_mut().reset(tokio::time::Instant::now() + timing.idle_sleep);
                             }
                             continue;
@@ -248,43 +279,9 @@ pub(super) async fn run_control_watcher_with_timing(
                         .await;
                     phase_transition_pending = false;
                 }
-                let now = tokio::time::Instant::now();
-                let deadline = epoch_deadline(publication_epoch, now, timing.publication_wait);
-                publication_epoch = Some(deadline);
-                let (publication, busy) = match tool_runtime.plugin_store_pin() {
-                    None => (None, false),
-                    Some(pin) => {
-                        let (guard, observed) = match pin.try_shared() {
-                            Ok(guard) => (Some(guard), ReadOutcome::Acquired),
-                            Err(error) => (None, observed_store(&node_did, &error)),
-                        };
-                        match watch_store(pin.is_captured(), observed) {
-                            StoreWatch::Reconcile => (guard, false),
-                            StoreWatch::Contended => (None, true),
-                            StoreWatch::Stop => {
-                                tracing::info!(node_did = %node_did, ?observed, "stopping control watcher: its plugin store is gone or replaced");
-                                return Ok(());
-                            }
-                        }
-                    }
-                };
-                let disposition = reconcile(busy, now, deadline);
-                if disposition == Disposition::KeepPrevious || (busy && awaiting_release) {
-                    if disposition == Disposition::KeepPrevious {
-                        tracing::debug!(node_did = %node_did, "plugin store is held by an installer; keeping the active runtime generation");
-                    }
-                    dirty = true;
-                    sleep.as_mut().reset(next_publication_poll(now, deadline, timing.settle_retry));
-                    continue;
-                }
                 let mut proposed_update = false;
                 let mut resolve_failed = false;
                 match async {
-                    if publication.is_some() {
-                        document_view = document_view::load_document_runtime_view_as(
-                            &node, &node_did, resolve_context.identity.did()
-                        ).await?;
-                    }
                     let mut snapshot = document_view::resolve_document_runtime_snapshot_from_view(
                         &node,
                         &resolve_context,
@@ -361,6 +358,7 @@ pub(super) async fn run_control_watcher_with_timing(
                         .await;
                 }
                 if disposition == Disposition::PublishDemotingBusy {
+                    resync_required = true;
                     awaiting_release = true;
                     dirty = true;
                     settle_deadline = None;
@@ -437,125 +435,149 @@ pub(super) async fn run_control_watcher_with_timing(
                     continue;
                 }
 
+                let trigger_type = gents_store::collection::Collection::Trigger.graphql_type();
+                let mut batch_relevant = false;
+                let mut batch_has_remote = false;
+                let mut saw_mcp_health = false;
+                let mut mcp_health_has_remote = false;
+                let mut trigger_doc_ids = RapidHashSet::default();
+                let mut trigger_has_remote = false;
+                let mut trigger_force_reload = false;
+                let mut sample_update = None;
+
                 for update in batch.changes {
                     let collection_name = names_by_id
                         .get(&update.collection_id)
                         .copied()
                         .unwrap_or(update.collection_id.as_str());
                     if collection_name == "ToolServiceHealthState" {
-                        let current = match gents_tools::surface::measured_available_mcp_service_ids(
-                            &node,
-                            &node_did,
-                        )
-                        .await
-                        {
-                            Ok(service_ids) => service_ids.into_iter().collect::<BTreeSet<_>>(),
-                            Err(error) => {
-                                tracing::warn!(
-                                    node_did,
-                                    %error,
-                                    "could not measure MCP availability after health-state update"
-                                );
-                                continue;
-                            }
-                        };
-                        if current == measured_mcp_availability {
-                            continue;
+                        saw_mcp_health = true;
+                        mcp_health_has_remote |= !update.has_local_write;
+                        if sample_update.is_none() {
+                            sample_update = Some((
+                                update.doc_id,
+                                update.collection_id,
+                                update.has_local_write,
+                            ));
                         }
-                        measured_mcp_availability = current;
+                        continue;
                     }
-                    match document_view::apply_control_update(
-                        &node_did,
-                        collection_name,
-                        &update.doc_id,
-                        &mut document_view,
-                    )
-                    .await
+                    if collection_name == trigger_type {
+                        if update.doc_id.is_empty() {
+                            trigger_force_reload = true;
+                        } else {
+                            trigger_doc_ids.insert(update.doc_id.clone());
+                        }
+                        trigger_has_remote |= !update.has_local_write;
+                        if sample_update.is_none() {
+                            sample_update = Some((
+                                update.doc_id,
+                                update.collection_id,
+                                update.has_local_write,
+                            ));
+                        }
+                        continue;
+                    }
+                    if document_view::is_relevant_control_collection(collection_name) {
+                        batch_relevant = true;
+                        batch_has_remote |= !update.has_local_write;
+                        sample_update = Some((
+                            update.doc_id,
+                            update.collection_id,
+                            update.has_local_write,
+                        ));
+                    }
+                }
+
+                if saw_mcp_health {
+                    match gents_tools::surface::measured_available_mcp_service_ids(&node, &node_did)
+                        .await
                     {
-                        Ok(document_view::ControlUpdateOutcome::Irrelevant) => continue,
-                        Ok(document_view::ControlUpdateOutcome::FullReload) => {
-                            match document_view::load_document_runtime_view_as(
-                                &node, &node_did, resolve_context.identity.did()
-                            ).await {
-                                Ok(reloaded) => {
-                                    document_view = reloaded;
-                                    pending_visibility = document_view.has_unresolved_agent_references();
-                                }
-                                Err(error) => {
-                                    tracing::error!(
-                                        node_did = %node_did,
-                                        error = %error,
-                                        "runtime control watcher failed to reload document view; keeping previous active generation"
-                                    );
-                                    runtime_status.publish_error(&format!("{error:#}")).await;
-                                    resync_required = true;
-                                    dirty = true;
-                                    sleep.as_mut().reset(
-                                        tokio::time::Instant::now() + timing.settle_retry,
-                                    );
-                                    break;
-                                }
+                        Ok(service_ids) => {
+                            let current = service_ids.into_iter().collect::<BTreeSet<_>>();
+                            if current != measured_mcp_availability {
+                                measured_mcp_availability = current;
+                                batch_relevant = true;
+                                batch_has_remote |= mcp_health_has_remote;
                             }
                         }
                         Err(error) => {
-                            tracing::error!(
-                                node_did = %node_did,
-                                collection_id = %update.collection_id,
-                                doc_id = %update.doc_id,
-                                error = %error,
-                                "runtime control update apply failed; forcing full resync"
+                            tracing::warn!(
+                                node_did,
+                                %error,
+                                "could not measure MCP availability after health-state update"
                             );
-                            match document_view::load_document_runtime_view_as(
-                                &node, &node_did, resolve_context.identity.did()
-                            ).await {
-                                Ok(reloaded) => {
-                                    document_view = reloaded;
-                                    pending_visibility = document_view.has_unresolved_agent_references();
-                                }
-                                Err(resync_error) => {
-                                    tracing::error!(
-                                        node_did = %node_did,
-                                        error = %resync_error,
-                                        "runtime control watcher failed to resync document view after update error"
-                                    );
-                                    runtime_status
-                                        .publish_error(&format!("{resync_error:#}"))
-                                        .await;
-                                    resync_required = true;
-                                    dirty = true;
-                                    sleep.as_mut().reset(
-                                        tokio::time::Instant::now() + timing.settle_retry,
-                                    );
-                                    break;
-                                }
+                        }
+                    }
+                }
+
+                if !batch_relevant && (trigger_force_reload || !trigger_doc_ids.is_empty()) {
+                    if trigger_force_reload {
+                        batch_relevant = true;
+                        batch_has_remote |= trigger_has_remote;
+                    } else {
+                        match document_view::trigger_config_changed(
+                            &node,
+                            &node_did,
+                            resolve_context.identity.did(),
+                            &trigger_doc_ids,
+                            &document_view,
+                        )
+                        .await
+                        {
+                            Ok(true) => {
+                                batch_relevant = true;
+                                batch_has_remote |= trigger_has_remote;
+                            }
+                            Ok(false) => {}
+                            Err(error) => {
+                                tracing::error!(
+                                    node_did = %node_did,
+                                    error = %error,
+                                    "runtime control watcher failed to inspect Trigger updates; forcing full resync"
+                                );
+                                batch_relevant = true;
+                                batch_has_remote |= trigger_has_remote;
                             }
                         }
                     }
+                }
 
+                if !batch_relevant {
+                    continue;
+                }
+
+                if let Some((doc_id, collection_id, has_local_write)) = sample_update {
                     tracing::info!(
                         node_did = %node_did,
-                        doc_id = %update.doc_id,
-                        collection_id = %update.collection_id,
-                        has_local_write = update.has_local_write,
+                        doc_id = %doc_id,
+                        collection_id = %collection_id,
+                        has_local_write = has_local_write,
                         "runtime control update detected"
                     );
-                    dirty = true;
-                    phase_transition_pending = true;
-                    publication_epoch = Some(epoch_deadline(publication_epoch, tokio::time::Instant::now(), timing.publication_wait));
-                    awaiting_release = false;
-                    settle_deadline =
-                        Some(tokio::time::Instant::now() + timing.settle_window);
-                    runtime_status
-                        .set_reconcile_phase(ReconcilePhase::Debouncing)
-                        .await;
-                    replicated_pending |= !update.has_local_write;
-                    let debounce = if replicated_pending {
-                        timing.debounce
-                    } else {
-                        timing.local_debounce
-                    };
-                    sleep.as_mut().reset(after_wake(&mut pending_since, debounce, timing.debounce));
                 }
+                resync_required = true;
+                dirty = true;
+                phase_transition_pending = true;
+                publication_epoch = Some(epoch_deadline(
+                    publication_epoch,
+                    tokio::time::Instant::now(),
+                    timing.publication_wait,
+                ));
+                awaiting_release = false;
+                settle_deadline = Some(tokio::time::Instant::now() + timing.settle_window);
+                runtime_status
+                    .set_reconcile_phase(ReconcilePhase::Debouncing)
+                    .await;
+                replicated_pending |= batch_has_remote;
+                let debounce = if replicated_pending {
+                    timing.debounce
+                } else {
+                    timing.local_debounce
+                };
+                sleep
+                    .as_mut()
+                    .reset(after_wake(&mut pending_since, debounce, timing.debounce));
             }
         }
     }

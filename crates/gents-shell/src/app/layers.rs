@@ -20,8 +20,6 @@ pub struct Layer {
     pub selected: usize,
 }
 
-const NOT_LISTED: &str = "that session is not in the list";
-
 impl App {
     /// The settings menus are the shell's own; every other menu shows its rows as last read.
     /// A lost source drops the reads still out, so a menu not read by then says why.
@@ -139,17 +137,6 @@ impl App {
             _ => menu,
         };
         match act {
-            MenuAct::OpenSession { session } => {
-                let rows = self.session_rows();
-                let listed = rows.iter().position(|row| match row.action {
-                    RowAction::OpenSession(index) => self.sessions[index].id == session,
-                    _ => false,
-                });
-                match listed {
-                    Some(row) => self.open_session(row),
-                    None => self.notice = Some(NOT_LISTED.to_string()),
-                }
-            }
             MenuAct::OpenSetup => self.push_layer(LayerKind::Setup),
             MenuAct::Insert { text } => {
                 self.layers.clear();
@@ -303,6 +290,7 @@ impl App {
         }
         let width = self.size.0;
         let answers = self.layer_answers();
+        let item_keys = self.item_has_keys();
         let Some(top) = self.layers.last_mut() else {
             return;
         };
@@ -327,9 +315,10 @@ impl App {
             Action::Next => self.step_layer(true),
             Action::Prev => self.step_layer(false),
             Action::PageUp | Action::PageDown if top.kind == LayerKind::Sidebar => {
-                self.scroll_subagent(action == Action::PageUp, super::By::Page);
+                self.scroll_sidebar(action == Action::PageUp, super::By::Page);
             }
             Action::SecondAct if answers => self.dismiss(),
+            Action::OpenSession if item_keys => self.open_item_session(),
             Action::Stop if top.kind == LayerKind::Sidebar => self.act(action),
             Action::SecondAct | Action::More => {
                 if let LayerKind::Menu(id) = top.kind {
@@ -345,10 +334,12 @@ impl App {
             Action::ClosePane => {
                 self.layers.pop();
             }
-            Action::ToggleSessions if !sessions_can_dock(width) => {
+            Action::ToggleSessions | Action::Bracket(false) if !sessions_can_dock(width) => {
                 self.toggle_layer(LayerKind::Sessions);
             }
-            Action::ToggleSidebar if !sidebar_can_dock(width) => self.toggle_sidebar(),
+            Action::ToggleSidebar | Action::Bracket(true) if !sidebar_can_dock(width) => {
+                self.toggle_sidebar();
+            }
             Action::OpenBar if self.ctx() == KeyCtx::Menu => self.push_layer(LayerKind::Jump),
             Action::NewTab => self.push_layer(LayerKind::Picker),
             Action::OpenKeys => self.push_layer(LayerKind::Keys),
@@ -404,6 +395,7 @@ impl App {
             Target::Session(row) => self.open_session(row),
             Target::Agent(agent) => self.open_tab_with_agent(agent),
             Target::Menu(id) => self.push_layer(LayerKind::Menu(id)),
+            Target::Mailbox => self.focus_mailbox(),
             Target::Workflow(row) => self.run_row(MenuId::Workflows, row, false),
             Target::Command(index) => self.run_effect(COMMANDS[index].effect),
         }
@@ -1167,11 +1159,6 @@ mod tests {
             (MenuId::Agents, "+ New agent", " enter make default"),
             (MenuId::Tools, "code review pack   3 tools", " esc back"),
             (MenuId::Tasks, "nightly eval     02:00", " enter run now"),
-            (
-                MenuId::Mailbox,
-                "approve: cargo test",
-                " enter open its session",
-            ),
             (MenuId::Status, "runtime    not connected", " esc back"),
         ] {
             let mut app = App::new(Vim, 60, 16);
@@ -1625,11 +1612,14 @@ mod tests {
     fn sessions_layer_opens_a_session() {
         let mut app = App::new(Vim, 70, 24);
         press(&mut app, "esc ctrl-w [");
-        let s = screen(&app);
-        assert!(find(&s, "Sessions").is_some());
-        for row in app.session_rows().iter().filter(|row| !row.text.is_empty()) {
-            assert!(find(&s, row.text.trim()).is_some(), "{}", row.text);
+        assert!(find(&screen(&app), "Sessions").is_some());
+        let start = app.sessions_sel;
+        for (index, row) in app.session_rows().into_iter().enumerate() {
+            app.sessions_sel = index;
+            let shown = find(&screen(&app), row.text.trim()).is_some();
+            assert!(row.text.is_empty() || shown, "{}", row.text);
         }
+        app.sessions_sel = start;
         press(&mut app, "j enter");
         assert!(app.layers.is_empty());
         assert_eq!(app.tabs.len(), 1);
@@ -1793,36 +1783,6 @@ mod tests {
     }
 
     #[test]
-    fn a_mailbox_row_opens_its_session() {
-        let mailbox = LayerKind::Menu(MenuId::Mailbox);
-        let open = |session: &str| {
-            let session = session.to_string();
-            Some(MenuAct::OpenSession { session })
-        };
-        let rows = vec![
-            menu_row(" ! approve: cargo test", open("flaky recovery test"), None),
-            menu_row(" ! from an unlisted session", open("gone"), None),
-        ];
-        let mut app = App::new(Vim, 132, 36);
-        app.push_layer(mailbox);
-        read(&mut app, MenuId::Mailbox, rows.clone());
-        press(&mut app, "enter");
-        assert!(app.layers.is_empty());
-        let tab = &app.tabs[app.active];
-        assert_eq!(tab.session.as_deref(), Some("flaky recovery test"));
-        assert_eq!(tab.name, "flaky");
-
-        app.push_layer(mailbox);
-        read(&mut app, MenuId::Mailbox, rows);
-        press(&mut app, "j enter");
-        assert_eq!(
-            app.notice.as_deref(),
-            Some("that session is not in the list")
-        );
-        assert_eq!(kinds(&app), [mailbox]);
-    }
-
-    #[test]
     fn node_settings_workflows_opens_the_installed_list() {
         let mut app = App::new(Vim, 132, 36);
         app.push_layer(NODE);
@@ -1848,11 +1808,11 @@ mod tests {
         press(&mut app, "j");
         assert_eq!(selected_text(&app, MenuId::Tasks), " b");
 
-        read(&mut app, MenuId::Mailbox, plain(&[" m"]));
+        read(&mut app, MenuId::Skills, plain(&[" m"]));
         assert_eq!(kinds(&app), [TASKS]);
         assert_eq!(app.layers[0].selected, 1);
         assert_eq!(selected_text(&app, MenuId::Tasks), " b");
-        assert_eq!(app.menus.get(&MenuId::Mailbox), Some(&Ok(plain(&[" m"]))));
+        assert_eq!(app.menus.get(&MenuId::Skills), Some(&Ok(plain(&[" m"]))));
     }
 
     #[test]
@@ -1871,32 +1831,34 @@ mod tests {
     #[test]
     fn a_menu_beneath_the_bar_keeps_its_selection_in_range() {
         let (mut app, intended) = connected(Vim, 132, 36);
-        let mailbox = LayerKind::Menu(MenuId::Mailbox);
-        app.push_layer(mailbox);
-        read(&mut app, MenuId::Mailbox, plain(&[" a", " b", " c", " d"]));
+        app.push_layer(SKILLS);
+        read(&mut app, MenuId::Skills, plain(&[" a", " b", " c", " d"]));
         press(&mut app, "j j j :");
-        assert_eq!(kinds(&app), [mailbox, LayerKind::Jump]);
+        assert_eq!(kinds(&app), [SKILLS, LayerKind::Jump]);
 
-        let dismiss = MenuAct::Dismiss {
-            item: "a".to_string(),
+        let off = MenuAct::SetEnabled {
+            doc: Doc::Skill,
+            id: "a".into(),
+            label: "a".into(),
+            enabled: false,
         };
-        let left = menu_row(" a", None, Some(dismiss.clone()));
-        read(&mut app, MenuId::Mailbox, vec![left]);
+        let left = menu_row(" a", None, Some(off.clone()));
+        read(&mut app, MenuId::Skills, vec![left]);
         assert_eq!(app.layers[0].selected, 0);
         screen(&app);
         press(&mut app, "esc");
-        assert_eq!(kinds(&app), [mailbox]);
+        assert_eq!(kinds(&app), [SKILLS]);
         intended.try_iter().for_each(drop);
 
         press(&mut app, "d");
         let sent: Vec<_> = intended.try_iter().collect();
         let act = Intent::Act {
-            menu: MenuId::Mailbox,
-            act: dismiss,
+            menu: MenuId::Skills,
+            act: off,
         };
         assert_eq!(sent, [act]);
         press(&mut app, "k j");
-        assert_eq!(selected_text(&app, MenuId::Mailbox), " a");
+        assert_eq!(selected_text(&app, MenuId::Skills), " a");
     }
 
     #[test]

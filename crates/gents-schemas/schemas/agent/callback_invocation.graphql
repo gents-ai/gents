@@ -6,7 +6,7 @@ type CallbackInvocation
     owner_node_did: String @index @immutable
     agent_did: String @index @immutable
     agent_doc_id: String @immutable
-    parent_linked: Boolean
+    parent_linked: Boolean @index
     callback_id: String @index @immutable
     configuration_generation: String @immutable
     claimed_callback: String

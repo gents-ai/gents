@@ -38,11 +38,26 @@ struct SchemaIndexContract {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct SchemaPolicyContract {
+    pub id: String,
+    pub resource_name: String,
+}
+
+/// Lean `Pack.CollectionPolicy.policyContractMatches`.
+pub fn policy_contract_matches(
+    declared: Option<&SchemaPolicyContract>,
+    live: Option<&SchemaPolicyContract>,
+) -> bool {
+    declared == live
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 struct CollectionSchemaContract {
     fields: BTreeMap<String, SchemaFieldContract>,
     indexes: Vec<SchemaIndexContract>,
     branchable: bool,
     embedded_only: bool,
+    policy: Option<SchemaPolicyContract>,
 }
 
 fn collection_schema_contract(version: &Value) -> Result<CollectionSchemaContract> {
@@ -114,6 +129,21 @@ fn collection_schema_contract(version: &Value) -> Result<CollectionSchemaContrac
         })
         .collect::<Result<Vec<_>>>()?;
     indexes.sort();
+    let policy = version
+        .get("Policy")
+        .filter(|value| !value.is_null())
+        .map(|value| SchemaPolicyContract {
+            id: value
+                .get("ID")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned(),
+            resource_name: value
+                .get("ResourceName")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned(),
+        });
     Ok(CollectionSchemaContract {
         fields,
         indexes,
@@ -125,6 +155,7 @@ fn collection_schema_contract(version: &Value) -> Result<CollectionSchemaContrac
             .get("IsEmbeddedOnly")
             .and_then(Value::as_bool)
             .unwrap_or(false),
+        policy,
     })
 }
 
@@ -151,6 +182,7 @@ pub(crate) fn collection_schema_field_delta(
     if expected.indexes != live.indexes
         || expected.branchable != live.branchable
         || expected.embedded_only != live.embedded_only
+        || !policy_contract_matches(expected.policy.as_ref(), live.policy.as_ref())
     {
         return Err(SchemaContractError::ConstraintsMismatch);
     }
@@ -215,6 +247,7 @@ mod tests {
                 "Indexes",
                 json!([{"Fields":[{"Name":"message"}], "Unique":true}]),
             ),
+            ("Policy", json!({"ID": "policy-a", "ResourceName": "notes"})),
         ] {
             let mut live = expected.clone();
             live[key] = changed;
@@ -223,5 +256,43 @@ mod tests {
                 "{key}"
             );
         }
+    }
+
+    #[test]
+    fn policy_contract_matching_follows_lean_model() {
+        gents_lean_vocab::families::pack_collection_policy_policy_contract_matches::replay(|i| {
+            let declared = i.declared_present.then(|| SchemaPolicyContract {
+                id: "policy-a".to_owned(),
+                resource_name: "notes".to_owned(),
+            });
+            let live = i.live_present.then(|| SchemaPolicyContract {
+                id: if i.same_id { "policy-a" } else { "policy-b" }.to_owned(),
+                resource_name: if i.same_resource { "notes" } else { "other" }.to_owned(),
+            });
+            let matched = policy_contract_matches(declared.as_ref(), live.as_ref());
+            let mut expected_json = serde_json::to_value(
+                &query::parse_sdl("type Widget { message: String }").unwrap()[0],
+            )
+            .unwrap();
+            let mut live_json = expected_json.clone();
+            if let Some(policy) = &declared {
+                expected_json["Policy"] =
+                    json!({"ID": policy.id, "ResourceName": policy.resource_name});
+            }
+            if let Some(policy) = &live {
+                live_json["Policy"] =
+                    json!({"ID": policy.id, "ResourceName": policy.resource_name});
+            }
+            assert_eq!(
+                collection_schema_field_delta(&expected_json, &live_json).is_ok(),
+                matched
+            );
+            assert_eq!(
+                collection_schema_contract_digest(&expected_json).unwrap()
+                    == collection_schema_contract_digest(&live_json).unwrap(),
+                matched
+            );
+            matched
+        });
     }
 }

@@ -161,6 +161,7 @@ fn folds_into(
         && row.agent_did.as_deref() == Some(head.agent_did.as_str())
         && input.cwd == head.input.cwd
         && input.selected_skill_ids == head.input.selected_skill_ids
+        && input.unrestricted_run == head.input.unrestricted_run
         && input.initial_title.is_none()
         && input.goal_continuation.is_none()
         && same_goal_assignment(head, row)
@@ -485,7 +486,7 @@ pub async fn load_consumed_folded_inputs(
     }
     let query = &query;
     access
-        .transact_write("lifecycle.load_folded_inputs", move |txn| {
+        .transact_readonly("lifecycle.load_folded_inputs", move |txn| {
             Box::pin(async move {
                 let response = txn.run(query).await?;
                 let rows: Vec<AgentRequestRow> =

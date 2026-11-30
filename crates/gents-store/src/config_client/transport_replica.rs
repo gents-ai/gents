@@ -47,11 +47,7 @@ impl ReplicaOwnership for TransportReplica {
     ) -> acp::Result<bool> {
         // A gated genesis must be registered by its publisher. Registering it
         // as the receiver would lend the receiver's parent permission to the signer.
-        if collection
-            .policy
-            .as_ref()
-            .is_some_and(|policy| policy.parent_field.is_some())
-        {
+        if collection.policy_bindings().next().is_some() {
             return Ok(false);
         }
         let expected_resource = identity_policy_resource(&collection.name);
@@ -106,26 +102,36 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    async fn receiver_cannot_lend_its_registration_permission_to_a_replica_signer() {
-        use gents_protocol::schemas::{HomePolicyIds, PEER_REGISTRY};
+    async fn shared_home_never_registers_transport_rows_for_a_foreign_publisher() {
+        use gents_protocol::schemas::{HomePolicyIds, ALL};
+
         let ids = HomePolicyIds::embedded_vera_transport_v2();
         let policy = ids.id(BuiltInPolicy::Household);
-        let collection = query::parse_sdl(&ids.render(PEER_REGISTRY))
-            .unwrap()
-            .remove(0);
-        assert!(collection.policy.as_ref().unwrap().parent_field.is_some());
+        let collections = query::parse_sdl(&ids.render(&ALL.join("\n"))).unwrap();
         let receiver = TransportReplica(ReplicaGroup {
             owner: Did::new(crate::test_support::config_signer().did()).unwrap(),
             policy: policy.into(),
             resource: "device_groups".into(),
-            object: "group".into(),
             relation: "member".into(),
+            object: "group".into(),
         });
-        let local = acp::LocalDocumentACP::new(Arc::new(acp::MemoryAcpStore::new()));
-        let creator = Did::new(crate::test_support::config_signer().did()).unwrap();
-        assert!(!receiver
-            .allows_foreign_registration(&collection, &creator, &local)
-            .await
-            .unwrap());
+        let provider = acp::LocalDocumentACP::new(Arc::new(acp::MemoryAcpStore::new()));
+        let foreign = Did::new(crate::test_support::PIN_FIXED_DID).unwrap();
+
+        for &name in REPLICATED_PROTOCOL_COLLECTION_NAMES {
+            let collection = collections
+                .iter()
+                .find(|collection| collection.name == name)
+                .unwrap_or_else(|| panic!("{name} must be bundled"));
+            assert!(collection.policy_bindings().next().is_some(), "{name}");
+            assert!(!receiver.is_own_actor(name, &foreign), "{name}");
+            assert!(
+                !receiver
+                    .allows_foreign_registration(collection, &foreign, &provider)
+                    .await
+                    .unwrap(),
+                "{name} must be registered by its publisher on the shared home"
+            );
+        }
     }
 }

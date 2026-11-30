@@ -349,6 +349,7 @@ where
             tools,
             config,
         ));
+        let ownership_lost = lifecycle.ownership_lost();
         let mut processor = StreamProcessor::new(
             &hook,
             &stream_writer,
@@ -357,12 +358,15 @@ where
             provider_profile,
         )
         .with_capture(capture_scope);
-        let mut lease_poll = tokio::time::interval(std::time::Duration::from_secs(1));
-        lease_poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
             let item = tokio::select! {
                 biased;
-                _ = lease_poll.tick() => { processor.validate_execution().await?; lease_poll.reset(); continue; },
+                _ = ownership_lost.cancelled() => {
+                    processor.validate_execution().await?;
+                    return Err(anyhow::Error::new(
+                        gents_session::request::lifecycle::ExecutionOwnershipLost,
+                    ));
+                }
                 item = stream.next() => item,
             };
             let Some(item) = item else {

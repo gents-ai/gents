@@ -468,3 +468,150 @@ fn patch_fence_matches_the_lean_model() {
         fence_family::PatchFenceOutput { accepted }
     });
 }
+
+#[test]
+fn goal_single_doc_patch_uses_named_reach_and_preserves_other_sessions_chat_patch() {
+    use crate::client_projection::observe::{delivery, ObserverMetrics};
+    use crate::client_projection::query::PartialRead;
+    use gents_protocol::row::GoalRow;
+
+    let goal = |id: &str, session: &str, objective: &str| -> GoalRow {
+        serde_json::from_value(serde_json::json!({
+            "goal_id": id,
+            "session_id": session,
+            "node_did": NODE,
+            "objective": objective,
+            "status": "active",
+            "created_at": "2026-11-28T00:00:00Z",
+        }))
+        .unwrap()
+    };
+    let initial = ClientStore::from_rows(ClientStoreRows {
+        goals: vec![
+            goal("g-1", "session-1", "first"),
+            goal("g-2", "session-2", "second"),
+        ],
+        ..Default::default()
+    });
+    let (stores, store) = node_store(initial);
+    let metrics = ObserverMetrics::default();
+    let captured_session_2 = store.capture_read();
+    let captured_session_1 = store.capture_read();
+
+    delivery::deliver(
+        &store,
+        &metrics,
+        gents_protocol::schemas::GOAL_NAME,
+        &serde_json::json!({
+            "data": {
+                "Goal": [{
+                    "_docID": "goal-doc-1",
+                    "_deleted": false,
+                    "session_id": "session-1"
+                }]
+            }
+        }),
+    )
+    .unwrap();
+    let queued = stores.take_partial_requests();
+    let expected_read = PartialRead {
+        goal_docs: BTreeMap::from([("goal-doc-1".to_owned(), "session-1".to_owned())]),
+        ..Default::default()
+    };
+    assert_eq!(queued.get(NODE), Some(&expected_read));
+
+    let incoming = ClientStore::from_rows(ClientStoreRows {
+        goals: vec![goal("g-1", "session-1", "updated-first")],
+        ..Default::default()
+    });
+    assert_eq!(
+        store.publish_partial_at_read(&store.capture_read(), expected_read, incoming),
+        PartialPublication::Published
+    );
+
+    let chat_session_2 = ClientStore::from_rows(ClientStoreRows {
+        requests: vec![AgentRequestRow {
+            request_id: "req-2".into(),
+            node_did: Some(NODE.into()),
+            session_id: Some("session-2".into()),
+            purpose: Some(gents_protocol::request_admission::RequestPurpose::Normal),
+            ..Default::default()
+        }],
+        ..Default::default()
+    });
+    let chat_session_1 = ClientStore::from_rows(ClientStoreRows {
+        requests: vec![AgentRequestRow {
+            request_id: "req-1".into(),
+            node_did: Some(NODE.into()),
+            session_id: Some("session-1".into()),
+            purpose: Some(gents_protocol::request_admission::RequestPurpose::Normal),
+            ..Default::default()
+        }],
+        ..Default::default()
+    });
+    assert!(
+        store.accepts_chat_patch_read(&captured_session_2, &chat_session_2),
+        "single-doc Goal patch on session-1 must not reject concurrent chat patch on session-2"
+    );
+    assert!(
+        !store.accepts_chat_patch_read(&captured_session_1, &chat_session_1),
+        "single-doc Goal patch on session-1 must fence session-1"
+    );
+    let snap = store.snapshot();
+    assert_eq!(snap.goals.len(), 2);
+    assert_eq!(
+        snap.goals
+            .iter()
+            .find(|g| g.session_id == "session-1")
+            .unwrap()
+            .objective
+            .as_deref(),
+        Some("updated-first")
+    );
+    assert_eq!(
+        snap.goals
+            .iter()
+            .find(|g| g.session_id == "session-2")
+            .unwrap()
+            .objective
+            .as_deref(),
+        Some("second")
+    );
+
+    let captured_session_2_after = store.capture_read();
+    delivery::deliver(
+        &store,
+        &metrics,
+        gents_protocol::schemas::GOAL_NAME,
+        &serde_json::json!({
+            "data": {
+                "Goal": [{
+                    "_docID": "goal-doc-1",
+                    "_deleted": true,
+                    "session_id": "session-1"
+                }]
+            }
+        }),
+    )
+    .unwrap();
+    let delete_queued = stores.take_partial_requests();
+    let expected_delete = PartialRead {
+        goal_sessions: BTreeSet::from(["session-1".to_owned()]),
+        ..Default::default()
+    };
+    assert_eq!(delete_queued.get(NODE), Some(&expected_delete));
+    assert_eq!(
+        store.publish_partial_at_read(
+            &store.capture_read(),
+            expected_delete,
+            ClientStore::default()
+        ),
+        PartialPublication::Published
+    );
+    assert!(
+        store.accepts_chat_patch_read(&captured_session_2_after, &chat_session_2),
+        "scoped Goal deletion on session-1 must not reject session-2"
+    );
+    assert_eq!(store.snapshot().goals.len(), 1);
+    assert_eq!(store.snapshot().goals[0].session_id, "session-2");
+}

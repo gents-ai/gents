@@ -57,13 +57,20 @@
     "read": {
       "path": "crates/gents-host/src/http/prometheus/inference_query.rs",
       "collection": "InferenceCall",
-      "arguments": "filter: { call_kind: { _in: [\"inference\", \"compaction\", \"scheduled\", \"oneoff\"] }, call_state: { _in: [\"completed\", \"failed\", \"cancelled\"] }, ended_at: { _ge: \"$GENTS_ended_after$\" } }, order: [{ ended_at: DESC }, { call_id: DESC }], limit: $GENTS_limit$, offset: $GENTS_offset$"
+      "arguments": "filter: { call_kind: { _in: [\"inference\", \"compaction\", \"scheduled\", \"oneoff\"] }, call_state: { _in: [\"completed\", \"failed\", \"cancelled\"] }, ended_at: { _ge: \"$GENTS_ended_after$\"$GENTS_ended_upper$ }$GENTS_cursor_filter$ }, order: [{ ended_at: DESC }, { call_id: DESC }], limit: $GENTS_limit$"
     },
     "bindings": [
       {
         "limit": "1",
-        "offset": "1",
-        "ended_after": "2026-01-01T00:00:00Z"
+        "ended_after": "2026-01-01T00:00:00Z",
+        "ended_upper": "",
+        "cursor_filter": ""
+      },
+      {
+        "limit": "1",
+        "ended_after": "2026-01-01T00:00:00Z",
+        "ended_upper": ", _le: \"2026-01-01T00:05:00Z\"",
+        "cursor_filter": ", _or: [{ ended_at: { _lt: \"2026-01-01T00:05:00Z\" } }, { ended_at: { _eq: \"2026-01-01T00:05:00Z\" }, call_id: { _lt: \"call-1\" } }]"
       }
     ]
   },
@@ -207,6 +214,128 @@
   },
   {
     "read": {
+      "path": "crates/gents-session/src/request/lifecycle/claim.rs",
+      "collection": "AgentMessage",
+      "arguments": "filter: { $GENTS_scope$, request_doc_id: { _ne: null }, message_key: { _ge: \"background-completion-notification:\", _lt: \"background-completion-notification;\" }$GENTS_seek$ }, order: [{ _docID: ASC }], limit: $GENTS_limit$"
+    },
+    "bindings": [
+      {
+        "scope": "@session",
+        "seek": "",
+        "limit": "65"
+      },
+      {
+        "scope": "@session",
+        "seek": ", _docID: { _nin: [\"probe\"] }",
+        "limit": "65"
+      },
+      {
+        "scope": "@session-absent",
+        "seek": "",
+        "limit": "65"
+      },
+      {
+        "scope": "@session-absent",
+        "seek": ", _docID: { _nin: [\"probe\"] }",
+        "limit": "65"
+      }
+    ]
+  },
+  {
+    "read": {
+      "path": "crates/gents-session/src/request/lifecycle/query.rs",
+      "collection": "AgentRequest",
+      "arguments": "filter: { node_did: { _eq: \"$GENTS_owner$\" }, purpose: { _eq: \"normal\" }, lifecycle_state: { _in: $GENTS_nonterminal$ }, $GENTS_session_filter$$GENTS_seek$ }, order: [{ _docID: ASC }], limit: $GENTS_limit$"
+    },
+    "bindings": [
+      {
+        "owner": "probe",
+        "nonterminal": "[\"pending\", \"claimed\", \"processing\", \"waiting_for_backend\", \"resuming_backend\"]",
+        "session_filter": "session_id: { _eq: \"probe\" }",
+        "seek": "",
+        "limit": "65"
+      },
+      {
+        "owner": "probe",
+        "nonterminal": "[\"pending\", \"claimed\", \"processing\", \"waiting_for_backend\", \"resuming_backend\"]",
+        "session_filter": "session_id: { _eq: \"probe\" }",
+        "seek": ", _docID: { _nin: [\"probe\"] }",
+        "limit": "65"
+      },
+      {
+        "owner": "probe",
+        "nonterminal": "[\"pending\", \"claimed\", \"processing\", \"waiting_for_backend\", \"resuming_backend\"]",
+        "session_filter": "_or: [{ session_id: { _eq: null } }, { session_id: { _eq: \"\" } }]",
+        "seek": "",
+        "limit": "65"
+      }
+    ]
+  },
+  {
+    "read": {
+      "path": "crates/gents-session/src/request/lifecycle/query.rs",
+      "collection": "AgentRequest",
+      "arguments": "filter: { node_did: { _eq: \"$GENTS_owner$\" }, caused_by_trigger_id: { _eq: \"$GENTS_trigger$\" }, purpose: { _eq: \"normal\" }, lifecycle_state: { _in: $GENTS_nonterminal$ }$GENTS_seek$ }, order: [{ _docID: ASC }], limit: $GENTS_limit$"
+    },
+    "bindings": [
+      {
+        "owner": "probe",
+        "trigger": "probe",
+        "nonterminal": "[\"pending\", \"claimed\", \"processing\", \"waiting_for_backend\", \"resuming_backend\"]",
+        "seek": "",
+        "limit": "65"
+      },
+      {
+        "owner": "probe",
+        "trigger": "probe",
+        "nonterminal": "[\"pending\", \"claimed\", \"processing\", \"waiting_for_backend\", \"resuming_backend\"]",
+        "seek": ", _docID: { _nin: [\"probe\"] }",
+        "limit": "65"
+      }
+    ]
+  },
+  {
+    "read": {
+      "path": "crates/gents-session/src/request/lifecycle/query.rs",
+      "collection": "TriggerFire",
+      "arguments": "filter: { owner_did: { _eq: \"$GENTS_owner$\" }, request_id: { _in: $GENTS_ids$ }$GENTS_seek$ }, order: [{ _docID: ASC }], limit: $GENTS_limit$"
+    },
+    "bindings": [
+      {
+        "owner": "probe",
+        "ids": "[\"probe\"]",
+        "seek": "",
+        "limit": "65"
+      },
+      {
+        "owner": "probe",
+        "ids": "[\"probe\"]",
+        "seek": ", _docID: { _nin: [\"probe\"] }",
+        "limit": "65"
+      }
+    ]
+  },
+  {
+    "read": {
+      "path": "crates/gents-session/src/request/lifecycle/client.rs",
+      "collection": "AgentRequest",
+      "arguments": "filter: { $GENTS_filter$$GENTS_seek$ }, order: [{ _docID: ASC }], limit: $GENTS_limit$"
+    },
+    "bindings": [
+      {
+        "filter": "node_did: { _eq: \"probe\" }, requester_did: { _eq: \"probe\" }, admission_signer_did: { _eq: \"probe\" }, admission_kind: { _eq: \"client\" }, relationships_pending: { _eq: true }, caused_by_parent_tool_call_doc_id: { _ne: null }",
+        "seek": "",
+        "limit": "65"
+      },
+      {
+        "filter": "node_did: { _eq: \"probe\" }, requester_did: { _eq: \"probe\" }, admission_signer_did: { _eq: \"probe\" }, admission_kind: { _eq: \"client\" }, relationships_pending: { _eq: true }, caused_by_parent_tool_call_doc_id: { _ne: null }",
+        "seek": ", _docID: { _nin: [\"probe\"] }",
+        "limit": "65"
+      }
+    ]
+  },
+  {
+    "read": {
       "path": "crates/gents-session/src/request/lifecycle/queue/atomic_inputs.rs",
       "collection": "AgentMessage",
       "arguments": "filter: { session_id: { _eq: \"$GENTS_escaped_session_id$\" }, node_did: { _eq: \"$GENTS_escaped_node_did$\" } }, order: [{ node_did: DESC }, { session_id: DESC }, { sequence: DESC }], limit: 1"
@@ -215,6 +344,34 @@
       {
         "escaped_session_id": "probe",
         "escaped_node_did": "probe"
+      }
+    ]
+  },
+  {
+    "read": {
+      "path": "crates/gents-session/src/request/lifecycle/queue/atomic_inputs.rs",
+      "collection": "AgentRequest",
+      "arguments": "filter: { session_id: { _eq: \"$GENTS_escaped_session_id$\" }, node_did: { _eq: \"$GENTS_escaped_node_did$\" }, retry_key: { _ge: \"$GENTS_escaped_retry_key_min$\", _lt: \"$GENTS_escaped_retry_key_max$\" } }, order: { retry_key: DESC }, limit: 1"
+    },
+    "bindings": [
+      {
+        "escaped_session_id": "probe",
+        "escaped_node_did": "probe",
+        "escaped_retry_key_min": "background-completion:0:",
+        "escaped_retry_key_max": "background-completion:0;"
+      }
+    ]
+  },
+  {
+    "read": {
+      "path": "crates/gents-session/src/session/observations.rs",
+      "collection": "AgentSession",
+      "arguments": "filter: { node_did: { _eq: \"$GENTS_escaped_node_did$\" }, created_at: { _ne: null } }, order: [{ created_at: DESC }, { session_id: DESC }], limit: $GENTS_fetch_limit$"
+    },
+    "bindings": [
+      {
+        "escaped_node_did": "probe",
+        "fetch_limit": "20"
       }
     ]
   },
@@ -714,6 +871,108 @@
         "lifecycle_filter": "",
         "seek_filter": ", _docID: { _nin: [\"probe\"] }",
         "query_limit": "201"
+      }
+    ]
+  },
+  {
+    "read": {
+      "path": "crates/gents-automation/src/triggers/callback/documents.rs",
+      "collection": "$GENTS_collection$",
+      "arguments": "filter: { $GENTS_filter$$GENTS_seek$ }, order: [{ _docID: ASC }], limit: $GENTS_limit$"
+    },
+    "bindings": [
+      {
+        "collection": "CallbackInvocation",
+        "filter": "parent_linked: { _eq: false }",
+        "seek": "",
+        "limit": "65"
+      },
+      {
+        "collection": "CallbackInvocation",
+        "filter": "parent_linked: { _eq: false }",
+        "seek": ", _docID: { _nin: [\"probe\"] }",
+        "limit": "65"
+      },
+      {
+        "collection": "CallbackResult",
+        "filter": "parent_linked: { _eq: false }",
+        "seek": "",
+        "limit": "65"
+      },
+      {
+        "collection": "CallbackResult",
+        "filter": "parent_linked: { _eq: false }",
+        "seek": ", _docID: { _nin: [\"probe\"] }",
+        "limit": "65"
+      }
+    ]
+  },
+  {
+    "read": {
+      "path": "crates/gents-automation/src/triggers/engine/durable/recovery.rs",
+      "collection": "TriggerFire",
+      "arguments": "filter: { owner_did: { _eq: \"$GENTS_escaped_owner$\" }, emit_outcome: { _eq: true }$GENTS_seek$ }, order: [{ _docID: ASC }], limit: $GENTS_limit$"
+    },
+    "bindings": [
+      {
+        "escaped_owner": "probe",
+        "seek": "",
+        "limit": "65"
+      },
+      {
+        "escaped_owner": "probe",
+        "seek": ", _docID: { _nin: [\"probe\"] }",
+        "limit": "65"
+      }
+    ]
+  },
+  {
+    "read": {
+      "path": "crates/gents-automation/src/triggers/engine/goal_source.rs",
+      "collection": "AgentRequest",
+      "arguments": "filter: { node_did: { _eq: \"$GENTS_node_did$\" }, session_id: { _eq: \"$GENTS_session_id$\" } }, order: [{ created_at: DESC }, { request_id: DESC }], limit: $GENTS_limit$"
+    },
+    "bindings": [
+      {
+        "node_did": "probe",
+        "session_id": "probe",
+        "limit": "65"
+      }
+    ]
+  },
+  {
+    "read": {
+      "path": "crates/gents-automation/src/triggers/engine/goal_source.rs",
+      "collection": "AgentRequest",
+      "arguments": "filter: { node_did: { _eq: \"$GENTS_node_did$\" }, session_id: { _eq: \"$GENTS_session_id$\" }, _docID: { _nin: [$GENTS_quoted$] } }, order: [{ created_at: DESC }, { request_id: DESC }], limit: $GENTS_limit$"
+    },
+    "bindings": [
+      {
+        "node_did": "probe",
+        "session_id": "probe",
+        "quoted": "\"probe\"",
+        "limit": "65"
+      }
+    ]
+  },
+  {
+    "read": {
+      "path": "crates/gents-automation/src/triggers/engine/goal_source.rs",
+      "collection": "Goal",
+      "arguments": "filter: { node_did: { _eq: \"$GENTS_node_did$\" }, $GENTS_status_filter$$GENTS_seek$ }, order: [{ _docID: ASC }], limit: $GENTS_limit$"
+    },
+    "bindings": [
+      {
+        "node_did": "probe",
+        "status_filter": "status: { _in: [\"active\", \"wrapping_up\"] }",
+        "seek": "",
+        "limit": "65"
+      },
+      {
+        "node_did": "probe",
+        "status_filter": "status: { _in: [\"active\", \"wrapping_up\"] }",
+        "seek": ", _docID: { _nin: [\"probe\"] }",
+        "limit": "65"
       }
     ]
   }

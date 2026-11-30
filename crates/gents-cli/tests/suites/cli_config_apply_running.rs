@@ -17,8 +17,6 @@ async fn config_apply_reconciles_running_context_without_restart() -> Result<()>
         gents_inference::test_support::scripted_backend::ScriptedBackend::builder(&model)
             .unscripted(gents_inference::test_support::scripted_backend::Unscripted::Hold)
             .start()?;
-    let port = allocate_port()?;
-    let graphql = graphql_url(port);
     let init = run_init_json(
         &home,
         &[
@@ -31,8 +29,9 @@ async fn config_apply_reconciles_running_context_without_restart() -> Result<()>
         ],
     )?;
     let node_did = node_did_from_init(&init)?;
-    let mut server = spawn_server(&home, port)?;
-    wait_for_port(port, &mut server)?;
+    let (_server, port, _) =
+        spawn_server_with_ready_json_recovering(&home, allocate_port()?, &[], &[])?;
+    let graphql = graphql_url(port);
     wait_for_runtime_ready(&graphql, &node_did, Duration::from_secs(30)).await?;
     run_cli_text(
         &home,

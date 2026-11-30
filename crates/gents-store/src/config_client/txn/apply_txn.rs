@@ -142,7 +142,7 @@ impl<'a> ConfigApplyTxn<'a> {
         }
     }
 
-    fn local_node(&self) -> Option<&Arc<EmbeddedNode>> {
+    pub(crate) fn local_node(&self) -> Option<&Arc<EmbeddedNode>> {
         match &self.backend {
             TxnBackend::Embedded { node, .. } => Some(node),
             TxnBackend::Http { .. } => self.loopback_node.as_ref(),

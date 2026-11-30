@@ -10,8 +10,8 @@ use defra_node::Node as EmbeddedNode;
 
 use super::templates::{to_replication_filters, PairingFilters};
 use super::{
-    resolve_embedded_collection_id, resolve_embedded_collection_name, RemoteP2pAdmin,
-    RemoteP2pAdminError, RemoteP2pAdminResult, RemoteReplicator,
+    resolve_embedded_collection_id, CollectionNameCache, RemoteP2pAdmin, RemoteP2pAdminError,
+    RemoteP2pAdminResult, RemoteReplicator,
 };
 
 pub(super) const DEFAULT_EMBEDDED_ADMIN_TIMEOUT: Duration = Duration::from_secs(10);
@@ -20,6 +20,7 @@ pub(super) const DEFAULT_EMBEDDED_ADMIN_TIMEOUT: Duration = Duration::from_secs(
 pub struct EmbeddedRemoteP2pAdmin {
     node: Arc<EmbeddedNode>,
     timeout: Duration,
+    collection_names: CollectionNameCache,
 }
 
 impl EmbeddedRemoteP2pAdmin {
@@ -27,11 +28,16 @@ impl EmbeddedRemoteP2pAdmin {
         Self {
             node,
             timeout: DEFAULT_EMBEDDED_ADMIN_TIMEOUT,
+            collection_names: CollectionNameCache::default(),
         }
     }
 
     pub fn with_timeout(node: Arc<EmbeddedNode>, timeout: Duration) -> Self {
-        Self { node, timeout }
+        Self {
+            node,
+            timeout,
+            collection_names: CollectionNameCache::default(),
+        }
     }
 
     #[cfg(test)]
@@ -50,7 +56,9 @@ impl EmbeddedRemoteP2pAdmin {
         }
         let mut application = std::collections::BTreeSet::new();
         for token in collections {
-            let name = resolve_embedded_collection_name(&self.node, token)?
+            let name = self
+                .collection_names
+                .resolve_name(&self.node, token)?
                 .unwrap_or_else(|| token.clone());
             if gents_protocol::schemas::is_replicated_protocol_collection(&name) {
                 continue;
@@ -76,7 +84,9 @@ impl EmbeddedRemoteP2pAdmin {
     #[cfg(test)]
     fn require_protocol_collections(&self, collections: &[String]) -> RemoteP2pAdminResult<()> {
         for token in collections {
-            let name = resolve_embedded_collection_name(&self.node, token)?
+            let name = self
+                .collection_names
+                .resolve_name(&self.node, token)?
                 .unwrap_or_else(|| token.clone());
             if !gents_protocol::schemas::is_replicated_protocol_collection(&name) {
                 return Err(RemoteP2pAdminError::RuntimeLocalCollection(name));
@@ -154,7 +164,7 @@ impl RemoteP2pAdmin for EmbeddedRemoteP2pAdmin {
             .map(|r| RemoteReplicator {
                 id: r.id,
                 collections: r.collections,
-                address: r.address,
+                address: r.addresses.into_iter().next(),
                 filters: Some(r.filters),
             })
             .collect())
@@ -197,7 +207,7 @@ impl RemoteP2pAdmin for EmbeddedRemoteP2pAdmin {
     }
 
     async fn resolve_collection_name(&self, id: &str) -> RemoteP2pAdminResult<Option<String>> {
-        resolve_embedded_collection_name(&self.node, id)
+        self.collection_names.resolve_name(&self.node, id)
     }
 }
 

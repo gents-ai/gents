@@ -5,7 +5,9 @@ use gents_protocol::goal_status::GoalStatus;
 use gents_protocol::request_lifecycle::RequestLifecycleState;
 use serde::{Deserialize, Serialize};
 
-use gents_store::graphql::{escape_graphql_string, graphql_with_transaction_retry, rows};
+#[cfg(any(test, feature = "test-fixtures"))]
+use gents_store::graphql::graphql_with_transaction_retry;
+use gents_store::graphql::{escape_graphql_string, rows};
 
 mod backed_request;
 pub mod blocked_turn;

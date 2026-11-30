@@ -257,6 +257,10 @@ pub fn runtime_contract_router(
             get(crate::http::pack_record::plugin_record),
         )
         .route(
+            crate::http::pack_release::PATH,
+            post(crate::http::pack_release::release_handler),
+        )
+        .route(
             gents_protocol::agent_identity::AGENT_IDENTITY_PATH,
             post(crate::http::agent_identity::provision),
         )

@@ -4,6 +4,7 @@ use gents_protocol::enrollment::{decode_offer, EnrollmentError, EnrollmentReques
 
 use super::enrollment_grant::{
     grant_enrollment_authority, EnrollmentGrantError, EnrollmentGrantOutcome,
+    NODE_ADMINISTRATOR_RELATION,
 };
 use super::{IdentityError, NodeIdentity};
 use crate::config_client::{ConfigAccess, ConfigClientError};
@@ -28,6 +29,27 @@ impl ApprovalStep {
     }
 }
 
+/// What a denial or revocation does once ACP has decided whether the decider
+/// manages the Node's `administrator` relation (Lean
+/// `Identity.EnrollmentGrant.DecisionStep`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DecisionStep {
+    Decide,
+    Refuse,
+}
+
+impl DecisionStep {
+    /// Lean `afterStanding`.
+    pub fn after_standing(standing_admitted: bool) -> Self {
+        if standing_admitted {
+            Self::Decide
+        } else {
+            Self::Refuse
+        }
+    }
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum EnrollmentApprovalError {
     #[error("enrollment request {0} is not pending; nothing was granted or approved")]
@@ -45,6 +67,11 @@ pub enum EnrollmentApprovalError {
     )]
     NodeCount(usize),
     #[error(
+        "the decider may not manage this Node's administration, which only the Node owner or a \
+         Node administrator may decide; nothing was changed"
+    )]
+    Standing(#[source] ConfigClientError),
+    #[error(
         "the approver may not grant this enrollment's Node administration, which only the Node \
          owner or a Node administrator may grant; nothing was approved"
     )]
@@ -54,6 +81,18 @@ pub enum EnrollmentApprovalError {
          again to finish, or deny it to withdraw the access"
     )]
     Approve(#[source] Box<dyn std::error::Error + Send + Sync>),
+    #[error("the enrollment decision did not commit")]
+    Decide(#[source] Box<dyn std::error::Error + Send + Sync>),
+}
+
+/// The authority one non-approval enrollment decision (deny or revoke) is
+/// decided with.
+pub struct EnrollmentStanding<'a> {
+    /// The deciding actor's own access: a User's signed client or an Agent's
+    /// managed identity. ACP decides whether it administers this Node.
+    pub decider: &'a ConfigAccess,
+    /// The runtime's identity, which owns the enrollment.
+    pub node: &'a dyn NodeIdentity,
 }
 
 /// The authority one approval is decided with.
@@ -104,6 +143,76 @@ where
     }
 }
 
+/// One enrollment denial or revocation handler for every surface (Lean
+/// `Identity.EnrollmentGrant.nonApprovalDecision`): verify that the decider
+/// administers this Node through native document ACP, then run `decide`, the
+/// runtime's Node-signed denial or revocation. ACP refusing the decider's
+/// standing decides nothing.
+pub async fn decide_enrollment<T, E, D, F>(
+    standing: EnrollmentStanding<'_>,
+    decide: D,
+) -> Result<T, EnrollmentApprovalError>
+where
+    D: FnOnce() -> F,
+    F: Future<Output = Result<T, E>>,
+    E: Into<Box<dyn std::error::Error + Send + Sync>>,
+{
+    let checked = verify_node_administrator_standing(&standing).await;
+    match (DecisionStep::after_standing(checked.is_ok()), checked) {
+        (DecisionStep::Decide, Ok(())) => decide()
+            .await
+            .map_err(|error| EnrollmentApprovalError::Decide(error.into())),
+        (_, Err(refused)) => Err(refused),
+        (DecisionStep::Refuse, Ok(())) => Err(EnrollmentApprovalError::Unapprovable(
+            "its standing check succeeded but the decision step refused it",
+        )),
+    }
+}
+
+/// Verify through native document ACP that `standing.decider` manages the
+/// Node's `administrator` relation (Lean
+/// `Identity.EnrollmentGrant.administrationStandingAdmitted`): the Node owner
+/// and any Node `administrator` pass; `runtime_reader` and an unrelated actor
+/// are refused by ACP.
+pub async fn verify_node_administrator_standing(
+    standing: &EnrollmentStanding<'_>,
+) -> Result<(), EnrollmentApprovalError> {
+    let node_doc_id = read_node_doc_id(standing.decider, standing.node.did()).await?;
+    let probe = identity::Did::new(standing.node.did())
+        .map_err(|_| EnrollmentApprovalError::Unapprovable("node DID is invalid"))?;
+    standing
+        .decider
+        .observe_actor_relationship("Node", &node_doc_id, NODE_ADMINISTRATOR_RELATION, &probe)
+        .await
+        .map_err(EnrollmentApprovalError::Standing)?;
+    Ok(())
+}
+
+async fn read_node_doc_id(
+    actor: &ConfigAccess,
+    node_did: &str,
+) -> Result<String, EnrollmentApprovalError> {
+    let rendered = {
+        use gents_protocol::document_query::{fields::node as fields, Filter, Query, Selection};
+        Query::select(Selection::doc_id())
+            .filter(Filter::eq(fields::NODE_DID, node_did))
+            .render()
+    };
+    let response = actor
+        .read(&rendered)
+        .await
+        .map_err(EnrollmentApprovalError::NodeRead)?;
+    let rows = gents_protocol::graphql::graphql_rows_from_response(&response, "Node");
+    let [node] = rows.as_slice() else {
+        return Err(EnrollmentApprovalError::NodeCount(rows.len()));
+    };
+    node["_docID"]
+        .as_str()
+        .filter(|id| !id.is_empty())
+        .map(str::to_owned)
+        .ok_or(EnrollmentApprovalError::NodeCount(0))
+}
+
 /// The grant half of [`approve_enrollment`], which `gents p2p enrollment
 /// grant` also runs to finish a grant whose approval did not commit.
 pub async fn grant_as_approver(
@@ -113,30 +222,12 @@ pub async fn grant_as_approver(
     let request = approval.request;
     let candidate = identity::Did::new(&request.candidate_did)
         .map_err(|_| EnrollmentApprovalError::Unapprovable("candidate DID is invalid"))?;
-    let rendered = {
-        use gents_protocol::document_query::{fields::node as fields, Filter, Query, Selection};
-        Query::select(Selection::doc_id())
-            .filter(Filter::eq(fields::NODE_DID, approval.node.did()))
-            .render()
-    };
-    let response = approval
-        .approver
-        .read(&rendered)
-        .await
-        .map_err(EnrollmentApprovalError::NodeRead)?;
-    let rows = gents_protocol::graphql::graphql_rows_from_response(&response, "Node");
-    let [node] = rows.as_slice() else {
-        return Err(EnrollmentApprovalError::NodeCount(rows.len()));
-    };
-    let node_doc_id = node["_docID"]
-        .as_str()
-        .filter(|id| !id.is_empty())
-        .ok_or(EnrollmentApprovalError::NodeCount(0))?;
+    let node_doc_id = read_node_doc_id(approval.approver, approval.node.did()).await?;
     grant_enrollment_authority(
         approval.approver,
         approval.runtime,
         approval.nac_owner,
-        node_doc_id,
+        &node_doc_id,
         &request.request_id,
         &candidate,
     )

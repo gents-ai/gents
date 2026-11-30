@@ -464,7 +464,7 @@ pub(crate) async fn list_with_usage(
         ConfigAccess::Local(_) => {
             anyhow::ensure!(
                 !refresh,
-                "usage refresh runs in the runtime; start it with `gents serve` or list without --refresh"
+                "usage refresh runs in the runtime; start it with `gents runtime server` or list without --refresh"
             );
             None
         }

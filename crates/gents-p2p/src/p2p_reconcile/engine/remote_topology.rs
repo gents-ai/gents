@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{Context, Result};
 use p2p::iroh::parse_public_peer_addr;
+use rapidhash::RapidHashMap;
 
 use super::super::{
     DiffOp, PairingActual, PairingDesired, RemoteP2pAdmin, RemoteP2pAdminError, RemoteReplicator,
@@ -66,10 +67,27 @@ pub(super) async fn read_actual(
     admin: &dyn RemoteP2pAdmin,
     applied_addresses: &BTreeSet<String>,
 ) -> Result<ActualSnapshot> {
-    let remote_replicators = admin
-        .list_replicators()
-        .await
-        .context("list remote P2P replicators")?;
+    let mut resolved_names = RapidHashMap::default();
+    read_actual_with_cached(admin, applied_addresses, &mut None, &mut resolved_names).await
+}
+
+pub(super) async fn read_actual_with_cached(
+    admin: &dyn RemoteP2pAdmin,
+    applied_addresses: &BTreeSet<String>,
+    cached_replicators: &mut Option<Vec<RemoteReplicator>>,
+    resolved_names: &mut RapidHashMap<String, Option<String>>,
+) -> Result<ActualSnapshot> {
+    let remote_replicators = match cached_replicators.as_ref() {
+        Some(replicators) => replicators.clone(),
+        None => {
+            let fetched = admin
+                .list_replicators()
+                .await
+                .context("list remote P2P replicators")?;
+            *cached_replicators = Some(fetched.clone());
+            fetched
+        }
+    };
     let mut replicator_addresses = BTreeSet::new();
     let mut replicator_ids_by_addr: BTreeMap<String, String> = BTreeMap::new();
     let mut replicator_collections_by_addr: BTreeMap<String, Vec<String>> = BTreeMap::new();
@@ -115,11 +133,14 @@ pub(super) async fn read_actual(
         };
         let mut named_filters = defra_p2p_adapter::ReplicationFilters::new();
         for (collection_id, filter) in filters {
-            let collection = admin
-                .resolve_collection_name(&collection_id)
-                .await
-                .with_context(|| format!("resolve replicator filter collection {collection_id}"))?
-                .unwrap_or(collection_id);
+            let collection = resolve_cached_collection_name(
+                admin,
+                resolved_names,
+                &collection_id,
+                "resolve replicator filter collection",
+            )
+            .await?
+            .unwrap_or(collection_id);
             named_filters.insert(collection, filter);
         }
         replicator_filters_by_addr
@@ -132,10 +153,13 @@ pub(super) async fn read_actual(
     for (address, ids) in &replicator_collections_by_addr {
         let mut names = BTreeSet::new();
         for id in ids {
-            match admin
-                .resolve_collection_name(id)
-                .await
-                .with_context(|| format!("resolve replicator collection name for id {id}"))?
+            match resolve_cached_collection_name(
+                admin,
+                resolved_names,
+                id,
+                "resolve replicator collection name for id",
+            )
+            .await?
             {
                 Some(name) => {
                     names.insert(name);
@@ -165,6 +189,23 @@ pub(super) async fn read_actual(
         replicator_ids_by_addr,
         replicator_collections_by_addr,
     })
+}
+
+async fn resolve_cached_collection_name(
+    admin: &dyn RemoteP2pAdmin,
+    cache: &mut RapidHashMap<String, Option<String>>,
+    token: &str,
+    context_label: &str,
+) -> Result<Option<String>> {
+    if let Some(cached) = cache.get(token) {
+        return Ok(cached.clone());
+    }
+    let resolved = admin
+        .resolve_collection_name(token)
+        .await
+        .with_context(|| format!("{context_label} {token}"))?;
+    cache.insert(token.to_owned(), resolved.clone());
+    Ok(resolved)
 }
 
 pub(super) fn canonical_replicator_address(
