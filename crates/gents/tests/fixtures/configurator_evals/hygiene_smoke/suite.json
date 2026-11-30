@@ -1,0 +1,13 @@
+{
+  "id": "hygiene-smoke",
+  "title": "Engineer Hygiene & Single-Tool Smoke",
+  "coverage": [
+    "context recovery",
+    "goals",
+    "host files",
+    "script execution",
+    "mailbox",
+    "pages",
+    "query explain"
+  ]
+}

@@ -507,7 +507,7 @@ fn source_match_follows_one_role_and_rejects_ambiguity_and_decoys() {
 fn nightly_reviewer_fixture_checks_the_unique_managed_agent_profile() {
     let case: Value = serde_json::from_str(include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../gents/tests/fixtures/configurator_evals/ladder/l1_inference/cases/held_nightly_automation_reviewer.json"
+        "/../gents/tests/fixtures/configurator_evals/inference_config/cases/held_nightly_automation_reviewer.json"
     )))
     .unwrap();
     let configure = case["stages"]

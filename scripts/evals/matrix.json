@@ -1,8 +1,8 @@
 {
   "default": [
-    "l1-inference",
-    "l2-agent",
-    "l3-datastore",
-    "l5-agents-tools"
+    "inference-config",
+    "agent-config",
+    "datastore-and-acp",
+    "agent-delegation"
   ]
 }

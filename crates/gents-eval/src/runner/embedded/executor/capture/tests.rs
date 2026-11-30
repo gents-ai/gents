@@ -68,7 +68,7 @@ async fn delegation_case_capture_excludes_session_title_requests() {
     }
     let case: Value = serde_json::from_slice(
         &std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("../gents").join(
-            "tests/fixtures/configurator_evals/ladder/l5_agents_tools/cases/train_minimal_self_target.json",
+            "tests/fixtures/configurator_evals/agent_delegation/cases/train_minimal_self_target.json",
         ))
         .unwrap(),
     )
@@ -267,7 +267,7 @@ async fn l1_backend_capture_grades_metadata_without_retaining_auth() {
 
     let case: Value = serde_json::from_slice(
         &std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("../gents").join(
-            "tests/fixtures/configurator_evals/ladder/l1_inference/cases/val_minimal_limits.json",
+            "tests/fixtures/configurator_evals/inference_config/cases/val_minimal_limits.json",
         ))
         .unwrap(),
     )
@@ -899,7 +899,7 @@ fn capture_reference_requires_one_named_agent_and_its_actual_did() {
 fn nightly_reviewer_fixture_captures_requests_for_the_actual_unique_agent() {
     let case: Value = serde_json::from_str(include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../gents/tests/fixtures/configurator_evals/ladder/l1_inference/cases/held_nightly_automation_reviewer.json"
+        "/../gents/tests/fixtures/configurator_evals/inference_config/cases/held_nightly_automation_reviewer.json"
     )))
     .unwrap();
     let fire = case["stages"]

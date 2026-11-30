@@ -1,0 +1,37 @@
+{
+  "node": {},
+  "eval_definitions": [
+    {
+      "definition_id": "workflows",
+      "comparability_version": 3,
+      "title": "Workflows: background jobs over worker agents",
+      "subject": {
+        "kind": "agent",
+        "inference_slots": [
+          "engineer"
+        ],
+        "core_packs": [
+          "gents/pack_builder",
+          "gents/web",
+          "gents/dynamic_workflows",
+          "gents/charts",
+          "gents/data_tables",
+          "gents/script"
+        ],
+        "enabled_core_packs": [
+          "gents/dynamic_workflows"
+        ]
+      },
+      "cases": [
+        "./cases/gate_count_recall.json",
+        "./cases/mail_count.json",
+        "./cases/pier_sums.json",
+        "./cases/late_desk_escalation.json",
+        "./cases/calibration_review.json",
+        "./cases/freeze_check.json",
+        "./cases/west_loading_reconcile.json",
+        "./cases/reefer_tally_fan_in.json"
+      ]
+    }
+  ]
+}

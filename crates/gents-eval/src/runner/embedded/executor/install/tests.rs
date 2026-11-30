@@ -1038,7 +1038,7 @@ async fn expired_request_fixtures_are_signed_published_and_expired_without_infer
 async fn discover_old_fixture_publishes_full_expired_traffic() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../gents")
-        .join("tests/fixtures/configurator_evals/sessions");
+        .join("tests/fixtures/configurator_evals/sessions_smoke");
     let case: Value =
         serde_json::from_slice(&std::fs::read(root.join("cases/discover_old.json")).unwrap())
             .unwrap();
@@ -1142,7 +1142,7 @@ async fn configuration_fixtures_are_readable_and_editable_by_the_engineer() {
     let pack = dir.path().join("pack");
     write_engineer_pack(&pack);
     let case_path = Path::new(env!("CARGO_MANIFEST_DIR")).join(
-        "../gents/tests/fixtures/configurator_evals/engineer_pages/cases/restore_my_holdings.json",
+        "../gents/tests/fixtures/configurator_evals/hygiene_smoke/cases/restore_my_holdings.json",
     );
     let case: Value = serde_json::from_slice(&std::fs::read(case_path).unwrap()).unwrap();
     let schemas: Vec<String> = serde_json::from_value(case["fixtures"]["schemas"].clone()).unwrap();
@@ -1229,13 +1229,9 @@ async fn configuration_fixtures_are_readable_and_editable_by_the_engineer() {
         "an outsider must not read fixture Page documents"
     );
 
-    for rel in [
-        "add_chart_keep_css.json",
-        "fix_stale_calibrations.json",
-        "rename_read_tool.json",
-    ] {
+    for rel in ["add_chart_keep_css.json", "fix_stale_calibrations.json"] {
         let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../gents/tests/fixtures/configurator_evals/engineer_pages/cases")
+            .join("../gents/tests/fixtures/configurator_evals/hygiene_smoke/cases")
             .join(rel);
         let case: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
         for doc in case["fixtures"]["documents"].as_array().unwrap() {

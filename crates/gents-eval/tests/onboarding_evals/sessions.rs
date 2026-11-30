@@ -8,7 +8,7 @@ use gents_pack::pack::{load_pack_config, PackInstallOptions, PackManifest};
 fn session_investigation_eval_pack_validates_all_splits_and_shipped_checks() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../gents")
-        .join("tests/fixtures/configurator_evals/sessions");
+        .join("tests/fixtures/configurator_evals/sessions_smoke");
     let manifest: PackManifest =
         serde_json::from_slice(&std::fs::read(root.join("manifest.json")).unwrap()).unwrap();
     let config = load_pack_config(
@@ -62,7 +62,7 @@ fn session_investigation_eval_pack_validates_all_splits_and_shipped_checks() {
 fn session_model_fixtures_declare_cross_agent_visibility() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../gents")
-        .join("tests/fixtures/configurator_evals/sessions/cases");
+        .join("tests/fixtures/configurator_evals/sessions_smoke/cases");
     let count: serde_json::Value =
         serde_json::from_slice(&std::fs::read(root.join("count_closed.json")).unwrap()).unwrap();
     let documents = count["fixtures"]["documents"].as_array().unwrap();
@@ -259,7 +259,7 @@ async fn retained_tool_trace_uses_native_canonical_reader() -> anyhow::Result<()
 #[test]
 fn transcript_citation_capture_is_scoped_to_the_trial_session() {
     let case: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../gents/tests/fixtures/configurator_evals/sessions/cases/transcript_evidence.json"
+        "../../../gents/tests/fixtures/configurator_evals/sessions_smoke/cases/transcript_evidence.json"
     ))
     .unwrap();
     let captures: Vec<_> = case["stages"]
