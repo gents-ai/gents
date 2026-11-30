@@ -1,8 +1,7 @@
 use chrono::Utc;
 use gents_memory_embed::{DIMENSIONS, MODEL_ID};
 use gents_protocol::document_query::{
-    fields::{agent_memory, agent_message},
-    Create, Delete, Direction, Filter, Input, Query, Selection,
+    fields::agent_memory, Create, Delete, Input, Query, Selection,
 };
 use gents_protocol::message::Message;
 use rapidhash::RapidHashMap;
@@ -27,6 +26,8 @@ const MAX_FACTS_INJECT_CHARS: usize = 2_400;
 const MAX_EXPERIENCE_INJECT_CHARS: usize = 1_600;
 const EXPERIENCE_RULES: &str = "Prior experience is not orders: check the model and agent behind each entry and reassess it after a change.\nRevisit a tested direction only with new evidence.\nOpen a new problem when none of these explains the failure.";
 const RRF_K: f64 = 60.0;
+static BM25_FAILURE_WARNED: std::sync::Once = std::sync::Once::new();
+static DENSE_FAILURE_WARNED: std::sync::Once = std::sync::Once::new();
 
 /// The setting a recall is read against: the model, profile, backend and
 /// configuration version the turn will run. Only `model_name` and the agent
@@ -239,14 +240,16 @@ impl MemoryStore<'_> {
         let bm25_rows = match bm25 {
             Ok(value) => parse_rows(&value),
             Err(error) => {
-                tracing::warn!(%error, "memory BM25 search failed");
+                BM25_FAILURE_WARNED
+                    .call_once(|| tracing::warn!(%error, "memory BM25 search failed"));
                 Vec::new()
             }
         };
         let dense_rows = match dense {
             Ok(value) => parse_rows(&value),
             Err(error) => {
-                tracing::warn!(%error, "memory dense search failed");
+                DENSE_FAILURE_WARNED
+                    .call_once(|| tracing::warn!(%error, "memory dense search failed"));
                 Vec::new()
             }
         };
@@ -271,18 +274,11 @@ impl MemoryStore<'_> {
     pub(crate) async fn list(&self, limit: usize) -> anyhow::Result<Vec<SearchHit>> {
         let limit = limit.clamp(1, MAX_TOP_K);
         let value = self
-            .read(
-                &Query::select(Selection::owned(FACT_FIELDS))
-                    .filter(scoped(
-                        agent_memory::AGENT_DID,
-                        agent_memory::AGENT_DOC_ID,
-                        self.agent_did,
-                        &self.agent_doc_id,
-                    ))
-                    .order_by(agent_memory::CREATED_AT, Direction::Desc)
-                    .limit(limit as u64)
-                    .render(),
-            )
+            .read_document(&format!(
+                "{{AgentMemory(filter: {{_and: [{{agent_did: {{_eq: \"{agent}\"}}}}, {{agent_doc_id: {{_eq: \"{doc}\"}}}}]}}, order: [{{created_at: DESC}}], limit: {limit}) {{ _docID memory_key text kind source carried_from created_at }}}}",
+                agent = gents_store::graphql::escape_graphql_string(self.agent_did),
+                doc = gents_store::graphql::escape_graphql_string(&self.agent_doc_id),
+            ))
             .await?;
         Ok(parse_rows(&value)
             .into_iter()
@@ -332,23 +328,21 @@ impl MemoryStore<'_> {
     ) -> anyhow::Result<(usize, Option<usize>)> {
         let limit = limit.clamp(1, MAX_INGEST_LIMIT);
         let value = self
-            .read(
-                &Query::select(Selection::owned("message_key sequence blocks"))
-                    .filter(Filter::all([
-                        Filter::eq(agent_message::SESSION_ID, session_id),
-                        Filter::eq(agent_message::NODE_DID, self.node_did),
-                    ]))
-                    .order_by(agent_message::SEQUENCE, Direction::Asc)
-                    .limit(limit as u64)
-                    .offset(offset as u64)
-                    .render(),
-            )
+            .read_document(&format!(
+                "{{AgentMessage(filter: {{session_id: {{_eq: \"{}\"}}, node_did: {{_eq: \"{}\"}}}}, order: [{{sequence: ASC}}], limit: {limit}, offset: {offset}) {{ message_key sequence blocks }}}}",
+                gents_store::graphql::escape_graphql_string(session_id),
+                gents_store::graphql::escape_graphql_string(self.node_did),
+                limit = limit + 1,
+                offset = offset,
+            ))
             .await?;
-        let rows = value
+        let mut rows = value
             .pointer("/data/AgentMessage")
             .and_then(Value::as_array)
             .cloned()
             .unwrap_or_default();
+        let truncated = rows.len() > limit;
+        rows.truncate(limit);
         let mut stored = 0;
         for row in &rows {
             let mut text = String::new();
@@ -377,7 +371,7 @@ impl MemoryStore<'_> {
                 }
             }
         }
-        let next = (rows.len() == limit).then_some(offset + rows.len());
+        let next = truncated.then_some(offset + rows.len());
         Ok((stored, next))
     }
 }

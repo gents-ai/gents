@@ -304,13 +304,14 @@ async fn experience_is_refused_on_a_read_or_delete() {
         "request-config-read",
         "session-config-read",
     );
-    for argv in [
-        json!(["tools", "get"]),
-        json!(["tools", "delete", "a-target"]),
+    for (categories, argv) in [
+        (&["tools"][..], json!(["tools", "get"])),
+        (&["tools"][..], json!(["tools", "delete", "a-target"])),
+        (&["agent"][..], json!(["agent", "delete", "a-target"])),
     ] {
         let error = call_config(
             &fixture,
-            &["tools"],
+            categories,
             json!({
                 "argv": argv,
                 "experience": {

@@ -800,3 +800,89 @@ async fn recall_renders_nothing_without_experience_rows() {
     assert!(section.contains("<memory>"), "{section}");
     assert!(!section.contains("<experience>"), "{section}");
 }
+
+#[tokio::test]
+async fn an_outcome_needs_both_counts_or_neither() {
+    let db = AgentHome::start("memory-outcome-counts").await;
+    let tool = memory_tool(&db).await;
+    let request = ClaimedRequest::client_signed(&db.home, &db.binding)
+        .ids(
+            "request-memory-outcome-counts",
+            "session-memory-outcome-counts",
+        )
+        .drive(Stage::Executing)
+        .await;
+    let runtime = runtime_for(&db, &request);
+    let problem = open(tool.as_ref(), "the retry budget is ignored").await;
+    let attempt = call(
+        tool.as_ref(),
+        json!({
+            "action": "attempt",
+            "problem_key": problem["problem_key"],
+            "what": "read the retry budget before the first call"
+        }),
+        Some(runtime.clone()),
+    )
+    .await;
+
+    for counts in [
+        json!({"passed": 1}),
+        json!({"total": 2}),
+        json!({"passed": 2, "total": 1}),
+    ] {
+        let mut args = json!({"action": "outcome", "attempt_key": attempt["attempt_key"]});
+        args.as_object_mut()
+            .expect("outcome args")
+            .extend(counts.as_object().expect("counts").clone());
+        let refused = call_error(tool.as_ref(), args, Some(runtime.clone())).await;
+        assert!(
+            refused.contains("outcome needs both passed and total")
+                || refused.contains("outcome passed cannot exceed total"),
+            "{refused}"
+        );
+    }
+    let stored = rows(&db, "{AgentMemoryOutcome { _docID }}").await;
+    assert!(
+        stored.is_empty(),
+        "a refused outcome stores nothing: {stored:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_replayed_attempt_and_outcome_keep_one_row_each() {
+    let db = AgentHome::start("memory-replay").await;
+    let tool = memory_tool(&db).await;
+    let request = ClaimedRequest::client_signed(&db.home, &db.binding)
+        .ids("request-memory-replay", "session-memory-replay")
+        .drive(Stage::Executing)
+        .await;
+    let runtime = runtime_for(&db, &request);
+    let problem = open(tool.as_ref(), "the lock is taken twice").await;
+    let attempt_args = json!({
+        "action": "attempt",
+        "problem_key": problem["problem_key"],
+        "what": "take the lock once per request",
+        "predicted": ["no double lock"]
+    });
+
+    let first = call(tool.as_ref(), attempt_args.clone(), Some(runtime.clone())).await;
+    let second = call(tool.as_ref(), attempt_args.clone(), Some(runtime.clone())).await;
+    assert_eq!(first["attempt_key"], second["attempt_key"]);
+    assert_eq!(rows(&db, "{AgentMemoryAttempt { _docID }}").await.len(), 1);
+
+    let outcome_args = json!({
+        "action": "outcome",
+        "attempt_key": first["attempt_key"],
+        "passed": 1,
+        "total": 1,
+        "note": "the lock was taken once"
+    });
+    let first_outcome = call(tool.as_ref(), outcome_args.clone(), Some(runtime.clone())).await;
+    let second_outcome = call(tool.as_ref(), outcome_args, Some(runtime)).await;
+    assert_eq!(
+        first_outcome["outcome_key"], second_outcome["outcome_key"],
+        "a replayed outcome keeps its key"
+    );
+    assert_eq!(rows(&db, "{AgentMemoryOutcome { _docID }}").await.len(), 1);
+    assert_eq!(rows(&db, "{AgentMemoryAttempt { _docID }}").await.len(), 1);
+}

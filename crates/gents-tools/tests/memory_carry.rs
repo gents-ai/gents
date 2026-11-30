@@ -549,3 +549,294 @@ async fn cloning_grants_memory_reader_and_the_clone_carries() {
     assert_eq!(carried["stored"]["problems"], 2, "{carried}");
     assert_eq!(carried["stored"]["facts"], 0, "{carried}");
 }
+
+async fn grant_fact_read(db: &AgentHome, source: &str, reader: &str) {
+    let source_doc = user_agent_doc(db, source).await;
+    let reader = identity::Did::new(reader).expect("reader did");
+    db.user_access
+        .add_actor_relationship("Agent", &source_doc, "memory_fact_reader", &reader)
+        .await
+        .expect("the User grants fact read on the source agent");
+}
+
+#[tokio::test]
+async fn facts_need_their_own_grant_before_a_carry_copies_them() {
+    let db = AgentHome::start("memory-carry-facts").await;
+    let source_binding = db
+        .create_agent(
+            "Facts source",
+            &gents_inference::resolved::ProviderProfilePolicy,
+        )
+        .await;
+    let source = seed_source(&db, &source_binding).await;
+    let caller = agent_tool(&db, &db.binding).await;
+    call(
+        source.tool.as_ref(),
+        json!({"action": "share", "to_agent": db.agent_did()}),
+        None,
+    )
+    .await;
+
+    let refused = call(
+        caller.as_ref(),
+        json!({
+            "action": "carry",
+            "from_agent": source.binding.agent_did,
+            "include_facts": true
+        }),
+        None,
+    )
+    .await;
+    assert_eq!(refused["stored"]["facts"], 0, "{refused}");
+    let notice = refused["facts_not_copied"]
+        .as_str()
+        .expect("the carry names why facts were skipped");
+    assert!(notice.contains("policy grant"), "{notice}");
+    assert!(notice.contains("memory_fact_reader"), "{notice}");
+    assert!(
+        rows(&db, "{AgentMemory { _docID }}").await.is_empty(),
+        "without the grant no fact row is copied"
+    );
+
+    grant_fact_read(&db, &source.binding.agent_did, db.agent_did()).await;
+    let carried = call(
+        caller.as_ref(),
+        json!({
+            "action": "carry",
+            "from_agent": source.binding.agent_did,
+            "include_facts": true
+        }),
+        None,
+    )
+    .await;
+    assert_eq!(carried["stored"]["facts"], 1, "{carried}");
+    assert_eq!(carried["facts_not_copied"], Value::Null, "{carried}");
+    let facts = rows(
+        &db,
+        &format!(
+            "{{AgentMemory(filter: {{agent_did: {{_eq: \"{}\"}}}}) {{ _docID text carried_from source_memory_key agent_doc_id }}}}",
+            escape_graphql_string(db.agent_did()),
+        ),
+    )
+    .await;
+    assert_eq!(facts.len(), 1, "{facts:?}");
+    assert_eq!(facts[0]["carried_from"], source.binding.agent_did);
+    assert!(facts[0]["source_memory_key"].is_string(), "{facts:?}");
+    assert_eq!(facts[0]["text"], "warm the worker pool before serving");
+    assert_parented(
+        &db,
+        "AgentMemory",
+        facts[0]["_docID"].as_str().expect("fact document"),
+    )
+    .await;
+
+    let setting = gents_tools::memory::RecallSetting {
+        model_name: "current-model",
+        profile_id: None,
+        backend_id: None,
+        configuration_version: None,
+    };
+    let section = gents_tools::memory::inject(
+        &db.node,
+        db.node_did(),
+        db.agent_did(),
+        &db.agent_access,
+        "warm the worker pool before serving",
+        &setting,
+    )
+    .await
+    .expect("the carried fact is retrieved");
+    assert!(section.contains("<memory>"), "{section}");
+    assert!(
+        section.contains(&format!("carried from {}", source.binding.agent_did)),
+        "the section names the origin: {section}"
+    );
+}
+
+#[tokio::test]
+async fn a_carry_pages_through_a_cursor_until_exhausted() {
+    let db = AgentHome::start("memory-carry-pages").await;
+    let source_binding = db
+        .create_agent(
+            "Paged source",
+            &gents_inference::resolved::ProviderProfilePolicy,
+        )
+        .await;
+    let source = seed_source(&db, &source_binding).await;
+    let caller = agent_tool(&db, &db.binding).await;
+    call(
+        source.tool.as_ref(),
+        json!({"action": "share", "to_agent": db.agent_did()}),
+        None,
+    )
+    .await;
+
+    let mut cursor = Value::Null;
+    let mut pages = 0;
+    let mut stored = BTreeMap::new();
+    loop {
+        let mut args = json!({
+            "action": "carry",
+            "from_agent": source.binding.agent_did,
+            "limit": 1
+        });
+        if let Some(cursor) = cursor.as_str() {
+            args["cursor"] = json!(cursor);
+        }
+        let report = call(caller.as_ref(), args, None).await;
+        pages += 1;
+        for collection in ["problems", "attempts", "outcomes", "aliases", "facts"] {
+            let count = report["stored"][collection].as_u64().expect("stored count");
+            *stored.entry(collection).or_insert(0u64) += count;
+        }
+        cursor = report["next_cursor"].clone();
+        if cursor.is_null() {
+            break;
+        }
+        assert!(pages < 20, "the cursor never exhausted: {report}");
+    }
+    assert!(pages > 1, "a one-row page needed more than one call");
+    assert_eq!(stored["problems"], 2, "{stored:?}");
+    assert_eq!(stored["attempts"], 1, "{stored:?}");
+    assert_eq!(stored["outcomes"], 1, "{stored:?}");
+    assert_eq!(stored["aliases"], 1, "{stored:?}");
+    assert_eq!(stored["facts"], 0, "{stored:?}");
+    assert_eq!(count(&db, "AgentMemoryProblem").await, 2);
+    assert_eq!(count(&db, "AgentMemoryAttempt").await, 1);
+    assert_eq!(count(&db, "AgentMemoryOutcome").await, 1);
+    assert_eq!(count(&db, "AgentMemoryAlias").await, 1);
+
+    let again = call(
+        caller.as_ref(),
+        json!({"action": "carry", "from_agent": source.binding.agent_did}),
+        None,
+    )
+    .await;
+    for collection in ["problems", "attempts", "outcomes", "aliases", "facts"] {
+        assert_eq!(
+            again["stored"][collection],
+            json!(0),
+            "a re-run stores no {collection}: {again}"
+        );
+    }
+    assert_eq!(again["next_cursor"], Value::Null, "{again}");
+}
+
+#[tokio::test]
+async fn a_carried_alias_that_would_close_a_cycle_is_refused() {
+    let db = AgentHome::start("memory-carry-cycle").await;
+    let caller = agent_tool(&db, &db.binding).await;
+    let caller_left = open(caller.as_ref(), "worker timeout").await;
+    let caller_right = open(caller.as_ref(), "startup race").await;
+    let merged = call(
+        caller.as_ref(),
+        json!({
+            "action": "merge",
+            "from": caller_left["problem_key"],
+            "to": caller_right["problem_key"]
+        }),
+        None,
+    )
+    .await;
+    assert_eq!(merged["decision"], "admitted", "{merged}");
+
+    let source_binding = db
+        .create_agent(
+            "Cycle source",
+            &gents_inference::resolved::ProviderProfilePolicy,
+        )
+        .await;
+    let source_tool = agent_tool(&db, &source_binding).await;
+    let source_left = open(source_tool.as_ref(), "worker timeout").await;
+    let source_right = open(source_tool.as_ref(), "startup race").await;
+    let source_merge = call(
+        source_tool.as_ref(),
+        json!({
+            "action": "merge",
+            "from": source_right["problem_key"],
+            "to": source_left["problem_key"]
+        }),
+        None,
+    )
+    .await;
+    assert_eq!(source_merge["decision"], "admitted", "{source_merge}");
+    call(
+        source_tool.as_ref(),
+        json!({"action": "share", "to_agent": db.agent_did()}),
+        None,
+    )
+    .await;
+
+    let carried = call(
+        caller.as_ref(),
+        json!({"action": "carry", "from_agent": source_binding.agent_did}),
+        None,
+    )
+    .await;
+    assert_eq!(carried["stored"]["aliases"], 0, "{carried}");
+    let refused = carried["aliases_refused"]
+        .as_array()
+        .expect("the carry reports refused aliases");
+    assert!(
+        refused.iter().any(|row| row["decision"] == "closes_cycle"),
+        "{carried}"
+    );
+    assert_eq!(
+        count(&db, "AgentMemoryAlias").await,
+        1,
+        "the caller keeps only its own alias"
+    );
+}
+
+#[tokio::test]
+async fn an_unrelated_agent_reads_none_of_another_agents_memory() {
+    let db = AgentHome::start("memory-unrelated").await;
+    let source_binding = db
+        .create_agent(
+            "Private source",
+            &gents_inference::resolved::ProviderProfilePolicy,
+        )
+        .await;
+    let source = seed_source(&db, &source_binding).await;
+    let other_binding = db
+        .create_agent(
+            "Unrelated agent",
+            &gents_inference::resolved::ProviderProfilePolicy,
+        )
+        .await;
+    let other_access = db.home.agent_access(&other_binding);
+    let direct = other_access
+        .execute(&format!(
+            "{{AgentMemory(filter: {{agent_did: {{_eq: \"{}\"}}}}) {{ _docID text }}}}",
+            escape_graphql_string(&source.binding.agent_did),
+        ))
+        .await
+        .expect("the unrelated agent reads its own scope");
+    let direct_rows = direct
+        .pointer("/data/AgentMemory")
+        .and_then(Value::as_array);
+    assert!(
+        direct_rows.is_none_or(|rows| rows.is_empty()),
+        "ACP refuses the source's facts to an unrelated agent: {direct}"
+    );
+
+    let other_tool = agent_tool(&db, &other_binding).await;
+    let found = call(
+        other_tool.as_ref(),
+        json!({"action": "search", "query": "warm the worker pool"}),
+        None,
+    )
+    .await;
+    assert!(
+        found["hits"].as_array().expect("hits").is_empty(),
+        "an unrelated agent finds no fact: {found}"
+    );
+    let problems = call(other_tool.as_ref(), json!({"action": "problems"}), None).await;
+    assert!(
+        problems["problems"]
+            .as_array()
+            .expect("problems")
+            .is_empty(),
+        "an unrelated agent finds no problem: {problems}"
+    );
+}

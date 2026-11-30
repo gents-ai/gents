@@ -211,6 +211,17 @@ pub(super) fn parse_outcomes(value: &Value) -> Vec<OutcomeRow> {
         .unwrap_or_default()
 }
 
+pub(super) fn string_list(items: &[String]) -> String {
+    format!(
+        "[{}]",
+        items
+            .iter()
+            .map(|item| format!("\"{}\"", gents_store::graphql::escape_graphql_string(item)))
+            .collect::<Vec<_>>()
+            .join(",")
+    )
+}
+
 fn parse_string_list(value: Option<&Value>) -> Vec<String> {
     value
         .and_then(Value::as_array)

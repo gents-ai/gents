@@ -4,11 +4,8 @@ use base64::Engine as _;
 use chrono::Utc;
 use gents_memory_embed::{DIMENSIONS, MODEL_ID};
 use gents_protocol::document_query::{
-    fields::{
-        agent_memory, agent_memory_alias, agent_memory_attempt, agent_memory_outcome,
-        agent_memory_problem,
-    },
-    Create, Direction, Field, Filter, Input, Query, Rendered, Selection,
+    fields::{agent_memory, agent_memory_attempt, agent_memory_outcome, agent_memory_problem},
+    Create, Field, Filter, Input, Query, Rendered, Selection,
 };
 use gents_store::config_client::TransactionFailure;
 use serde::{Deserialize, Serialize};
@@ -260,18 +257,23 @@ fn limit(args: &MemoryParams) -> usize {
     args.limit.unwrap_or(DEFAULT_CARRY_LIMIT).clamp(1, MAX_PAGE)
 }
 
-fn page_filter<C>(
-    agent: Field<C, gents_protocol::document_query::kind::Str>,
-    doc: Field<C, gents_protocol::document_query::kind::Str>,
-    key: Field<C, gents_protocol::document_query::kind::Str>,
-    source: &str,
-    source_doc: &str,
-    after: Option<&str>,
-) -> Filter<C> {
-    let base = scoped(agent, doc, source, source_doc);
+fn escape(value: &str) -> String {
+    gents_store::graphql::escape_graphql_string(value)
+}
+
+fn source_filter(source: &str, source_doc: &str, after: Option<&str>, key_field: &str) -> String {
     match after.filter(|after| *after != EXHAUSTED) {
-        Some(after) => base.and(Filter::gt(key, after)),
-        None => base,
+        Some(after) => format!(
+            "{{_and: [{{agent_did: {{_eq: \"{}\"}}}}, {{agent_doc_id: {{_eq: \"{}\"}}}}, {{{key_field}: {{_gt: \"{}\"}}}}]}}",
+            escape(source),
+            escape(source_doc),
+            escape(after),
+        ),
+        None => format!(
+            "{{_and: [{{agent_did: {{_eq: \"{}\"}}}}, {{agent_doc_id: {{_eq: \"{}\"}}}}]}}",
+            escape(source),
+            escape(source_doc),
+        ),
     }
 }
 
@@ -280,21 +282,11 @@ fn source_problems_query(
     source_doc: &str,
     limit: usize,
     after: Option<&str>,
-) -> Rendered {
-    Query::select(Selection::owned(
-        "problem_key name provenance opened_request_id opened_session_id created_at",
-    ))
-    .filter(page_filter(
-        agent_memory_problem::AGENT_DID,
-        agent_memory_problem::AGENT_DOC_ID,
-        agent_memory_problem::PROBLEM_KEY,
-        source,
-        source_doc,
-        after,
-    ))
-    .order_by(agent_memory_problem::PROBLEM_KEY, Direction::Asc)
-    .limit(limit as u64)
-    .render()
+) -> String {
+    format!(
+        "{{AgentMemoryProblem(filter: {}, order: [{{problem_key: ASC}}], limit: {limit}) {{ problem_key name provenance opened_request_id opened_session_id created_at }}}}",
+        source_filter(source, source_doc, after, "problem_key"),
+    )
 }
 
 fn source_attempts_query(
@@ -302,21 +294,11 @@ fn source_attempts_query(
     source_doc: &str,
     limit: usize,
     after: Option<&str>,
-) -> Rendered {
-    Query::select(Selection::owned(
-        "attempt_key problem_key what rationale targets predicted accepted provenance request_id session_id created_at",
-    ))
-    .filter(page_filter(
-        agent_memory_attempt::AGENT_DID,
-        agent_memory_attempt::AGENT_DOC_ID,
-        agent_memory_attempt::ATTEMPT_KEY,
-        source,
-        source_doc,
-        after,
-    ))
-    .order_by(agent_memory_attempt::ATTEMPT_KEY, Direction::Asc)
-    .limit(limit as u64)
-    .render()
+) -> String {
+    format!(
+        "{{AgentMemoryAttempt(filter: {}, order: [{{attempt_key: ASC}}], limit: {limit}) {{ attempt_key problem_key what rationale targets predicted accepted provenance request_id session_id created_at }}}}",
+        source_filter(source, source_doc, after, "attempt_key"),
+    )
 }
 
 fn source_outcomes_query(
@@ -324,21 +306,11 @@ fn source_outcomes_query(
     source_doc: &str,
     limit: usize,
     after: Option<&str>,
-) -> Rendered {
-    Query::select(Selection::owned(
-        "outcome_key attempt_key fixed missed passed total note provenance request_id created_at",
-    ))
-    .filter(page_filter(
-        agent_memory_outcome::AGENT_DID,
-        agent_memory_outcome::AGENT_DOC_ID,
-        agent_memory_outcome::OUTCOME_KEY,
-        source,
-        source_doc,
-        after,
-    ))
-    .order_by(agent_memory_outcome::OUTCOME_KEY, Direction::Asc)
-    .limit(limit as u64)
-    .render()
+) -> String {
+    format!(
+        "{{AgentMemoryOutcome(filter: {}, order: [{{outcome_key: ASC}}], limit: {limit}) {{ outcome_key attempt_key fixed missed passed total note provenance request_id created_at }}}}",
+        source_filter(source, source_doc, after, "outcome_key"),
+    )
 }
 
 fn source_aliases_query(
@@ -346,43 +318,18 @@ fn source_aliases_query(
     source_doc: &str,
     limit: usize,
     after: Option<&str>,
-) -> Rendered {
-    Query::select(Selection::owned(
-        "from_problem_key to_problem_key request_id created_at",
-    ))
-    .filter(page_filter(
-        agent_memory_alias::AGENT_DID,
-        agent_memory_alias::AGENT_DOC_ID,
-        agent_memory_alias::FROM_PROBLEM_KEY,
-        source,
-        source_doc,
-        after,
-    ))
-    .order_by(agent_memory_alias::FROM_PROBLEM_KEY, Direction::Asc)
-    .limit(limit as u64)
-    .render()
+) -> String {
+    format!(
+        "{{AgentMemoryAlias(filter: {}, order: [{{from_problem_key: ASC}}], limit: {limit}) {{ from_problem_key to_problem_key request_id created_at }}}}",
+        source_filter(source, source_doc, after, "from_problem_key"),
+    )
 }
 
-fn source_facts_query(
-    source: &str,
-    source_doc: &str,
-    limit: usize,
-    after: Option<&str>,
-) -> Rendered {
-    Query::select(Selection::owned(
-        "memory_key text kind source metadata created_at",
-    ))
-    .filter(page_filter(
-        agent_memory::AGENT_DID,
-        agent_memory::AGENT_DOC_ID,
-        agent_memory::MEMORY_KEY,
-        source,
-        source_doc,
-        after,
-    ))
-    .order_by(agent_memory::MEMORY_KEY, Direction::Asc)
-    .limit(limit as u64)
-    .render()
+fn source_facts_query(source: &str, source_doc: &str, limit: usize, after: Option<&str>) -> String {
+    format!(
+        "{{{MEMORY_COLLECTION}(filter: {}, order: [{{memory_key: ASC}}], limit: {limit}) {{ memory_key text kind source metadata created_at }}}}",
+        source_filter(source, source_doc, after, "memory_key"),
+    )
 }
 
 fn source_names_query(source: &str, source_doc: &str, keys: &[String]) -> Rendered {
@@ -402,11 +349,11 @@ fn source_names_query(source: &str, source_doc: &str, keys: &[String]) -> Render
 async fn execute_unless_exhausted(
     txn: &gents_store::config_client::ConfigApplyTxn<'_>,
     position: Option<&str>,
-    query: Rendered,
+    query: String,
 ) -> anyhow::Result<Value> {
     match position {
         Some(EXHAUSTED) => Ok(Value::Null),
-        _ => txn.run(&query).await.map_err(anyhow::Error::from),
+        _ => txn.execute(&query).await.map_err(anyhow::Error::from),
     }
 }
 
@@ -422,7 +369,7 @@ async fn read_page(
     include_facts: bool,
 ) -> anyhow::Result<CarryPage> {
     let probe = page_limit + 1;
-    let (problems, attempts, outcomes, aliases) = tokio::try_join!(
+    let (problems, attempts, outcomes) = tokio::try_join!(
         execute_unless_exhausted(
             txn,
             position.problems.as_deref(),
@@ -437,11 +384,6 @@ async fn read_page(
             txn,
             position.outcomes.as_deref(),
             source_outcomes_query(source, source_doc, probe, position.outcomes.as_deref()),
-        ),
-        execute_unless_exhausted(
-            txn,
-            position.aliases.as_deref(),
-            source_aliases_query(source, source_doc, probe, position.aliases.as_deref()),
         ),
     )?;
     let facts = match include_facts {
@@ -458,18 +400,28 @@ async fn read_page(
     let mut problems = parse_array(&problems, PROBLEM_COLLECTION, SourceProblem::parse);
     let mut attempts = parse_array(&attempts, ATTEMPT_COLLECTION, SourceAttempt::parse);
     let mut outcomes = parse_array(&outcomes, OUTCOME_COLLECTION, SourceOutcome::parse);
-    let mut aliases = parse_array(&aliases, ALIAS_COLLECTION, SourceAlias::parse);
     let mut facts = parse_array(&facts, MEMORY_COLLECTION, SourceFact::parse);
-    let next = CarryCursor {
+    let mut next = CarryCursor {
         problems: advance(&mut problems, page_limit, |row| row.problem_key.clone()),
         attempts: advance(&mut attempts, page_limit, |row| row.attempt_key.clone()),
         outcomes: advance(&mut outcomes, page_limit, |row| row.outcome_key.clone()),
-        aliases: advance(&mut aliases, page_limit, |row| row.from_problem_key.clone()),
+        aliases: position.aliases.clone(),
         facts: match include_facts {
             true => advance(&mut facts, page_limit, |row| row.memory_key.clone()),
             false => Some(EXHAUSTED.to_owned()),
         },
     };
+    let mut aliases = Vec::new();
+    if next.problems.as_deref() == Some(EXHAUSTED) {
+        let value = execute_unless_exhausted(
+            txn,
+            position.aliases.as_deref(),
+            source_aliases_query(source, source_doc, probe, position.aliases.as_deref()),
+        )
+        .await?;
+        aliases = parse_array(&value, ALIAS_COLLECTION, SourceAlias::parse);
+        next.aliases = advance(&mut aliases, page_limit, |row| row.from_problem_key.clone());
+    }
     Ok(CarryPage {
         problems,
         attempts,
@@ -547,7 +499,7 @@ fn carried_problem_key(caller: &str, source_key: &str) -> String {
     content_hash(caller, &format!("carried-problem:{source_key}"))
 }
 
-async fn existing_keys<C: gents_protocol::document_query::Collection>(
+async fn existing_keys<C>(
     txn: &gents_store::config_client::ConfigApplyTxn<'_>,
     agent: Field<C, gents_protocol::document_query::kind::Str>,
     doc: Field<C, gents_protocol::document_query::kind::Str>,
@@ -555,7 +507,10 @@ async fn existing_keys<C: gents_protocol::document_query::Collection>(
     caller: &str,
     caller_doc: &str,
     keys: &[String],
-) -> anyhow::Result<BTreeSet<String>> {
+) -> anyhow::Result<BTreeSet<String>>
+where
+    C: gents_protocol::document_query::Collection,
+{
     if keys.is_empty() {
         return Ok(BTreeSet::new());
     }
@@ -581,10 +536,13 @@ async fn existing_keys<C: gents_protocol::document_query::Collection>(
         .unwrap_or_default())
 }
 
-async fn insert<C: gents_protocol::document_query::Collection>(
+async fn insert<C>(
     txn: &gents_store::config_client::ConfigApplyTxn<'_>,
     input: Input<C>,
-) -> anyhow::Result<()> {
+) -> anyhow::Result<()>
+where
+    C: gents_protocol::document_query::Collection,
+{
     let created = txn.run(&Create::new(input).render()).await?;
     gents_store::graphql::created_doc_id(&created, C::NAME)?;
     Ok(())

@@ -442,7 +442,7 @@ Agent IDs are DIDs; copy the exact agent_did from a creation receipt or ["agent"
                     "experience": {
                         "type": "object",
                         "additionalProperties": false,
-                        "description": "Writes only: record an experience attempt in the same transaction. Preview records nothing.",
+                        "description": "Record an experience attempt in the same transaction on an edit, create, clone, disable, default or update write; preview and every other verb record nothing.",
                         "properties": {
                             "problem_key": {"type":"string", "minLength":1, "description":"A problem_key from memory problems."},
                             "new_problem": {"type":"string", "minLength":1, "description":"The root cause when no existing problem explains the failure."},
@@ -488,7 +488,7 @@ Agent IDs are DIDs; copy the exact agent_did from a creation receipt or ["agent"
             let argv = args.into_argv()?;
             if experience.is_some() && !accepts_experience(&argv) && argv.first().map(String::as_str) != Some("batch") {
                 anyhow::bail!(
-                    "experience is recorded only by an edit, create, clone, disable or default write; remove it from this call, or record the attempt with memory attempt"
+                    "experience is recorded only by an edit, create, clone, disable, default or update write; remove it from this call, or record the attempt with memory attempt"
                 );
             }
             previewing = argv.iter().any(|word| word == "preview");

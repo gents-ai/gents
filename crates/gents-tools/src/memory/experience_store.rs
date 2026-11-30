@@ -1,12 +1,7 @@
-use std::cmp::Ordering;
-
 use chrono::Utc;
 use gents_protocol::document_query::{
-    fields::{
-        agent_memory_alias, agent_memory_attempt, agent_memory_outcome, agent_memory_problem,
-        agent_request,
-    },
-    Create, Direction, Filter, Input, Query, Rendered, Selection,
+    fields::{agent_memory_problem, agent_request},
+    Create, Filter, Input, Query, Rendered, Selection,
 };
 use serde_json::{json, Map, Value};
 
@@ -15,10 +10,10 @@ use super::experience::{
     Experience, FoldedProblem, Observation, OutcomeRow, Rows, Score,
 };
 use super::experience_rows::{
-    parse_aliases, parse_attempts, parse_outcomes, parse_problems, CallerContext, ProblemRecord,
-    PROBLEM_COLLECTION,
+    parse_aliases, parse_attempts, parse_outcomes, parse_problems, string_list, CallerContext,
+    ProblemRecord, PROBLEM_COLLECTION,
 };
-use super::query::{keyed, scoped, ALIAS_FIELDS, ATTEMPT_FIELDS, OUTCOME_FIELDS, PROBLEM_FIELDS};
+use super::query::{keyed, scoped, PROBLEM_FIELDS};
 use super::{
     agent_doc_id_in_txn, created_at_millis, vector_literal, MemoryParams, MemoryStore,
     MAX_ATTEMPTS_PER_PAGE, MAX_OUTCOMES_PER_PAGE, MAX_PAGE, MAX_RECALL_PROBLEMS, PROBLEM_NEIGHBORS,
@@ -40,19 +35,12 @@ fn page(args: &MemoryParams) -> (usize, usize) {
     (limit, offset)
 }
 
-fn merged_keys(aliases: &[(String, String)], canonical: &str) -> Vec<String> {
-    let mut merged: Vec<String> = aliases
+fn citation_keys(aliases: &[(String, String)], canonical: &str) -> Vec<String> {
+    let mut keys: Vec<String> = aliases
         .iter()
         .map(|(from, _)| from.clone())
         .filter(|from| resolve(aliases, from) == canonical)
         .collect();
-    merged.sort();
-    merged.dedup();
-    merged
-}
-
-fn citation_keys(aliases: &[(String, String)], canonical: &str) -> Vec<String> {
-    let mut keys = merged_keys(aliases, canonical);
     keys.push(canonical.to_owned());
     keys.sort();
     keys.dedup();
@@ -288,23 +276,23 @@ impl MemoryStore<'_> {
         let mut aliases = Vec::new();
         let mut after: Option<String> = None;
         loop {
-            let mut filter = scoped(
-                agent_memory_alias::AGENT_DID,
-                agent_memory_alias::AGENT_DOC_ID,
-                self.agent_did,
-                &self.agent_doc_id,
-            );
-            if let Some(key) = after.as_deref() {
-                filter = filter.and(Filter::gt(agent_memory_alias::FROM_PROBLEM_KEY, key));
-            }
+            let filter = match &after {
+                Some(key) => format!(
+                    "{{_and: [{{agent_did: {{_eq: \"{agent}\"}}}}, {{agent_doc_id: {{_eq: \"{doc}\"}}}}, {{from_problem_key: {{_gt: \"{key}\"}}}}]}}",
+                    agent = gents_store::graphql::escape_graphql_string(self.agent_did),
+                    doc = gents_store::graphql::escape_graphql_string(&self.agent_doc_id),
+                    key = gents_store::graphql::escape_graphql_string(key),
+                ),
+                None => format!(
+                    "{{_and: [{{agent_did: {{_eq: \"{agent}\"}}}}, {{agent_doc_id: {{_eq: \"{doc}\"}}}}]}}",
+                    agent = gents_store::graphql::escape_graphql_string(self.agent_did),
+                    doc = gents_store::graphql::escape_graphql_string(&self.agent_doc_id),
+                ),
+            };
             let value = self
-                .read(
-                    &Query::select(Selection::owned(ALIAS_FIELDS))
-                        .filter(filter)
-                        .order_by(agent_memory_alias::FROM_PROBLEM_KEY, Direction::Asc)
-                        .limit(MAX_PAGE as u64)
-                        .render(),
-                )
+                .read_document(&format!(
+                    "{{AgentMemoryAlias(filter: {filter}, order: [{{from_problem_key: ASC}}], limit: {MAX_PAGE}) {{ from_problem_key to_problem_key }}}}",
+                ))
                 .await?;
             let page = parse_aliases(&value)?;
             let full = page.len() == MAX_PAGE;
@@ -351,22 +339,12 @@ impl MemoryStore<'_> {
             return Ok(Vec::new());
         }
         let value = self
-            .read(
-                &Query::select(Selection::owned(ATTEMPT_FIELDS))
-                    .filter(
-                        scoped(
-                            agent_memory_attempt::AGENT_DID,
-                            agent_memory_attempt::AGENT_DOC_ID,
-                            self.agent_did,
-                            &self.agent_doc_id,
-                        )
-                        .and(Filter::any_of(agent_memory_attempt::PROBLEM_KEY, keys)),
-                    )
-                    .order_by(agent_memory_attempt::CREATED_AT, Direction::Desc)
-                    .limit(limit as u64)
-                    .offset(offset as u64)
-                    .render(),
-            )
+            .read_document(&format!(
+                "{{AgentMemoryAttempt(filter: {{_and: [{{agent_did: {{_eq: \"{agent}\"}}}}, {{agent_doc_id: {{_eq: \"{doc}\"}}}}, {{problem_key: {{_in: {keys}}}}}]}}, order: [{{created_at: DESC}}], limit: {limit}, offset: {offset}) {{ attempt_key problem_key predicted accepted carried_from created_at provenance }}}}",
+                keys = string_list(keys),
+                agent = gents_store::graphql::escape_graphql_string(self.agent_did),
+                doc = gents_store::graphql::escape_graphql_string(&self.agent_doc_id),
+            ))
             .await?;
         Ok(parse_attempts(&value))
     }
@@ -380,24 +358,13 @@ impl MemoryStore<'_> {
             return Ok((Vec::new(), false));
         }
         let value = self
-            .read(
-                &Query::select(Selection::owned(OUTCOME_FIELDS))
-                    .filter(
-                        scoped(
-                            agent_memory_outcome::AGENT_DID,
-                            agent_memory_outcome::AGENT_DOC_ID,
-                            self.agent_did,
-                            &self.agent_doc_id,
-                        )
-                        .and(Filter::any_of(
-                            agent_memory_outcome::ATTEMPT_KEY,
-                            attempt_keys,
-                        )),
-                    )
-                    .order_by(agent_memory_outcome::CREATED_AT, Direction::Asc)
-                    .limit((limit + 1) as u64)
-                    .render(),
-            )
+            .read_document(&format!(
+                "{{AgentMemoryOutcome(filter: {{_and: [{{agent_did: {{_eq: \"{agent}\"}}}}, {{agent_doc_id: {{_eq: \"{doc}\"}}}}, {{attempt_key: {{_in: {keys}}}}}]}}, order: [{{created_at: ASC}}], limit: {probe}) {{ outcome_key attempt_key fixed missed passed total carried_from created_at provenance }}}}",
+                keys = string_list(attempt_keys),
+                agent = gents_store::graphql::escape_graphql_string(self.agent_did),
+                doc = gents_store::graphql::escape_graphql_string(&self.agent_doc_id),
+                probe = limit + 1,
+            ))
             .await?;
         let mut outcomes = parse_outcomes(&value);
         let truncated = outcomes.len() > limit;
@@ -426,18 +393,11 @@ impl MemoryStore<'_> {
 
     async fn newest_problem_keys(&self, limit: usize) -> anyhow::Result<Vec<String>> {
         let value = self
-            .read(
-                &Query::select(Selection::owned("problem_key"))
-                    .filter(scoped(
-                        agent_memory_problem::AGENT_DID,
-                        agent_memory_problem::AGENT_DOC_ID,
-                        self.agent_did,
-                        &self.agent_doc_id,
-                    ))
-                    .order_by(agent_memory_problem::CREATED_AT, Direction::Desc)
-                    .limit(limit as u64)
-                    .render(),
-            )
+            .read_document(&format!(
+                "{{AgentMemoryProblem(filter: {{_and: [{{agent_did: {{_eq: \"{agent}\"}}}}, {{agent_doc_id: {{_eq: \"{doc}\"}}}}]}}, order: [{{created_at: DESC}}], limit: {limit}) {{ problem_key }}}}",
+                agent = gents_store::graphql::escape_graphql_string(self.agent_did),
+                doc = gents_store::graphql::escape_graphql_string(&self.agent_doc_id),
+            ))
             .await?;
         Ok(value
             .pointer("/data/AgentMemoryProblem")
@@ -721,21 +681,22 @@ impl MemoryStore<'_> {
                 problem_key: canonical.clone(),
                 name: Some(record.name.clone()),
                 carried_from: record.carried_from.clone(),
-                merged: merged_keys(&aliases, &canonical),
+                merged: Vec::new(),
                 attempts: Vec::new(),
                 latest: None,
                 last_active: 0,
             });
-        let next_cursor = (attempts.len() == limit).then(|| (offset + attempts.len()).to_string());
+        let next_cursor = attempts_truncated.then(|| (offset + attempts.len()).to_string());
+        let unresolved = unresolved_count(&problem);
         Ok(json!({
             "problem_key": problem.problem_key,
             "requested_key": requested_key,
             "name": problem.name,
             "carried_from": problem.carried_from,
-            "merged": merged_keys(&aliases, &canonical),
+            "merged": problem.merged,
             "attempts": problem.attempts,
             "latest": latest_json(problem.latest.clone()),
-            "unresolved": unresolved_count(&problem),
+            "unresolved": unresolved,
             "last_active": problem.last_active,
             "nearest": nearest,
             "attempts_truncated": attempts_truncated,
@@ -752,25 +713,22 @@ impl MemoryStore<'_> {
         let aliases = self.aliases().await?;
         let (limit, offset) = page(&args);
         let value = self
-            .read(
-                &Query::select(Selection::owned(PROBLEM_FIELDS))
-                    .filter(scoped(
-                        agent_memory_problem::AGENT_DID,
-                        agent_memory_problem::AGENT_DOC_ID,
-                        self.agent_did,
-                        &self.agent_doc_id,
-                    ))
-                    .order_by(agent_memory_problem::CREATED_AT, Direction::Desc)
-                    .limit(limit as u64)
-                    .offset(offset as u64)
-                    .render(),
-            )
+            .read_document(&format!(
+                "{{AgentMemoryProblem(filter: {{_and: [{{agent_did: {{_eq: \"{agent}\"}}}}, {{agent_doc_id: {{_eq: \"{doc}\"}}}}]}}, order: [{{created_at: DESC}}], limit: {limit}, offset: {offset}) {{ problem_key name carried_from created_at }}}}",
+                agent = gents_store::graphql::escape_graphql_string(self.agent_did),
+                doc = gents_store::graphql::escape_graphql_string(&self.agent_doc_id),
+                limit = limit + 1,
+                offset = offset,
+            ))
             .await?;
-        let rows = parse_problems(&value);
-        let next_cursor = (rows.len() == limit).then(|| (offset + rows.len()).to_string());
+        let mut rows = parse_problems(&value);
+        let truncated = rows.len() > limit;
+        rows.truncate(limit);
+        let next_cursor = truncated.then(|| (offset + rows.len()).to_string());
         let canonical_rows: Vec<ProblemRecord> = rows
-            .into_iter()
+            .iter()
             .filter(|record| resolve(&aliases, &record.problem_key) == record.problem_key)
+            .cloned()
             .collect();
         let mut keys = Vec::new();
         for record in &canonical_rows {
@@ -799,7 +757,7 @@ impl MemoryStore<'_> {
         let experience = fold(
             &self.reader(&context),
             &Rows {
-                problems: canonical_rows.iter().map(ProblemRecord::row).collect(),
+                problems: rows.iter().map(ProblemRecord::row).collect(),
                 attempts,
                 outcomes,
                 aliases: aliases.clone(),
@@ -812,7 +770,7 @@ impl MemoryStore<'_> {
                     .problems
                     .iter()
                     .find(|problem| problem.problem_key == record.problem_key);
-                let (count, latest, unresolved, flags, last_active) = match problem {
+                let (count, latest, unresolved, flags, last_active, merged) = match problem {
                     Some(problem) => (
                         problem.attempts.len(),
                         problem.latest.clone(),
@@ -822,6 +780,7 @@ impl MemoryStore<'_> {
                             .map(|relation| Value::String(relation.text().to_owned()))
                             .collect::<Vec<_>>(),
                         problem.last_active,
+                        problem.merged.clone(),
                     ),
                     None => (
                         0,
@@ -829,12 +788,13 @@ impl MemoryStore<'_> {
                         0,
                         Vec::new(),
                         created_at_millis(&record.created_at),
+                        Vec::new(),
                     ),
                 };
                 json!({
                     "problem_key": record.problem_key,
                     "name": record.name,
-                    "merged": merged_keys(&aliases, &record.problem_key),
+                    "merged": merged,
                     "attempts": count,
                     "latest": latest_json(latest),
                     "unresolved": unresolved,
@@ -912,23 +872,3 @@ fn fuse_problems(
     fused.truncate(limit);
     fused
 }
-
-impl PartialOrd for ProblemHit {
-    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
-        Some(self.cmp(other))
-    }
-}
-
-impl Ord for ProblemHit {
-    fn cmp(&self, other: &Self) -> Ordering {
-        self.problem_key.cmp(&other.problem_key)
-    }
-}
-
-impl PartialEq for ProblemHit {
-    fn eq(&self, other: &Self) -> bool {
-        self.problem_key == other.problem_key
-    }
-}
-
-impl Eq for ProblemHit {}

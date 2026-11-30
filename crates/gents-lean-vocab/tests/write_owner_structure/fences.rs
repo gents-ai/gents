@@ -199,7 +199,7 @@ pub(crate) const FENCES: &[(&str, usize, &str)] = &[
         "UniqueIndex(AgentMemoryOutcome(outcome_key)): the key is derived from the agent, attempt, request, call identity and item index, so a retried write finds the committed row and creates nothing",
     ),
     (
-        "crates/gents-tools/src/memory/experience_write.rs::merge::transact_write",
+        "crates/gents-tools/src/memory/experience_write.rs::admit_alias_in_txn",
         1,
         "SingleWriter(AgentMemoryAliasGuard(agent_did)): every admitted merge writes the agent's one guard row, so a concurrent merge conflicts and rebuilds its admission read",
     ),

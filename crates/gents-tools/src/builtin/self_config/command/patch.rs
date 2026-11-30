@@ -220,6 +220,7 @@ async fn stage_write_attempt(
     txn: &gents_store::config_client::ConfigApplyTxn<'_>,
     node_did: &str,
     commit: bool,
+    target: SelfConfigTarget,
     attempt: Option<&crate::memory::AttemptRequest>,
     receipt: &gents_protocol::operations::document::DocumentReceipt,
 ) -> Result<
@@ -231,15 +232,18 @@ async fn stage_write_attempt(
     let Some(attempt) = attempt.filter(|_| commit) else {
         return Ok(None);
     };
-    let changes = receipt
-        .changed
-        .iter()
-        .map(|change| gents_documents::patch::FieldDelta {
-            field: change.field.clone(),
-            from: change.from.clone(),
-            to: change.to.clone(),
-        })
-        .collect::<Vec<_>>();
+    let changes = ops::summarized(
+        target,
+        receipt
+            .changed
+            .iter()
+            .map(|change| gents_documents::patch::FieldDelta {
+                field: change.field.clone(),
+                from: change.from.clone(),
+                to: change.to.clone(),
+            })
+            .collect::<Vec<_>>(),
+    );
     let targets = [crate::memory::ExperienceTarget::from_changes(
         receipt.collection,
         &receipt.id,
@@ -287,25 +291,30 @@ async fn save_document_in_txn(
     DocumentFailure,
 > {
     let policy = gents_inference::resolved::ProviderProfilePolicy;
-    let receipt = match &request.write {
-        DocumentWriteSpec::Skill(write) => {
+    let (receipt, target) = match &request.write {
+        DocumentWriteSpec::Skill(write) => (
             gents_documents::operations::skill::save_in_txn(txn, write, &policy, request.commit)
                 .await
-                .map_err(skill_failure)?
-        }
-        DocumentWriteSpec::Mcp(write) => gents_documents::operations::mcp_service::save_in_txn(
-            txn,
-            write,
-            &policy,
-            request.commit,
-        )
-        .await
-        .map_err(mcp_service_failure)?,
+                .map_err(skill_failure)?,
+            SelfConfigTarget::Skill,
+        ),
+        DocumentWriteSpec::Mcp(write) => (
+            gents_documents::operations::mcp_service::save_in_txn(
+                txn,
+                write,
+                &policy,
+                request.commit,
+            )
+            .await
+            .map_err(mcp_service_failure)?,
+            SelfConfigTarget::ToolServiceRegistry,
+        ),
     };
     let staged = stage_write_attempt(
         txn,
         request.node_did,
         request.commit,
+        target,
         request.attempt,
         &receipt,
     )

@@ -429,9 +429,10 @@ pub(crate) async fn agent_doc_id(
 }
 
 impl<'a> MemoryStore<'a> {
-    /// One snapshot read of a typed document. Only the ranked searches keep an
-    /// escaped document, because `BM25` and `SIMILARITY` orderings have no
-    /// typed form.
+    /// One snapshot read of a typed document. Ranked searches and reads that are
+    /// both ordered and bounded keep an escaped document, because `BM25` and
+    /// `SIMILARITY` have no typed form and the query-plan screen must see the
+    /// ordered ones.
     pub(crate) async fn read(
         &self,
         query: &gents_protocol::document_query::Rendered,
