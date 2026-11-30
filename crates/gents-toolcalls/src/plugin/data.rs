@@ -161,7 +161,7 @@ pub enum WriteRefusalDetail {
         collection: String,
     },
     #[error(
-        "collection {collection:?} is not in the plugin's declared data.collections ({declared}); add it to data.collections and rebuild — {PLUGIN_DATA_HELP_POINTER}"
+        "collection {collection:?} is outside the plugin's declared data grant (data.collections: {declared}); add it to data.collections and rebuild — {PLUGIN_DATA_HELP_POINTER}"
     )]
     CollectionNotGranted {
         collection: String,
@@ -172,7 +172,7 @@ pub enum WriteRefusalDetail {
     )]
     CollectionSchemaMissing { collection: String },
     #[error(
-        "collection {collection:?} is a Gents-managed or protected collection and cannot be written by a plugin's data grant; write only application collections declared in data.collections — {PLUGIN_DATA_HELP_POINTER}"
+        "collection {collection:?} is a Gents-managed or protected collection and cannot be written by a plugin's declared data grant; write only application collections declared in data.collections — {PLUGIN_DATA_HELP_POINTER}"
     )]
     ProtectedCollection { collection: String },
     #[error(
