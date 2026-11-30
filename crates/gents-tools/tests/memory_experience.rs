@@ -868,6 +868,21 @@ async fn a_replayed_attempt_and_outcome_keep_one_row_each() {
     let first = call(tool.as_ref(), attempt_args.clone(), Some(runtime.clone())).await;
     let second = call(tool.as_ref(), attempt_args.clone(), Some(runtime.clone())).await;
     assert_eq!(first["attempt_key"], second["attempt_key"]);
+    let rederived = call(
+        tool.as_ref(),
+        json!({
+            "action": "attempt",
+            "problem_key": problem["problem_key"],
+            "what": "take the lock once per request, before the read",
+            "predicted": ["no double lock"]
+        }),
+        Some(runtime.clone()),
+    )
+    .await;
+    assert_eq!(
+        first["attempt_key"], rederived["attempt_key"],
+        "the change's own content is not part of the attempt's identity"
+    );
     assert_eq!(rows(&db, "{AgentMemoryAttempt { _docID }}").await.len(), 1);
 
     let outcome_args = json!({
@@ -885,4 +900,51 @@ async fn a_replayed_attempt_and_outcome_keep_one_row_each() {
     );
     assert_eq!(rows(&db, "{AgentMemoryOutcome { _docID }}").await.len(), 1);
     assert_eq!(rows(&db, "{AgentMemoryAttempt { _docID }}").await.len(), 1);
+}
+
+#[tokio::test]
+async fn an_outcome_without_a_request_keys_on_its_content() {
+    let db = AgentHome::start("memory-outcome-no-request").await;
+    let tool = memory_tool(&db).await;
+    let request = ClaimedRequest::client_signed(&db.home, &db.binding)
+        .ids("request-memory-no-request", "session-memory-no-request")
+        .drive(Stage::Executing)
+        .await;
+    let problem = open(tool.as_ref(), "the cache outlives the request").await;
+    let attempt = call(
+        tool.as_ref(),
+        json!({
+            "action": "attempt",
+            "problem_key": problem["problem_key"],
+            "what": "drop the cache with the request"
+        }),
+        Some(runtime_for(&db, &request)),
+    )
+    .await;
+    let outcome = json!({
+        "action": "outcome",
+        "attempt_key": attempt["attempt_key"],
+        "note": "the cache was cleared"
+    });
+    let first = call(tool.as_ref(), outcome.clone(), None).await;
+    let second = call(tool.as_ref(), outcome, None).await;
+    assert_eq!(
+        first["outcome_key"], second["outcome_key"],
+        "without a request the same content keeps its key"
+    );
+    let edited = call(
+        tool.as_ref(),
+        json!({
+            "action": "outcome",
+            "attempt_key": attempt["attempt_key"],
+            "note": "the cache was cleared and its key dropped"
+        }),
+        None,
+    )
+    .await;
+    assert_ne!(
+        first["outcome_key"], edited["outcome_key"],
+        "without a request different content is a different outcome"
+    );
+    assert_eq!(rows(&db, "{AgentMemoryOutcome { _docID }}").await.len(), 2);
 }

@@ -34,24 +34,32 @@ pub(crate) struct AttemptContext<'a> {
     pub item_index: usize,
 }
 
-/// The identity a retried write has to reproduce: the runtime's correlation
-/// when it supplies a distinct one, otherwise the content the call records.
-/// The content is always folded in, so two attempts in one request that share
-/// a correlation cannot collide, while an identical retry keeps its key.
+/// The identity a retried write reproduces: the call it ran in, the problem it
+/// cites and the documents it targets. The change's own content is left out,
+/// so a write re-derived after a transient failure returns the attempt already
+/// recorded for its target instead of a second row.
 fn attempt_key(
     agent_did: &str,
     request_id: &str,
     correlation: Option<&str>,
     item_index: usize,
-    content: &str,
+    problem_key: &str,
+    targets: &[ExperienceTarget],
 ) -> String {
-    digest_key(&[
+    let item = item_index.to_string();
+    let mut parts = vec![
         agent_did,
         request_id,
         correlation.unwrap_or(""),
-        &item_index.to_string(),
-        content,
-    ])
+        &item,
+        problem_key,
+    ];
+    for target in targets {
+        parts.push(&target.collection);
+        parts.push(&target.target_id);
+        parts.push(target.doc_id.as_deref().unwrap_or(""));
+    }
+    digest_key(&parts)
 }
 
 fn outcome_key(
@@ -62,34 +70,18 @@ fn outcome_key(
     item_index: usize,
     content: &str,
 ) -> String {
-    digest_key(&[
-        agent_did,
-        attempt_key,
-        request_id.unwrap_or(""),
-        correlation.unwrap_or(""),
-        &item_index.to_string(),
-        content,
-    ])
-}
-
-fn attempt_content(
-    experience: &ExperienceArgs,
-    accepted: bool,
-    summary: &str,
-    targets: &[ExperienceTarget],
-) -> String {
-    let predicted = experience.predicted.join("\n");
-    let targets = serde_json::to_string(targets).unwrap_or_default();
-    digest_key(&[
-        experience.problem_key.as_deref().unwrap_or(""),
-        experience.new_problem.as_deref().unwrap_or(""),
-        experience.what.as_deref().unwrap_or(""),
-        &experience.rationale,
-        &predicted,
-        &accepted.to_string(),
-        summary,
-        &targets,
-    ])
+    let item = item_index.to_string();
+    match request_id {
+        Some(request_id) => digest_key(&[
+            agent_did,
+            attempt_key,
+            request_id,
+            correlation.unwrap_or(""),
+            &item,
+            content,
+        ]),
+        None => digest_key(&[attempt_key, content]),
+    }
 }
 
 /// Stages one attempt row inside `txn`, after the write it records has
@@ -210,8 +202,14 @@ pub(crate) async fn stage_attempt_in_txn(
             )));
         }
     }
-    let content = attempt_content(experience, accepted, summary, targets);
-    let attempt_key = attempt_key(agent_did, request_id, correlation, item_index, &content);
+    let attempt_key = attempt_key(
+        agent_did,
+        request_id,
+        correlation,
+        item_index,
+        &problem_key,
+        targets,
+    );
     let existing = txn
         .run(
             &Query::select(Selection::owned("attempt_key"))

@@ -191,12 +191,12 @@ pub(crate) const FENCES: &[(&str, usize, &str)] = &[
     (
         "crates/gents-tools/src/memory/experience_write.rs::stage_attempt_in_txn",
         1,
-        "UniqueIndex(AgentMemoryAttempt(attempt_key)): the key is derived from the agent, request, call identity and item index, so a retried write finds the committed row and creates nothing",
+        "UniqueIndex(AgentMemoryAttempt(attempt_key)): the key is derived from the agent, request, call identity, item index, cited problem and target documents, so a re-derived write finds the committed row and creates nothing",
     ),
     (
         "crates/gents-tools/src/memory/experience_write.rs::outcome::transact_write",
         1,
-        "UniqueIndex(AgentMemoryOutcome(outcome_key)): the key is derived from the agent, attempt, request, call identity and item index, so a retried write finds the committed row and creates nothing",
+        "UniqueIndex(AgentMemoryOutcome(outcome_key)): the key is derived from the attempt and the outcome's content, plus the agent, request, call identity and item index when the call has one, so a replayed write finds the committed row and creates nothing",
     ),
     (
         "crates/gents-tools/src/memory/experience_write.rs::admit_alias_in_txn",
