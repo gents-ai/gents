@@ -180,7 +180,7 @@ pub fn plugin_data_unique_keys<'a>(
                 .iter()
                 .any(|collection| types[collection].fields.contains(field)),
             "plugin {name:?} data.stamped field {field:?} is not a field of any collection in \
-             data.collections; stamp a field the pack's SDL declares"
+             data.collections; stamp a field the pack's SDL declares — see config {{\"argv\":[\"help\",\"plugin-source\"]}}"
         );
     }
     Ok((keys, fields, schemas))

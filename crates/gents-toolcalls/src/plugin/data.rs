@@ -136,35 +136,84 @@ fn stamp_name(stamp: Stamp) -> &'static str {
     }
 }
 
+const PLUGIN_DATA_HELP_POINTER: &str = r#"see config {"argv":["help","plugin-source"]}"#;
+
+fn format_declared_list(items: &[String]) -> String {
+    if items.is_empty() {
+        "none".to_owned()
+    } else {
+        items.join(", ")
+    }
+}
+
+/// Actionable detail for `WriteRefusal::Other` (Lean `PluginData.Refusal.other`).
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum WriteRefusalDetail {
+    #[error(
+        "plugin returned {count} writes, above the limit of {max} per call; split writes across calls — {PLUGIN_DATA_HELP_POINTER}"
+    )]
+    TooManyWrites { count: usize, max: usize },
+    #[error(
+        "on_conflict is allowed only on op \"insert\", not {op:?} on {collection:?}; remove on_conflict or use op \"insert\" — {PLUGIN_DATA_HELP_POINTER}"
+    )]
+    OnConflictNotInsert {
+        op: &'static str,
+        collection: String,
+    },
+    #[error(
+        "collection {collection:?} is not in the plugin's declared data.collections ({declared}); add it to data.collections and rebuild — {PLUGIN_DATA_HELP_POINTER}"
+    )]
+    CollectionNotGranted {
+        collection: String,
+        declared: String,
+    },
+    #[error(
+        "collection {collection:?} has no installed schema metadata on this plugin; ensure the collection exists on the node (or in pack schemas/*.graphql) and rebuild — {PLUGIN_DATA_HELP_POINTER}"
+    )]
+    CollectionSchemaMissing { collection: String },
+    #[error(
+        "collection {collection:?} is a Gents-managed or protected collection and cannot be written by a plugin's data grant; write only application collections declared in data.collections — {PLUGIN_DATA_HELP_POINTER}"
+    )]
+    ProtectedCollection { collection: String },
+    #[error(
+        "operation {op:?} on {collection:?} is not in the plugin's declared data.ops ({declared}); add {op:?} to data.ops (valid ops: query, insert, update, delete) and rebuild — {PLUGIN_DATA_HELP_POINTER}"
+    )]
+    OpNotGranted {
+        op: &'static str,
+        collection: String,
+        declared: String,
+    },
+    #[error(
+        "write to {collection:?} supplied host-stamped field(s) {fields} declared in data.stamped; omit stamped fields from write.fields because the host fills them automatically (or drop them from data.stamped and rebuild) — {PLUGIN_DATA_HELP_POINTER}"
+    )]
+    StampedSuppliedByGuest { collection: String, fields: String },
+    #[error(
+        "operation {op:?} on {collection:?} requires doc_id; pass the target document's _docID — {PLUGIN_DATA_HELP_POINTER}"
+    )]
+    MissingDocId {
+        op: &'static str,
+        collection: String,
+    },
+    #[error(
+        "the write is outside the plugin's declared data grant; write only declared data.collections with declared data.ops (query, insert, update, delete), at most 100 per output, leave data.stamped fields to the host, include doc_id on update/delete, and use on_conflict only on insert — {PLUGIN_DATA_HELP_POINTER}"
+    )]
+    PolicyDenied,
+}
+
 /// Lean `PluginData.Refusal`.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum WriteRefusal {
+    #[error(
+        "stamp {} has no value in a {invocation} call; declare a stamp this call context provides or drop it from data.stamped — {PLUGIN_DATA_HELP_POINTER}",
+        stamp_name(*.stamp)
+    )]
     StampUnavailable {
         stamp: Stamp,
         invocation: Invocation,
     },
-    Other,
+    #[error("{0}")]
+    Other(#[from] WriteRefusalDetail),
 }
-
-impl fmt::Display for WriteRefusal {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::StampUnavailable { stamp, invocation } => write!(
-                f,
-                "stamp {} has no value in a {invocation} call; stamp a field the call context \
-                 provides or drop it from data.stamped",
-                stamp_name(*stamp)
-            ),
-            Self::Other => f.write_str(
-                "the write is outside the plugin's declared data grant; write only the declared \
-                 data.collections with the declared data.ops, at most 100 per output, leave \
-                 stamped fields to the host, and use on_conflict only on insert",
-            ),
-        }
-    }
-}
-
-impl std::error::Error for WriteRefusal {}
 
 /// Lean `PluginData.Observation`.
 #[derive(Debug)]
@@ -213,7 +262,7 @@ pub fn admit_write_observation(observation: &WriteObservation) -> Result<(), Wri
     {
         Ok(())
     } else {
-        Err(WriteRefusal::Other)
+        Err(WriteRefusal::Other(WriteRefusalDetail::PolicyDenied))
     }
 }
 
@@ -255,6 +304,45 @@ fn op_name(op: DataOp) -> &'static str {
     }
 }
 
+fn write_refusal_detail(
+    data: &PluginDataDeclaration,
+    write: &DataWrite,
+    granted: bool,
+    runtime_or_protected: bool,
+    op_granted: bool,
+    guest_stamped_fields: &[String],
+    targeted: bool,
+) -> WriteRefusalDetail {
+    if !granted {
+        WriteRefusalDetail::CollectionNotGranted {
+            collection: write.collection.clone(),
+            declared: format_declared_list(&data.collections),
+        }
+    } else if runtime_or_protected {
+        WriteRefusalDetail::ProtectedCollection {
+            collection: write.collection.clone(),
+        }
+    } else if !op_granted {
+        WriteRefusalDetail::OpNotGranted {
+            op: op_name(write.op),
+            collection: write.collection.clone(),
+            declared: format_declared_list(&data.ops),
+        }
+    } else if !guest_stamped_fields.is_empty() {
+        WriteRefusalDetail::StampedSuppliedByGuest {
+            collection: write.collection.clone(),
+            fields: guest_stamped_fields.join(", "),
+        }
+    } else if !targeted {
+        WriteRefusalDetail::MissingDocId {
+            op: op_name(write.op),
+            collection: write.collection.clone(),
+        }
+    } else {
+        WriteRefusalDetail::PolicyDenied
+    }
+}
+
 /// Admits `writes` against `grant`, returning the first refusal.
 ///
 /// Precondition: the caller's transaction is opened as the invoker. Every
@@ -265,12 +353,22 @@ pub fn admit_write(
     stamps: &StampContext,
     writes: Vec<DataWrite>,
 ) -> Result<Vec<AdmittedWrite>, WriteRefusal> {
-    if writes.len() > MAX_WRITES
-        || writes
-            .iter()
-            .any(|w| w.on_conflict.is_some() && w.op != DataOp::Insert)
+    if writes.len() > MAX_WRITES {
+        return Err(WriteRefusal::Other(WriteRefusalDetail::TooManyWrites {
+            count: writes.len(),
+            max: MAX_WRITES,
+        }));
+    }
+    if let Some(write) = writes
+        .iter()
+        .find(|w| w.on_conflict.is_some() && w.op != DataOp::Insert)
     {
-        return Err(WriteRefusal::Other);
+        return Err(WriteRefusal::Other(
+            WriteRefusalDetail::OnConflictNotInsert {
+                op: op_name(write.op),
+                collection: write.collection.clone(),
+            },
+        ));
     }
     let data = &grant.declaration;
     let declared: Vec<(String, Stamp)> = data
@@ -286,20 +384,34 @@ pub fn admit_write(
         // Without the collection's field names no stamp could be matched, so
         // the write would be admitted unstamped: refuse instead.
         let Some(collection_fields) = grant.collection_fields.get(collection) else {
-            return Err(WriteRefusal::Other);
+            return Err(WriteRefusal::Other(if !granted {
+                WriteRefusalDetail::CollectionNotGranted {
+                    collection: write.collection,
+                    declared: format_declared_list(&data.collections),
+                }
+            } else {
+                WriteRefusalDetail::CollectionSchemaMissing {
+                    collection: write.collection,
+                }
+            }));
         };
         let applicable = applicable_stamps(&declared, collection_fields);
+        let runtime_or_protected =
+            gents_documents::callback_plugin_handler::writable_output_collection(collection)
+                .is_err();
+        let op_granted = data.ops.iter().any(|op| op == op_name(write.op));
+        let guest_stamped_fields: Vec<String> = write
+            .fields
+            .keys()
+            .filter(|field| data.stamped.contains_key(*field))
+            .cloned()
+            .collect();
         admit_write_observation(&WriteObservation {
             in_own_sdl: granted,
-            runtime_or_protected:
-                gents_documents::callback_plugin_handler::writable_output_collection(collection)
-                    .is_err(),
+            runtime_or_protected,
             actor_is_invoker: true,
-            op_granted: data.ops.iter().any(|op| op == op_name(write.op)),
-            stamped_supplied_by_guest: write
-                .fields
-                .keys()
-                .any(|field| data.stamped.contains_key(field)),
+            op_granted,
+            stamped_supplied_by_guest: !guest_stamped_fields.is_empty(),
             invocation: stamps.invocation(),
             applicable: applicable.clone(),
             write: Observation {
@@ -319,6 +431,18 @@ pub fn admit_write(
                 preview: false,
                 digest_matches: true,
             },
+        })
+        .map_err(|refusal| match refusal {
+            WriteRefusal::StampUnavailable { .. } => refusal,
+            WriteRefusal::Other(_) => WriteRefusal::Other(write_refusal_detail(
+                data,
+                &write,
+                granted,
+                runtime_or_protected,
+                op_granted,
+                &guest_stamped_fields,
+                targeted,
+            )),
         })?;
         if write.op != DataOp::Delete {
             for (field, stamp) in applicable {
@@ -534,13 +658,22 @@ impl Session {
                 .is_err();
         let query_granted = data.ops.iter().any(|op| op == "query");
         if !query_admitted(query.limit, in_own_sdl, runtime_or_protected, query_granted) {
-            if !in_own_sdl || runtime_or_protected {
+            if !in_own_sdl {
                 bail!(
-                    "collection {collection:?} is outside the plugin's declared data grant; query only the declared data.collections"
+                    "collection {collection:?} is not in the plugin's declared data.collections ({}); add it to data.collections and rebuild — {PLUGIN_DATA_HELP_POINTER}",
+                    format_declared_list(&data.collections)
+                );
+            }
+            if runtime_or_protected {
+                bail!(
+                    "collection {collection:?} is a Gents-managed or protected collection and cannot be queried through plugin data calls; query only application collections declared in data.collections — {PLUGIN_DATA_HELP_POINTER}"
                 );
             }
             if !query_granted {
-                bail!("the plugin did not declare query in data.ops; declare it to read its collections");
+                bail!(
+                    "the plugin did not declare \"query\" in data.ops ({}); add \"query\" to data.ops and rebuild — {PLUGIN_DATA_HELP_POINTER}",
+                    format_declared_list(&data.ops)
+                );
             }
             bail!(
                 "limit {} is out of bounds; ask for 1 to {MAX_QUERY_LIMIT} rows and page with offset",
@@ -745,7 +878,7 @@ mod tests {
                             stamp: Some(*stamp),
                             invocation: Some(invocation_wire(*invocation)),
                         },
-                        WriteRefusal::Other => RefusalWire {
+                        WriteRefusal::Other(_) => RefusalWire {
                             kind: "other".to_owned(),
                             stamp: None,
                             invocation: None,
@@ -773,7 +906,179 @@ mod tests {
             invocation: Invocation::ToolCall,
         }
         .to_string();
-        assert!(message.contains("job_row_doc_id") && message.contains("tool"));
+        assert!(
+            message.contains("job_row_doc_id")
+                && message.contains("tool")
+                && message.contains("data.stamped")
+                && message.contains(r#"config {"argv":["help","plugin-source"]}"#),
+            "{message}"
+        );
+    }
+
+    #[test]
+    fn write_refusals_name_the_missing_declaration_and_help_pointer() {
+        let help = r#"config {"argv":["help","plugin-source"]}"#;
+        let base_grant = || PluginData {
+            declaration: PluginDataDeclaration {
+                collections: vec!["Note".into()],
+                ops: vec!["insert".into(), "update".into()],
+                stamped: BTreeMap::from([("owner".to_owned(), Stamp::CallerDid)]),
+            },
+            collection_fields: BTreeMap::from([(
+                "Note".into(),
+                vec!["owner".into(), "body".into()],
+            )]),
+            unique_keys: BTreeMap::new(),
+        };
+        let insert_note = |collection: &str, body: Value| DataWrite {
+            op: DataOp::Insert,
+            collection: collection.into(),
+            doc_id: None,
+            fields: fields(body),
+            on_conflict: None,
+        };
+
+        let missing_collection = admit(
+            &base_grant(),
+            &tool_output(),
+            vec![insert_note("Other", json!({"body": "x"}))],
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(
+            missing_collection.contains("\"Other\"")
+                && missing_collection.contains("data.collections")
+                && missing_collection.contains(help),
+            "{missing_collection}"
+        );
+
+        let mut missing_schema_grant = base_grant();
+        missing_schema_grant.collection_fields.clear();
+        let missing_schema = admit(
+            &missing_schema_grant,
+            &tool_output(),
+            vec![insert_note("Note", json!({"body": "x"}))],
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(
+            missing_schema.contains("\"Note\"")
+                && missing_schema.contains("schema metadata")
+                && missing_schema.contains(help),
+            "{missing_schema}"
+        );
+
+        let mut protected_grant = base_grant();
+        protected_grant
+            .declaration
+            .collections
+            .push("AgentRequest".into());
+        protected_grant
+            .collection_fields
+            .insert("AgentRequest".into(), vec!["body".into()]);
+        let protected = admit(
+            &protected_grant,
+            &tool_output(),
+            vec![insert_note("AgentRequest", json!({"body": "x"}))],
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(
+            protected.contains("\"AgentRequest\"")
+                && protected.contains("Gents-managed or protected")
+                && protected.contains(help),
+            "{protected}"
+        );
+
+        let missing_op = admit(
+            &base_grant(),
+            &tool_output(),
+            vec![DataWrite {
+                op: DataOp::Delete,
+                collection: "Note".into(),
+                doc_id: Some("bae-1".into()),
+                fields: Map::new(),
+                on_conflict: None,
+            }],
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(
+            missing_op.contains("\"delete\"")
+                && missing_op.contains("data.ops")
+                && missing_op.contains(help),
+            "{missing_op}"
+        );
+
+        let guest_stamped = admit(
+            &base_grant(),
+            &tool_output(),
+            vec![insert_note(
+                "Note",
+                json!({"owner": "did:key:forged", "body": "x"}),
+            )],
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(
+            guest_stamped.contains("owner")
+                && guest_stamped.contains("data.stamped")
+                && guest_stamped.contains("omit stamped fields")
+                && guest_stamped.contains(help),
+            "{guest_stamped}"
+        );
+
+        let missing_doc_id = admit(
+            &base_grant(),
+            &tool_output(),
+            vec![DataWrite {
+                op: DataOp::Update,
+                collection: "Note".into(),
+                doc_id: None,
+                fields: fields(json!({"body": "x"})),
+                on_conflict: None,
+            }],
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(
+            missing_doc_id.contains("doc_id")
+                && missing_doc_id.contains("\"update\"")
+                && missing_doc_id.contains(help),
+            "{missing_doc_id}"
+        );
+
+        let bad_on_conflict = admit(
+            &base_grant(),
+            &tool_output(),
+            vec![DataWrite {
+                op: DataOp::Update,
+                collection: "Note".into(),
+                doc_id: Some("bae-1".into()),
+                fields: fields(json!({"body": "x"})),
+                on_conflict: Some(OnConflict::Ignore),
+            }],
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(
+            bad_on_conflict.contains("on_conflict")
+                && bad_on_conflict.contains("\"insert\"")
+                && bad_on_conflict.contains(help),
+            "{bad_on_conflict}"
+        );
+
+        let too_many = admit(
+            &base_grant(),
+            &tool_output(),
+            vec![insert_note("Note", json!({"body": "x"})); MAX_WRITES + 1],
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(
+            too_many.contains("101") && too_many.contains("100") && too_many.contains(help),
+            "{too_many}"
+        );
     }
 
     /// `ToolPolicy.ApplicationWrite.Observation` as the native write observation
@@ -840,7 +1145,7 @@ mod tests {
                                 invocation: Some(invocation),
                             }
                         }
-                        WriteRefusal::Other => {
+                        WriteRefusal::Other(_) => {
                             gents_lean_vocab::families::plugin_resources_data_writes::RefusalWire {
                                 kind: "other".to_owned(),
                                 stamp: None,

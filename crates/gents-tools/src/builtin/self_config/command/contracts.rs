@@ -67,7 +67,7 @@ pub fn help_patch_contracts(resource: Option<&str>) -> Value {
                 "language":"string (required); rust, go, c, cpp, js, ts, python or ruby",
                 "source":"string (required); the text of the one entry file, at most 1024 KiB. js/ts: module.exports = (input) => output. Others read JSON on stdin and write JSON on stdout",
                 "input_schema":"object|null; JSON Schema of the input, default {type: object}",
-                "data":"{collections: [string], ops: [query|insert|update|delete], stamped?: object}|null; absent means no data access",
+                "data":"{collections: [application collection name], ops: [query|insert|update|delete], stamped?: {field_name: caller_did|session_id|request_doc_id|tool_call_doc_id|job_row_doc_id|chain_root_doc_id}}|null; absent means no data access. Stamped fields are host-filled (omit from write.fields); unique keys for on_conflict come automatically from @index(unique: true) in the collection SDL",
                 "tests":"array<{name?: string, input: any, expect?: any}>; at least 1 case required for plugin build (at most 64); each case must succeed, and return expect when given. Unit tests are single-round without DefraDB: pass mocked input.data_results to test post-query logic, or expect data_calls directly",
                 "tags":"array<string>; default []"
             }),

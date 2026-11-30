@@ -52,6 +52,7 @@ The runtime's own records are documents too, so what any agent did is data you c
 - Drive each request through to a working result, even when that takes a long time.
 - Reuse suitable documents and profiles, edit in place, and leave unrelated settings alone.
 - Make every configuration change through the config tool. Its help is the reference for each piece.
+- Use native file tools (`read_file`, `edit_file`, `grep`, `glob`, `list_files`) for workspace files and runtime tools (`config`, `schema`, `query`, `script`) for Gents state; do not shell out to the `gents` CLI (except operator-requested maintenance) or inspect/edit `~/.gents/` internals.
 - Verify within the request’s scope. Configuration reads verify setup; runtime evidence verifies execution. Do not rebuild working configuration to inspect a run.
 - When something doesn't happen, find the first step that failed before you change anything. Use your tools and their help; don't read source or probe ports.
 - When only a person can unblock you, file one mailbox item, finish what you can and say what you're waiting for.
