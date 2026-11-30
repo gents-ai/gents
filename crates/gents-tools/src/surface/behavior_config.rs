@@ -368,7 +368,7 @@ impl AgentToolSurfaceConfig {
             custom_tools,
             enable_context_budget_tool: static_policy.context_budget && enable_context_budget,
             enable_session_history_tool: static_policy.session_history,
-            enable_memory_tool,
+            enable_memory_tool: static_policy.memory && enable_memory_tool,
             enable_schema_tool: static_policy.schema_management,
             enable_defra_query: static_policy.include_defra_query(),
             defra_query_collections: static_policy.defra_query_collections_for_runtime(),
@@ -388,7 +388,7 @@ impl AgentToolSurfaceConfig {
             self_config: super::SelfConfigToolConfig {
                 enabled: static_policy.include_self_config(),
                 agent_did: agent_name.to_string(),
-                memory_enabled: enable_memory_tool,
+                memory_enabled: static_policy.memory && enable_memory_tool,
                 categories: static_policy.self_config_category_set(),
                 no_lockout: self_config_no_lockout,
                 preview: self_config_preview,
@@ -577,7 +577,7 @@ impl AgentToolSurfaceConfig {
             enable_context_budget_tool: effective_policy.context_budget
                 && self.enable_context_budget_tool,
             enable_session_history_tool: effective_policy.session_history,
-            enable_memory_tool: self.enable_memory_tool,
+            enable_memory_tool: effective_policy.memory && self.enable_memory_tool,
             enable_schema_tool: effective_policy.schema_management,
             enable_p2p_tool: effective_policy.p2p_read,
             enable_p2p_mutations: effective_policy.permits_p2p_mutation(),

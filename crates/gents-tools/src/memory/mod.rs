@@ -661,6 +661,21 @@ impl MemoryTool {
     }
 }
 
+fn tool_definition() -> ToolDefinition {
+    ToolDefinition {
+        name: MEMORY_TOOL_NAME.to_string(),
+        description: "Persistent cross-session memory for facts and experience; call action help for per-action fields.".into(),
+        parameters: json!({
+            "type": "object",
+            "properties": {
+                "action": {"type": "string", "enum": ["help", "remember", "search", "forget", "list", "ingest", "problem", "attempt", "outcome", "merge", "problems", "share", "unshare", "carry"]},
+                "query": {"type": "string"},
+                "text": {"type": "string"}
+            }
+        }),
+    }
+}
+
 impl Tool for MemoryTool {
     const NAME: &'static str = MEMORY_TOOL_NAME;
 
@@ -669,45 +684,7 @@ impl Tool for MemoryTool {
     type Output = String;
 
     async fn definition(&self, _prompt: String) -> ToolDefinition {
-        ToolDefinition {
-            name: Self::NAME.to_string(),
-            description: "Store and retrieve persistent cross-session memory, both flat facts and experience organized by root-cause problem. Search ranks with DefraDB BM25 and the DiskANN vector index. Use help for action syntax and reading rules.".into(),
-            parameters: json!({
-                "type": "object", "additionalProperties": false,
-                "properties": {
-                    "action": {"type": "string", "enum": ["help", "remember", "search", "forget", "list", "ingest", "problem", "attempt", "outcome", "merge", "problems", "share", "unshare", "carry"], "description": "Defaults to search when query is set, otherwise list."},
-                    "topic": {"type": "string", "description": "help: one action to explain, such as problem, attempt, outcome, merge or problems."},
-                    "text": {"type": "string", "minLength": 1, "description": "remember: the memory to store."},
-                    "texts": {"type": "array", "items": {"type": "string"}, "description": "remember: several memories to store."},
-                    "query": {"type": "string", "minLength": 1, "description": "search: what to retrieve."},
-                    "kind": {"type": "string", "description": "remember: a label such as fact, rule, preference, message."},
-                    "source": {"type": "string", "description": "remember: where the memory came from."},
-                    "metadata": {"type": "object", "description": "remember: optional structured metadata."},
-                    "memory_key": {"type": "string", "minLength": 1, "description": "forget: the memory_key from a search or list result."},
-                    "session_id": {"type": "string", "minLength": 1, "description": "ingest: session to read; defaults to the current session."},
-                    "limit": {"type": "integer", "minimum": 1, "maximum": 100, "description": "Page size for list, ingest, problems or problem."},
-                    "cursor": {"type": "string", "description": "The next_cursor from the previous page; absent or null means the first page."},
-                    "problem_key": {"type": "string", "minLength": 1, "description": "problem: show this problem; attempt: cite this problem."},
-                    "name": {"type": "string", "minLength": 1, "description": "problem: the root-cause text to open or land on."},
-                    "new_problem": {"type": "string", "minLength": 1, "description": "attempt: the root cause when no existing problem explains the failure."},
-                    "what": {"type": "string", "minLength": 1, "description": "attempt: what changed."},
-                    "rationale": {"type": "string", "description": "attempt: why this change should work."},
-                    "predicted": {"type": "array", "items": {"type": "string"}, "description": "attempt: fixes predicted before the change was tested."},
-                    "accepted": {"type": "boolean", "description": "attempt: whether the change was kept; defaults to true."},
-                    "attempt_key": {"type": "string", "minLength": 1, "description": "outcome: the attempt_key an attempt result returned."},
-                    "fixed": {"type": "array", "items": {"type": "string"}, "description": "outcome: predicted fixes that held."},
-                    "missed": {"type": "array", "items": {"type": "string"}, "description": "outcome: predicted fixes that did not hold."},
-                    "passed": {"type": "integer", "minimum": 0, "description": "outcome: checks that passed."},
-                    "total": {"type": "integer", "minimum": 0, "description": "outcome: checks run."},
-                    "note": {"type": "string", "description": "outcome: anything a later reader must know."},
-                    "from": {"type": "string", "minLength": 1, "description": "merge: the problem to merge away."},
-                    "to": {"type": "string", "minLength": 1, "description": "merge: the problem that remains."},
-                    "from_agent": {"type": "string", "minLength": 1, "description": "carry: the agent DID whose experience to copy; that agent must share memory with you first."},
-                    "to_agent": {"type": "string", "minLength": 1, "description": "share or unshare: the agent DID to grant or revoke memory_read."},
-                    "include_facts": {"type": "boolean", "description": "carry: also copy flat facts; the source must grant memory_fact_reader to this agent, otherwise the result says facts were not copied."}
-                }
-            }),
-        }
+        tool_definition()
     }
 
     async fn call(
@@ -891,6 +868,22 @@ fn help_text(topic: Option<&str>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tool_definition_stays_under_the_prompt_budget() {
+        let definition = tool_definition();
+        let serialized = serde_json::to_string(&json!({
+            "name": definition.name,
+            "description": definition.description,
+            "parameters": definition.parameters,
+        }))
+        .unwrap();
+        assert!(
+            serialized.len() < 600,
+            "memory tool definition is {} characters: {serialized}",
+            serialized.len()
+        );
+    }
 
     #[test]
     fn digest_key_depends_on_every_part() {
