@@ -224,7 +224,7 @@ async fn publish_test_peer(
 
 #[cfg(feature = "vera")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn paired_home_reopens_against_the_original_vera_deployment() -> Result<()> {
+async fn paired_home_recovers_after_readmission_to_the_original_vera_deployment() -> Result<()> {
     let host = tempfile::tempdir()?;
     let follower = tempfile::tempdir()?;
     let model =
@@ -392,5 +392,42 @@ async fn paired_home_reopens_against_the_original_vera_deployment() -> Result<()
         denied.contains("no certified group assignment"),
         "a revoked follower must refuse startup: {denied}"
     );
+
+    let readmitted = run_cli_json(
+        host.path(),
+        &[
+            "runtime",
+            "p2p",
+            "enrollment",
+            "admit-device",
+            group,
+            follower_did,
+        ],
+    )?;
+    anyhow::ensure!(
+        readmitted["member"] == true && readmitted["publisher_node_id"] == publisher_node,
+        "readmission must restore the original publisher Node: {readmitted}"
+    );
+    let (serving, graphql) = served(follower.path()).await?;
+    kept(
+        &first,
+        &sessions(follower.path(), Some(&graphql))?,
+        "after the device was readmitted",
+    )?;
+    let recovered = gents_store::config_client::ConfigAccess::Graphql(
+        endpoints.endpoint(follower_did, &graphql)?,
+    );
+    let republished = publish_test_peer(
+        &recovered,
+        &Uuid::new_v4().to_string(),
+        follower_did,
+        publisher_node,
+    )
+    .await?;
+    anyhow::ensure!(
+        republished != peer,
+        "readmission did not publish the new peer"
+    );
+    stop(serving).await?;
     stop(active).await
 }
