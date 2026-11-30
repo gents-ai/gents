@@ -302,13 +302,16 @@ where
     decode_collection_records_with_bodies(data, owner, collection, unknown_kinds, None)
 }
 
-fn decode_collection_records_with_bodies<T: DeserializeOwned>(
+fn decode_collection_records_with_bodies<T>(
     data: Option<&serde_json::Value>,
     owner: &str,
     collection: Collection,
     unknown_kinds: &mut RapidHashMap<String, String>,
     mut bodies: Option<&mut PlacementDocuments>,
-) -> Result<RapidHashMap<String, DocumentRecord<T>>> {
+) -> Result<RapidHashMap<String, DocumentRecord<T>>>
+where
+    T: DeserializeOwned,
+{
     let name = collection.graphql_type();
     let rows = data
         .and_then(|data| data.get(name))
