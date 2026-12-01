@@ -73,6 +73,7 @@ fn admission_matches_the_lean_model() {
                     store.path(),
                     &Deployment {
                         consensus_key: "recorded".into(),
+                        keys: Some(super::HeldKeys::Sealed),
                         connection: Default::default(),
                         transport: None,
                     },
@@ -382,6 +383,12 @@ fn what_a_person_reads_names_no_internals() {
         },
         DocumentAcpError::DeploymentMissing { path: path.clone() },
         DocumentAcpError::DeploymentReplaced { path },
+        DocumentAcpError::KeysLocked { code: -25308 },
+        DocumentAcpError::KeysUnreadable("unreadable".into()),
+        DocumentAcpError::KeysMissing,
+        DocumentAcpError::KeysDamaged,
+        DocumentAcpError::KeysNotKept("not kept".into()),
+        DocumentAcpError::KeysNotCreated("not created".into()),
     ];
     let delegation = [crate::config_client::DelegationError::AudienceUnavailable];
     let read = refusals

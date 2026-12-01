@@ -5,7 +5,9 @@ use std::time::Duration;
 
 use defra_node::keyring::{self, FileKeyring, Keyring};
 
-use defra_node::{EmbeddedVeraActor, EmbeddedVeraConfig, EmbeddedVeraDeployment};
+use defra_node::{
+    EmbeddedVeraActor, EmbeddedVeraConfig, EmbeddedVeraDeployment, EmbeddedVeraDevice,
+};
 use sha2::{Digest as _, Sha256};
 use vera::vera_rs::{DelegationAlgorithm, DelegationSigner, SignerError};
 use zeroize::Zeroizing;
@@ -13,6 +15,7 @@ use zeroize::Zeroizing;
 use crate::identity::NodeIdentity;
 use crate::local::store_key::StoreKey;
 
+mod held_keys;
 #[cfg(test)]
 mod tests;
 
@@ -244,6 +247,15 @@ impl super::VeraDeploymentAnchor {
     }
 }
 
+/// Where the embedded node's signing material comes from.
+pub(super) enum Keys {
+    /// Dealt for a new home, and kept by [`keep_keys`] once the node runs.
+    Deal,
+    /// Read from where the home keeps it.
+    Held(super::HeldKeys),
+}
+
+#[allow(clippy::too_many_arguments)]
 pub(super) fn configure(
     builder: defra_node::NodeBuilder,
     node_dir: &Path,
@@ -252,11 +264,24 @@ pub(super) fn configure(
     account: Option<&identity::Did>,
     key: &StoreKey,
     node: &Arc<dyn NodeIdentity>,
-) -> defra_node::NodeBuilder {
-    builder.with_embedded_vera(EmbeddedVeraConfig {
+    keys: Keys,
+) -> Result<defra_node::NodeBuilder, super::DocumentAcpError> {
+    let listen = SocketAddr::from((Ipv4Addr::LOCALHOST, 0));
+    let identity = deployment(node.did(), account);
+    let held = match keys {
+        Keys::Deal => identity
+            .deal(listen)
+            .map_err(|source| super::DocumentAcpError::KeysNotCreated(Box::new(source)))?,
+        Keys::Held(held) => held_keys::load(held, key, root)?,
+    };
+    Ok(builder.with_embedded_vera(EmbeddedVeraConfig {
         data_dir: node_dir.to_path_buf(),
-        deployment: deployment(node.did(), account),
-        listen: SocketAddr::from((Ipv4Addr::LOCALHOST, 0)),
+        deployment: identity,
+        device: EmbeddedVeraDevice::Active {
+            deployment: Box::new(held),
+            switching: None,
+        },
+        listen,
         start_deadline: START_DEADLINE,
         stop_deadline: STOP_DEADLINE,
         actor: EmbeddedVeraActor::Signer(Arc::new(NodeSigner {
@@ -266,5 +291,25 @@ pub(super) fn configure(
         worker_dir: root.join(WORKER_DIR_NAME),
         keyring: Arc::new(WorkerKeyring::new(root.join(KEYS_DIR_NAME), key)),
         tuning: vera::AcpTuning::default(),
-    })
+    }))
+}
+
+/// Keep the signing material of the deployment `node` runs, which
+/// [`Keys::Deal`] dealt, where the home keeps its store key.
+pub(super) async fn keep_keys(
+    node: &defra_node::Node,
+    key: &StoreKey,
+    root: &Path,
+) -> Result<super::HeldKeys, super::DocumentAcpError> {
+    let hosted = node
+        .embedded_vera()
+        .ok_or(super::DocumentAcpError::Unavailable)?;
+    let deployment = hosted
+        .export()
+        .await
+        .map_err(|source| super::DocumentAcpError::KeysNotKept(Box::new(source)))?;
+    let place = held_keys::Place::of(key, root)?;
+    tokio::task::spawn_blocking(move || place.keep(&deployment))
+        .await
+        .map_err(|source| super::DocumentAcpError::KeysNotKept(Box::new(source)))?
 }

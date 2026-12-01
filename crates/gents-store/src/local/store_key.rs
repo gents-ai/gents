@@ -141,6 +141,13 @@ pub const MACOS_KEYCHAIN_SERVICE: &str = "com.source-inc.gents.store-key";
 #[cfg(any(test, feature = "test-home-guard"))]
 pub const MACOS_KEYCHAIN_SERVICE: &str = "com.source-inc.gents.test.store-key";
 
+/// The service of the secrets a home keeps beside its Keychain store key,
+/// under the store key's label: its embedded node's signing material.
+#[cfg(all(target_os = "macos", not(any(test, feature = "test-home-guard"))))]
+pub(crate) const MACOS_KEYCHAIN_BESIDE_SERVICE: &str = "com.source-inc.gents.home-signing";
+#[cfg(all(target_os = "macos", any(test, feature = "test-home-guard")))]
+pub(crate) const MACOS_KEYCHAIN_BESIDE_SERVICE: &str = "com.source-inc.gents.test.home-signing";
+
 const STORE_KEY_LEN: usize = 32;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -173,8 +180,9 @@ pub enum StoreKeyCustody {
     File,
 }
 
-/// A store's 32-byte at-rest key. Never printed.
-pub struct StoreKey(Zeroizing<[u8; STORE_KEY_LEN]>);
+/// A store's 32-byte at-rest key, with the Keychain label it is kept under
+/// when its custody is the Keychain. Never printed.
+pub struct StoreKey(Zeroizing<[u8; STORE_KEY_LEN]>, Option<String>);
 
 impl std::fmt::Debug for StoreKey {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -186,7 +194,7 @@ impl StoreKey {
     fn generate() -> Self {
         let mut bytes = Zeroizing::new([0_u8; STORE_KEY_LEN]);
         OsRng.fill_bytes(bytes.as_mut());
-        Self(bytes)
+        Self(bytes, None)
     }
 
     fn from_slice(bytes: &[u8], origin: &str) -> Result<Self> {
@@ -194,7 +202,21 @@ impl StoreKey {
             bytes.try_into().map_err(|_| StoreKeyError::WrongLength {
                 origin: origin.to_owned(),
             })?;
-        Ok(Self(Zeroizing::new(bytes)))
+        Ok(Self(Zeroizing::new(bytes), None))
+    }
+
+    fn in_keychain(mut self, label: &str) -> Self {
+        self.1 = Some(label.to_owned());
+        self
+    }
+
+    /// The Keychain label the key is kept under; none for a key in a file or
+    /// one a host supplied. Secrets kept beside it share the label under their
+    /// own service, so deleting the key deletes them
+    /// ([`StoreEncryption::delete_key`]).
+    #[cfg(feature = "vera")]
+    pub(crate) fn keychain_label(&self) -> Option<&str> {
+        self.1.as_deref()
     }
 
     /// A trusted host supplies keys only over its private startup channel.
@@ -266,6 +288,7 @@ impl StoreEncryption {
         match &self.custody {
             StoreKeyCustody::MacosKeychain { keychain_label } => {
                 keychain::store(keychain_label, key.0.as_ref())?;
+                return Ok(key.in_keychain(keychain_label));
             }
             StoreKeyCustody::File => {
                 if !crate::identity::publish_private_key_file(key_file, key.0.as_ref())? {
@@ -286,9 +309,11 @@ impl StoreEncryption {
         match &self.custody {
             StoreKeyCustody::MacosKeychain { keychain_label } => {
                 match keychain::load(keychain_label)? {
-                    Ok(bytes) => {
-                        StoreKey::from_slice(&bytes, &format!("Keychain item {keychain_label}"))
-                    }
+                    Ok(bytes) => Ok(StoreKey::from_slice(
+                        &bytes,
+                        &format!("Keychain item {keychain_label}"),
+                    )?
+                    .in_keychain(keychain_label)),
                     Err(code) => Err(keychain_failure(code, data_path)),
                 }
             }
@@ -302,6 +327,7 @@ impl StoreEncryption {
         }
     }
 
+    /// A Keychain key is deleted with the secrets kept beside it.
     pub fn delete_key(&self, key_file: &Path) -> Result<()> {
         match &self.custody {
             StoreKeyCustody::MacosKeychain { keychain_label } => keychain::delete(keychain_label),
@@ -472,12 +498,15 @@ mod keychain {
 
     #[cfg(target_os = "macos")]
     pub(super) fn delete(label: &str) -> Result<()> {
-        crate::identity::macos::macos_keychain_delete(SERVICE, label).map_err(|source| {
-            StoreKeyError::KeychainDelete {
-                label: label.to_owned(),
-                source: Box::new(source),
-            }
-        })
+        for service in [super::MACOS_KEYCHAIN_BESIDE_SERVICE, SERVICE] {
+            crate::identity::macos::macos_keychain_delete(service, label).map_err(|source| {
+                StoreKeyError::KeychainDelete {
+                    label: label.to_owned(),
+                    source: Box::new(source),
+                }
+            })?;
+        }
+        Ok(())
     }
 
     #[cfg(not(target_os = "macos"))]

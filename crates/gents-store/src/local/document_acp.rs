@@ -56,10 +56,22 @@ pub enum VeraConnection {
     },
 }
 
+/// Where a home keeps its embedded node's signing material.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub(crate) enum HeldKeys {
+    /// In the Keychain, beside the home's Keychain store key.
+    Keychain,
+    /// Sealed under the home's store key in its encrypted keyring.
+    Sealed,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Deployment {
     consensus_key: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    keys: Option<HeldKeys>,
     #[serde(default)]
     pub(super) connection: VeraConnection,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -136,6 +148,25 @@ pub enum DocumentAcpError {
         path.display()
     )]
     DeploymentReplaced { path: PathBuf },
+    #[error(
+        "this home's signing keys are in the macOS Keychain but could not be read (Keychain \
+         error {code}). Unlock the login keychain or allow Gents access, then try again; the home \
+         is unchanged"
+    )]
+    KeysLocked { code: i32 },
+    #[error("this home's signing keys could not be read")]
+    KeysUnreadable(#[source] Box<dyn std::error::Error + Send + Sync>),
+    #[error(
+        "this home's signing keys are missing; nothing was created in their place. Restore the \
+         home from a backup"
+    )]
+    KeysMissing,
+    #[error("this home's signing keys are damaged. Restore the home from a backup")]
+    KeysDamaged,
+    #[error("this home's signing keys could not be kept, so the home was not created")]
+    KeysNotKept(#[source] Box<dyn std::error::Error + Send + Sync>),
+    #[error("this home's signing keys could not be created")]
+    KeysNotCreated(#[source] Box<dyn std::error::Error + Send + Sync>),
     #[error("reading this home's record {}", path.display())]
     Record {
         path: PathBuf,
@@ -160,6 +191,8 @@ impl DocumentAcpError {
             Self::DeploymentDiffers { .. } => Some(IncompatibleStoreKind::OtherVersionSchema),
             Self::DeploymentMissing { .. }
             | Self::DeploymentReplaced { .. }
+            | Self::KeysMissing
+            | Self::KeysDamaged
             | Self::Record { .. } => Some(IncompatibleStoreKind::UnsupportedOrCorrupt),
             Self::ShareRequiresVera
             | Self::Switch { .. }
@@ -169,6 +202,10 @@ impl DocumentAcpError {
             | Self::DelegationRequired
             | Self::TransportMembership(_)
             | Self::TransportGrantsAwaitProvider
+            | Self::KeysLocked { .. }
+            | Self::KeysUnreadable(_)
+            | Self::KeysNotKept(_)
+            | Self::KeysNotCreated(_)
             | Self::Inspect { .. } => None,
         }
     }
@@ -480,16 +517,27 @@ pub(crate) fn recorded(data: &Path) -> Result<DocumentAcp> {
     })
 }
 
-pub(crate) fn created(
+/// Once the node runs, the signing material it was dealt is kept where the
+/// home keeps its store key, before anything records the home as created.
+pub(crate) async fn created(
     node: &defra_node::Node,
     requested: DocumentAcp,
     connection: &VeraConnection,
+    data: &Path,
+    key: &StoreKey,
 ) -> Result<Option<Deployment>> {
     match requested {
         DocumentAcp::Local => Ok(None),
-        DocumentAcp::Vera => started(node, connection)
-            .map(Some)
-            .ok_or(DocumentAcpError::Unavailable),
+        DocumentAcp::Vera => {
+            let mut deployment = started(node, connection).ok_or(DocumentAcpError::Unavailable)?;
+            #[cfg(feature = "vera")]
+            if !matches!(connection, VeraConnection::Follower { .. }) {
+                deployment.keys = Some(embedded_vera::keep_keys(node, key, &vera_dir(data)).await?);
+            }
+            #[cfg(not(feature = "vera"))]
+            let _ = (data, key, &mut deployment);
+            Ok(Some(deployment))
+        }
     }
 }
 
@@ -526,6 +574,7 @@ fn started(node: &defra_node::Node, connection: &VeraConnection) -> Option<Deplo
         };
         accepts_deployment(follows, hosted.is_some(), matches).then(|| Deployment {
             consensus_key: key.clone(),
+            keys: None,
             connection: connection.clone(),
             transport: None,
         })
@@ -725,20 +774,25 @@ fn apply(
         #[cfg(feature = "vera")]
         DocumentAcp::Vera => {
             let recorded;
-            let connection = match open {
-                Open::Fresh(connection) => connection,
+            let (connection, held) = match open {
+                Open::Fresh(connection) => (connection, None),
                 Open::Preflight | Open::Serve => {
                     recorded = recorded_deployment(data)?.ok_or_else(|| {
                         DocumentAcpError::DeploymentMissing {
                             path: data.join(DEPLOYMENT_RECORD),
                         }
                     })?;
-                    &recorded.connection
+                    (&recorded.connection, Some(recorded.keys))
                 }
             };
             if let VeraConnection::Follower { anchor, port, .. } = connection {
                 return anchor.configure_follower(builder, *port, data, key, node);
             }
+            let keys = match held {
+                None => embedded_vera::Keys::Deal,
+                Some(Some(held)) => embedded_vera::Keys::Held(held),
+                Some(None) => return Err(DocumentAcpError::KeysMissing),
+            };
             if !matches!(open, Open::Fresh(_)) {
                 ensure_present(data)?;
             }
@@ -748,7 +802,7 @@ fn apply(
                 }
                 _ => (None, None),
             };
-            Ok(embedded_vera::configure(
+            embedded_vera::configure(
                 builder,
                 &node_dir(data),
                 &vera_dir(data),
@@ -756,7 +810,8 @@ fn apply(
                 account,
                 key,
                 node,
-            ))
+                keys,
+            )
         }
         #[cfg(not(feature = "vera"))]
         DocumentAcp::Vera => {

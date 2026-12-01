@@ -491,6 +491,7 @@ fn vera(
                 &gents_protocol::schemas::BuiltInPolicy::Household,
             )],
         },
+        device: Default::default(),
         listen: "127.0.0.1:0".parse()?,
         start_deadline: Duration::from_secs(60),
         stop_deadline: Duration::from_secs(30),

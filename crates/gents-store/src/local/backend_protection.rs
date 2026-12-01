@@ -420,7 +420,8 @@ impl<'a> FreshBackendStore<'a> {
                 &node,
                 &crate::node_extension::Extensions::of(Arc::new(document_acp::BoundPolicyIds(ids))),
             )?;
-            let mut deployment = document_acp::created(&node, document_acp, connection)?;
+            let mut deployment =
+                document_acp::created(&node, document_acp, connection, &self.data, key).await?;
             grant_node_runtime(&node, nac_owner, &did).await?;
             if let document_acp::VeraConnection::Follower { anchor, .. } = connection {
                 require_device_group(&node, &did, &anchor.account).await?;

@@ -43,6 +43,7 @@ async fn client_held_delegations_match_the_native_verifier() -> anyhow::Result<(
                     created: SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs(),
                     policies: Vec::new(),
                 },
+                device: Default::default(),
                 listen: "127.0.0.1:0".parse()?,
                 start_deadline: Duration::from_secs(60),
                 stop_deadline: Duration::from_secs(30),
