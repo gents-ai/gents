@@ -74,7 +74,7 @@ pub async fn tool_call_rows(
 
 pub fn repeat_call(index: usize, event: &serde_json::Value) -> RawStreamingChoice<()> {
     let (tool, args) = match event["outcome"].as_str().unwrap() {
-        "skipped" => ("list_processes", serde_json::json!({})),
+        "skipped" => ("process", serde_json::json!({"argv": ["list"]})),
         "unknown_tool" => ("missing", serde_json::json!({"call": event["call"]})),
         _ => ("repeat_probe", serde_json::json!({"call": event["call"]})),
     };

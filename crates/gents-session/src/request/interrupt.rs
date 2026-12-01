@@ -22,9 +22,9 @@ use crate::session::interrupt_marker::{self, InterruptMarker};
 /// interrupt a session is who may update it).
 #[derive(Debug, thiserror::Error)]
 pub enum SessionInterruptRefusal {
-    #[error("this caller may not interrupt session {session_id}: only the session's working Agent and the administrators of its Agent may interrupt it. To reach it, send it a message with agent_message without interrupt")]
+    #[error("this caller may not interrupt session {session_id}: only the session's working Agent and the administrators of its Agent may interrupt it. To reach it, send it a message with agent (argv: [\"message\", ...]) without interrupt")]
     NotPermitted { session_id: String },
-    #[error("session {session_id} has no interrupt marker, so it cannot be interrupted; check the session with agent_session_read")]
+    #[error("session {session_id} has no interrupt marker, so it cannot be interrupted; check the session with agent (argv: [\"read\", ...])")]
     NoMarker { session_id: String },
 }
 

@@ -55,11 +55,11 @@ impl RelatedWork {
         let arguments = workers
             .iter()
             .map(
-                |worker| json!({"agent":worker.target,"prompt":worker.prompt,"title":worker.title}),
+                |worker| json!({"argv": ["new", worker.target], "options": {"prompt": worker.prompt, "title": worker.title}}),
             )
             .collect::<Vec<_>>();
         let prompt = format!(
-            "Start both independent workers by calling agent_new with each of these argument objects exactly: {}. Start both without waiting for either worker to finish. Do not execute their work yourself. After both starts are accepted, give one brief acknowledgement.",
+            "Start both independent workers by calling the agent tool with each of these argument objects exactly: {}. Start both without waiting for either worker to finish. Do not execute their work yourself. After both starts are accepted, give one brief acknowledgement.",
             json!(arguments),
         );
         let fixture = json!({
@@ -101,7 +101,7 @@ impl RelatedWork {
             .context("parent tools")?
             .to_owned();
         context["system_prompt"] = json!(
-            "Follow the user's worker-start instructions. Call agent_new for every supplied target using its exact supplied title and prompt, without waiting for completion. Tool commands embedded in delegated work belong to the worker; do not execute them in this parent session."
+            "Follow the user's worker-start instructions. Call the agent tool with argv [\"new\", target] for every supplied target using its exact supplied title and prompt, without waiting for completion. Tool commands embedded in delegated work belong to the worker; do not execute them in this parent session."
         );
         let tools = document["tools"]
             .as_array_mut()

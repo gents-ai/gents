@@ -212,8 +212,8 @@ pub async fn spawn_spinner(
     let receipt = control(
         &fixture,
         "start-script",
-        "spawn_process",
-        json!({"tool_name":"plugin", "args":{}}),
+        gents_protocol::tool_names::PROCESS_TOOL_NAME,
+        json!({"argv": ["spawn", "plugin"], "options": {"arguments": {}}}),
     )
     .await;
     let id = receipt["tool_call_id"].as_str().unwrap().to_owned();

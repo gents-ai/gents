@@ -107,9 +107,9 @@ impl ToolCallLifecycle {
                 .context("derived invocation lacks name")?;
             if row["spawned_by_tool_call_doc_id"].is_string() {
                 anyhow::ensure!(
-                    accepted.tool_name == gents_protocol::tool_names::SPAWN_PROCESS_TOOL_NAME
+                    accepted.tool_name == gents_protocol::tool_names::PROCESS_TOOL_NAME
                         && mode == gents_protocol::tool_call::AwaitMode::Background,
-                    "spawned invocation lacks its spawn_process owner"
+                    "spawned invocation lacks its process spawn owner"
                 );
             } else {
                 let source = gents_protocol::output::OutputSource::ToolEffectArguments {

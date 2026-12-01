@@ -12,7 +12,7 @@ async fn kill_fixture(observation: KillObservation) -> (PublishedAdmission, Opti
         name: format!("kill-session-message-{observation:?}"),
         real_identity: true,
         await_mode: AwaitMode::Background,
-        tool_name: Some(gents_protocol::tool_names::AGENT_NEW_TOOL_NAME.to_owned()),
+        tool_name: Some(gents_protocol::tool_names::AGENT_TOOL_NAME.to_owned()),
         start_running,
         ..Default::default()
     };

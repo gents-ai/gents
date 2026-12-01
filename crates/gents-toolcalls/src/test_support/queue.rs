@@ -240,8 +240,8 @@ impl CanonicalBackgroundFixture {
                 id: native_id.clone(),
                 call_id: Some(format!("fixture-provider-call-{turn}")),
                 function: ToolFunction::new(
-                    gents_protocol::tool_names::SPAWN_PROCESS_TOOL_NAME.into(),
-                    serde_json::json!({"tool_name": "fixture", "args": {}}),
+                    gents_protocol::tool_names::PROCESS_TOOL_NAME.into(),
+                    serde_json::json!({"argv": ["spawn", "fixture"], "options": {"arguments": {}}}),
                 ),
                 signature: None,
                 additional_params: None,

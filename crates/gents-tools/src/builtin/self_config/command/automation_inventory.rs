@@ -42,6 +42,7 @@ impl ConfigCommandTool {
                 "next_cursor": next_cursor,
             }),
             "note": "Inventory is read-only and scoped to the calling agent.",
+            "scope_note": super::inventory::empty_acp_scope_note(total),
         }
         .pretty()
     }

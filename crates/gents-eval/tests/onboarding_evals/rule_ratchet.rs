@@ -4,7 +4,8 @@ use std::path::Path;
 use gents_pack::pack::core_packs::CorePack;
 use gents_pack::pack::AGENT_SLOT_REFERENCE_PREFIX;
 use gents_protocol::tool_names::{
-    AGENT_TOOL_NAMES, META_TOOL_NAMES, NATIVE_TOOL_NAMES, SELF_CONFIG_TOOL_NAMES,
+    AGENT_TOOL_NAMES, META_TOOL_NAMES, NATIVE_TOOL_NAMES, PROCESS_TOOL_NAMES,
+    SELF_CONFIG_TOOL_NAMES,
 };
 use serde_json::Value;
 
@@ -112,6 +113,7 @@ fn known_tools(suites: &[Suite]) -> BTreeSet<String> {
     let mut tools: BTreeSet<String> = NATIVE_TOOL_NAMES
         .iter()
         .chain(&AGENT_TOOL_NAMES)
+        .chain(&PROCESS_TOOL_NAMES)
         .chain(&META_TOOL_NAMES)
         .chain(&SELF_CONFIG_TOOL_NAMES)
         .map(|name| (*name).to_owned())

@@ -25,8 +25,10 @@ def runningTool : BackgroundTool :=
   ⟨301, .spawned 300 "300:spawned-background", "spawned:300", "owner", "session",
     some "requester", .running⟩
 def timedOutWait : WaitControl :=
-  ⟨400, 100, "owner", "session", some "requester", "wait_process",
+  ⟨400, 100, "owner", "session", some "requester", "process", some "wait",
     "spawned:300", "spawned:300", .timedOutRunning, true, true⟩
+def nonWaitProcessVerb : PublicationObservation :=
+  ⟨[{timedOutWait with acceptedVerb := some "list", reply := .malformed}], some [runningTool], false⟩
 def waiting : PublicationObservation := ⟨[timedOutWait], some [runningTool], false⟩
 def launchedOnly : PublicationObservation := ⟨[], some [runningTool], false⟩
 def completedTool : PublicationObservation :=
@@ -112,6 +114,8 @@ def cases : List PublicationCase :=
   , ⟨"malformed_spawn_origin_fails_closed", claimed, request, malformedOrigin, true,
        paused, .invalidEvidence⟩
   , ⟨"unrelated_wait_cannot_suppress", claimed, request, unrelatedWait, true, published, .created⟩
+  , ⟨"non_wait_process_verb_does_not_suppress", claimed, request, nonWaitProcessVerb, true,
+       published, .created⟩
   , ⟨"foreign_session_target_cannot_suppress", claimed, request, foreignTarget, true, published, .created⟩
   , ⟨"malformed_same_parent_receipt_fails_closed", claimed, request, malformedWait, true,
        paused, .invalidEvidence⟩

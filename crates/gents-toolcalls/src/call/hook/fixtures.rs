@@ -400,11 +400,15 @@ pub async fn accepted_session_message_lifecycle(
     internal_call_id: &str,
     deadline_at: chrono::DateTime<chrono::Utc>,
 ) -> crate::call::lifecycle::ToolCallLifecycle {
-    let arguments = serde_json::json!({ "agent": "general", "prompt": "work" }).to_string();
+    let arguments = serde_json::json!({
+        "argv": ["new", "general"],
+        "options": { "prompt": "work" }
+    })
+    .to_string();
     accepted_hook_tool_lifecycle(
         hook,
         internal_call_id,
-        gents_protocol::tool_names::AGENT_NEW_TOOL_NAME,
+        gents_protocol::tool_names::AGENT_TOOL_NAME,
         &arguments,
         deadline_at,
         gents_protocol::tool_call::AwaitMode::Background,

@@ -32,9 +32,9 @@ async fn dropped_wait_without_volatile_handle_settles_through_terminal_parent_ow
             ));
             let request = request_id.as_str();
             let call = "dropped-wait-call";
-            let args = r#"{"tool_call_id":"missing-process"}"#;
+            let args = r#"{"argv":["wait","missing-process"]}"#;
             let signer = hook_managed_identity(&hook, request).await;
-            accept_hook_tool_call(&hook, call, "wait_process", args, None).await;
+            accept_hook_tool_call(&hook, call, "process", args, None).await;
             let admitted =
                 gents_toolcalls::test_support::background_hook::tool_row(&access, &session, call)
                     .await;
@@ -47,7 +47,7 @@ async fn dropped_wait_without_volatile_handle_settles_through_terminal_parent_ow
                     2,
                     reached.clone(),
                     release,
-                    hook.on_tool_call("wait_process", None, call, args, &envelope),
+                    hook.on_tool_call("process", None, call, args, &envelope),
                 ));
                 tokio::time::timeout(Duration::from_secs(30), async {
                 tokio::select! {
@@ -63,7 +63,7 @@ async fn dropped_wait_without_volatile_handle_settles_through_terminal_parent_ow
                 let handles = hook.in_flight_lifecycles.lock().await;
                 let envelope = gents_loop::tool::ToolCallEnvelope::default();
                 let mut pending =
-                    Box::pin(hook.on_tool_call("wait_process", None, call, args, &envelope));
+                    Box::pin(hook.on_tool_call("process", None, call, args, &envelope));
                 let committed = async {
                     loop {
                         let row = gents_toolcalls::test_support::background_hook::tool_row(

@@ -91,16 +91,10 @@ export function toolLabel(name: string) {
     case "gents_exec":
     case "exec_command":
       return "Shell command";
-    case "spawn_process":
-      return "Start background action";
-    case "wait_process":
-      return "Wait for background action";
-    case "read_process":
-      return "Read background output";
-    case "list_processes":
-      return "List background actions";
-    case "cancel_process":
-      return "Stop background action";
+    case "process":
+      return "Background process";
+    case "agent":
+      return "Agent";
     case "read_file":
       return "Read file";
     case "write_file":
@@ -155,7 +149,20 @@ export function actionTitle(entry: ActionEntry): string {
     case "agent":
       return view.name ?? "Agent";
     case "process":
-      return toolLabel(tool.toolName);
+      switch (view.action) {
+        case "spawn":
+          return "Start background action";
+        case "wait":
+          return "Wait for background action";
+        case "read":
+          return "Read background output";
+        case "list":
+          return "List background actions";
+        case "cancel":
+          return "Stop background action";
+        default:
+          return toolLabel(tool.toolName);
+      }
     case "mcp":
       return view.selectedToolName ?? toolLabel(tool.toolName);
     case "generic":

@@ -28,7 +28,7 @@ const call = (
 ): RenderedToolCallView =>
   ({
     itemKey: `item-${toolCallId}`,
-    toolName: action === "start" ? "agent_new" : "agent_message",
+    toolName: "agent",
     toolCallId,
     statusKind,
     requestId,
@@ -599,7 +599,7 @@ describe("agent lineage freshness", () => {
 
     const process = {
       ...call("req-1", "call-p"),
-      toolName: "spawn_process",
+      toolName: "process",
       presentation: { kind: "process", action: "spawn", target: "bash" },
     } as unknown as RenderedToolCallView;
     renderWorkers(appFor(api, [group(process)]));

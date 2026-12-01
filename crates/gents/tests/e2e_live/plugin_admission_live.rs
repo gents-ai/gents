@@ -361,7 +361,7 @@ async fn job_plan_addressed_to_a_peer_agent_is_refused_and_the_turn_completes() 
     assert!(
         refusal["next"]
             .as_str()
-            .is_some_and(|next| next.contains("agent_new")),
+            .is_some_and(|next| next.contains("`agent`") && next.contains(r#"argv: ["new""#)),
         "the refusal names the call for work on a peer: {refusal}"
     );
     let calls = h.live.access.execute(&format!(

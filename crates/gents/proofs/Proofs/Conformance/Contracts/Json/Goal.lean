@@ -522,24 +522,24 @@ def goalProgressObservation : Family GoalProgressObservationInput GoalProgressOb
       "\"history\":[{\"request_id\":\"r1\",\"lease_state\":\"active\"," ++
       "\"lease_remaining_days\":" ++ toString leaseDays ++ "}]}"
     [ { name := "list_processes_volatile_clock_pauses"
-      , tool := "list_processes"
-      , arguments := "{}"
+      , tool := "process"
+      , arguments := "{\"argv\":[\"list\"]}"
       , turns :=
           [ listPoll "2026-11-25T10:00:00.000000001Z" 4 12 "booting"
           , listPoll "2026-11-25T10:00:15.123456789Z" 19 12 "booting"
           , listPoll "2026-11-25T10:00:30.234567890Z" 34 12 "booting"
           , listPoll "2026-11-25T10:00:45.345678901Z" 49 12 "booting" ] }
     , { name := "list_processes_non_volatile_growth_resets_streak"
-      , tool := "list_processes"
-      , arguments := "{}"
+      , tool := "process"
+      , arguments := "{\"argv\":[\"list\"]}"
       , turns :=
           [ listPoll "2026-11-25T10:00:00Z" 4 12 "booting"
           , listPoll "2026-11-25T10:00:15Z" 19 12 "booting"
           , listPoll "2026-11-25T10:00:30Z" 34 12 "booting"
           , listPoll "2026-11-25T10:00:45Z" 49 48 "ready" ] }
     , { name := "wait_process_volatile_fields_pause"
-      , tool := "wait_process"
-      , arguments := "{\"tool_call_id\":\"job-1\"}"
+      , tool := "process"
+      , arguments := "{\"argv\":[\"wait\",\"job-1\"]}"
       , turns :=
           [ waitPoll "2026-11-25T10:00:00Z" 4 0
           , waitPoll "2026-11-25T10:00:05Z" 9 0
@@ -594,8 +594,8 @@ def goalProgressObservation : Family GoalProgressObservationInput GoalProgressOb
           , p2pStatus 900 28 0
           , p2pStatus 600 28 0 ] }
     , { name := "reordered_json_keys_with_volatile_diff_pause"
-      , tool := "list_processes"
-      , arguments := "{}"
+      , tool := "process"
+      , arguments := "{\"argv\":[\"list\"]}"
       , turns :=
           [ "{\"z\":2,\"read_at\":\"t1\",\"a\":1}"
           , "{\"a\":1,\"read_at\":\"t2\",\"z\":2}"
@@ -609,8 +609,8 @@ def goalProgressObservation : Family GoalProgressObservationInput GoalProgressOb
           , "{\"ok\":true,\"hint\":\"check line 2\"}"
           , "{\"ok\":true,\"hint\":\"check line 3\"}" ] }
     , { name := "terminal_timestamps_and_durations_reset_streak"
-      , tool := "list_processes"
-      , arguments := "{}"
+      , tool := "process"
+      , arguments := "{\"argv\":[\"list\"]}"
       , turns :=
           [ "{\"status\":\"completed\",\"started_at\":\"2026-11-25T10:00:00Z\",\"completed_at\":\"2026-11-25T10:00:01Z\",\"terminal_elapsed_seconds\":1}"
           , "{\"status\":\"completed\",\"started_at\":\"2026-11-25T10:00:00Z\",\"completed_at\":\"2026-11-25T10:00:02Z\",\"terminal_elapsed_seconds\":2}" ] }

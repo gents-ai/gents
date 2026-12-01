@@ -246,7 +246,7 @@ async fn agent_new_goal_publishes_for_target_with_the_caller_as_native_owner() {
         real_identity: true,
         await_mode: AwaitMode::Background,
         start_running: false,
-        tool_name: Some(gents_protocol::tool_names::AGENT_NEW_TOOL_NAME.into()),
+        tool_name: Some(gents_protocol::tool_names::AGENT_TOOL_NAME.into()),
         composition: crate::lifecycle_hooks::composition(),
         ..Default::default()
     })

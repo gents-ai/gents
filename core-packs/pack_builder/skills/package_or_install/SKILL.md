@@ -18,7 +18,7 @@ Installing a plugin does not select it. Add it to the Tools of each agent that n
 
 ## Change a pack
 
-Change the live documents, test, and export again with a higher `version`. For a pack kept as a directory, edit the source, check, build and reinstall. Don't edit the installed copy.
+Change the live documents, test, and export again with a higher `version`. For a pack kept as a directory, edit the source, check, build and reinstall. Never hand-edit `~/.gents/plugin-builds/`, `afb.toml`, `manifold.json`, or `~/.gents/plugins/installed/` — author and rebuild through `config plugin-source` / `config plugin build` / `config pack`.
 
 ## Directory layout
 
@@ -30,4 +30,4 @@ Change the live documents, test, and export again with a higher `version`. For a
 | Page | `ux/<name>/plugin.js` and `plugin.css` | `ux` and `assets` |
 | Compiled code | `plugins/` | `plugins` and `assets` |
 
-Only files the manifest declares travel with the pack. A page's surfaces and tools are listed under `ux[].data`, and a plugin's collections are declared in the pack's schemas.
+Only files the manifest declares travel with the pack. A page's surfaces and tools are listed under `ux[].data`, and a data-accessing plugin declares `plugins[].data` (`collections`, `ops`: `query|insert|update|delete`, optional `stamped`) matching the pack's `schemas/*.graphql` (unique keys for `on_conflict` are derived automatically from `@index(unique: true)` in those schemas).

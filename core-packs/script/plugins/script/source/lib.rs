@@ -130,16 +130,16 @@ const __tool = name => {
 };
 const wait = async (run, {timeout_ms = 60000} = {}) => {
     if (run === null || typeof run !== 'object' || (typeof run.session_id !== 'string' && typeof run.tool_call_id !== 'string'))
-        throw new TypeError('wait takes the receipt that agent_new, agent_message, config task run or spawn_process returned');
+        throw new TypeError('wait takes the receipt that agent new, agent message, config task run or process spawn returned');
     if (!Number.isSafeInteger(timeout_ms) || timeout_ms < 0)
         throw new TypeError('wait expects timeout_ms as a nonnegative integer number of milliseconds');
     if (typeof run.session_id !== 'string')
-        return __tool('wait_process')({tool_call_id: run.tool_call_id, timeout_secs: Math.max(1, Math.ceil(timeout_ms / 1000))});
-    const read = __tool('agent_session_read');
-    const later = `agent_session_read({session_id: ${JSON.stringify(run.session_id)}, view: "last"})`;
+        return __tool('process')({argv: ['wait', run.tool_call_id], options: {timeout_secs: Math.max(1, Math.ceil(timeout_ms / 1000))}});
+    const agent = __tool('agent');
+    const later = `agent({argv: ["read", ${JSON.stringify(run.session_id)}], options: {view: "last"}})`;
     let waited = 0;
     for (let pause = 500; ; pause = Math.min(pause * 2, 10000)) {
-        const seen = await read({session_id: run.session_id, view: 'last'});
+        const seen = await agent({argv: ['read', run.session_id], options: {view: 'last'}});
         const request = seen.request ?? {};
         if (request.terminalized_at && (run.request_id == null || request.request_id === run.request_id)) {
             const message = seen.messages?.items?.[0] ?? {};

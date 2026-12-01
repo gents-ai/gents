@@ -481,7 +481,7 @@ mod tests {
         };
         let (mut fixture, owner) = published_admission_with_owner(PublishedAdmissionOptions {
             name: name.into(),
-            tool_name: Some("spawn_process".into()),
+            tool_name: Some(gents_protocol::tool_names::PROCESS_TOOL_NAME.into()),
             real_identity: true,
             ..Default::default()
         })

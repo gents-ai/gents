@@ -15,6 +15,7 @@ attribute [conformance_function] ReadViews.runner ReadViews.counted McpViews.inv
   SessionViews.callerVisible
   ConfigurationViews.inventory InferenceActivityViews.included
   TranscriptViews.visible TranscriptViews.window TranscriptViews.sourceVisible
+  TranscriptViews.toolResultPresentation
   RequestViews.observedSeed RequestViews.causalChild
 
 attribute [conformance_vocabulary] InferenceActivityViews.callStateName

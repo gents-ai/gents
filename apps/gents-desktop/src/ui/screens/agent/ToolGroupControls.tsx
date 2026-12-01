@@ -407,7 +407,7 @@ export function ToolGroupControls({
         {flags("agents", [["enabled", "Start and message agent sessions"]])}
         <DocumentSelection
           label="Agent targets"
-          description="The agents this one may start with agent_new. Once agent sessions are enabled it can message and list sessions on this node without a target."
+          description="The agents this one may start with agent new. Once agent sessions are enabled it can message and list sessions on this node without a target."
           options={(deployment.agentTargets ?? []).map((target) => ({
             value: target.target_id,
             label: target.name,

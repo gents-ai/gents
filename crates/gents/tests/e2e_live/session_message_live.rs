@@ -1,6 +1,4 @@
-use gents_protocol::tool_names::{
-    AGENT_INTERRUPT_TOOL_NAME, AGENT_MESSAGE_TOOL_NAME, AGENT_NEW_TOOL_NAME,
-};
+use gents_protocol::tool_names::{AGENT_TOOL_NAME, PROCESS_TOOL_NAME};
 use rapidhash::{HashSetExt, RapidHashSet};
 use std::path::Path;
 use std::sync::Arc;
@@ -61,10 +59,10 @@ const SOAK_PRELUDE: usize = 5;
 
 const ORCHESTRATOR_SYSTEM_PROMPT: &str = "You are an orchestrator agent. You can start a session on \
 an agent named `researcher`. For ANY research or factual lookup the user asks for, you MUST call the \
-`agent_new` tool with agent exactly \"researcher\" and a `prompt` describing the question, then \
-tell the user the research is under way without calling any other tool. Do not answer factual \
-questions yourself. When a background completion notification arrives, relay its answer to the user \
-without calling any tool.";
+`agent` tool with argv [\"new\", \"researcher\"] and options {\"prompt\": \"...\"} describing the \
+question, then tell the user the research is under way without calling any other tool. Do not answer \
+factual questions yourself. When a background completion notification arrives, relay its answer to \
+the user without calling any tool.";
 
 const DELEGATING_ORCHESTRATOR_SYSTEM_PROMPT: &str = "You are an orchestrator in an integration \
 test. Follow the latest user instruction exactly, calling only the tools it names. Never answer \
@@ -73,11 +71,11 @@ tool: reply with one short sentence that repeats, verbatim, every code word repo
 notifications you have received so far in this conversation.";
 
 const GOAL_ORCHESTRATOR_SYSTEM_PROMPT: &str = "You are an orchestrator in an integration test. \
-Follow the latest user instruction exactly, calling only the tools it names. Never call agent_new \
-more than once in this conversation. When you are asked to continue working toward your goal and \
-no background completion notification has arrived yet, call no tool and reply exactly \
-WAITING_FOR_WORKER. Once a background completion notification has arrived, call no tool and reply \
-with the code word it reports, verbatim.";
+Follow the latest user instruction exactly, calling only the tools it names. Never call agent \
+with argv [\"new\", ...] more than once in this conversation. When you are asked to continue working \
+toward your goal and no background completion notification has arrived yet, call no tool and reply \
+exactly WAITING_FOR_WORKER. Once a background completion notification has arrived, call no tool and \
+reply with the code word it reports, verbatim.";
 
 static LIVE_TRACE_INIT: Once = Once::new();
 
@@ -343,7 +341,7 @@ async fn live_local_create_session() -> Result<()> {
         &fx.live,
         request_id,
         session_id,
-        AGENT_NEW_TOOL_NAME,
+        AGENT_TOOL_NAME,
         Duration::from_secs(180),
     )
     .await;
@@ -351,7 +349,7 @@ async fn live_local_create_session() -> Result<()> {
         wait_for_caused_request(&fx.live, request_id, Duration::from_secs(120)).await
     else {
         dump_session_diagnostics(&fx.live, session_id).await;
-        panic!("agent_new must cause an AgentRequest linked to the orchestrator request");
+        panic!("agent new must cause an AgentRequest linked to the orchestrator request");
     };
     tracing::info!("[live-local] caused request = {caused:?}");
     assert_eq!(
@@ -365,10 +363,10 @@ async fn live_local_create_session() -> Result<()> {
         caused
             .caused_by_parent_tool_call_id
             .as_deref()
-            .expect("a caused request names its agent_new call"),
+            .expect("a caused request names its agent new call"),
     )
     .await
-    .expect("the caused request must name an agent_new call of the orchestrator request");
+    .expect("the caused request must name an agent new call of the orchestrator request");
     assert_eq!(caused.agent_did, researcher_agent_did.as_str());
     assert_eq!(caused.node_did, fx.did);
     // A caused request's requester is the Agent whose tool call caused it.
@@ -379,7 +377,7 @@ async fn live_local_create_session() -> Result<()> {
     assert_eq!(caused.request_hop, Some(1));
     assert_ne!(
         caused.session_id, session_id,
-        "agent_new must start a new session"
+        "agent new must start a new session"
     );
 
     let caused_terminal = wait_for_request_terminal(&fx.live, &caused.request_id).await;
@@ -407,11 +405,11 @@ async fn live_local_create_session() -> Result<()> {
     assert_eq!(
         settled.child_request_id.as_deref(),
         Some(caused.request_id.as_str()),
-        "the run timeline must link the agent_new row to the request it caused"
+        "the run timeline must link the agent new row to the request it caused"
     );
     let messages = load_session_messages(&fx.live, request_id, session_id).await;
     let receipt = session_receipt(&messages, &caused.request_id)
-        .unwrap_or_else(|| panic!("agent_new receipt missing; transcript={messages:#?}"));
+        .unwrap_or_else(|| panic!("agent new receipt missing; transcript={messages:#?}"));
     assert_eq!(receipt["session_id"], caused.session_id.as_str());
     assert_eq!(receipt["tool_call_id"], row.tool_call_id.as_str());
     assert_eq!(receipt["await_mode"], "background");
@@ -419,7 +417,7 @@ async fn live_local_create_session() -> Result<()> {
         &fx.live,
         request_id,
         session_id,
-        &completion_marker(&row.tool_call_id, AGENT_NEW_TOOL_NAME),
+        &completion_marker(&row.tool_call_id, AGENT_TOOL_NAME),
         Duration::from_secs(60),
     )
     .await;
@@ -469,7 +467,7 @@ async fn live_standard_backgrounding_uses_real_inference() -> Result<()> {
         180,
     );
 
-    let parent_system_prompt = "Follow the user's requested tool and arguments. Do not await a background job unless the user explicitly requests wait_process. After the requested tool returns, acknowledge briefly and call no other tool. When a background completion notification arrives, acknowledge it without calling tools.";
+    let parent_system_prompt = "Follow the user's requested tool and arguments. Do not await a background job unless the user explicitly requests process wait. After the requested tool returns, acknowledge briefly and call no other tool. When a background completion notification arrives, acknowledge it without calling tools.";
     let child_system_prompt = format!(
         r#"You are the deterministic background worker in an integration test.
 When the latest request is exactly RUN_CHILD_BACKGROUND_JOB, call bash_unrestricted exactly once with these arguments: {child_tool_args}
@@ -519,7 +517,7 @@ If you receive a message STEERING_NOTE, do not call any tool for it; append STEE
     fx.request(
         agent_request_id,
         agent_session_id,
-        "RUN_BACKGROUND_AGENT: invoke agent_new now for background-worker with prompt RUN_CHILD_BACKGROUND_JOB. Do not answer until its running receipt arrives.",
+        "RUN_BACKGROUND_AGENT: invoke agent now with argv [\"new\", \"background-worker\"] and options {\"prompt\": \"RUN_CHILD_BACKGROUND_JOB\"}. Do not answer until its running receipt arrives.",
     )
     .await;
 
@@ -527,7 +525,7 @@ If you receive a message STEERING_NOTE, do not call any tool for it; append STEE
         &fx.live,
         agent_request_id,
         agent_session_id,
-        AGENT_NEW_TOOL_NAME,
+        AGENT_TOOL_NAME,
         Duration::from_secs(180),
     )
     .await;
@@ -536,11 +534,11 @@ If you receive a message STEERING_NOTE, do not call any tool for it; append STEE
     let parent_answer = wait_for_assistant_answer(&fx.live, agent_request_id, STALL_CEILING).await;
     assert!(
         !parent_answer.trim().is_empty(),
-        "parent did not persist a reply after the agent_new receipt: {parent_answer:?}"
+        "parent did not persist a reply after the agent new receipt: {parent_answer:?}"
     );
     let caused = wait_for_caused_request(&fx.live, agent_request_id, Duration::from_secs(60))
         .await
-        .expect("agent_new must cause a request");
+        .expect("agent new must cause a request");
     assert_eq!(caused.agent_did, background_worker_agent_did.as_str());
     assert_eq!(
         caused.caused_by_parent_tool_call_id.as_deref(),
@@ -569,14 +567,14 @@ If you receive a message STEERING_NOTE, do not call any tool for it; append STEE
         &session_row.tool_call_id,
     )
     .await
-    .expect("agent_new row after parent completion");
+    .expect("agent new row after parent completion");
     assert_eq!(
         running_row.lifecycle_state, "running",
-        "the agent_new row must stay running until its caused request terminalizes"
+        "the agent new row must stay running until its caused request terminalizes"
     );
     let messages = load_session_messages(&fx.live, agent_request_id, agent_session_id).await;
     let receipt = session_receipt(&messages, &caused.request_id)
-        .unwrap_or_else(|| panic!("agent_new receipt missing; transcript={messages:#?}"));
+        .unwrap_or_else(|| panic!("agent new receipt missing; transcript={messages:#?}"));
     assert_eq!(receipt["status"], "running");
     assert_eq!(receipt["session_id"], caused.session_id.as_str());
 
@@ -606,7 +604,7 @@ If you receive a message STEERING_NOTE, do not call any tool for it; append STEE
     fx.request(
         tool_request_id,
         tool_session_id,
-        &format!("Call spawn_process with tool_name bash_unrestricted and args {native_tool_args}. After its running receipt, acknowledge briefly without waiting or calling other tools."),
+        &format!("Call process with argv [\"spawn\", \"bash_unrestricted\"] and options {{\"arguments\": {native_tool_args}}}. After its running receipt, acknowledge briefly without waiting or calling other tools."),
     )
     .await;
 
@@ -669,14 +667,14 @@ If you receive a message STEERING_NOTE, do not call any tool for it; append STEE
     fx.request(
         managed_create_request_id,
         managed_agent_session_id,
-        "MANAGE_BACKGROUND_AGENT_CREATE: Call agent_new exactly once now with agent background-worker and prompt RUN_MANAGED_CHILD_BACKGROUND_JOB. Do not call any other tool.",
+        "MANAGE_BACKGROUND_AGENT_CREATE: Call agent exactly once now with argv [\"new\", \"background-worker\"] and options {\"prompt\": \"RUN_MANAGED_CHILD_BACKGROUND_JOB\"}. Do not call any other tool.",
     )
     .await;
     let managed_row = wait_for_background_tool_call(
         &fx.live,
         managed_create_request_id,
         managed_agent_session_id,
-        AGENT_NEW_TOOL_NAME,
+        AGENT_TOOL_NAME,
         Duration::from_secs(180),
     )
     .await;
@@ -687,7 +685,7 @@ If you receive a message STEERING_NOTE, do not call any tool for it; append STEE
     let managed_caused =
         wait_for_caused_request(&fx.live, managed_create_request_id, Duration::from_secs(60))
             .await
-            .expect("managed agent_new must cause a request");
+            .expect("managed agent new must cause a request");
     wait_for_model_tool_call(
         &fx.live,
         &managed_caused.request_id,
@@ -702,14 +700,14 @@ If you receive a message STEERING_NOTE, do not call any tool for it; append STEE
     fx.request(
         managed_list_request_id,
         managed_agent_session_id,
-        "MANAGE_BACKGROUND_AGENT_LIST: Call list_processes exactly once now. Do not call any other tool.",
+        "MANAGE_BACKGROUND_AGENT_LIST: Call process exactly once now with argv [\"list\"]. Do not call any other tool.",
     )
     .await;
     wait_for_tool_result_containing(
         &fx.live,
         managed_list_request_id,
         managed_agent_session_id,
-        &[managed_row.tool_call_id.as_str(), AGENT_NEW_TOOL_NAME],
+        &[managed_row.tool_call_id.as_str(), AGENT_TOOL_NAME],
         Duration::from_secs(180),
     )
     .await;
@@ -730,7 +728,7 @@ If you receive a message STEERING_NOTE, do not call any tool for it; append STEE
         managed_message_request_id,
         managed_agent_session_id,
         &format!(
-            "MANAGE_BACKGROUND_AGENT_MESSAGE: Call agent_message exactly once now with session_id {:?} and message \"STEERING_NOTE\". Do not call any other tool.",
+            "MANAGE_BACKGROUND_AGENT_MESSAGE: Call agent exactly once now with argv [\"message\", {:?}] and options {{\"message\": \"STEERING_NOTE\"}}. Do not call any other tool.",
             managed_caused.session_id
         ),
     )
@@ -739,7 +737,7 @@ If you receive a message STEERING_NOTE, do not call any tool for it; append STEE
         &fx.live,
         managed_message_request_id,
         managed_agent_session_id,
-        AGENT_MESSAGE_TOOL_NAME,
+        AGENT_TOOL_NAME,
         Duration::from_secs(180),
     )
     .await;
@@ -756,7 +754,7 @@ If you receive a message STEERING_NOTE, do not call any tool for it; append STEE
     let message_receipt = session_receipts(&messages)
         .into_iter()
         .find(|receipt| receipt["tool_call_id"] == message_row.tool_call_id.as_str())
-        .unwrap_or_else(|| panic!("agent_message receipt missing; transcript={messages:#?}"));
+        .unwrap_or_else(|| panic!("agent message receipt missing; transcript={messages:#?}"));
     assert_eq!(
         message_receipt["session_id"],
         managed_caused.session_id.as_str()
@@ -771,7 +769,7 @@ If you receive a message STEERING_NOTE, do not call any tool for it; append STEE
                 .await
                 .expect("managed caused lifecycle")
         ),
-        "agent_message must have been exercised against a live session"
+        "agent message must have been exercised against a live session"
     );
     assert_eq!(
         fetch_tool_call(
@@ -781,7 +779,7 @@ If you receive a message STEERING_NOTE, do not call any tool for it; append STEE
             &managed_row.tool_call_id,
         )
         .await
-        .expect("managed agent_new row")
+        .expect("managed agent new row")
         .lifecycle_state,
         "running"
     );
@@ -823,7 +821,7 @@ If you receive a message STEERING_NOTE, do not call any tool for it; append STEE
         managed_tool_request_id,
         managed_tool_session_id,
         &format!(
-            "MANAGE_BACKGROUND_TOOL_SPAWN: Call spawn_process exactly once now with tool_name bash_unrestricted and args exactly {managed_native_tool_args}. Do not call any other tool."
+            "MANAGE_BACKGROUND_TOOL_SPAWN: Call process exactly once now with argv [\"spawn\", \"bash_unrestricted\"] and options {{\"arguments\": {managed_native_tool_args}}}. Do not call any other tool."
         ),
     )
     .await;
@@ -846,7 +844,7 @@ If you receive a message STEERING_NOTE, do not call any tool for it; append STEE
     fx.request(
         managed_tool_list_request_id,
         managed_tool_session_id,
-        "MANAGE_BACKGROUND_TOOL_LIST: Call list_processes exactly once now. Do not call any other tool.",
+        "MANAGE_BACKGROUND_TOOL_LIST: Call process exactly once now with argv [\"list\"]. Do not call any other tool.",
     )
     .await;
     wait_for_tool_result_containing(
@@ -867,7 +865,7 @@ If you receive a message STEERING_NOTE, do not call any tool for it; append STEE
         managed_tool_read_request_id,
         managed_tool_session_id,
         &format!(
-            "MANAGE_BACKGROUND_TOOL_READ_RUNNING: Call read_process exactly once now with tool_call_id {managed_process_handle:?} and offset 0. Do not call wait_process or any other tool."
+            "MANAGE_BACKGROUND_TOOL_READ_RUNNING: Call process exactly once now with argv [\"read\", {managed_process_handle:?}] and options {{\"offset\": 0}}. Do not call process wait or any other tool."
         ),
     )
     .await;
@@ -875,7 +873,7 @@ If you receive a message STEERING_NOTE, do not call any tool for it; append STEE
         &fx.live,
         managed_tool_read_request_id,
         managed_tool_session_id,
-        "read_process",
+        PROCESS_TOOL_NAME,
         Duration::from_secs(180),
     )
     .await;
@@ -897,7 +895,7 @@ If you receive a message STEERING_NOTE, do not call any tool for it; append STEE
         managed_tool_wait_request_id,
         managed_tool_session_id,
         &format!(
-            "MANAGE_BACKGROUND_TOOL_WAIT: Call wait_process exactly once now with tool_call_id {managed_process_handle:?}. Do not call any other tool."
+            "MANAGE_BACKGROUND_TOOL_WAIT: Call process exactly once now with argv [\"wait\", {managed_process_handle:?}]. Do not call any other tool."
         ),
     )
     .await;
@@ -905,7 +903,7 @@ If you receive a message STEERING_NOTE, do not call any tool for it; append STEE
         &fx.live,
         managed_tool_wait_request_id,
         managed_tool_session_id,
-        "wait_process",
+        PROCESS_TOOL_NAME,
         Duration::from_secs(180),
     )
     .await;
@@ -917,10 +915,10 @@ If you receive a message STEERING_NOTE, do not call any tool for it; append STEE
             &managed_tool.tool_call_id,
         )
         .await
-        .expect("managed native tool during read_process")
+        .expect("managed native tool during process read")
         .lifecycle_state,
         "running",
-        "read_process must observe output before the native process exits"
+        "process read must observe output before the native process exits"
     );
     managed_tool_release.release();
 
@@ -934,7 +932,7 @@ If you receive a message STEERING_NOTE, do not call any tool for it; append STEE
         managed_tool_terminal_read_request_id,
         managed_tool_session_id,
         &format!(
-            "MANAGE_BACKGROUND_TOOL_READ_TERMINAL: Call read_process exactly once now with tool_call_id {managed_process_handle:?} and offset 0. Do not call any other tool."
+            "MANAGE_BACKGROUND_TOOL_READ_TERMINAL: Call process exactly once now with argv [\"read\", {managed_process_handle:?}] and options {{\"offset\": 0}}. Do not call any other tool."
         ),
     )
     .await;
@@ -942,7 +940,7 @@ If you receive a message STEERING_NOTE, do not call any tool for it; append STEE
         &fx.live,
         managed_tool_terminal_read_request_id,
         managed_tool_session_id,
-        "read_process",
+        PROCESS_TOOL_NAME,
         Duration::from_secs(180),
     )
     .await;
@@ -1019,7 +1017,7 @@ async fn live_fan_out_list_and_continue() -> Result<()> {
     fx.request(
         fan_out_request_id,
         session_id,
-        "Call agent_new twice in this turn: once with agent \"alpha\" and prompt \"What is your code word?\", and once with agent \"beta\" and prompt \"What is your code word?\". After both running receipts arrive, reply exactly STARTED_BOTH and call no other tool.",
+        "Call agent twice in this turn: once with argv [\"new\", \"alpha\"] and options {\"prompt\": \"What is your code word?\"}, and once with argv [\"new\", \"beta\"] and options {\"prompt\": \"What is your code word?\"}. After both running receipts arrive, reply exactly STARTED_BOTH and call no other tool.",
     )
     .await;
     assert_eq!(
@@ -1028,11 +1026,11 @@ async fn live_fan_out_list_and_continue() -> Result<()> {
     );
     let caused =
         wait_for_caused_requests(&fx.live, fan_out_request_id, 2, Duration::from_secs(60)).await;
-    let rows = session_tool_rows(&fx.live, session_id, AGENT_NEW_TOOL_NAME).await;
+    let rows = session_tool_rows(&fx.live, session_id, AGENT_TOOL_NAME).await;
     assert_eq!(
         caused.len(),
         2,
-        "each agent_new call must cause exactly one request: {caused:?}"
+        "each agent new call must cause exactly one request: {caused:?}"
     );
     let alpha = caused
         .iter()
@@ -1046,7 +1044,7 @@ async fn live_fan_out_list_and_continue() -> Result<()> {
         .clone();
     for started in [&alpha, &beta] {
         assert_eq!(started.request_hop, Some(1));
-        // agent_new admits the child as a client request of the calling Agent.
+        // agent new admits the child as a client request of the calling Agent.
         assert_eq!(started.admission_kind.as_deref(), Some("client"));
         assert_ne!(started.session_id, session_id);
         let row = rows
@@ -1054,7 +1052,7 @@ async fn live_fan_out_list_and_continue() -> Result<()> {
             .find(|row| {
                 Some(row.tool_call_id.as_str()) == started.caused_by_parent_tool_call_id.as_deref()
             })
-            .unwrap_or_else(|| panic!("caused request names no agent_new row: {started:?}"));
+            .unwrap_or_else(|| panic!("caused request names no agent new row: {started:?}"));
         assert_eq!(row.await_mode.as_deref(), Some("background"));
     }
     assert_ne!(alpha.session_id, beta.session_id);
@@ -1095,7 +1093,7 @@ async fn live_fan_out_list_and_continue() -> Result<()> {
     fx.request(
         list_request_id,
         session_id,
-        "Call agent_list exactly once and agent_session_list exactly once now, then reply exactly LISTED and call no other tool.",
+        "Call agent with argv [\"list\"] exactly once and agent with argv [\"sessions\"] exactly once now, then reply exactly LISTED and call no other tool.",
     )
     .await;
     let listed = wait_for_json_tool_result(
@@ -1114,7 +1112,7 @@ async fn live_fan_out_list_and_continue() -> Result<()> {
             .find(|entry| entry["session_id"] == started.session_id.as_str())
             .unwrap_or_else(|| {
                 panic!(
-                    "agent_session_list omitted started session {}: {listed}",
+                    "agent sessions omitted started session {}: {listed}",
                     started.session_id
                 )
             });
@@ -1150,7 +1148,7 @@ async fn live_fan_out_list_and_continue() -> Result<()> {
         message_request_id,
         session_id,
         &format!(
-            "Call agent_message exactly once now with session_id {:?} and message \"What is your second code word?\". After its receipt arrives, reply exactly MESSAGED and call no other tool.",
+            "Call agent exactly once now with argv [\"message\", {:?}] and options {{\"message\": \"What is your second code word?\"}}. After its receipt arrives, reply exactly MESSAGED and call no other tool.",
             alpha.session_id
         ),
     )
@@ -1159,13 +1157,13 @@ async fn live_fan_out_list_and_continue() -> Result<()> {
         &fx.live,
         message_request_id,
         session_id,
-        AGENT_MESSAGE_TOOL_NAME,
+        AGENT_TOOL_NAME,
         Duration::from_secs(240),
     )
     .await;
     let continued = wait_for_caused_request(&fx.live, message_request_id, Duration::from_secs(120))
         .await
-        .expect("agent_message must cause a request in the idle session");
+        .expect("agent message must cause a request in the idle session");
     assert_eq!(continued.session_id, alpha.session_id);
     assert_eq!(continued.agent_did, alpha_agent_did.as_str());
     assert_eq!(
@@ -1174,7 +1172,7 @@ async fn live_fan_out_list_and_continue() -> Result<()> {
     );
     let messages = load_session_messages(&fx.live, message_request_id, session_id).await;
     let receipt = session_receipt(&messages, &continued.request_id)
-        .unwrap_or_else(|| panic!("agent_message receipt missing; transcript={messages:#?}"));
+        .unwrap_or_else(|| panic!("agent message receipt missing; transcript={messages:#?}"));
     assert_eq!(receipt["delivery"], "request");
     assert_eq!(
         wait_for_request_terminal(&fx.live, &continued.request_id).await,
@@ -1191,7 +1189,7 @@ async fn live_fan_out_list_and_continue() -> Result<()> {
     assert_eq!(
         continued_wake.lifecycle_state.as_deref(),
         Some("completed"),
-        "the wake for the agent_message completion must run: {continued_wake:?}"
+        "the wake for the agent message completion must run: {continued_wake:?}"
     );
     let continued_answer = terminal_assistant_answer(&fx.live, &continued_wake.request_id).await;
     assert!(
@@ -1202,7 +1200,7 @@ async fn live_fan_out_list_and_continue() -> Result<()> {
         continued_request = %continued.request_id,
         message_tool_call = %message_row.tool_call_id,
         wake = %continued_wake.request_id,
-        "[live-fan-out] agent_message continued the idle session and its result reached the parent"
+        "[live-fan-out] agent message continued the idle session and its result reached the parent"
     );
 
     agent.shutdown().await;
@@ -1250,20 +1248,20 @@ reply exactly BLOCKED_JOB_DONE. Do not call any other tool."
     fx.request(
         start_request_id,
         spawner_session,
-        "Call agent_new exactly once now with agent \"blocker\" and prompt \"Run the blocked job.\". After its running receipt arrives, reply exactly BLOCKER_STARTED and call no other tool.",
+        "Call agent exactly once now with argv [\"new\", \"blocker\"] and options {\"prompt\": \"Run the blocked job.\"}. After its running receipt arrives, reply exactly BLOCKER_STARTED and call no other tool.",
     )
     .await;
     let start_row = wait_for_background_tool_call(
         &fx.live,
         start_request_id,
         spawner_session,
-        AGENT_NEW_TOOL_NAME,
+        AGENT_TOOL_NAME,
         Duration::from_secs(240),
     )
     .await;
     let worker = wait_for_caused_request(&fx.live, start_request_id, Duration::from_secs(120))
         .await
-        .expect("agent_new must start the blocker");
+        .expect("agent new must start the blocker");
     assert_eq!(worker.agent_did, blocker_agent_did.as_str());
     wait_for_model_tool_call(
         &fx.live,
@@ -1285,7 +1283,7 @@ reply exactly BLOCKED_JOB_DONE. Do not call any other tool."
         refused_request_id,
         other_session,
         &format!(
-            "Call agent_interrupt exactly once now with session_id {:?}. Then reply exactly INTERRUPT_ATTEMPTED and call no other tool.",
+            "Call agent exactly once now with argv [\"interrupt\", {:?}]. Then reply exactly INTERRUPT_ATTEMPTED and call no other tool.",
             worker.session_id
         ),
     )
@@ -1294,7 +1292,7 @@ reply exactly BLOCKED_JOB_DONE. Do not call any other tool."
         &fx.live,
         refused_request_id,
         other_session,
-        |value| value["tool_name"] == AGENT_INTERRUPT_TOOL_NAME,
+        |value| value["tool_name"] == AGENT_TOOL_NAME,
         Duration::from_secs(240),
     )
     .await;
@@ -1317,7 +1315,7 @@ reply exactly BLOCKED_JOB_DONE. Do not call any other tool."
         interrupt_request_id,
         spawner_session,
         &format!(
-            "Call agent_interrupt exactly once now with session_id {:?}. Then reply exactly INTERRUPT_SENT and call no other tool.",
+            "Call agent exactly once now with argv [\"interrupt\", {:?}]. Then reply exactly INTERRUPT_SENT and call no other tool.",
             worker.session_id
         ),
     )
@@ -1392,9 +1390,10 @@ async fn live_hop_bound_stops_chain() -> Result<()> {
         .agent(
             &target,
             RELAY_AGENT_NAME,
-            "You are a relay in an integration test. For any request: first call agent_session_list exactly \
-once. Then call agent_new exactly once with agent \"relay\" and prompt \"relay onward\". Whatever \
-agent_new returns, including an error, then reply exactly RELAY_DONE and call no other tool.",
+            "You are a relay in an integration test. For any request: first call agent with argv \
+[\"sessions\"] exactly once. Then call agent exactly once with argv [\"new\", \"relay\"] and \
+options {\"prompt\": \"relay onward\"}. Whatever agent returns, including an error, then reply \
+exactly RELAY_DONE and call no other tool.",
             "Relays work onward.",
         )
         .await;
@@ -1420,14 +1419,14 @@ agent_new returns, including an error, then reply exactly RELAY_DONE and call no
     fx.request(
         root_request_id,
         root_session,
-        "Call agent_new exactly once now with agent \"relay\" and prompt \"start the relay\". After its running receipt arrives, reply exactly RELAY_STARTED and call no other tool.",
+        "Call agent exactly once now with argv [\"new\", \"relay\"] and options {\"prompt\": \"start the relay\"}. After its running receipt arrives, reply exactly RELAY_STARTED and call no other tool.",
     )
     .await;
     let root_row = wait_for_background_tool_call(
         &fx.live,
         root_request_id,
         root_session,
-        AGENT_NEW_TOOL_NAME,
+        AGENT_TOOL_NAME,
         Duration::from_secs(240),
     )
     .await;
@@ -1445,7 +1444,7 @@ agent_new returns, including an error, then reply exactly RELAY_DONE and call no
         &fx.live,
         &first.request_id,
         &first.session_id,
-        |value| value["tool_name"] == AGENT_NEW_TOOL_NAME,
+        |value| value["tool_name"] == AGENT_TOOL_NAME && value["ok"] == false,
         STALL_CEILING,
     )
     .await;
@@ -1506,7 +1505,7 @@ agent_new returns, including an error, then reply exactly RELAY_DONE and call no
         .into_iter()
         .flatten()
         .find(|entry| entry["session_id"] == root_session)
-        .unwrap_or_else(|| panic!("the relay's agent_session_list omitted its starter: {listed}"));
+        .unwrap_or_else(|| panic!("the relay's agent sessions omitted its starter: {listed}"));
     assert_eq!(started_by["relationship"], "started_you");
     assert_eq!(started_by["can_interrupt"], false);
     tracing::info!(
@@ -1545,8 +1544,8 @@ async fn live_interrupt_does_not_cascade() -> Result<()> {
             MIDDLE_AGENT_NAME,
             &format!(
                 "You are agent middle in an integration test. When the latest request is exactly \
-RUN_MIDDLE, do two steps in order: first call agent_new exactly once with agent \"leaf\" and \
-prompt \"RUN_LEAF\"; after its running receipt arrives, call bash_unrestricted exactly once with \
+RUN_MIDDLE, do two steps in order: first call agent exactly once with argv [\"new\", \"leaf\"] and \
+options {{\"prompt\": \"RUN_LEAF\"}}; after its running receipt arrives, call bash_unrestricted exactly once with \
 these arguments: {middle_args}. Wait for that command to finish, then reply exactly MIDDLE_DONE. \
 When background completion notifications arrive, do not call any tool: reply with one short \
 sentence that repeats, verbatim, every code word reported in the notifications."
@@ -1585,14 +1584,14 @@ sentence that repeats, verbatim, every code word reported in the notifications."
     fx.request(
         start_request_id,
         root_session,
-        "Call agent_new exactly once now with agent \"middle\" and prompt \"RUN_MIDDLE\". After its running receipt arrives, reply exactly MIDDLE_STARTED and call no other tool.",
+        "Call agent exactly once now with argv [\"new\", \"middle\"] and options {\"prompt\": \"RUN_MIDDLE\"}. After its running receipt arrives, reply exactly MIDDLE_STARTED and call no other tool.",
     )
     .await;
     let middle_row = wait_for_background_tool_call(
         &fx.live,
         start_request_id,
         root_session,
-        AGENT_NEW_TOOL_NAME,
+        AGENT_TOOL_NAME,
         Duration::from_secs(240),
     )
     .await;
@@ -1609,7 +1608,7 @@ sentence that repeats, verbatim, every code word reported in the notifications."
         &fx.live,
         &middle.request_id,
         &middle.session_id,
-        AGENT_NEW_TOOL_NAME,
+        AGENT_TOOL_NAME,
         Duration::from_secs(240),
     )
     .await;
@@ -1638,7 +1637,7 @@ sentence that repeats, verbatim, every code word reported in the notifications."
         interrupt_request_id,
         root_session,
         &format!(
-            "Call agent_interrupt exactly once now with session_id {:?}. Then reply exactly INTERRUPT_SENT and call no other tool.",
+            "Call agent exactly once now with argv [\"interrupt\", {:?}]. Then reply exactly INTERRUPT_SENT and call no other tool.",
             middle.session_id
         ),
     )
@@ -1649,7 +1648,7 @@ sentence that repeats, verbatim, every code word reported in the notifications."
         root_session,
         |value| {
             value["session_id"] == middle.session_id.as_str()
-                && (value["tool_name"] == AGENT_INTERRUPT_TOOL_NAME
+                && (value["tool_name"] == AGENT_TOOL_NAME
                     || matches!(value["status"].as_str(), Some("interrupting" | "idle")))
         },
         Duration::from_secs(240),
@@ -1795,14 +1794,14 @@ async fn live_agent_message_interrupt_steers() -> Result<()> {
     fx.request(
         start_request_id,
         root_session,
-        "Call agent_new exactly once now with agent \"worker\" and prompt \"RUN_LONG_JOB\". After its running receipt arrives, reply exactly WORKER_STARTED and call no other tool.",
+        "Call agent exactly once now with argv [\"new\", \"worker\"] and options {\"prompt\": \"RUN_LONG_JOB\"}. After its running receipt arrives, reply exactly WORKER_STARTED and call no other tool.",
     )
     .await;
     wait_for_background_tool_call(
         &fx.live,
         start_request_id,
         root_session,
-        AGENT_NEW_TOOL_NAME,
+        AGENT_TOOL_NAME,
         Duration::from_secs(240),
     )
     .await;
@@ -1821,7 +1820,7 @@ async fn live_agent_message_interrupt_steers() -> Result<()> {
         steer_request_id,
         root_session,
         &format!(
-            "Call agent_message exactly once now with session_id {:?}, message \"STEER: {steer_code}\" and interrupt true. After its receipt arrives, reply exactly STEER_SENT and call no other tool.",
+            "Call agent exactly once now with argv [\"message\", {:?}] and options {{\"message\": \"STEER: {steer_code}\", \"delivery\": \"interrupt\"}}. After its receipt arrives, reply exactly STEER_SENT and call no other tool.",
             worker.session_id
         ),
     )
@@ -1830,13 +1829,13 @@ async fn live_agent_message_interrupt_steers() -> Result<()> {
         &fx.live,
         steer_request_id,
         root_session,
-        AGENT_MESSAGE_TOOL_NAME,
+        AGENT_TOOL_NAME,
         Duration::from_secs(240),
     )
     .await;
     let steer = wait_for_caused_request(&fx.live, steer_request_id, Duration::from_secs(120))
         .await
-        .expect("agent_message must cause a request in the worker's session");
+        .expect("agent message must cause a request in the worker's session");
     assert_eq!(steer.session_id, worker.session_id);
     assert_eq!(steer.agent_did, steered_agent_did.as_str());
     assert_eq!(
@@ -1858,7 +1857,7 @@ async fn live_agent_message_interrupt_steers() -> Result<()> {
     );
     let messages = load_session_messages(&fx.live, steer_request_id, root_session).await;
     let receipt = session_receipt(&messages, &steer.request_id)
-        .unwrap_or_else(|| panic!("agent_message receipt missing; transcript={messages:#?}"));
+        .unwrap_or_else(|| panic!("agent message receipt missing; transcript={messages:#?}"));
     assert_eq!(
         receipt["delivery"], "request",
         "an interrupting message arrives as a new request, not steering"
@@ -1967,14 +1966,14 @@ async fn live_goal_does_not_suppress_completion_wake() -> Result<()> {
     fx.request(
         start_request_id,
         session,
-        "Call agent_new exactly once now with agent \"worker\" and prompt \"RUN_JOB\". After its running receipt arrives, reply exactly WORKER_STARTED and call no other tool.",
+        "Call agent exactly once now with argv [\"new\", \"worker\"] and options {\"prompt\": \"RUN_JOB\"}. After its running receipt arrives, reply exactly WORKER_STARTED and call no other tool.",
     )
     .await;
     let row = wait_for_background_tool_call(
         &fx.live,
         start_request_id,
         session,
-        AGENT_NEW_TOOL_NAME,
+        AGENT_TOOL_NAME,
         Duration::from_secs(240),
     )
     .await;
@@ -2200,7 +2199,7 @@ async fn live_randomized_soak() -> Result<()> {
         (session.clone(), *name)
     };
     let agent_new = |name: &str, message: &str| {
-        format!("Call agent_new exactly once now with agent {name:?} and prompt {message:?}. After its receipt arrives, reply exactly OP_DONE and call no other tool.")
+        format!("Call agent exactly once now with argv [\"new\", {name:?}] and options {{\"prompt\": {message:?}}}. After its receipt arrives, reply exactly OP_DONE and call no other tool.")
     };
     let session_of = |started: &[(String, &'static str)], index: usize| {
         started
@@ -2226,7 +2225,7 @@ async fn live_randomized_soak() -> Result<()> {
                     wait_for_started_marker(&fx.live, "GATE_0_STARTED", Duration::from_secs(240))
                         .await;
                     format!(
-                        "Call agent_interrupt exactly once now with session_id {:?}. Then reply exactly OP_DONE and call no other tool.",
+                        "Call agent exactly once now with argv [\"interrupt\", {:?}]. Then reply exactly OP_DONE and call no other tool.",
                         session_of(&started, 0)
                     )
                 }
@@ -2234,11 +2233,11 @@ async fn live_randomized_soak() -> Result<()> {
                     wait_for_started_marker(&fx.live, "GATE_1_STARTED", Duration::from_secs(240))
                         .await;
                     format!(
-                        "Call agent_message exactly once now with session_id {:?}, message \"BLOCK_GATE_2\" and interrupt false. After its receipt arrives, reply exactly OP_DONE and call no other tool.",
+                        "Call agent exactly once now with argv [\"message\", {:?}] and options {{\"message\": \"BLOCK_GATE_2\", \"delivery\": \"queue\"}}. After its receipt arrives, reply exactly OP_DONE and call no other tool.",
                         session_of(&started, 1)
                     )
                 }
-                _ => "Call agent_session_list exactly once now, then reply exactly OP_DONE and call no other tool.".to_owned(),
+                _ => "Call agent exactly once now with argv [\"sessions\"], then reply exactly OP_DONE and call no other tool.".to_owned(),
             };
             (root, prompt)
         } else if started.is_empty() || roll < 30 {
@@ -2246,6 +2245,7 @@ async fn live_randomized_soak() -> Result<()> {
             (root, agent_new(name, &message_for(name, &mut rng)))
         } else if roll < 55 {
             let interrupt = rng.random_bool(0.4);
+            let delivery = if interrupt { "interrupt" } else { "queue" };
             let (session, name) = if interrupt {
                 pick_for_interrupt(&started, &mut rng)
             } else {
@@ -2254,18 +2254,18 @@ async fn live_randomized_soak() -> Result<()> {
             let message = message_for(name, &mut rng);
             (
                 root,
-                format!("Call agent_message exactly once now with session_id {session:?}, message {message:?} and interrupt {interrupt}. After its receipt arrives, reply exactly OP_DONE and call no other tool."),
+                format!("Call agent exactly once now with argv [\"message\", {session:?}] and options {{\"message\": {message:?}, \"delivery\": {delivery:?}}}. After its receipt arrives, reply exactly OP_DONE and call no other tool."),
             )
         } else if roll < 72 {
             let (session, _) = pick_for_interrupt(&started, &mut rng);
             (
                 root,
-                format!("Call agent_interrupt exactly once now with session_id {session:?}. Then reply exactly OP_DONE and call no other tool."),
+                format!("Call agent exactly once now with argv [\"interrupt\", {session:?}]. Then reply exactly OP_DONE and call no other tool."),
             )
         } else if roll < 88 {
             (
                 root,
-                "Call agent_session_list exactly once now, then reply exactly OP_DONE and call no other tool."
+                "Call agent exactly once now with argv [\"sessions\"], then reply exactly OP_DONE and call no other tool."
                     .to_owned(),
             )
         } else {
@@ -2538,10 +2538,9 @@ async fn session_message_tool_rows(node: &LiveUser, node_did: &str) -> Vec<Sessi
         node,
         "AgentToolCall",
         &format!(
-            r#"{{ AgentToolCall(filter: {{ node_did: {{ _eq: "{}" }}, tool_name: {{ _in: ["{}", "{}"] }} }}) {{ _docID session_id lifecycle_state completion_notification_delivered_at }} }}"#,
+            r#"{{ AgentToolCall(filter: {{ node_did: {{ _eq: "{}" }}, tool_name: {{ _eq: "{}" }}, await_mode: {{ _eq: "background" }} }}) {{ _docID session_id lifecycle_state completion_notification_delivered_at }} }}"#,
             escape_graphql_string(node_did),
-            AGENT_NEW_TOOL_NAME,
-            AGENT_MESSAGE_TOOL_NAME,
+            AGENT_TOOL_NAME,
         ),
     )
     .await

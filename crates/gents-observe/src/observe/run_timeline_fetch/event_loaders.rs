@@ -634,11 +634,13 @@ pub(super) fn resolve_tool_payloads_indexed(
                     );
                     if spawned_by_tool_call_doc_id.is_some() {
                         anyhow::ensure!(
-                            name == gents_protocol::tool_names::SPAWN_PROCESS_TOOL_NAME,
-                            "spawned tool parent is not an accepted spawn_process invocation"
+                            name == gents_protocol::tool_names::PROCESS_TOOL_NAME,
+                            "spawned tool parent is not an accepted process spawn invocation"
                         );
-                        let input: gents_session::session::tool_output_rows::BackgroundToolArgs =
-                            serde_json::from_value(native.function.arguments.clone())?;
+                        let input =
+                            gents_session::session::tool_output_rows::parse_process_spawn_args_value(
+                                &native.function.arguments,
+                            )?;
                         anyhow::ensure!(
                             input.tool_name == row.tool_name,
                             "spawned tool name differs from parent input"

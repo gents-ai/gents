@@ -31,7 +31,11 @@ fn document_explanation_resolves_target_owner_separately_from_destination() {
         "owner",
         &RapidHashSet::new(),
     );
-    assert!(explanation.tool_names.contains(&"agent_new".to_owned()));
+    assert!(explanation.tool_names.contains(&"agent".to_owned()));
+    assert!(!explanation
+        .warnings
+        .iter()
+        .any(|warning| warning.code == "agent_targets_unavailable"));
     assert!(build(&[]).is_err());
     let mut foreign = target.clone();
     foreign.node_did = "foreign".to_owned();

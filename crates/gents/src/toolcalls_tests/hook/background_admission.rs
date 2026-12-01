@@ -64,8 +64,8 @@ async fn cancelling_while_approval_waits_never_requires_a_process_record() {
                 std::future::pending().await
             })
         }));
-        let args = json!({"tool_name":"bash_unrestricted", "args":{"command":"/bin/sh", "args":["-c", "exit 0"]}}).to_string();
-        accept_hook_tool_call(&harness.hook, "approval-stop", "spawn_process", &args, None).await;
+        let args = json!({"argv": ["spawn", "bash_unrestricted"], "options": {"arguments": {"command": "/bin/sh", "args": ["-c", "exit 0"]}}}).to_string();
+        accept_hook_tool_call(&harness.hook, "approval-stop", "process", &args, None).await;
         let approval_call = gents_tools::runtime_context::ToolHostContext {
             approval: Some(context.clone()),
             ..Default::default()
@@ -73,13 +73,7 @@ async fn cancelling_while_approval_waits_never_requires_a_process_record() {
         .call();
         let action = harness
             .hook
-            .on_tool_call(
-                "spawn_process",
-                None,
-                "approval-stop",
-                &args,
-                &approval_call,
-            )
+            .on_tool_call("process", None, "approval-stop", &args, &approval_call)
             .await;
         let ToolCallHookAction::Skip { reason } = action else {
             panic!("{action:?}")
@@ -260,12 +254,12 @@ async fn background_command_consent(
         }));
     }
     let marker = root.join("approved-marker");
-    let args = json!({"tool_name": "bash_unrestricted", "args": {
+    let args = json!({"argv": ["spawn", "bash_unrestricted"], "options": {"arguments": {
         "command": "/bin/sh",
         "args": ["-c", "printf approved > \"$1\"", "fixture", marker],
-    }})
+    }}})
     .to_string();
-    accept_hook_tool_call(&harness.hook, "spawn-command", "spawn_process", &args, None).await;
+    accept_hook_tool_call(&harness.hook, "spawn-command", "process", &args, None).await;
     let approval_call = gents_tools::runtime_context::ToolHostContext {
         approval: Some(context.clone()),
         ..Default::default()
@@ -273,13 +267,7 @@ async fn background_command_consent(
     .call();
     let action = harness
         .hook
-        .on_tool_call(
-            "spawn_process",
-            None,
-            "spawn-command",
-            &args,
-            &approval_call,
-        )
+        .on_tool_call("process", None, "spawn-command", &args, &approval_call)
         .await;
     let ToolCallHookAction::Skip { reason } = action else {
         panic!("{action:?}")
@@ -395,11 +383,13 @@ impl DeniedTarget {
     fn spawn_arguments(&self) -> &'static str {
         match self {
             Self::ReadOnlyBash => {
-                r#"{"tool_name":"bash","args":{"command":"rm","args":["-rf","."]}}"#
+                r#"{"argv":["spawn","bash"],"options":{"arguments":{"command":"rm","args":["-rf","."]}}}"#
             }
-            Self::CliArgvPrefix => r#"{"tool_name":"git","args":{"argv":["push","--force"]}}"#,
+            Self::CliArgvPrefix => {
+                r#"{"argv":["spawn","git"],"options":{"arguments":{"argv":["push","--force"]}}}"#
+            }
             Self::McpAllowlist => {
-                r#"{"tool_name":"call_tool","args":{"service_id":"selected-service","tool_name":"unselected-tool","arguments":{}}}"#
+                r#"{"argv":["spawn","call_tool"],"options":{"arguments":{"service_id":"selected-service","tool_name":"unselected-tool","arguments":{}}}}"#
             }
         }
     }

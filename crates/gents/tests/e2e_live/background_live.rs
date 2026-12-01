@@ -78,19 +78,21 @@ impl Fixture {
         );
     }
 
-    async fn call(&self, request: &str, name: &str) -> Value {
+    async fn calls(&self, request: &str, name: &str) -> Vec<Value> {
         let query = format!(
-            r#"{{AgentToolCall(filter: {{request_id: {{_eq: "{}"}}, tool_name: {{_eq: "{}"}}}}) {{_docID tool_call_id lifecycle_state await_mode}}}}"#,
+            r#"{{AgentToolCall(filter: {{request_id: {{_eq: "{}"}}, tool_name: {{_eq: "{}"}}}}) {{_docID tool_call_id lifecycle_state await_mode spawned_by_tool_call_doc_id}}}}"#,
             escape_graphql_string(request),
             escape_graphql_string(name)
         );
         let rows = self.actors.fixture.access.read_data(&query).await;
-        rows["AgentToolCall"]
-            .as_array()
-            .unwrap()
-            .first()
+        rows["AgentToolCall"].as_array().unwrap().clone()
+    }
+
+    async fn call(&self, request: &str, name: &str) -> Value {
+        let rows = self.calls(request, name).await;
+        rows.first()
             .cloned()
-            .unwrap_or_else(|| panic!("requested {name} did not run: {rows}"))
+            .unwrap_or_else(|| panic!("requested {name} did not run: {rows:?}"))
     }
 
     async fn result(&self, call: &Value) -> Value {
@@ -110,7 +112,7 @@ impl Fixture {
     }
 
     async fn spawn(&self, command: &str, args: &[&str]) -> Value {
-        self.request("spawn", &format!("Call spawn_process with exactly these arguments: {}. Do not wait for it; acknowledge after the running receipt.", json!({"tool_name":"bash", "args":{"command":command,"args":args}}))).await;
+        self.request("spawn", &format!("Call process with exactly these arguments: {}. Do not wait for it; acknowledge after the running receipt.", json!({"argv":["spawn","bash"], "options":{"arguments":{"command":command,"args":args}}}))).await;
         let row = self.call("spawn", "bash").await;
         assert_eq!(row["await_mode"], "background");
         row
@@ -134,12 +136,17 @@ impl Fixture {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn background_tool_success_returns_handle_and_wait_tool_returns_terminal_envelope() {
     let fixture = Fixture::new("live-background-wait").await;
-    fixture.request("spawn-and-wait", "Call spawn_process with tool_name bash and args {\"command\":\"printf\",\"args\":[\"done\"]}. Use the returned tool_call_id to call wait_process. After it completes, acknowledge briefly.").await;
+    fixture.request("spawn-and-wait", "Call process with argv [\"spawn\", \"bash\"] and options {\"arguments\": {\"command\":\"printf\",\"args\":[\"done\"]}}. Use the returned tool_call_id to call process with argv [\"wait\", \"<tool_call_id>\"]. After it completes, acknowledge briefly.").await;
     let child = fixture.call("spawn-and-wait", "bash").await;
     fixture.terminal(&child, "completed").await;
-    let waited = fixture
-        .result(&fixture.call("spawn-and-wait", "wait_process").await)
-        .await;
+    let spawn_doc = child["spawned_by_tool_call_doc_id"].as_str();
+    let wait_row = fixture
+        .calls("spawn-and-wait", "process")
+        .await
+        .into_iter()
+        .find(|row| row["_docID"].as_str() != spawn_doc)
+        .expect("requested process wait did not run");
+    let waited = fixture.result(&wait_row).await;
     assert_eq!(waited["status"], "completed");
     assert!(waited["result"].as_str().unwrap().contains("done"));
     fixture.runtime.shutdown().await;
@@ -153,13 +160,13 @@ async fn process_controls_manage_same_principal_job_across_request_turns() {
         .request(
             "wait-later",
             &format!(
-                "Call wait_process with tool_call_id {}. Then acknowledge briefly.",
+                "Call process with argv [\"wait\", {}]. Then acknowledge briefly.",
                 child["tool_call_id"]
             ),
         )
         .await;
     let waited = fixture
-        .result(&fixture.call("wait-later", "wait_process").await)
+        .result(&fixture.call("wait-later", "process").await)
         .await;
     assert_eq!(waited["status"], "completed");
     assert!(waited["result"]
@@ -178,7 +185,7 @@ async fn cancel_tool_cancels_running_background_row_through_canonical_control_ca
         .request(
             "cancel",
             &format!(
-                "Call cancel_process with tool_call_id {}. Then acknowledge briefly.",
+                "Call process with argv [\"cancel\", {}]. Then acknowledge briefly.",
                 child["tool_call_id"]
             ),
         )
@@ -187,14 +194,14 @@ async fn cancel_tool_cancels_running_background_row_through_canonical_control_ca
     fixture.runtime.shutdown().await;
 }
 
-async fn unknown_handle(tool: &str) {
-    let fixture = Fixture::new(&format!("live-{tool}-unknown")).await;
-    fixture.request("unknown-handle", &format!("Call {tool} with tool_call_id \"missing-background-handle\" even though it does not exist. Do not search for another handle or retry. After the error, acknowledge it briefly.")).await;
+async fn unknown_handle(verb: &str) {
+    let fixture = Fixture::new(&format!("live-process-{verb}-unknown")).await;
+    fixture.request("unknown-handle", &format!("Call process with argv [\"{verb}\", \"missing-background-handle\"] even though it does not exist. Do not search for another handle or retry. After the error, acknowledge it briefly.")).await;
     let result = fixture
-        .result(&fixture.call("unknown-handle", tool).await)
+        .result(&fixture.call("unknown-handle", "process").await)
         .await;
     assert_eq!(result["ok"], false);
-    assert_eq!(result["tool_name"], tool);
+    assert_eq!(result["tool_name"], "process");
     assert!(result["message"]
         .as_str()
         .unwrap()
@@ -204,10 +211,10 @@ async fn unknown_handle(tool: &str) {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn cancel_tool_unknown_handle_returns_tool_error_instead_of_failing_turn() {
-    unknown_handle("cancel_process").await;
+    unknown_handle("cancel").await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn wait_tool_unknown_handle_returns_tool_error_instead_of_failing_turn() {
-    unknown_handle("wait_process").await;
+    unknown_handle("wait").await;
 }

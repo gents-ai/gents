@@ -206,11 +206,13 @@ async fn failed_background_wake_waits_for_persisted_backoff() {
     .unwrap();
     let mut release = tokio::fs::File::from_std(release);
     let held_process_args = serde_json::json!({
-        "tool_name": "bash",
-        "args": {
-            "command": "sh",
-            "args": ["-c", r#"exec 3< "$1"; IFS= read -r release <&3"#,
-                "held-process", process_gate.to_string_lossy()],
+        "argv": ["spawn", "bash"],
+        "options": {
+            "arguments": {
+                "command": "sh",
+                "args": ["-c", r#"exec 3< "$1"; IFS= read -r release <&3"#,
+                    "held-process", process_gate.to_string_lossy()],
+            },
         },
     })
     .to_string();
@@ -223,7 +225,7 @@ async fn failed_background_wake_waits_for_persisted_backoff() {
                     "continue",
                     vec![StreamChunk::tool_call(
                         "wake-backoff-spawn",
-                        "spawn_process",
+                        "process",
                         held_process_args,
                     )],
                 ),

@@ -281,7 +281,7 @@ pub fn wire_plugin(
         changed.push(format!("added agent targets {}", added.join(", ")));
         if agents.enabled == Some(true) {
             warnings.push(format!(
-                "agent_new_widened: {} are also reachable by agent_new",
+                "agent_new_widened: {} are also reachable by `agent new`",
                 added.join(", ")
             ));
         }
