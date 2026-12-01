@@ -16,6 +16,11 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 profile=${GENTS_ANDROID_PROFILE:-fast-dev}
 
 : "${JAVA_HOME:?set JAVA_HOME to a JDK 17}"
+rustup target list --installed 2>/dev/null | grep -qx aarch64-linux-android || {
+  echo "the Rust target aarch64-linux-android isn't installed: rustup target add aarch64-linux-android" >&2
+  echo "(a cargo not managed by rustup, first on PATH, has no Android target)" >&2
+  exit 1
+}
 case "$(uname -s)" in
   Darwin) host=darwin-x86_64 sdk_default=$HOME/Library/Android/sdk ;;
   Linux) host=linux-x86_64 sdk_default=$HOME/Android/Sdk ;;
@@ -53,6 +58,5 @@ export CMAKE_TOOLCHAIN_FILE_aarch64_linux_android=$toolchain
 profile_var=CARGO_PROFILE_$(echo "$profile" | tr 'a-z-' 'A-Z_')_STRIP
 export "$profile_var"=debuginfo
 
-(cd "$root/packages/gents-desktop-client" && npm run build)
 cd "$root/apps/gents-desktop"
 npx tauri android build --debug --apk --target aarch64 --ci -- --profile "$profile"
