@@ -76,17 +76,17 @@ impl ConfigCommandTool {
         task_id: Option<&str>,
     ) -> Result<Vec<Value>> {
         let access = self.core.access()?;
+        let scope = if calling_agent {
+            gents_documents::views::tasks::TaskInventoryScope::CallingAgent
+        } else {
+            gents_documents::views::tasks::TaskInventoryScope::OwnNode
+        };
         let inventory = access
             .transact_readonly("self_config.automation_inventory", |txn| {
                 Box::pin(async move {
-                    gents_documents::views::tasks::inventory(
-                        txn,
-                        &self.node_did,
-                        calling_agent,
-                        task_id,
-                    )
-                    .await
-                    .map_err(anyhow::Error::from)
+                    gents_documents::views::tasks::inventory(txn, &self.node_did, scope, task_id)
+                        .await
+                        .map_err(anyhow::Error::from)
                 })
             })
             .await?;

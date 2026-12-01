@@ -157,9 +157,14 @@ pub(crate) async fn load_task_inventory(
     let inventory = access
         .transact_readonly("task.inventory", |txn| {
             Box::pin(async move {
-                gents_documents::views::tasks::inventory(txn, node_did, false, task_id_filter)
-                    .await
-                    .map_err(anyhow::Error::from)
+                gents_documents::views::tasks::inventory(
+                    txn,
+                    node_did,
+                    gents_documents::views::tasks::TaskInventoryScope::OwnNode,
+                    task_id_filter,
+                )
+                .await
+                .map_err(anyhow::Error::from)
             })
         })
         .await?;

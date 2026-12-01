@@ -236,23 +236,34 @@ impl ConfigCommandTool {
         target: SelfConfigTarget,
         id: &str,
     ) -> Result<String> {
+        let resource = match target {
+            SelfConfigTarget::Task => "task",
+            SelfConfigTarget::Trigger => "trigger",
+            SelfConfigTarget::Schedule => "schedule",
+            SelfConfigTarget::EventSource => "event-source",
+            _ => unreachable!("automation_read only serves automation targets"),
+        };
         let effective = core
             .read_effective_config(&self.categories, self.no_lockout, self.preview)
             .await?;
-        let document = effective
+        let Some(document) = effective
             .pointer(&format!("/automation/{}", target.collection_name()))
             .and_then(Value::as_array)
             .and_then(|rows| {
                 rows.iter()
                     .find(|row| row.get(target.unique_field()).and_then(Value::as_str) == Some(id))
             })
-            .with_context(|| {
-                format!(
-                    "no {} {id:?} is reachable from selected agent {:?}; use options.agent to select its owning agent, then get to read its automation IDs",
+        else {
+            return Err(CommandGuidance {
+                message: format!(
+                    "no {} {id:?} is reachable from selected agent {:?}; inspect it directly with {resource} get (without options.agent), or pass options.agent to automation get to check another agent's reachable automations",
                     target.collection_name(),
                     core.agent_did()
-                )
-            })?;
+                ),
+                next_call: json!({"argv": [resource, "get"], "target_id": id}),
+            }
+            .into());
+        };
         ordered! {"resource": target.collection_name(), "document": document}.pretty()
     }
 

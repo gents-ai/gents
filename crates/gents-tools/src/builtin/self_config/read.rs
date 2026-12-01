@@ -195,8 +195,13 @@ impl SelfConfigCore {
                 }
             }
         }
-        let inventory =
-            gents_documents::views::tasks::inventory(txn, self.node_did(), true, None).await?;
+        let inventory = gents_documents::views::tasks::inventory(
+            txn,
+            self.node_did(),
+            gents_documents::views::tasks::TaskInventoryScope::SelectedAgent(self.agent_did()),
+            None,
+        )
+        .await?;
         let automation = json!({
             "Task": inventory.tasks,
             "Trigger": inventory.triggers,
