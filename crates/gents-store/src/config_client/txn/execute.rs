@@ -1364,17 +1364,26 @@ fn native_observation_error(error: query::error::QueryError) -> ConfigClientErro
 /// External premise: DefraDB refuses a relationship change by an actor that
 /// neither owns the document nor manages the relation with `acp::Error::NotOwner`
 /// or `acp::Error::NotManager`, on the node's own store and when staging for an
-/// external provider alike.
+/// external provider alike; inside a transaction the refusal arrives wrapped in
+/// `defra_node::Error::RelationshipAcp`, which names the verb.
 pub(super) fn native_relationship_error(error: defra_node::Error) -> ConfigClientError {
+    if relationship_not_managed(&error) {
+        return ConfigClientError::RelationshipNotManaged(Box::new(error));
+    }
     match error {
-        defra_node::Error::Acp(acp::Error::NotOwner { .. } | acp::Error::NotManager { .. }) => {
-            ConfigClientError::RelationshipNotManaged(Box::new(error))
-        }
         defra_node::Error::TransactionConflict(_)
         | defra_node::Error::Query(query::error::QueryError::TransactionConflict(_)) => {
             retry::transaction_conflict(ConflictSource::TypedError)
         }
         error => retry::transaction_storage_failure(error.into()),
+    }
+}
+
+fn relationship_not_managed(error: &defra_node::Error) -> bool {
+    match error {
+        defra_node::Error::Acp(acp::Error::NotOwner { .. } | acp::Error::NotManager { .. }) => true,
+        defra_node::Error::RelationshipAcp { source, .. } => relationship_not_managed(source),
+        _ => false,
     }
 }
 
@@ -1427,5 +1436,55 @@ mod owner_registration_model_tests {
             .registered()
             .ok()
         });
+    }
+}
+
+#[cfg(test)]
+mod relationship_error_tests {
+    use super::native_relationship_error;
+    use crate::config_client::ConfigClientError;
+
+    fn wrapped(verb: &'static str, source: defra_node::Error) -> defra_node::Error {
+        defra_node::Error::RelationshipAcp {
+            verb,
+            source: Box::new(source),
+        }
+    }
+
+    #[test]
+    fn a_refused_relationship_change_is_not_managed_bare_or_wrapped() {
+        let refusals = || {
+            [
+                defra_node::Error::Acp(acp::Error::NotOwner {
+                    operation: "add relationship".into(),
+                }),
+                defra_node::Error::Acp(acp::Error::NotManager {
+                    operation: "delete relationship".into(),
+                }),
+            ]
+        };
+        for refusal in refusals()
+            .into_iter()
+            .chain(refusals().into_iter().map(|error| wrapped("add", error)))
+            .chain(refusals().into_iter().map(|error| wrapped("delete", error)))
+        {
+            let shown = refusal.to_string();
+            assert!(
+                matches!(
+                    native_relationship_error(refusal),
+                    ConfigClientError::RelationshipNotManaged(_)
+                ),
+                "{shown}"
+            );
+        }
+    }
+
+    #[test]
+    fn another_wrapped_failure_is_not_a_refusal() {
+        let error = wrapped("add", defra_node::Error::PolicyNotFound("policy".into()));
+        assert!(!matches!(
+            native_relationship_error(error),
+            ConfigClientError::RelationshipNotManaged(_)
+        ));
     }
 }
