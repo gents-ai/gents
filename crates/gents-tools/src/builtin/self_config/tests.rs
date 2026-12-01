@@ -1045,15 +1045,34 @@ async fn config_lists_emit_acp_scope_note_only_when_empty() {
         let scope_note = output["scope_note"].as_str().unwrap_or_else(|| {
             panic!("{empty_resource} empty list must emit scope_note: {output}")
         });
-        assert_eq!(scope_note, command::inventory::EMPTY_ACP_LIST_SCOPE_NOTE);
+        let expected_note = if matches!(
+            empty_resource,
+            "task" | "trigger" | "schedule" | "event-source"
+        ) {
+            command::inventory::EMPTY_ACP_LIST_SCOPE_NOTE.to_owned()
+        } else {
+            command::inventory::empty_list_scope_note(0, empty_resource).unwrap()
+        };
+        assert_eq!(scope_note, expected_note);
         assert!(
-            scope_note.contains("ACP")
+            scope_note.contains("either none exist yet")
+                && scope_note.contains("ACP")
                 && scope_note.contains("DID")
-                && scope_note.contains(r#"config ["help","policy"]"#)
+                && scope_note.contains(r#"config ["policy","get"]"#)
+                && scope_note.contains(r#"["help","policy"]"#)
                 && !scope_note.contains("CLI")
                 && !scope_note.contains("gents "),
             "{empty_resource} unexpected scope_note: {scope_note}"
         );
+        if !matches!(
+            empty_resource,
+            "task" | "trigger" | "schedule" | "event-source"
+        ) {
+            assert!(
+                scope_note.contains(&format!(r#"config ["help","{empty_resource}"]"#)),
+                "{empty_resource} scope_note should name its help call: {scope_note}"
+            );
+        }
     }
 
     for populated_resource in ["agent", "profile", "context"] {
@@ -1111,9 +1130,18 @@ async fn config_lists_emit_acp_scope_note_only_when_empty() {
         .expect("guest agent list");
     let guest_agents: Value = serde_json::from_str(&guest_agents_raw).expect("guest agents json");
     assert_eq!(guest_agents["page"]["total"], 0, "{guest_agents}");
+    let guest_scope_note = guest_agents["scope_note"]
+        .as_str()
+        .expect("guest agent list must emit scope_note");
     assert_eq!(
-        guest_agents["scope_note"].as_str(),
-        Some(command::inventory::EMPTY_ACP_LIST_SCOPE_NOTE),
+        Some(guest_scope_note),
+        command::inventory::empty_list_scope_note(0, "agent").as_deref(),
         "{guest_agents}"
+    );
+    assert!(
+        guest_scope_note.contains("ACP")
+            && guest_scope_note.contains(r#"config ["policy","get"]"#)
+            && guest_scope_note.contains(r#"["help","policy"]"#),
+        "guest agent scope_note must still name the ACP path: {guest_scope_note}"
     );
 }

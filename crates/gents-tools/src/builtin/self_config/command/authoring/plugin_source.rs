@@ -246,8 +246,10 @@ impl ConfigCommandTool {
             "sandbox": build.sandbox,
             "selection": json!({"plugin": coordinate, "digest": digest}),
             "selections_moved": (!followed.is_empty()).then_some(&followed),
-            "next_call": json!({"argv":["plugin","run",coordinate],"options":{"input":{}}}),
-            "guidance": "The source and cases are the PluginSource document; build again after editing it. To give a model this tool, add the selection to Tools.integrations.plugins with tools update, preserving the other entries. A rebuild moves the pins of Tools that already select it; selections_moved lists them.",
+            "next_call": json!({"argv":["pack","preview","wire",coordinate]}),
+            "guidance": format!(
+                "Installed is not selected: pack wire {coordinate} selects this plugin on your Tools in one call (or try it once first with [\"plugin\",\"run\",{coordinate:?}]). The source and cases are the PluginSource document; build again after editing it. A rebuild moves the pins of Tools that already select it; selections_moved lists them."
+            ),
         }
         .pretty()
     }

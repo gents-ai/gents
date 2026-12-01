@@ -387,6 +387,10 @@ async fn generated_goal_tool_context_uses_the_signed_callers_assignment() {
                 assert_eq!(rows[0]["lifecycle_state"], "failed");
                 assert_eq!(rows[0]["tool_failure_class"], "serviceUnavailable");
             }
+            let has_current = crate::goal::load_canonical_goal(&node, identity.did(), &session)
+                .await
+                .unwrap()
+                .is_some();
             if verb == "get" {
                 match observed.kind.as_str() {
                     "unknown" => {
@@ -395,6 +399,24 @@ async fn generated_goal_tool_context_uses_the_signed_callers_assignment() {
                     "unassigned" => {
                         assert!(result["goal"].is_null(), "{name}/{verb}: {result}");
                         assert!(!result["error"].is_string(), "{name}/{verb}: {result}");
+                        if has_current {
+                            assert!(
+                                result["session_goal"]["status"].is_string()
+                                    && result["session_goal"]["objective"].is_string(),
+                                "{name}/{verb}: unassigned caller with current Goal must expose session_goal status and objective: {result}"
+                            );
+                            let notice = result["notice"].as_str().unwrap_or_default();
+                            assert!(
+                                notice.contains("not assigned")
+                                    && !notice.contains(r#"call goal {"argv":["create"]"#),
+                                "{name}/{verb}: unexpected notice: {result}"
+                            );
+                        } else {
+                            assert!(
+                                result["session_goal"].is_null(),
+                                "{name}/{verb}: no current Goal should not expose session_goal: {result}"
+                            );
+                        }
                     }
                     _ => {
                         let observed_goal = observed.identity.as_ref().unwrap().goal;
@@ -440,6 +462,20 @@ async fn generated_goal_tool_context_uses_the_signed_callers_assignment() {
                         before,
                         "{name}/{verb}: refused control wrote Goal history"
                     );
+                    if observed.kind == "unassigned" && has_current {
+                        let error = result["error"].as_str().unwrap_or_default();
+                        if verb == "update" {
+                            assert!(
+                                error.contains("not assigned") && !error.contains("to set one"),
+                                "{name}/{verb}: update must not suggest goal create when a Goal exists: {result}"
+                            );
+                        } else if verb == "create" {
+                            assert_eq!(
+                                result["disposition"], "conflict",
+                                "{name}/{verb}: ineligible caller create must return conflict disposition: {result}"
+                            );
+                        }
+                    }
                 }
                 if allowed && verb == "create" {
                     let goal = crate::goal::load_canonical_goal(&node, identity.did(), &session)

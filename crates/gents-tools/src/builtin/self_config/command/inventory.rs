@@ -2,10 +2,42 @@ use super::*;
 use gents_session::session::output_render::ordered;
 
 pub(in super::super) const EMPTY_ACP_LIST_SCOPE_NOTE: &str =
-    "No items visible to this agent's DID under DefraDB ACP; items owned by another actor require an ACP grant (see config [\"help\",\"policy\"]).";
+    "No documents are readable by this agent's DID on this node: either none exist yet (create one), or they belong to another actor under DefraDB ACP (check config [\"policy\",\"get\"] or [\"help\",\"policy\"]).";
 
 pub(in super::super) fn empty_acp_scope_note(total: usize) -> Option<&'static str> {
     (total == 0).then_some(EMPTY_ACP_LIST_SCOPE_NOTE)
+}
+
+pub(in super::super) fn empty_list_scope_note(total: usize, resource: &str) -> Option<String> {
+    (total == 0).then(|| {
+        format!(
+            "No {resource} documents are readable by this agent's DID on this node: either none exist yet (create one; see config [\"help\",\"{resource}\"]), or they belong to another actor under DefraDB ACP (check config [\"policy\",\"get\"] or [\"help\",\"policy\"])."
+        )
+    })
+}
+
+pub(super) fn target_resource_name(target: SelfConfigTarget) -> &'static str {
+    match target {
+        SelfConfigTarget::Agent => "agent",
+        SelfConfigTarget::AgentContext => "context",
+        SelfConfigTarget::Compaction => "compaction",
+        SelfConfigTarget::Tools => "tools",
+        SelfConfigTarget::AgentTarget => "agent-target",
+        SelfConfigTarget::InferenceProfile => "profile",
+        SelfConfigTarget::InferenceSampling => "sampling",
+        SelfConfigTarget::InferenceExecution => "execution",
+        SelfConfigTarget::InferenceRetryPolicy => "retry-policy",
+        SelfConfigTarget::InferenceBackend => "backend",
+        SelfConfigTarget::ToolServiceRegistry => "mcp-service",
+        SelfConfigTarget::Task => "task",
+        SelfConfigTarget::Schedule => "schedule",
+        SelfConfigTarget::Trigger => "trigger",
+        SelfConfigTarget::EventSource => "event-source",
+        SelfConfigTarget::DatastoreToolSurface => "datastore",
+        SelfConfigTarget::Skill => "skill",
+        SelfConfigTarget::Page => "page",
+        SelfConfigTarget::PluginSource => "plugin-source",
+    }
 }
 
 impl ConfigCommandTool {
@@ -285,7 +317,7 @@ impl ConfigCommandTool {
                 "next_cursor": next_cursor,
             }),
             "note": "Inventory is read-only and does not rebind any agent.",
-            "scope_note": empty_acp_scope_note(total),
+            "scope_note": empty_list_scope_note(total, target_resource_name(target)),
         }
         .pretty()
     }

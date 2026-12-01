@@ -119,7 +119,10 @@ async fn create_goal(
             "disposition": "invalid",
             "error": error.to_string(),
         }),
-        Err(error @ CreateGoalForSessionError::Conflict) => json!({
+        Err(
+            error @ (CreateGoalForSessionError::Conflict
+            | CreateGoalForSessionError::CallerNotEligible),
+        ) => json!({
             "accepted": false,
             "disposition": "conflict",
             "error": error.to_string(),
@@ -183,7 +186,20 @@ async fn get_goal(call: &GoalToolCall<'_>) -> anyhow::Result<GoalToolReply> {
             Ok(context) => {
                 let read_only = !context.can_write();
                 match &context.assignment {
-                    RequestAssignmentObservation::None => json_string(json!({"goal": null})),
+                    RequestAssignmentObservation::None => match context.current_goal() {
+                        Some(current) => gents_session::session::output_render::render(
+                            &json!({
+                                "goal": null,
+                                "session_goal": {
+                                    "status": current.status,
+                                    "objective": current.objective,
+                                },
+                                "notice": "This session already has a Goal that the calling request is not assigned to. It is read-only here; this request cannot update it or create another Goal.",
+                            }),
+                            &["goal", "session_goal", "notice"],
+                        )?,
+                        None => json_string(json!({"goal": null})),
+                    },
                     RequestAssignmentObservation::Unknown => {
                         attribution_unavailable = true;
                         json_string(
@@ -264,11 +280,22 @@ async fn update_goal(
     if !context.can_write() {
         let unavailable = matches!(context.assignment, RequestAssignmentObservation::Unknown);
         let error = match context.assignment {
-                RequestAssignmentObservation::None if call.can_create() => r#"the calling request has no Goal; call goal {"argv":["create"],"options":{"objective":"..."}} to set one"#,
-                RequestAssignmentObservation::None => "the calling request has no Goal, and this agent cannot create one until its Tools set built_ins.enable_goal_creation",
-                RequestAssignmentObservation::Unknown => "Goal caller attribution is unknown; continue from a verified request",
-                RequestAssignmentObservation::Assigned(_) => "the calling request's retained Goal assignment is read-only; a new request is required to work on the current Goal",
-            };
+            RequestAssignmentObservation::None if context.current_goal().is_some() => {
+                "this session already has a Goal that the calling request is not assigned to; it is read-only here and this request cannot update it or create another Goal"
+            }
+            RequestAssignmentObservation::None if call.can_create() && context.can_create() => {
+                r#"the calling request has no Goal; call goal {"argv":["create"],"options":{"objective":"..."}} to set one"#
+            }
+            RequestAssignmentObservation::None => {
+                "the calling request has no Goal, and this agent cannot create one until its Tools set built_ins.enable_goal_creation"
+            }
+            RequestAssignmentObservation::Unknown => {
+                "Goal caller attribution is unknown; continue from a verified request"
+            }
+            RequestAssignmentObservation::Assigned(_) => {
+                "the calling request's retained Goal assignment is read-only; a new request is required to work on the current Goal"
+            }
+        };
         let result = json_string(json!({"accepted": false, "error": error}));
         if unavailable {
             return Ok(GoalToolReply::Fail(

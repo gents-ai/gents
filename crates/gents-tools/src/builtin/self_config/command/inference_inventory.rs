@@ -103,7 +103,7 @@ impl ConfigCommandTool {
                 "next_cursor": next_cursor,
             }),
             "note": "Inventory is read-only and does not rebind any agent. Backend credentials are excluded.",
-            "scope_note": super::inventory::empty_acp_scope_note(total),
+            "scope_note": super::inventory::empty_list_scope_note(total, super::inventory::target_resource_name(target)),
         }.pretty()
     }
 }

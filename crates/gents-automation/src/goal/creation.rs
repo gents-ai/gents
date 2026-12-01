@@ -220,6 +220,10 @@ pub enum CreateGoalForSessionError {
     InvalidBudget,
     #[error("the current session already has a goal with a different objective or budget")]
     Conflict,
+    #[error(
+        "this request is not assigned to the session's current Goal and cannot create or replace a Goal"
+    )]
+    CallerNotEligible,
     #[error(fmt = gents_protocol::error_chain::held)]
     Storage(#[from] anyhow::Error),
 }
@@ -236,7 +240,10 @@ impl gents_store::config_client::TransactionFailure for CreateGoalForSessionErro
             Self::Storage(error) => {
                 gents_store::config_client::TransactionFailure::config_client_error(error)
             }
-            Self::InvalidObjective | Self::InvalidBudget | Self::Conflict => None,
+            Self::InvalidObjective
+            | Self::InvalidBudget
+            | Self::Conflict
+            | Self::CallerNotEligible => None,
         }
     }
 
@@ -245,7 +252,10 @@ impl gents_store::config_client::TransactionFailure for CreateGoalForSessionErro
             Self::Storage(error) => {
                 gents_store::config_client::TransactionFailure::rerun_requested(error)
             }
-            Self::InvalidObjective | Self::InvalidBudget | Self::Conflict => None,
+            Self::InvalidObjective
+            | Self::InvalidBudget
+            | Self::Conflict
+            | Self::CallerNotEligible => None,
         }
     }
 }
@@ -651,43 +661,88 @@ async fn create_goal_for_session_inner(
             "Goal tool actor differs from transaction identity"
         )));
     }
-    let result = access.transact_write(
-        "goal.create_for_session",
-        move |txn| {
+    let result = access
+        .transact_write("goal.create_for_session", move |txn| {
             Box::pin(async move {
                 let context = if let Some(caller) = caller {
                     let context = tool_context::load_goal_tool_context_in_txn(
-                        txn, node_did, session_id,
+                        txn,
+                        node_did,
+                        session_id,
                         &caller.request_id,
-                        caller.doc_id.as_deref().context("Goal tool caller has no physical identity")?,
-                    ).await?;
+                        caller
+                            .doc_id
+                            .as_deref()
+                            .context("Goal tool caller has no physical identity")?,
+                    )
+                    .await?;
                     if !context.can_create() {
-                        return Err(CreateGoalForSessionError::Storage(anyhow::anyhow!("Goal creation requires an unassigned caller with no current Goal, or the exact current assignment")));
+                        return Err(CreateGoalForSessionError::CallerNotEligible);
                     }
                     Some(context)
-                } else { None };
-                let identity = if let Some(tool_context::GoalToolContext { assignment: RequestAssignmentObservation::Assigned(goal), .. }) = &context {
+                } else {
+                    None
+                };
+                let identity = if let Some(tool_context::GoalToolContext {
+                    assignment: RequestAssignmentObservation::Assigned(goal),
+                    ..
+                }) = &context
+                {
                     let response = {
-                        use gents_protocol::document_query::{fields::goal as fields, Filter, Query, Selection};
-                        txn.run(&Query::select(Selection::new().field(fields::CREATION_KEY)).filter(Filter::eq(fields::DOC_ID, &goal.doc_id)).render()).await?
+                        use gents_protocol::document_query::{
+                            fields::goal as fields, Filter, Query, Selection,
+                        };
+                        txn.run(
+                            &Query::select(Selection::new().field(fields::CREATION_KEY))
+                                .filter(Filter::eq(fields::DOC_ID, &goal.doc_id))
+                                .render(),
+                        )
+                        .await?
                     };
-                    let creation_key = response.pointer("/data/Goal/0/creation_key").and_then(serde_json::Value::as_str)
-                        .filter(|value| !value.is_empty()).context("assigned Goal has no creation identity")?;
-                    Some(GoalCreationIdentity { goal_id: goal.goal_id.clone(), creation_key: creation_key.to_string() })
-                } else { None };
-                let session = gents_store::config_client::agent_session::load_agent_session_owner_in_txn(txn, node_did, session_id)
+                    let creation_key = response
+                        .pointer("/data/Goal/0/creation_key")
+                        .and_then(serde_json::Value::as_str)
+                        .filter(|value| !value.is_empty())
+                        .context("assigned Goal has no creation identity")?;
+                    Some(GoalCreationIdentity {
+                        goal_id: goal.goal_id.clone(),
+                        creation_key: creation_key.to_string(),
+                    })
+                } else {
+                    None
+                };
+                let session =
+                    gents_store::config_client::agent_session::load_agent_session_owner_in_txn(
+                        txn, node_did, session_id,
+                    )
                     .await?
                     .context("goal creation requires a visible physical session")?;
-                let actor = crate::operations::goal::acting_in_txn(txn, node_did, &session.session.agent_did).await?;
+                let actor = crate::operations::goal::acting_in_txn(
+                    txn,
+                    node_did,
+                    &session.session.agent_did,
+                )
+                .await?;
                 if let Err(refusal) = crate::operations::goal::admit_start_in_txn(
-                    txn, actor, start, None,
-                    identity.as_ref().map(|identity| identity.creation_key.as_str()),
-                ).await? {
+                    txn,
+                    actor,
+                    start,
+                    None,
+                    identity
+                        .as_ref()
+                        .map(|identity| identity.creation_key.as_str()),
+                )
+                .await?
+                {
                     use gents_protocol::operations::goal::GoalOperationError;
                     return Err(match refusal {
                         GoalOperationError::Conflict => CreateGoalForSessionError::Conflict,
-                        GoalOperationError::InvalidObjective => CreateGoalForSessionError::InvalidObjective,
-                        GoalOperationError::InvalidBudget => CreateGoalForSessionError::InvalidBudget,
+                        GoalOperationError::InvalidObjective => {
+                            CreateGoalForSessionError::InvalidObjective
+                        }
+                        GoalOperationError::InvalidBudget => {
+                            CreateGoalForSessionError::InvalidBudget
+                        }
                         refusal => CreateGoalForSessionError::Storage(anyhow::Error::new(refusal)),
                     });
                 }
@@ -702,26 +757,41 @@ async fn create_goal_for_session_inner(
                         },
                         now: &Utc::now().to_rfc3339(),
                         identity: identity.as_ref(),
-                        first_request_doc_id: context.as_ref().and_then(|context| context.request.doc_id.as_deref()),
+                        first_request_doc_id: context
+                            .as_ref()
+                            .and_then(|context| context.request.doc_id.as_deref()),
                     },
-                ).await?;
+                )
+                .await?;
                 if let Some(context) = context {
                     if matches!(staged.disposition, StagedGoalDisposition::Created) {
-                        let goal = load_canonical_goal_in_txn(txn, node_did, session_id).await?
+                        let goal = load_canonical_goal_in_txn(txn, node_did, session_id)
+                            .await?
                             .context("created Goal row disappeared before caller binding")?;
-                        bind_goal_first_request_in_txn(txn, &goal,
-                            context.request.doc_id.as_deref().context("Goal tool caller has no physical identity")?,
-                            context.request.input.as_ref().and_then(|input| input.goal_assignment.as_ref()),
-                        ).await?;
-                        staged.goal = load_canonical_goal_in_txn(txn, node_did, session_id).await?
+                        bind_goal_first_request_in_txn(
+                            txn,
+                            &goal,
+                            context
+                                .request
+                                .doc_id
+                                .as_deref()
+                                .context("Goal tool caller has no physical identity")?,
+                            context
+                                .request
+                                .input
+                                .as_ref()
+                                .and_then(|input| input.goal_assignment.as_ref()),
+                        )
+                        .await?;
+                        staged.goal = load_canonical_goal_in_txn(txn, node_did, session_id)
+                            .await?
                             .context("bound Goal row disappeared")?;
                     }
                 }
                 Ok::<_, CreateGoalForSessionError>(staged)
             })
-        },
-    )
-    .await;
+        })
+        .await;
 
     match result {
         Ok(outcome) => {

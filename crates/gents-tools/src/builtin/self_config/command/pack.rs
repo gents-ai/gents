@@ -38,13 +38,18 @@ impl ConfigCommandTool {
             }
             Some("get") if argv.len() == 2 => {
                 let record = self.plugins.installed_record(&argv[1])?;
+                let (next_call, guidance) = plugin_get_next_step(
+                    self.core.held_grants().pack_install,
+                    record.owner_pack_coordinate.as_deref(),
+                );
                 ordered! {
                     "plugin": argv[1],
                     "selection": json!({"plugin":argv[1],"digest":record.digest}),
-                    "next_call": json!({"argv":["tools","get"]}),
-                    "guidance": "Read the target Tools document and preserve its other integration settings and plugin entries. Explicitly update integrations.plugins with the pinned selection, then read tools get and effective config get for resolved readback. Call the tool from your next turn; installation alone does not expose it.",
+                    "next_call": next_call,
+                    "guidance": guidance,
                     "installed": record,
-                }.pretty()
+                }
+                .pretty()
             }
             _ => bail!("plugin supports build, list, get and run; call [\"help\",\"plugin\"]"),
         }
@@ -313,4 +318,52 @@ fn parse_pack_change(
         },
         EditedDocuments::decision(parsed.one("edited")?).map_err(refusal)?,
     ))
+}
+
+fn plugin_get_next_step(pack_install_granted: bool, owner_pack: Option<&str>) -> (Value, String) {
+    if pack_install_granted {
+        if let Some(pack) = owner_pack {
+            return (
+                json!({"argv": ["pack", "preview", "wire", pack]}),
+                format!(
+                    "Installed is not selected: pack wire {pack} selects this pack's plugins on your Tools in one call without hand-editing Tools.integrations.plugins. Run next_call to preview or [\"pack\",\"wire\",{pack:?}] to select them."
+                ),
+            );
+        }
+    }
+    (
+        json!({"argv": ["tools", "get"]}),
+        "Read the target Tools document and preserve its other integration settings and plugin entries. Explicitly update integrations.plugins with the pinned selection, then read tools get and effective config get for resolved readback. Call the tool from your next turn; installation alone does not expose it.".to_owned(),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn plugin_get_steers_to_pack_wire_when_pack_install_granted_and_owner_pack_present() {
+        let (next_call, guidance) = plugin_get_next_step(true, Some("acme/demo"));
+        assert_eq!(
+            next_call,
+            json!({"argv": ["pack", "preview", "wire", "acme/demo"]})
+        );
+        assert!(
+            guidance.contains("pack wire acme/demo")
+                && guidance.contains(r#"["pack","wire","acme/demo"]"#),
+            "{guidance}"
+        );
+    }
+
+    #[test]
+    fn plugin_get_falls_back_to_tools_get_without_pack_install_or_owner_pack() {
+        for (granted, owner) in [(false, Some("acme/demo")), (true, None)] {
+            let (next_call, guidance) = plugin_get_next_step(granted, owner);
+            assert_eq!(next_call, json!({"argv": ["tools", "get"]}));
+            assert!(
+                guidance.contains("integrations.plugins") && !guidance.contains("pack wire"),
+                "{guidance}"
+            );
+        }
+    }
 }
