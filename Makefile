@@ -119,6 +119,10 @@ build-desktop: core-packs
 build-desktop-ui:
 	$(NPM) --prefix $(DESKTOP_DIR) run build
 
+# A debug APK for arm64 Android phones; see the script for what it needs.
+build-android-apk:
+	GENTS_ANDROID_PROFILE=$(or $(PROFILE),fast-dev) scripts/build-android-apk.sh
+
 # ---- Release / packaging ----
 # Produces the Linux release artifacts; the release workflow calls these so CI
 # and local builds run the same commands. LTO, codegen-units and build
