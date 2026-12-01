@@ -1,7 +1,7 @@
 # Uncomment the next line to define a global platform for your project
 
 target 'gents-desktop-tauri_iOS' do
-platform :ios, '26.5'
+platform :ios, '18.0'
   # Pods for gents-desktop-tauri_iOS
 end
 

@@ -4,7 +4,7 @@
     "iOS": {
       "developmentTeam": "NXJ753WW5X",
       "frameworks": ["SystemConfiguration"],
-      "minimumSystemVersion": "26.5"
+      "minimumSystemVersion": "18.0"
     }
   }
 }
