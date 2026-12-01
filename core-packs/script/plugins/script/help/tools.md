@@ -8,6 +8,6 @@ Discover granted tools progressively without calling them:
 Invoke tools with the caller's permissions:
 - Direct call: `await tools.NAME({...})` returns parsed JSON where supported.
 - Chained call (for any `{argv, options}` command tool): `await tools.NAME.sub1.sub2(arg, {opt})` builds `{argv: ["sub1", "sub2", String(arg)], options: {opt}}` (e.g. `await tools.config.agent.list()`, `await tools.sessions.transcript(id, {limit: 20})`). Use bracket syntax for hyphenated segments: `tools.config["event-source"].list()`.
-- A failed call throws an `Error` carrying the tool's message (plus its compact signature on argument errors); catch it to recover.
+- A regular tool failure throws an `Error` carrying the tool's message (plus its compact signature and example on argument errors); catch it to recover. Hook-owned `agent` and `process` refusals resolve as `{ok: false, ...}` instead of throwing; check `.ok` (passing a `{ok: false}` receipt to `wait()` throws an `Error` carrying the refusal message and `next_call`).
 
 Calls started before awaiting them (e.g. `Promise.all`) are batched: up to four consecutive calls to read-only tools run together, and every other call (a write, a repeated call, or a call after `sleep`) runs alone, in order.

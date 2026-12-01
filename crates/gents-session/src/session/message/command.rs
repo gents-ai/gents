@@ -339,7 +339,7 @@ impl AgentToolParams {
             AgentVerb::Read => {
                 reject_unknown_options(
                     &self.options,
-                    &["session_id", "view", "limit", "cursor"],
+                    &["session_id", "view", "limit", "cursor", "request_id"],
                     "read",
                 )?;
                 let session_id = positional_or_option_string(
@@ -354,11 +354,14 @@ impl AgentToolParams {
                 let limit: Option<usize> =
                     optional_typed(&self.options, "limit", "/options/limit")?;
                 let cursor = optional_string(&self.options, "cursor", "/options/cursor")?;
+                let request_id =
+                    optional_string(&self.options, "request_id", "/options/request_id")?;
                 Ok(AgentCommand::Read(AgentSessionReadArgs {
                     session_id,
                     view,
                     limit,
                     cursor,
+                    request_id,
                 }))
             }
             AgentVerb::Interrupt => {

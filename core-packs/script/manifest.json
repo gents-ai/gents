@@ -19,6 +19,7 @@
     "limits": {"memory_mib": 128, "wall_clock_secs": 300, "max_output_mib": 1},
     "input_schema": {
       "type": "object",
+      "additionalProperties": false,
       "properties": {
         "script": {"type": "string", "description": "JS body; use return. Required unless help or discover is set."},
         "input": {"description": "Optional JSON bound to input."},

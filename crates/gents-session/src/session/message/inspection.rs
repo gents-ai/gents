@@ -31,6 +31,7 @@ pub struct AgentSessionReadArgs {
     pub view: ReadView,
     pub limit: Option<usize>,
     pub cursor: Option<String>,
+    pub request_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize)]
@@ -55,6 +56,12 @@ impl AgentSessionReadArgs {
         anyhow::ensure!(
             self.view == ReadView::Recent || self.cursor.is_none(),
             "cursor is supported only for recent messages"
+        );
+        anyhow::ensure!(
+            self.request_id
+                .as_deref()
+                .is_none_or(|id| !id.trim().is_empty()),
+            "request_id must be non-empty when provided"
         );
         if let Some(cursor) = &self.cursor {
             let cursor: Cursor = serde_json::from_str(cursor).context(
@@ -143,6 +150,20 @@ async fn request_row(
         .context("decoding inspected request")
 }
 
+async fn request_row_by_request_id(
+    txn: &ConfigApplyTxn<'_>,
+    scope: &str,
+    request_id: &str,
+) -> Result<Option<AgentRequestRow>> {
+    let response = txn.execute(&format!("{{AgentRequest(filter: {{{scope}, request_id: {{_eq: {}}}}}, limit: 1) {{_docID request_id lifecycle_state failure_reason created_at claimed_at terminalized_at request_hop}}}}", quoted(request_id))).await?;
+    rows(&response, "AgentRequest")?
+        .into_iter()
+        .next()
+        .map(serde_json::from_value)
+        .transpose()
+        .context("decoding inspected request")
+}
+
 fn request_summary(row: &AgentRequestRow) -> Value {
     let (reason, truncated) = bounded(
         row.failure_reason.as_deref().unwrap_or_default(),
@@ -204,12 +225,16 @@ async fn messages(
     txn: &ConfigApplyTxn<'_>,
     target: &SessionScope,
     args: &AgentSessionReadArgs,
+    request_doc_id: Option<&str>,
 ) -> Result<Value> {
     let scope = gents_protocol::session::session_scope_filter(
         &target.node_did,
         &target.session_id,
         target.requester_did.as_deref(),
     );
+    let request_filter = request_doc_id
+        .map(|doc_id| format!(", request_doc_id: {{_eq: {}}}", quoted(doc_id)))
+        .unwrap_or_default();
     let cursor = args
         .cursor
         .as_deref()
@@ -237,7 +262,7 @@ async fn messages(
     } else {
         args.limit.unwrap_or(6)
     };
-    let response = txn.execute(&format!("{{AgentMessage(filter: {{{scope}{bounds}{role}}}, order: {{sequence: DESC}}, limit: {}) {{{}}}}}", limit + 1, gents_protocol::output::rows::AGENT_MESSAGE_FIELDS)).await?;
+    let response = txn.execute(&format!("{{AgentMessage(filter: {{{scope}{request_filter}{bounds}{role}}}, order: {{sequence: DESC}}, limit: {}) {{{}}}}}", limit + 1, gents_protocol::output::rows::AGENT_MESSAGE_FIELDS)).await?;
     let headers = rows(&response, "AgentMessage")?
         .iter()
         .map(|row| {
@@ -507,17 +532,34 @@ pub async fn agent_session_read(
             anyhow::ensure!(sessions.len() == 1, "inspected session is unavailable or ambiguous");
             let session = gents_protocol::session::decode_session_row(&sessions[0])?.session;
             anyhow::ensure!(super::target::session_target_allowed(&session, &caller.node_did, &caller.agent_did, tools), "inspected session is no longer messageable");
-            let unobserved = if active.is_none() {
-                match session.observation.as_ref().and_then(|view| view.latest_request.as_ref()) {
-                    Some(observed) if request_row(txn, &scope, &observed.request_doc_id).await?.is_none() => Some(observed),
-                    _ => None,
+            let requested_id = args
+                .request_id
+                .as_deref()
+                .map(str::trim)
+                .filter(|id| !id.is_empty());
+            let (request, message_request_doc_id, request_missing) = if let Some(req_id) = requested_id {
+                match request_row_by_request_id(txn, &scope, req_id).await? {
+                    Some(row) => (
+                        Some(request_summary(&row)),
+                        row.doc_id.clone(),
+                        false,
+                    ),
+                    None => (None, None, true),
                 }
-            } else { None };
-            let latest = crate::session::load_latest_request_in_txn(txn, &target.node_did, &target.session_id, Some(target.requester_did.as_deref())).await?;
-            let doc_id = active.as_ref().and_then(|row| row.doc_id.as_deref()).or_else(|| latest.as_ref().map(|head| head.observed.request_doc_id.as_str()));
-            let request = match unobserved {
-                Some(observed) => Some(json!({"request_id": observed.request_id, "lifecycle_state": observed.lifecycle_state, "available": false})),
-                None => match doc_id { Some(id) => request_row(txn, &scope, id).await?.map(|row| request_summary(&row)), None => None },
+            } else {
+                let unobserved = if active.is_none() {
+                    match session.observation.as_ref().and_then(|view| view.latest_request.as_ref()) {
+                        Some(observed) if request_row(txn, &scope, &observed.request_doc_id).await?.is_none() => Some(observed),
+                        _ => None,
+                    }
+                } else { None };
+                let latest = crate::session::load_latest_request_in_txn(txn, &target.node_did, &target.session_id, Some(target.requester_did.as_deref())).await?;
+                let doc_id = active.as_ref().and_then(|row| row.doc_id.as_deref()).or_else(|| latest.as_ref().map(|head| head.observed.request_doc_id.as_str()));
+                let request = match unobserved {
+                    Some(observed) => Some(json!({"request_id": observed.request_id, "lifecycle_state": observed.lifecycle_state, "available": false})),
+                    None => match doc_id { Some(id) => request_row(txn, &scope, id).await?.map(|row| request_summary(&row)), None => None },
+                };
+                (request, None, false)
             };
             let mut result = json!({"ok": true, "session_id": target.session_id, "stopped_at": session.stopped_at, "view": args.view, "request": request});
             if args.view == ReadView::Status {
@@ -528,8 +570,10 @@ pub async fn agent_session_read(
                     None => Value::Null,
                 };
                 result["observation_started_at"] = json!(observation_started_at);
+            } else if request_missing {
+                result["messages"] = json!({"items": [], "next_cursor": null});
             } else {
-                result["messages"] = messages(txn, &target, &args).await?;
+                result["messages"] = messages(txn, &target, &args, message_request_doc_id.as_deref()).await?;
             }
             Ok(result)
         })
@@ -602,5 +646,27 @@ mod tests {
                 assert!(!rendered.contains("invalid type"), "{rendered}");
             }
         }
+    }
+
+    #[test]
+    fn read_command_parses_optional_request_id_and_rejects_blank() {
+        let parsed = crate::session::message::parse_agent_command_str(
+            r#"{"argv":["read","s-1"],"options":{"view":"last","request_id":"r-42"}}"#,
+        )
+        .unwrap();
+        let crate::session::message::AgentCommand::Read(args) = parsed else {
+            panic!("expected Read command");
+        };
+        assert_eq!(args.session_id, "s-1");
+        assert_eq!(args.view, ReadView::Last);
+        assert_eq!(args.request_id.as_deref(), Some("r-42"));
+        args.validate().unwrap();
+
+        let blank = AgentSessionReadArgs {
+            session_id: "s-1".to_owned(),
+            request_id: Some("   ".to_owned()),
+            ..Default::default()
+        };
+        assert!(blank.validate().is_err());
     }
 }
