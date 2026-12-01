@@ -22,7 +22,7 @@ case "$(uname -s)" in
   *) echo "Android builds run on macOS or Linux" >&2; exit 1 ;;
 esac
 export ANDROID_HOME=${ANDROID_HOME:-$sdk_default}
-ndk_version=${ANDROID_NDK_VERSION:-$(ls "$ANDROID_HOME/ndk" 2>/dev/null | sort -V | tail -1)}
+ndk_version=${ANDROID_NDK_VERSION:-$( (ls "$ANDROID_HOME/ndk" 2>/dev/null || true) | sort -V | tail -1)}
 [ -n "$ndk_version" ] || { echo "no NDK under $ANDROID_HOME/ndk" >&2; exit 1; }
 export NDK_HOME=$ANDROID_HOME/ndk/$ndk_version
 export ANDROID_NDK_HOME=$NDK_HOME ANDROID_NDK_ROOT=$NDK_HOME

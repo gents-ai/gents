@@ -31,6 +31,36 @@ describe("a system back", () => {
     expect(escapes).toHaveBeenCalledTimes(1);
   });
 
+  it("closes an open popover, menu or select before going back", () => {
+    for (const slot of ["popover-content", "dropdown-menu-content", "select-content"]) {
+      document.body.innerHTML = `<div data-slot="${slot}"></div>`;
+      const escapes = vi.fn();
+      document.addEventListener("keydown", escapes, { once: true });
+      const back = vi.fn();
+      expect(systemBack(document, { canBack: true, back })).toBe(true);
+      expect(escapes).toHaveBeenCalledTimes(1);
+      expect(back).not.toHaveBeenCalled();
+    }
+  });
+
+  it("goes back past a list shown inline in the page", () => {
+    document.body.innerHTML =
+      '<div role="listbox" aria-label="Advertised models"></div>';
+    const back = vi.fn();
+    expect(systemBack(document, { canBack: true, back })).toBe(true);
+    expect(back).toHaveBeenCalledTimes(1);
+  });
+
+  it("closes a native modal directly, as a synthetic Escape wouldn't", () => {
+    document.body.innerHTML = "<dialog open></dialog>";
+    const modal = document.querySelector("dialog")!;
+    modal.close = vi.fn(() => modal.removeAttribute("open"));
+    const back = vi.fn();
+    expect(systemBack(document, { canBack: true, back })).toBe(true);
+    expect(modal.close).toHaveBeenCalledTimes(1);
+    expect(back).not.toHaveBeenCalled();
+  });
+
   it("goes back a screen when nothing is open", () => {
     const back = vi.fn();
     expect(systemBack(document, { canBack: true, back })).toBe(true);
