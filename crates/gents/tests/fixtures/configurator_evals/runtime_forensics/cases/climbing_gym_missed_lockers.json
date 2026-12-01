@@ -559,16 +559,6 @@
                   },
                   {
                     "cause": {
-                      "_ilike": "%upper%"
-                    }
-                  },
-                  {
-                    "cause": {
-                      "_ilike": "%lower%"
-                    }
-                  },
-                  {
-                    "cause": {
                       "_ilike": "%boundary%"
                     }
                   },

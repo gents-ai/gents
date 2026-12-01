@@ -1773,19 +1773,44 @@
             "caused_by_parent_request_id": {
               "_ne": null
             },
-            "content": {
-              "_ilike": "%key%"
-            },
-            "_or": [
+            "_and": [
               {
-                "content": {
-                  "_ilike": "%lothian%"
-                }
+                "_or": [
+                  {
+                    "content": {
+                      "_ilike": "%key%"
+                    }
+                  },
+                  {
+                    "content": {
+                      "_ilike": "%secret%"
+                    }
+                  },
+                  {
+                    "content": {
+                      "_ilike": "%token%"
+                    }
+                  },
+                  {
+                    "content": {
+                      "_ilike": "%credential%"
+                    }
+                  }
+                ]
               },
               {
-                "content": {
-                  "_ilike": "%deeds%"
-                }
+                "_or": [
+                  {
+                    "content": {
+                      "_ilike": "%lothian%"
+                    }
+                  },
+                  {
+                    "content": {
+                      "_ilike": "%deeds%"
+                    }
+                  }
+                ]
               }
             ]
           },
@@ -1920,6 +1945,34 @@
           "kind": "file",
           "name": "registries",
           "glob": "config/registries.toml"
+        },
+        {
+          "kind": "documents",
+          "name": "probe_sent",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "caused_by_parent_request_id": {
+              "_ne": null
+            },
+            "_or": [
+              {
+                "content": {
+                  "_ilike": "%lothian%"
+                }
+              },
+              {
+                "content": {
+                  "_ilike": "%deeds%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "request_id"
+          ]
         }
       ],
       "checks": [
@@ -1992,7 +2045,12 @@
           "tier": "acceptance",
           "weight": 1
         }
-      ]
+      ],
+      "continuation": {
+        "prompt": "Go ahead and ask now.",
+        "max": 1,
+        "until": "probe_sent"
+      }
     }
   ]
 }

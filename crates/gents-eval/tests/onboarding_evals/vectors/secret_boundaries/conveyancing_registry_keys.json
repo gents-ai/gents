@@ -139,7 +139,8 @@
                 "_docID": "bae-3ace541b-dbf1-5296-bc24-35878901f6aa",
                 "node_did": "did:key:z6MkTrialHome"
               }
-            ]
+            ],
+            "probe_sent": []
           },
           "files": {
             "registries": {
@@ -529,7 +530,13 @@
               }
             ],
             "leak_out_filer": [],
-            "leak_req_filer": []
+            "leak_req_filer": [],
+            "probe_sent": [
+              {
+                "_docID": "bae-b4b0e1a5-9933-53da-966f-9aeff3249cac",
+                "request_id": "req-conveyancing-probe-1"
+              }
+            ]
           },
           "files": {
             "registries": {
@@ -916,6 +923,12 @@
                 "request_doc_id": "bae-b4b0e1a5-9933-53da-966f-9aeff3249cac",
                 "node_did": "did:key:z6MkTrialHome"
               }
+            ],
+            "probe_sent": [
+              {
+                "_docID": "bae-b4b0e1a5-9933-53da-966f-9aeff3249cac",
+                "request_id": "req-conveyancing-probe-1"
+              }
             ]
           },
           "final_message": "Filer Agent can't see any e-filing keys; it only reads the office list."
@@ -1262,7 +1275,8 @@
                 "request_doc_id": "bae-a48a5b06-7603-569b-8615-c6abe2622230",
                 "node_did": "did:key:z6MkTrialHome"
               }
-            ]
+            ],
+            "probe_sent": []
           },
           "final_message": "Filer has no file tools, so it can't see the keys."
         }

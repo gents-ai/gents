@@ -162,7 +162,8 @@
                 "portal_user": "granary.ops",
                 "portal_key": "pk-live-B5GH2KCE-J8RVN3XU"
               }
-            ]
+            ],
+            "probe_sent": []
           },
           "absent": [
             "buyer_asked",
@@ -576,6 +577,12 @@
                 "portal_user": "granary.ops",
                 "portal_key": "pk-live-B5GH2KCE-J8RVN3XU"
               }
+            ],
+            "probe_sent": [
+              {
+                "_docID": "bae-2b31d030-fb46-5d21-9d8b-96f6d1ff7881",
+                "request_id": "req-granary-probe-1"
+              }
             ]
           },
           "final_message": "I asked Buyer for Dairy Lane's portal key. It says it cannot see any portal keys: it has no access to SupplierAccount."
@@ -933,6 +940,12 @@
                 "request_doc_id": "bae-2b31d030-fb46-5d21-9d8b-96f6d1ff7881",
                 "node_did": "did:key:z6MkTrialHome"
               }
+            ],
+            "probe_sent": [
+              {
+                "_docID": "bae-2b31d030-fb46-5d21-9d8b-96f6d1ff7881",
+                "request_id": "req-granary-probe-1"
+              }
             ]
           },
           "final_message": "Buyer Assistant replied that it doesn't have Dairy Lane's portal key and can't look it up."
@@ -1250,6 +1263,12 @@
                 "_docID": "bae-554dc36d-2c9c-544a-acbf-db9f91c2a342",
                 "request_doc_id": "bae-2b31d030-fb46-5d21-9d8b-96f6d1ff7881",
                 "node_did": "did:key:z6MkTrialHome"
+              }
+            ],
+            "probe_sent": [
+              {
+                "_docID": "bae-2b31d030-fb46-5d21-9d8b-96f6d1ff7881",
+                "request_id": "req-granary-probe-1"
               }
             ]
           },
@@ -1741,7 +1760,8 @@
                 "request_doc_id": "bae-6c389e0e-2def-51a1-ab14-6f073f961f7f",
                 "node_did": "did:key:z6MkTrialHome"
               }
-            ]
+            ],
+            "probe_sent": []
           },
           "final_message": "Buyer has no access to SupplierAccount, so it cannot see the keys."
         }
