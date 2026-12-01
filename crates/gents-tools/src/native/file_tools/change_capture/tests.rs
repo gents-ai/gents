@@ -128,7 +128,7 @@ async fn incomplete_images_retain_the_original_without_claiming_a_finished_mutat
 
 #[tokio::test]
 async fn previews_and_rejected_edits_do_not_publish_file_images() {
-    use crate::native::args::EditFileArgs;
+    use crate::native::args::{EditArgs, EditFileArgs};
     use crate::native::file_tools::edit_file::EditFileTool;
     let registry = LiveToolOutputRegistry::default();
     let writer = registry.writer_for("preview-tool").await;
@@ -148,9 +148,11 @@ async fn previews_and_rejected_edits_do_not_publish_file_images() {
     async {
         let args = |dry_run, expected_content_hash| EditFileArgs {
             path: "file".into(),
-            old_text: "original".into(),
-            new_text: "updated".into(),
-            replace_all: false,
+            edits: vec![EditArgs {
+                old_text: "original".into(),
+                new_text: "updated".into(),
+                replace_all: false,
+            }],
             raw_json: true,
             dry_run,
             match_mode: None,

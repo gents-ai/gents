@@ -11,7 +11,8 @@ mod workspace_file_permissions;
 mod workspace_permissions;
 
 use super::args::{
-    BashArgs, EditFileArgs, GlobArgs, GrepArgs, ListFilesArgs, ReadFileArgs, WriteFileArgs,
+    BashArgs, EditArgs, EditFileArgs, GlobArgs, GrepArgs, ListFilesArgs, ReadFileArgs,
+    WriteFileArgs,
 };
 use super::bash_tools::{ReadOnlyBashTool, UnrestrictedBashTool};
 use super::file_tools::edit_file::EditFileTool;
@@ -828,9 +829,11 @@ async fn write_and_edit_file_work_under_base_within_root() {
         &editor,
         EditFileArgs {
             path: "nested/file.txt".to_string(),
-            old_text: "world".to_string(),
-            new_text: "amy".to_string(),
-            replace_all: false,
+            edits: vec![EditArgs {
+                old_text: "world".to_string(),
+                new_text: "amy".to_string(),
+                replace_all: false,
+            }],
             raw_json: false,
             dry_run: false,
             match_mode: None,
@@ -2078,12 +2081,17 @@ async fn read_only_bash_refuses_ps_sudo_and_launchctl_as_unlisted() {
     }
 }
 
-fn edit_args(path: &str, old: &str, new: &str) -> EditFileArgs {
+fn edit_args(path: &str, edits: &[(&str, &str)]) -> EditFileArgs {
     EditFileArgs {
         path: path.to_string(),
-        old_text: old.to_string(),
-        new_text: new.to_string(),
-        replace_all: false,
+        edits: edits
+            .iter()
+            .map(|(old, new)| EditArgs {
+                old_text: old.to_string(),
+                new_text: new.to_string(),
+                replace_all: false,
+            })
+            .collect(),
         raw_json: true,
         dry_run: false,
         match_mode: None,
@@ -2263,7 +2271,10 @@ async fn edit_file_dry_run_previews_diff_without_writing() {
     let file = root.join("config.json");
     std::fs::write(&file, "{\n  \"max_turns\": 20\n}\n").unwrap();
     let tool = EditFileTool::new(ToolContext::new(root, false).unwrap());
-    let mut args = edit_args("config.json", "\"max_turns\": 20", "\"max_turns\": 250");
+    let mut args = edit_args(
+        "config.json",
+        &[("\"max_turns\": 20", "\"max_turns\": 250")],
+    );
     args.dry_run = true;
     let output =
         gents_loop::tool::Tool::call(&tool, args, &gents_loop::tool::ToolCallEnvelope::default())
@@ -2287,7 +2298,7 @@ async fn edit_file_stale_hash_rejects_before_matching_without_disclosing_current
     let file = root.join("a.txt");
     std::fs::write(&file, "dup\ndup\n").unwrap();
     let tool = EditFileTool::new(ToolContext::new(root, false).unwrap());
-    let mut args = edit_args("a.txt", "dup", "x");
+    let mut args = edit_args("a.txt", &[("dup", "x")]);
     args.expected_content_hash =
         Some("sha256:0000000000000000000000000000000000000000000000000000000000000000".to_string());
     let err =
@@ -2319,8 +2330,7 @@ async fn edit_file_success_reports_strategy_hashes_and_diff() {
     let tool = EditFileTool::new(ToolContext::new(root, false).unwrap());
     let mut args = edit_args(
         "profile.json",
-        "  \"max_turns\": 20   ",
-        "  \"max_turns\": 250",
+        &[("  \"max_turns\": 20   ", "  \"max_turns\": 250")],
     );
     args.expected_content_hash = Some(pre_hash.clone());
     let output =
@@ -2328,7 +2338,10 @@ async fn edit_file_success_reports_strategy_hashes_and_diff() {
             .await
             .unwrap();
     let value: serde_json::Value = serde_json::from_str(&output).unwrap();
-    assert_eq!(value["match_strategy"], "trailing_whitespace", "{value}");
+    assert_eq!(
+        value["edits"][0]["strategy"], "trailing_whitespace",
+        "{value}"
+    );
     assert_eq!(value["pre_edit_hash"].as_str().unwrap(), pre_hash);
     assert!(value["post_edit_hash"]
         .as_str()
@@ -2348,7 +2361,7 @@ async fn edit_file_not_found_error_carries_closest_match() {
     let tool = EditFileTool::new(ToolContext::new(root, false).unwrap());
     let err = gents_loop::tool::Tool::call(
         &tool,
-        edit_args("a.yaml", "max_turns: 21", "max_turns: 250"),
+        edit_args("a.yaml", &[("max_turns: 21", "max_turns: 250")]),
         &gents_loop::tool::ToolCallEnvelope::default(),
     )
     .await
@@ -2357,6 +2370,8 @@ async fn edit_file_not_found_error_carries_closest_match() {
     assert!(text.contains("Closest match"), "{text}");
     assert!(text.contains("line 1"), "{text}");
     assert!(text.contains("% similar"), "{text}");
+    assert!(text.contains("edits[0]"), "{text}");
+    assert!(text.contains("next call: read {"), "{text}");
 }
 
 #[tokio::test]
@@ -2366,7 +2381,7 @@ async fn edit_file_ambiguous_error_lists_occurrences() {
     let tool = EditFileTool::new(ToolContext::new(root, false).unwrap());
     let err = gents_loop::tool::Tool::call(
         &tool,
-        edit_args("a.txt", "x = 1", "x = 2"),
+        edit_args("a.txt", &[("x = 1", "x = 2")]),
         &gents_loop::tool::ToolCallEnvelope::default(),
     )
     .await
@@ -2376,6 +2391,8 @@ async fn edit_file_ambiguous_error_lists_occurrences() {
     assert!(text.contains("line 1"), "{text}");
     assert!(text.contains("line 3"), "{text}");
     assert!(text.contains("replace_all"), "{text}");
+    assert!(text.contains("edits[0]"), "{text}");
+    assert!(text.contains("next call: read {"), "{text}");
 }
 
 #[tokio::test]
@@ -2386,7 +2403,7 @@ async fn edit_file_crlf_file_round_trips() {
     let tool = EditFileTool::new(ToolContext::new(root, false).unwrap());
     let output = gents_loop::tool::Tool::call(
         &tool,
-        edit_args("w.ini", "max_turns=20", "max_turns=250"),
+        edit_args("w.ini", &[("max_turns=20", "max_turns=250")]),
         &gents_loop::tool::ToolCallEnvelope::default(),
     )
     .await
@@ -2401,7 +2418,7 @@ async fn edit_file_regex_mode_and_plain_insert() {
     let file = root.join("c.toml");
     std::fs::write(&file, "timeout = 1800\n").unwrap();
     let tool = EditFileTool::new(ToolContext::new(root.clone(), false).unwrap());
-    let mut args = edit_args("c.toml", r"timeout = (\d+)", "timeout = 3600 # was $1");
+    let mut args = edit_args("c.toml", &[(r"timeout = (\d+)", "timeout = 3600 # was $1")]);
     args.match_mode = Some("regex".to_string());
     gents_loop::tool::Tool::call(&tool, args, &gents_loop::tool::ToolCallEnvelope::default())
         .await
@@ -2415,8 +2432,10 @@ async fn edit_file_regex_mode_and_plain_insert() {
         &tool,
         edit_args(
             "c.toml",
-            "timeout = 3600 # was 1800",
-            "timeout = 3600 # was 1800\nretries = 3",
+            &[(
+                "timeout = 3600 # was 1800",
+                "timeout = 3600 # was 1800\nretries = 3",
+            )],
         ),
         &gents_loop::tool::ToolCallEnvelope::default(),
     )
@@ -2428,6 +2447,175 @@ async fn edit_file_regex_mode_and_plain_insert() {
     );
 }
 
+async fn edit_in(
+    name: &str,
+    content: &[u8],
+    args: EditFileArgs,
+) -> (Result<String, ToolError>, Vec<u8>) {
+    let root = temp_root(name);
+    let file = root.join(&args.path);
+    std::fs::write(&file, content).unwrap();
+    let tool = EditFileTool::new(ToolContext::new(root, false).unwrap());
+    let result =
+        gents_loop::tool::Tool::call(&tool, args, &gents_loop::tool::ToolCallEnvelope::default())
+            .await;
+    (result, std::fs::read(&file).unwrap())
+}
+
+#[tokio::test]
+async fn edit_file_batch_applies_disjoint_edits_once() {
+    let (output, file) = edit_in(
+        "gents-edit-batch-disjoint",
+        b"a = 1\nb = 2\nc = 3\n",
+        edit_args("a.txt", &[("a = 1", "a = 10"), ("c = 3", "c = 30")]),
+    )
+    .await;
+    let value: serde_json::Value = serde_json::from_str(&output.unwrap()).unwrap();
+    assert_eq!(file, b"a = 10\nb = 2\nc = 30\n");
+    assert_eq!(value["replacements_applied"], 2, "{value}");
+    assert_eq!(value["edits"].as_array().unwrap().len(), 2, "{value}");
+}
+
+#[tokio::test]
+async fn edit_file_batch_result_ignores_edit_order() {
+    let (output, file) = edit_in(
+        "gents-edit-batch-order",
+        b"a = 1\nb = 2\nc = 3\n",
+        edit_args("a.txt", &[("c = 3", "c = 30"), ("a = 1", "a = 10")]),
+    )
+    .await;
+    output.unwrap();
+    assert_eq!(file, b"a = 10\nb = 2\nc = 30\n");
+}
+
+#[tokio::test]
+async fn edit_file_batch_refuses_all_problems_and_writes_nothing() {
+    let content = b"a = 1\nb = 2\nc = 3\nb = 2\n";
+    let (output, file) = edit_in(
+        "gents-edit-batch-problems",
+        content,
+        edit_args(
+            "a.txt",
+            &[
+                ("a = 1", "a = 10"),
+                ("missing = 0", "missing = 1"),
+                ("c = 3", "c = 30"),
+                ("b = 2", "b = 20"),
+            ],
+        ),
+    )
+    .await;
+    let text = output.expect_err("refused").to_string();
+    for needle in [
+        "refused 2 of 4",
+        "edits[1]",
+        "edits[3]",
+        "nothing was written",
+        "next call: read {",
+    ] {
+        assert!(text.contains(needle), "{needle}: {text}");
+    }
+    assert_eq!(file, content);
+}
+
+#[tokio::test]
+async fn edit_file_batch_refuses_overlap_naming_both() {
+    let content = b"alpha beta gamma\n";
+    let (output, file) = edit_in(
+        "gents-edit-batch-overlap",
+        content,
+        edit_args("a.txt", &[("alpha beta", "x"), ("beta gamma", "y")]),
+    )
+    .await;
+    let text = output.expect_err("overlap").to_string();
+    assert!(text.contains("edits[0] and edits[1] overlap"), "{text}");
+    assert_eq!(file, content);
+}
+
+#[tokio::test]
+async fn edit_file_batch_refuses_overlap_across_rungs() {
+    let content = b"  key: 1\n";
+    let (output, file) = edit_in(
+        "gents-edit-batch-overlap-rungs",
+        content,
+        edit_args("a.txt", &[("key: 1", "key: 2"), ("    key: 1", "key: 3")]),
+    )
+    .await;
+    let text = output.expect_err("overlap").to_string();
+    assert!(text.contains("edits[0] and edits[1] overlap"), "{text}");
+    assert_eq!(file, content);
+}
+
+#[tokio::test]
+async fn edit_file_batch_refuses_edits_that_cancel_out() {
+    let content = b"foobar\n";
+    let (output, file) = edit_in(
+        "gents-edit-batch-cancel",
+        content,
+        edit_args("a.txt", &[("foo", "foobar"), ("bar", "")]),
+    )
+    .await;
+    let text = output.expect_err("unchanged").to_string();
+    assert!(text.contains("unchanged"), "{text}");
+    assert_eq!(file, content);
+}
+
+#[tokio::test]
+async fn edit_file_batch_replace_all_occurrence_overlap_is_refused() {
+    let content = b"x\nx\n";
+    let mut args = edit_args("a.txt", &[("x", "y"), ("x\nx", "z")]);
+    args.edits[0].replace_all = true;
+    let (output, file) = edit_in("gents-edit-batch-replace-all", content, args).await;
+    let text = output.expect_err("overlap").to_string();
+    assert!(text.contains("edits[0] and edits[1] overlap"), "{text}");
+    assert_eq!(file, content);
+}
+
+#[tokio::test]
+async fn edit_file_batch_keeps_crlf_and_bom() {
+    let (output, file) = edit_in(
+        "gents-edit-batch-crlf-bom",
+        b"\xEF\xBB\xBFa=1\r\nb=2\r\nc=3\r\n",
+        edit_args("a.txt", &[("a=1", "a=10"), ("c=3", "c=30")]),
+    )
+    .await;
+    output.unwrap();
+    assert_eq!(file, b"\xEF\xBB\xBFa=10\r\nb=2\r\nc=30\r\n");
+}
+
+#[tokio::test]
+async fn edit_file_batch_dry_run_writes_nothing_and_shows_two_hunks() {
+    let content = (1..=40)
+        .map(|n| format!("line {n:02}\n"))
+        .collect::<String>();
+    let mut args = edit_args("a.txt", &[("line 03", "LINE 03"), ("line 38", "LINE 38")]);
+    args.dry_run = true;
+    let (output, file) = edit_in("gents-edit-batch-dry-run", content.as_bytes(), args).await;
+    let value: serde_json::Value = serde_json::from_str(&output.unwrap()).unwrap();
+    let diff = value["diff"].as_str().unwrap();
+    assert_eq!(diff.matches("@@ line").count(), 2, "{diff}");
+    assert_eq!(file, content.as_bytes());
+}
+
+#[tokio::test]
+async fn edit_file_empty_edits_is_refused() {
+    let content = b"a = 1\n";
+    let (output, file) = edit_in("gents-edit-empty", content, edit_args("a.txt", &[])).await;
+    let text = output.expect_err("empty edits").to_string();
+    assert_eq!(
+        text,
+        r#"edits must contain at least one edit; next call: read {"path":"a.txt"}"#
+    );
+    assert_eq!(file, content);
+}
+
+#[test]
+fn edit_file_args_refuse_stringified_edits() {
+    let error = gents_loop::tool::parse_tool_args::<EditFileArgs>(r#"{"path":"a","edits":"[]"}"#)
+        .expect_err("a stringified edits array is refused");
+    assert!(error.to_string().contains("expected a sequence"), "{error}");
+}
+
 #[tokio::test]
 async fn edit_file_rejects_non_utf8_instead_of_corrupting() {
     let root = temp_root("gents-edit-non-utf8");
@@ -2436,7 +2624,7 @@ async fn edit_file_rejects_non_utf8_instead_of_corrupting() {
     let tool = EditFileTool::new(ToolContext::new(root, false).unwrap());
     let err = gents_loop::tool::Tool::call(
         &tool,
-        edit_args("latin1.txt", "target", "x"),
+        edit_args("latin1.txt", &[("target", "x")]),
         &gents_loop::tool::ToolCallEnvelope::default(),
     )
     .await
@@ -2455,13 +2643,13 @@ async fn edit_file_concurrent_edits_do_not_lose_updates() {
         let envelope = gents_loop::tool::ToolCallEnvelope::default();
         let a = gents_loop::tool::Tool::call(
             &tool,
-            edit_args("both.txt", "alpha: 0", "alpha: 1"),
+            edit_args("both.txt", &[("alpha: 0", "alpha: 1")]),
             &envelope,
         );
         let envelope = gents_loop::tool::ToolCallEnvelope::default();
         let b = gents_loop::tool::Tool::call(
             &tool,
-            edit_args("both.txt", "beta: 0", "beta: 1"),
+            edit_args("both.txt", &[("beta: 0", "beta: 1")]),
             &envelope,
         );
         let (ra, rb) = tokio::join!(a, b);
@@ -2487,7 +2675,7 @@ async fn write_file_and_edit_file_serialize_on_the_same_lock() {
         let envelope = gents_loop::tool::ToolCallEnvelope::default();
         let edit = gents_loop::tool::Tool::call(
             &editor,
-            edit_args("both.txt", "alpha: 0", "alpha: 1"),
+            edit_args("both.txt", &[("alpha: 0", "alpha: 1")]),
             &envelope,
         );
         let envelope = gents_loop::tool::ToolCallEnvelope::default();
