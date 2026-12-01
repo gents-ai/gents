@@ -168,3 +168,120 @@ fn running_runtime() -> RunningRuntime {
         node_did: String::new(),
     }
 }
+
+#[tokio::test]
+async fn a_followup_stage_submission_binds_goal_assignment_from_the_verified_observation() {
+    let dir = tempfile::tempdir().unwrap();
+    let (home, spec, agent_did) =
+        crate::runner::embedded::executor::tests::configured_trial(dir.path(), "submit-goal-bind")
+            .await;
+    let locator = TrialLocator {
+        trial_node_did: home.did().to_owned(),
+        session_id: "goal-stage-session".into(),
+        home_hint: None,
+    };
+    let stage = StageSpec {
+        stage_id: "stage".into(),
+        prompt: "work on the goal".into(),
+        seed: None,
+        expect_fire: true,
+        deadline_secs: None,
+        settle: false,
+        continuation: None,
+        review_previous: false,
+        captures: Vec::new(),
+    };
+    submit_stage(
+        &home,
+        &spec.evaluator_did,
+        &locator,
+        &agent_did,
+        &stage,
+        "stage-1",
+    )
+    .await
+    .unwrap();
+
+    let client = home.client_access(&spec.evaluator_did).unwrap();
+    let agents = client
+        .execute("{ Agent { agent_did creation_nonce } }")
+        .await
+        .unwrap();
+    let binding: gents_protocol::agent_identity::AgentIdentityBinding = serde_json::from_value(
+        agents["data"]["Agent"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["agent_did"] == agent_did)
+            .unwrap()
+            .clone(),
+    )
+    .unwrap();
+    let agent =
+        gents_store::identity::resolve_agent_identity(home.node_identity.as_ref(), &binding)
+            .unwrap();
+    let agent_access = ConfigAccess::local_managed_agent(
+        home.node.clone(),
+        ::identity::Did::new(&agent_did).unwrap(),
+        agent.as_ref(),
+    )
+    .unwrap();
+    let req1_response = agent_access
+        .execute(&format!(
+            r#"{{ AgentRequest(filter: {{ request_id: {{ _eq: "stage-1" }} }}) {{ {} }} }}"#,
+            gents_protocol::row::AGENT_REQUEST_FIELDS,
+        ))
+        .await
+        .unwrap();
+    let req1_row: gents_protocol::row::AgentRequestRow =
+        serde_json::from_value(req1_response["data"]["AgentRequest"][0].clone()).unwrap();
+    let req1_doc_id = req1_row.doc_id.clone().unwrap();
+
+    let created = gents_automation::goal::create_goal_for_request_from_access(
+        &home.node,
+        Some(&agent_access),
+        &req1_row,
+        "finish the staged goal",
+        Some(100_000),
+    )
+    .await
+    .unwrap();
+    let goal = created.goal();
+    assert_eq!(
+        goal.assignment_root_request_doc_id.as_deref(),
+        Some(req1_doc_id.as_str())
+    );
+
+    submit_stage(
+        &home,
+        &spec.evaluator_did,
+        &locator,
+        &agent_did,
+        &stage,
+        "stage-2",
+    )
+    .await
+    .unwrap();
+
+    let req2_response = client
+        .execute(&format!(
+            r#"{{ AgentRequest(filter: {{ request_id: {{ _eq: "stage-2" }} }}) {{ {} }} }}"#,
+            gents_protocol::row::AGENT_REQUEST_FIELDS,
+        ))
+        .await
+        .unwrap();
+    let req2_row: gents_protocol::row::AgentRequestRow =
+        serde_json::from_value(req2_response["data"]["AgentRequest"][0].clone()).unwrap();
+    let assignment = req2_row
+        .input
+        .as_ref()
+        .and_then(|input| input.goal_assignment.as_ref())
+        .expect("stage-2 must carry input.goal_assignment");
+    assert_eq!(assignment.goal_id, goal.goal_id);
+    assert_eq!(
+        assignment.root_request_doc_id.as_deref(),
+        Some(req1_doc_id.as_str())
+    );
+
+    close(home).await;
+}

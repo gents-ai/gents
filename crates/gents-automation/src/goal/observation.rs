@@ -836,8 +836,9 @@ pub async fn prepare_goal_input_in_txn(
 }
 
 /// Publishes `session_id`'s Goal projection signed by `signer`, its selected
-/// Agent. The runtime's reconciler is the production caller; tests on a served
-/// runtime call it to publish the projection a client then reads.
+/// Agent. The runtime's reconciler and synchronous Goal creation call this
+/// owner; tests on a served runtime also call it to publish the projection a
+/// client then reads.
 pub async fn project_session_goal(
     node: &Arc<EmbeddedNode>,
     identity: &Arc<dyn NodeIdentity>,
@@ -845,82 +846,106 @@ pub async fn project_session_goal(
     session_id: &str,
     requester_did: Option<&str>,
 ) -> Result<()> {
+    project_session_goal_for_agent(
+        node,
+        identity.did(),
+        signer.as_ref(),
+        session_id,
+        requester_did,
+    )
+    .await
+}
+
+pub(crate) async fn project_session_goal_for_agent(
+    node: &Arc<EmbeddedNode>,
+    node_did: &str,
+    signer: &dyn NodeIdentity,
+    session_id: &str,
+    requester_did: Option<&str>,
+) -> Result<()> {
     anyhow::ensure!(
-        node.node_identity_did() == Some(identity.did()),
+        node.node_identity_did() == Some(node_did),
         "goal observation runtime identity differs from node"
     );
-    let access = ConfigAccess::local_managed_agent(
-        node.clone(),
-        identity::Did::new(signer.did())?,
-        signer.as_ref(),
-    )?;
-    access.transact_write("goal.project_observation", |txn| {
-        let signer = &signer;
-        Box::pin(async move {
-        let Some(session) = gents_store::config_client::agent_session::load_agent_session_row_in_txn(
-            txn, identity.did(), session_id, requester_did,
-        ).await? else { return Ok(()); };
-        anyhow::ensure!(session.session.agent_did == signer.did(), "goal observation signer differs from session Agent");
-        let goal = load_canonical_goal_in_txn(txn, identity.did(), session_id).await?;
-        let goal = match goal {
-            Some(goal) => {
-                let commit = gents_store::graphql::newest_document_composite_commit_in_txn(
-                    txn, &goal.doc_id, "goal.project_observation",
-                ).await?.context("goal has no unambiguous composite revision")?;
-                Some(ObservedGoal {
-                    assignment_root_request_doc_id: goal.assignment_root_request_doc_id.clone(),
-                    revision: GoalRevision { document: goal.doc_id.clone(), composite: commit.cid },
-                    snapshot: snapshot(&goal, Utc::now()),
-                })
-            }
-            None => None,
-        };
-        let rows = rows_in_txn(txn, &session).await?;
-        if let Some(row) = rows.first() {
-            anyhow::ensure!(row.requester_did == session.session.requester_did,
-                "goal observation immutable scope differs from canonical session");
-            if let Some(previous) = verified(identity.as_ref(), &session, row).await? {
-                if previous.goal.as_ref().map(|goal| &goal.revision)
-                    == goal.as_ref().map(|goal| &goal.revision)
-                    && previous.goal.as_ref().and_then(|goal| goal.assignment_root_request_doc_id.as_ref())
-                        == goal.as_ref().and_then(|goal| goal.assignment_root_request_doc_id.as_ref()) {
-                    return Ok(());
+    let access =
+        ConfigAccess::local_managed_agent(node.clone(), identity::Did::new(signer.did())?, signer)?;
+    access.transact_idempotent(
+        gents_store::config_client::IdempotentTransactionRetry::Standard,
+        "goal.project_observation",
+        |txn| {
+            Box::pin(async move {
+                let Some(session) = gents_store::config_client::agent_session::load_agent_session_row_in_txn(
+                    txn, node_did, session_id, requester_did,
+                ).await? else { return Ok(()); };
+                anyhow::ensure!(
+                    session.session.agent_did == signer.did(),
+                    "goal observation signer differs from session Agent"
+                );
+                let goal = load_canonical_goal_in_txn(txn, node_did, session_id).await?;
+                let goal = match goal {
+                    Some(goal) => {
+                        let commit = gents_store::graphql::newest_document_composite_commit_in_txn(
+                            txn, &goal.doc_id, "goal.project_observation",
+                        ).await?.context("goal has no unambiguous composite revision")?;
+                        Some(ObservedGoal {
+                            assignment_root_request_doc_id: goal.assignment_root_request_doc_id.clone(),
+                            revision: GoalRevision { document: goal.doc_id.clone(), composite: commit.cid },
+                            snapshot: snapshot(&goal, Utc::now()),
+                        })
+                    }
+                    None => None,
+                };
+                let rows = rows_in_txn(txn, &session).await?;
+                if let Some(row) = rows.first() {
+                    anyhow::ensure!(
+                        row.requester_did == session.session.requester_did,
+                        "goal observation immutable scope differs from canonical session"
+                    );
+                    if let Some(previous) = verified(signer, &session, row).await? {
+                        if previous.goal.as_ref().map(|goal| &goal.revision)
+                            == goal.as_ref().map(|goal| &goal.revision)
+                            && previous.goal.as_ref().and_then(|goal| goal.assignment_root_request_doc_id.as_ref())
+                                == goal.as_ref().and_then(|goal| goal.assignment_root_request_doc_id.as_ref()) {
+                            return Ok(());
+                        }
+                    }
                 }
-            }
-        }
-        let mut observation = SessionGoalObservation {
-            version: SESSION_GOAL_CONTROL_VERSION,
-            node_did: session.session.node_did.clone(), agent_did: session.session.agent_did.clone(), session_id: session.session.session_id.clone(),
-            session_doc_id: session.doc_id.clone(), requester_did: session.session.requester_did.clone(),
-            observed_at: Utc::now().to_rfc3339(), goal, signature: Vec::new(),
-        };
-        observation.signature = signer.sign(&observation.signing_payload()?).await?;
-        let input = serde_json::json!({
-            "node_did": observation.node_did, "session_id": observation.session_id,
-            "session_doc_id": observation.session_doc_id, "requester_did": observation.requester_did,
-            "agent_did": observation.agent_did,
-            "observation_json": serde_json::to_string(&observation)?,
-        });
-        let (document, variables, field) = match rows.first() {
-            Some(row) => (
-                "mutation($doc: ID!, $input: GoalObservationMutationInputArg!) { update_GoalObservation(docID: $doc, input: $input) { _docID } }",
-                serde_json::json!({"doc": row.doc_id, "input": {"observation_json": input["observation_json"]}}),
-                "update_GoalObservation",
-            ),
-            None => (
-                "mutation($input: GoalObservationMutationInputArg!) { create_GoalObservation(input: $input) { _docID } }",
-                serde_json::json!({"input": input}),
-                "create_GoalObservation",
-            ),
-        };
-        let response = txn.execute_with_variables(document, &variables).await?;
-        let response = defra_node::QueryResponse::success(response["data"].clone());
-        let written = gents_store::graphql::single_mutation_document(&response, field)?
-            .context("goal observation write omitted its document")?;
-        if rows.is_empty() {
-            let doc_id = written["_docID"].as_str().context("goal observation lacks document identity")?;
-            txn.add_resource_relationship("GoalObservation", doc_id, "parent", "sessions", &session.doc_id).await?;
-        }
-        Ok(())
-    })}).await
+                let mut observation = SessionGoalObservation {
+                    version: SESSION_GOAL_CONTROL_VERSION,
+                    node_did: session.session.node_did.clone(), agent_did: session.session.agent_did.clone(), session_id: session.session.session_id.clone(),
+                    session_doc_id: session.doc_id.clone(), requester_did: session.session.requester_did.clone(),
+                    observed_at: Utc::now().to_rfc3339(), goal, signature: Vec::new(),
+                };
+                observation.signature = signer.sign(&observation.signing_payload()?).await?;
+                let input = serde_json::json!({
+                    "node_did": observation.node_did, "session_id": observation.session_id,
+                    "session_doc_id": observation.session_doc_id, "requester_did": observation.requester_did,
+                    "agent_did": observation.agent_did,
+                    "observation_json": serde_json::to_string(&observation)?,
+                });
+                let (document, variables, field) = match rows.first() {
+                    Some(row) => (
+                        "mutation($doc: ID!, $input: GoalObservationMutationInputArg!) { update_GoalObservation(docID: $doc, input: $input) { _docID } }",
+                        serde_json::json!({"doc": row.doc_id, "input": {"observation_json": input["observation_json"]}}),
+                        "update_GoalObservation",
+                    ),
+                    None => (
+                        "mutation($input: GoalObservationMutationInputArg!) { create_GoalObservation(input: $input) { _docID } }",
+                        serde_json::json!({"input": input}),
+                        "create_GoalObservation",
+                    ),
+                };
+                let response = txn.execute_with_variables(document, &variables).await?;
+                let response = defra_node::QueryResponse::success(response["data"].clone());
+                let written = gents_store::graphql::single_mutation_document(&response, field)?
+                    .context("goal observation write omitted its document")?;
+                if rows.is_empty() {
+                    let doc_id = written["_docID"].as_str().context("goal observation lacks document identity")?;
+                    txn.add_resource_relationship("GoalObservation", doc_id, "parent", "sessions", &session.doc_id).await?;
+                }
+                Ok(())
+            })
+        },
+    )
+    .await
 }

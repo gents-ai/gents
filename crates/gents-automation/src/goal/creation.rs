@@ -260,6 +260,7 @@ enum StagedGoalDisposition {
 pub(super) struct StagedGoal {
     disposition: StagedGoalDisposition,
     pub(super) goal: GoalDocument,
+    requester_did: Option<String>,
 }
 
 #[doc(hidden)]
@@ -474,6 +475,7 @@ async fn stage_goal_and_claim_typed(
         return Ok(StagedGoal {
             disposition: StagedGoalDisposition::Idempotent,
             goal,
+            requester_did: session.session.requester_did,
         });
     }
 
@@ -514,6 +516,7 @@ async fn stage_goal_and_claim_typed(
     .await?;
     let staged = StagedGoal {
         disposition: StagedGoalDisposition::Created,
+        requester_did: session.session.requester_did,
         goal: GoalDocument {
             doc_id,
             goal_id,
@@ -728,6 +731,13 @@ async fn create_goal_for_session_inner(
             finish_goal_relationships(access, node_did, session_id)
                 .await
                 .map_err(CreateGoalForSessionError::Storage)?;
+            refresh_created_goal_observation(
+                access,
+                node_did,
+                session_id,
+                outcome.requester_did.as_deref(),
+            )
+            .await;
             let goal = outcome.goal;
             Ok(match outcome.disposition {
                 StagedGoalDisposition::Created => CreateGoalForSessionOutcome::Created(goal),
@@ -736,13 +746,18 @@ async fn create_goal_for_session_inner(
         }
         Err(error) if caller.is_some() => Err(error),
         Err(error) => {
-            let (existing, claim) = access
+            let (existing, claim, requester_did) = access
                 .transact_readonly("goal.reconcile_creation", |txn| {
                     Box::pin(async move {
+                        let session = gents_store::config_client::agent_session::load_agent_session_owner_in_txn(
+                            txn, node_did, session_id,
+                        )
+                        .await?;
                         Ok::<_, anyhow::Error>((
                             load_canonical_goal_in_txn(txn, node_did, session_id).await?,
                             load_goal_creation_claim_fingerprint_in_txn(txn, node_did, session_id)
                                 .await?,
+                            session.and_then(|row| row.session.requester_did),
                         ))
                     })
                 })
@@ -757,11 +772,48 @@ async fn create_goal_for_session_inner(
                     finish_goal_relationships(access, node_did, session_id)
                         .await
                         .map_err(CreateGoalForSessionError::Storage)?;
+                    refresh_created_goal_observation(
+                        access,
+                        node_did,
+                        session_id,
+                        requester_did.as_deref(),
+                    )
+                    .await;
                     return Ok(CreateGoalForSessionOutcome::Idempotent(existing));
                 }
                 return Err(CreateGoalForSessionError::Conflict);
             }
             Err(error)
         }
+    }
+}
+
+async fn refresh_created_goal_observation(
+    access: &gents_store::config_client::ConfigAccess,
+    node_did: &str,
+    session_id: &str,
+    requester_did: Option<&str>,
+) {
+    let (Some(node), Some(signer)) = (access.local_node(), access.managed_agent_signer()) else {
+        return;
+    };
+    if node.node_identity_did() != Some(node_did) {
+        return;
+    }
+    if let Err(error) = super::observation::project_session_goal_for_agent(
+        node,
+        node_did,
+        &signer,
+        session_id,
+        requester_did,
+    )
+    .await
+    {
+        tracing::warn!(
+            session_id,
+            agent_did = signer.did(),
+            %error,
+            "session goal observation could not be projected after goal creation"
+        );
     }
 }

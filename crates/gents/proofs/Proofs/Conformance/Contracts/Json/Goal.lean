@@ -4,6 +4,7 @@ import Proofs.Automation.GoalStopPolicy
 import Proofs.Store.Identity.Household
 import Proofs.Automation.GoalAutomation
 import Proofs.Automation.GoalAutomation.ReadinessGate
+import Proofs.Automation.GoalAutomation.RequestAssignment
 import Proofs.Conformance.Contracts.Json.Helpers
 import Proofs.Conformance.ContractCases.Types
 import Proofs.Conformance.Functions.Automation
@@ -317,11 +318,20 @@ def goalMessageStates : List Goals.State :=
     [(false, false), (true, false), (true, true), (false, true)].map fun (requested, completed) =>
       goalCaseState status requested completed
 
+structure GoalMessageReferenceWire where
+  goal : Nat
+  root : Option Nat
+  deriving Lean.ToJson
+
 structure GoalMessageResumeInput where
   name : String
   status : Goals.Status
   wrapupRequested : Bool
   wrapupCompleted : Bool
+  goalId : Nat
+  goalRoot : Option Nat
+  requestDoc : Nat
+  requestReference : Option GoalMessageReferenceWire
   deriving Lean.ToJson
 
 structure GoalMessageResumeOutput where
@@ -331,21 +341,46 @@ structure GoalMessageResumeOutput where
   wrapupCompleted : Bool
   deriving Lean.ToJson
 
-/-- `Goals.resumeOnMessage` over every Goal state: a user's message resumes
-only a blocked Goal. -/
+private def goalMessageAssignmentCases : List GoalMessageResumeInput :=
+  let mk (name : String) (goalId : Nat) (goalRoot : Option Nat) (requestDoc : Nat)
+      (requestReference : Option GoalMessageReferenceWire) : GoalMessageResumeInput :=
+    { name, status := .blocked, wrapupRequested := false, wrapupCompleted := false
+    , goalId, goalRoot, requestDoc, requestReference }
+  [ mk "blocked_unbound_untagged" 1 none 20 none
+  , mk "blocked_unbound_tagged" 1 none 20 (some ⟨1, some 10⟩)
+  , mk "blocked_bound_untagged_followup" 1 (some 10) 20 none
+  , mk "blocked_bound_untagged_opening" 1 (some 10) 10 none
+  , mk "blocked_bound_matching_opening_ref" 1 (some 10) 10 (some ⟨1, none⟩)
+  , mk "blocked_bound_wrong_doc_opening_ref" 1 (some 10) 20 (some ⟨1, none⟩)
+  , mk "blocked_bound_stale_root" 1 (some 10) 20 (some ⟨1, some 9⟩)
+  , mk "blocked_bound_wrong_goal" 1 (some 10) 20 (some ⟨2, some 10⟩) ]
+
+/-- `Goals.resumeOnMessage` and `RequestAssignment.resumeOnAssignedMessage` over
+every Goal state and assignment membership variant: a user's message resumes
+only a blocked Goal whose current assignment the message belongs to. -/
 @[conformance_family]
 def goalMessageResume : Family GoalMessageResumeInput GoalMessageResumeOutput where
-  inputs := goalMessageStates.map fun pre =>
-    { name := pre.status.toDefraDB ++ (if pre.wrapupRequested then "_requested" else "") ++
-        (if pre.wrapupCompleted then "_completed" else "")
-    , status := pre.status, wrapupRequested := pre.wrapupRequested
-    , wrapupCompleted := pre.wrapupCompleted }
+  inputs :=
+    (goalMessageStates.map fun pre =>
+      { name := pre.status.toDefraDB ++ (if pre.wrapupRequested then "_requested" else "") ++
+          (if pre.wrapupCompleted then "_completed" else "")
+      , status := pre.status, wrapupRequested := pre.wrapupRequested
+      , wrapupCompleted := pre.wrapupCompleted
+      , goalId := 1, goalRoot := some 10, requestDoc := 20
+      , requestReference := some ⟨1, some 10⟩ }) ++ goalMessageAssignmentCases
   model := fun i =>
     let pre : Goals.State :=
       { status := i.status, wrapupRequested := i.wrapupRequested
       , wrapupCompleted := i.wrapupCompleted }
-    let post := (Goals.resumeOnMessage pre).getD pre
-    { resumed := (Goals.resumeOnMessage pre).isSome, status := post.status
+    let assignment : GoalAutomation.RequestAssignment.Assignment :=
+      { owner := 1, session := 10, goal := i.goalId, root := i.goalRoot }
+    let entry : GoalAutomation.RequestAssignment.Entry :=
+      { doc := i.requestDoc, owner := 1, session := 10
+      , reference := i.requestReference.map fun r => ⟨r.goal, r.root⟩
+      , signatureValid := true }
+    let result := GoalAutomation.RequestAssignment.resumeOnAssignedMessage pre assignment entry
+    let post := result.getD pre
+    { resumed := result.isSome, status := post.status
     , wrapupRequested := post.wrapupRequested, wrapupCompleted := post.wrapupCompleted }
 
 structure GoalBudgetInput where

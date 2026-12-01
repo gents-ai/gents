@@ -14,7 +14,10 @@ use super::outcome::{
     failed_fires, stage_failure_kind, stage_outcome, stated_provider_reason, FireFailure,
 };
 use super::settle::{extend_with_later_requests, remaining_of, settle_home};
-use super::submit::{seed_and_await_fire, submit_stage, Seeded, StageSubmission};
+use super::submit::{
+    await_session_goal_observation_ready, seed_and_await_fire, submit_stage, Seeded,
+    StageSubmission,
+};
 use super::{Reconciled, POLL};
 use crate::runner::embedded::home::{EmbeddedHome, RunningRuntime};
 use crate::runner::embedded::observe::{
@@ -290,7 +293,7 @@ async fn submit_and_observe(
     } else {
         None
     };
-    let submit = submit(spec, env, stage, deadline);
+    let submit = submit(spec, env, stage, deadline, started);
     // A cancel that lands between the request write and its return ends here
     // without interrupt_and_settle; the trial home is torn down with it.
     let submitted = tokio::select! {
@@ -488,9 +491,18 @@ async fn submit(
     env: &StageEnv<'_>,
     stage: &StageSpec,
     deadline: Option<Duration>,
+    started: Instant,
 ) -> Result<(Option<String>, StageSubmission)> {
     let Some(seed) = &stage.seed else {
         let request_id = uuid::Uuid::new_v4().to_string();
+        await_session_goal_observation_ready(
+            env.home,
+            &spec.evaluator_did,
+            env.locator,
+            env.runtime,
+            deadline,
+        )
+        .await?;
         submit_stage(
             env.home,
             &spec.evaluator_did,
@@ -504,7 +516,7 @@ async fn submit(
             None,
             StageSubmission::Submitted {
                 request_id,
-                remaining: deadline,
+                remaining: remaining_of(deadline, started),
             },
         ));
     };
@@ -576,6 +588,7 @@ async fn continue_until_done(
         agent_did,
         cancel,
         home,
+        runtime,
         locator,
         ..
     } = *env;
@@ -633,6 +646,29 @@ async fn continue_until_done(
             break;
         }
         let request_id = uuid::Uuid::new_v4().to_string();
+        let observed = tokio::select! {
+            biased;
+            () = cancel.cancelled() => break,
+            observed = await_session_goal_observation_ready(
+                home,
+                &spec.evaluator_did,
+                locator,
+                runtime,
+                remaining,
+            ) => observed,
+        };
+        if let Err(error) = observed {
+            tracing::warn!(
+                error = %format!("{error:#}"),
+                trial_id = %spec.trial_id,
+                "eval continuation could not observe session goal state"
+            );
+            return (prods, true);
+        }
+        let remaining = remaining_of(deadline, started);
+        if remaining.is_some_and(|remaining| remaining.is_zero()) {
+            break;
+        }
         if let Err(error) = submit_stage(
             home,
             &spec.evaluator_did,
@@ -667,7 +703,7 @@ async fn continue_until_done(
     (prods, false)
 }
 
-async fn runtime_exited(runtime: &RunningRuntime) {
+pub(super) async fn runtime_exited(runtime: &RunningRuntime) {
     while !runtime.handle.is_finished() {
         tokio::time::sleep(POLL).await;
     }

@@ -142,6 +142,25 @@ def belongs (a : Assignment) (e : Entry) : Bool :=
   | some root, some reference =>
       reference.goal == a.goal && reference.root.getD e.doc == root
 
+/-- Resuming a blocked Goal on a claimed user message requires the message to
+belong to the Goal's current assignment (`belongs`). -/
+def resumeOnAssignedMessage (state : Goals.State) (a : Assignment) (e : Entry) :
+    Option Goals.State :=
+  Goals.resumeOnMessage state (belongs a e)
+
+theorem non_member_message_cannot_resume_goal (state : Goals.State) (a : Assignment) (e : Entry)
+    (h : belongs a e = false) :
+    resumeOnAssignedMessage state a e = none := by
+  simp [resumeOnAssignedMessage, Goals.resumeOnMessage, h]
+
+theorem untagged_message_cannot_resume_bound_goal (state : Goals.State) (a : Assignment)
+    (e : Entry) (root : Nat) (hbound : a.root = some root) (huntagged : e.reference = none)
+    (hdiff : root ≠ e.doc) :
+    resumeOnAssignedMessage state a e = none := by
+  have h : belongs a e = false := by
+    simp [belongs, hbound, huntagged, hdiff]
+  exact non_member_message_cannot_resume_goal state a e h
+
 inductive Observation where
   | unassigned
   | unknown

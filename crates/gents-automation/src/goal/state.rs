@@ -137,9 +137,10 @@ impl GoalState {
     }
 
     /// Lean `Goals.resumeOnMessage`: a user's message into the session of a
-    /// blocked Goal resumes it.
-    pub fn resume_on_message(self) -> Option<Self> {
-        (self.status == GoalStatus::Blocked)
+    /// blocked Goal resumes it only when the message belongs to the Goal's
+    /// current assignment (`RequestAssignment.belongs`).
+    pub fn resume_on_message(self, belongs: bool) -> Option<Self> {
+        (self.status == GoalStatus::Blocked && belongs)
             .then(|| self.step(GoalAction::Resume))
             .flatten()
     }

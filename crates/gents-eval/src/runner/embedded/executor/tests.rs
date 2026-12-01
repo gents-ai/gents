@@ -402,6 +402,15 @@ async fn recollect_preserves_missing_terminal_evidence_as_infrastructure() {
     );
     drop(lifecycle);
     drop(agent_access);
+    gents_automation::goal::project_session_goal(
+        &home.node,
+        &home.node_identity,
+        &agent,
+        &locator.session_id,
+        Some(&spec.evaluator_did),
+    )
+    .await
+    .unwrap();
     super::submit::submit_stage(
         &home,
         &spec.evaluator_did,
