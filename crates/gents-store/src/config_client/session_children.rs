@@ -10,8 +10,9 @@ use crate::graphql::escape_graphql_string;
 pub use ownership::without_child_relationship_repair;
 pub mod ownership;
 pub use ownership::{
-    publish_session_children_with_access, recover_agent_session_child_relationships_with_access,
-    SessionChildCollection, SessionChildTarget,
+    inline_child_publication_enabled, publish_session_children_with_access,
+    recover_agent_session_child_relationships_with_access, stage_created_session_child_in_txn,
+    stage_inline_session_child_in_txn, SessionChildCollection, SessionChildTarget,
 };
 
 /// Capture the physical session while creating a child so its creator can
@@ -141,6 +142,26 @@ pub async fn output_segment_bound_variables(
     txn: &ConfigApplyTxn<'_>,
     segment: &gents_protocol::output::OutputSegment,
 ) -> Result<serde_json::Value> {
+    let (variables, _, _) = output_segment_bound_variables_with_flag(txn, segment, false).await?;
+    Ok(variables)
+}
+
+/// Builds `AgentOutputSegment` create variables along with the verified
+/// physical `session_doc_id` and whether the caller should stage the `parent`
+/// relationship inline in `txn` (`parent_linked: true`) instead of deferring
+/// to a second `publish_session_children_with_access` transaction.
+pub async fn output_segment_inline_bound_variables(
+    txn: &ConfigApplyTxn<'_>,
+    segment: &gents_protocol::output::OutputSegment,
+) -> Result<(serde_json::Value, String, bool)> {
+    output_segment_bound_variables_with_flag(txn, segment, inline_child_publication_enabled()).await
+}
+
+async fn output_segment_bound_variables_with_flag(
+    txn: &ConfigApplyTxn<'_>,
+    segment: &gents_protocol::output::OutputSegment,
+    parent_linked: bool,
+) -> Result<(serde_json::Value, String, bool)> {
     let (session_doc, agent) = session_child_binding_for_request_in_txn(
         txn,
         &segment.node_did,
@@ -151,20 +172,40 @@ pub async fn output_segment_bound_variables(
     )
     .await?;
     let mut variables = output_segment_create_variables(segment)?;
-    variables["input"]["session_doc_id"] = session_doc.into();
+    variables["input"]["session_doc_id"] = session_doc.clone().into();
     variables["input"]["agent_did"] = agent.into();
     variables["input"]["creator_did"] = txn
         .actor_did()
         .context("session child creator missing")?
         .into();
-    variables["input"]["parent_linked"] = false.into();
-    Ok(variables)
+    variables["input"]["parent_linked"] = parent_linked.into();
+    Ok((variables, session_doc, parent_linked))
 }
 
 pub async fn transcript_message_bound_variables(
     txn: &ConfigApplyTxn<'_>,
     message: &gents_protocol::output::TranscriptMessage,
 ) -> Result<serde_json::Value> {
+    let (variables, _, _) = transcript_message_bound_variables_with_flag(txn, message, false).await?;
+    Ok(variables)
+}
+
+/// Builds `AgentMessage` create variables along with the verified physical
+/// `session_doc_id` and whether the caller should stage the `parent`
+/// relationship inline in `txn` (`parent_linked: true`).
+pub async fn transcript_message_inline_bound_variables(
+    txn: &ConfigApplyTxn<'_>,
+    message: &gents_protocol::output::TranscriptMessage,
+) -> Result<(serde_json::Value, String, bool)> {
+    transcript_message_bound_variables_with_flag(txn, message, inline_child_publication_enabled())
+        .await
+}
+
+async fn transcript_message_bound_variables_with_flag(
+    txn: &ConfigApplyTxn<'_>,
+    message: &gents_protocol::output::TranscriptMessage,
+    parent_linked: bool,
+) -> Result<(serde_json::Value, String, bool)> {
     let (session_doc, agent) = agent_session_child_binding_in_txn(
         txn,
         &message.node_did,
@@ -172,12 +213,14 @@ pub async fn transcript_message_bound_variables(
         message.requester_did.as_deref(),
     )
     .await?;
-    transcript_message_variables_with_binding(
+    let variables = transcript_message_variables_with_binding(
         message,
-        session_doc,
+        session_doc.clone(),
         agent,
         txn.actor_did().context("session child creator missing")?,
-    )
+        parent_linked,
+    )?;
+    Ok((variables, session_doc, parent_linked))
 }
 
 pub async fn fork_message_bound_variables(
@@ -191,11 +234,21 @@ pub async fn fork_message_bound_variables(
         message.requester_did.as_deref(),
     )
     .await?;
+    fork_message_bound_variables_for_session(txn, message, session_doc, agent)
+}
+
+pub fn fork_message_bound_variables_for_session(
+    txn: &ConfigApplyTxn<'_>,
+    message: &gents_protocol::output::TranscriptMessage,
+    session_doc: String,
+    agent: String,
+) -> Result<serde_json::Value> {
     transcript_message_variables_with_binding(
         message,
         session_doc,
         agent,
         txn.actor_did().context("session child creator missing")?,
+        false,
     )
 }
 
@@ -212,6 +265,15 @@ pub async fn fork_output_segment_bound_variables(
         segment.requester_did.as_deref(),
     )
     .await?;
+    fork_output_segment_bound_variables_for_session(txn, segment, session_doc, agent)
+}
+
+pub fn fork_output_segment_bound_variables_for_session(
+    txn: &ConfigApplyTxn<'_>,
+    segment: &gents_protocol::output::OutputSegment,
+    session_doc: String,
+    agent: String,
+) -> Result<serde_json::Value> {
     let mut variables = output_segment_create_variables(segment)?;
     variables["input"]["session_doc_id"] = session_doc.into();
     variables["input"]["agent_did"] = agent.into();
@@ -228,12 +290,13 @@ fn transcript_message_variables_with_binding(
     session_doc: String,
     agent: String,
     creator: &str,
+    parent_linked: bool,
 ) -> Result<serde_json::Value> {
     let mut variables = transcript_message_create_variables(message)?;
     variables["input"]["session_doc_id"] = session_doc.into();
     variables["input"]["agent_did"] = agent.into();
     variables["input"]["creator_did"] = creator.into();
-    variables["input"]["parent_linked"] = false.into();
+    variables["input"]["parent_linked"] = parent_linked.into();
     Ok(variables)
 }
 

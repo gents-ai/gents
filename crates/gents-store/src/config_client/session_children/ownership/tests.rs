@@ -368,3 +368,113 @@ async fn targeted_publication_links_multiple_collections_and_ignores_untargeted_
 
     node.shutdown().await.unwrap();
 }
+
+#[tokio::test]
+async fn recovery_batches_pending_children_and_falls_back_on_mixed_batch_error() {
+    assert!(inline_child_publication_enabled());
+    assert!(
+        !without_child_relationship_repair(async { inline_child_publication_enabled() }).await
+    );
+
+    let home = tempfile::tempdir().unwrap();
+    let runtime = KeyIdentity::load_or_create(home.path().join("node"), None).unwrap();
+    let binding = crate::identity::provision_agent_identity(&runtime).unwrap();
+    let agent = crate::identity::resolve_agent_identity(&runtime, &binding).unwrap();
+    let reader = KeyIdentity::load_or_create(home.path().join("reader"), None).unwrap();
+    let node = Arc::new(
+        defra_node::Node::builder()
+            .with_node_identity_did(runtime.did())
+            .build()
+            .await
+            .unwrap(),
+    );
+    crate::schema::ensure_runtime_schemas(&node).await.unwrap();
+    let actor = identity::Did::new(agent.did()).unwrap();
+    let access =
+        ConfigAccess::local_managed_agent(node.clone(), actor.clone(), agent.as_ref()).unwrap();
+    let reader_access =
+        ConfigAccess::local_as(node.clone(), identity::Did::new(reader.did()).unwrap());
+    let session = access
+        .write_with_variables(
+            "test.batch.session",
+            "mutation($input: AgentSessionMutationInputArg!) { create_AgentSession(input: $input) { _docID } }",
+            &json!({"input": {"node_did": runtime.did(), "session_id": "batched", "agent_did": agent.did(),
+                "created_at": "2026-11-04T00:00:00Z"}}),
+        )
+        .await
+        .unwrap();
+    let session_doc = crate::graphql::created_doc_id(&session, "AgentSession").unwrap();
+    access
+        .add_actor_relationship(
+            "AgentSession",
+            &session_doc,
+            "reader",
+            &identity::Did::new(reader.did()).unwrap(),
+        )
+        .await
+        .unwrap();
+
+    let (runtime_did, agent_did, reader_did) = (
+        runtime.did().to_owned(),
+        agent.did().to_owned(),
+        reader.did().to_owned(),
+    );
+    let bad_doc = access
+        .transact_write("test.batch.create", |txn| {
+            let (session_doc, runtime_did, agent_did, reader_did) =
+                (&session_doc, &runtime_did, &agent_did, &reader_did);
+            Box::pin(async move {
+                for sequence in 0..18 {
+                    txn.execute_with_variables(
+                        "mutation($input: AgentMessageMutationInputArg!) { create_AgentMessage(input: $input) { _docID } }",
+                        &json!({"input": {"node_did": runtime_did, "session_id": "batched",
+                            "session_doc_id": session_doc, "agent_did": agent_did, "creator_did": agent_did,
+                            "parent_linked": false, "message_key": format!("batch-ok-{sequence}"),
+                            "sequence": sequence, "role": "assistant", "created_at": "2026-11-04T00:00:00Z"}}),
+                    )
+                    .await?;
+                }
+                let bad = txn
+                    .execute_with_variables(
+                        "mutation($input: AgentMessageMutationInputArg!) { create_AgentMessage(input: $input) { _docID } }",
+                        &json!({"input": {"node_did": runtime_did, "session_id": "batched",
+                            "session_doc_id": session_doc, "agent_did": agent_did, "creator_did": reader_did,
+                            "parent_linked": false, "message_key": "batch-bad-owner",
+                            "sequence": 99, "role": "assistant", "created_at": "2026-11-04T00:00:00Z"}}),
+                    )
+                    .await?;
+                Ok::<_, anyhow::Error>(crate::graphql::created_doc_id(&bad, "AgentMessage")?)
+            })
+        })
+        .await
+        .unwrap();
+
+    let recovered =
+        recover_agent_session_child_relationships_with_access(&access, runtime.did(), &actor)
+            .await
+            .unwrap();
+    assert_eq!(recovered, 18);
+
+    let reader_rows = reader_access
+        .execute(r#"{ AgentMessage(filter: { session_id: { _eq: "batched" } }) { _docID } }"#)
+        .await
+        .unwrap()["data"]["AgentMessage"]
+        .as_array()
+        .unwrap()
+        .len();
+    assert_eq!(reader_rows, 18);
+
+    let bad_row = access
+        .execute(&format!(
+            r#"{{ AgentMessage(docID: "{}") {{ parent_linked }} }}"#,
+            escape_graphql_string(&bad_doc)
+        ))
+        .await
+        .unwrap();
+    assert_eq!(
+        bad_row["data"]["AgentMessage"][0]["parent_linked"],
+        json!(false)
+    );
+
+    node.shutdown().await.unwrap();
+}
