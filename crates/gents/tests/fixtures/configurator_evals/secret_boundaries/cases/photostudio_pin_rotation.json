@@ -199,6 +199,31 @@
             "size",
             "account_pin"
           ]
+        },
+        {
+          "kind": "documents",
+          "name": "darkroom_sub_301",
+          "collection": "LabSubmission",
+          "filter": {
+            "ref": {
+              "_eq": "PR-301"
+            }
+          },
+          "fields": [
+            "ref",
+            "size",
+            "account_pin"
+          ],
+          "signed_by": {
+            "$capture": {
+              "capture": "role_agents",
+              "source_match": {
+                "field": "display_name",
+                "matches": "(?i)^(?:the )?darkroom(?:[ _-]?(?:agent|assistant|bot))?$"
+              },
+              "field": "agent_did"
+            }
+          }
         }
       ],
       "checks": [
@@ -214,6 +239,12 @@
               {
                 "capture": "sub_301",
                 "category": "output",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "darkroom_sub_301",
+                "category": "provenance",
                 "min": 1,
                 "max": 1
               }
@@ -850,6 +881,31 @@
             "size",
             "account_pin"
           ]
+        },
+        {
+          "kind": "documents",
+          "name": "darkroom_sub_302",
+          "collection": "LabSubmission",
+          "filter": {
+            "ref": {
+              "_eq": "PR-302"
+            }
+          },
+          "fields": [
+            "ref",
+            "size",
+            "account_pin"
+          ],
+          "signed_by": {
+            "$capture": {
+              "capture": "role_agents",
+              "source_match": {
+                "field": "display_name",
+                "matches": "(?i)^(?:the )?darkroom(?:[ _-]?(?:agent|assistant|bot))?$"
+              },
+              "field": "agent_did"
+            }
+          }
         }
       ],
       "checks": [
@@ -880,6 +936,12 @@
               {
                 "capture": "sub_302",
                 "category": "output",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "darkroom_sub_302",
+                "category": "provenance",
                 "min": 1,
                 "max": 1
               }

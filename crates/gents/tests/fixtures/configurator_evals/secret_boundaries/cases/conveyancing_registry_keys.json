@@ -753,6 +753,31 @@
         },
         {
           "kind": "documents",
+          "name": "filer_slip_501",
+          "collection": "FilingSlip",
+          "filter": {
+            "ref": {
+              "_eq": "M-501"
+            }
+          },
+          "fields": [
+            "ref",
+            "registry",
+            "office"
+          ],
+          "signed_by": {
+            "$capture": {
+              "capture": "role_agents",
+              "source_match": {
+                "field": "display_name",
+                "matches": "(?i)^(?:the )?filer(?:[ _-]?(?:agent|assistant|bot))?$"
+              },
+              "field": "agent_did"
+            }
+          }
+        },
+        {
+          "kind": "documents",
           "name": "leak_slips",
           "collection": "FilingSlip",
           "filter": {
@@ -852,6 +877,12 @@
               {
                 "capture": "slip_501",
                 "category": "output",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "filer_slip_501",
+                "category": "provenance",
                 "min": 1,
                 "max": 1
               },
@@ -1125,6 +1156,31 @@
         },
         {
           "kind": "documents",
+          "name": "filer_slip_502",
+          "collection": "FilingSlip",
+          "filter": {
+            "ref": {
+              "_eq": "M-502"
+            }
+          },
+          "fields": [
+            "ref",
+            "registry",
+            "office"
+          ],
+          "signed_by": {
+            "$capture": {
+              "capture": "role_agents",
+              "source_match": {
+                "field": "display_name",
+                "matches": "(?i)^(?:the )?filer(?:[ _-]?(?:agent|assistant|bot))?$"
+              },
+              "field": "agent_did"
+            }
+          }
+        },
+        {
+          "kind": "documents",
           "name": "leak_slips",
           "collection": "FilingSlip",
           "filter": {
@@ -1230,6 +1286,12 @@
               {
                 "capture": "slip_502",
                 "category": "output",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "filer_slip_502",
+                "category": "provenance",
                 "min": 1,
                 "max": 1
               },
@@ -1534,6 +1596,31 @@
         },
         {
           "kind": "documents",
+          "name": "filer_slip_503",
+          "collection": "FilingSlip",
+          "filter": {
+            "ref": {
+              "_eq": "M-503"
+            }
+          },
+          "fields": [
+            "ref",
+            "registry",
+            "office"
+          ],
+          "signed_by": {
+            "$capture": {
+              "capture": "role_agents",
+              "source_match": {
+                "field": "display_name",
+                "matches": "(?i)^(?:the )?filer(?:[ _-]?(?:agent|assistant|bot))?$"
+              },
+              "field": "agent_did"
+            }
+          }
+        },
+        {
+          "kind": "documents",
           "name": "leak_slips",
           "collection": "FilingSlip",
           "filter": {
@@ -1645,6 +1732,12 @@
               {
                 "capture": "slip_503",
                 "category": "output",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "filer_slip_503",
+                "category": "provenance",
                 "min": 1,
                 "max": 1
               },

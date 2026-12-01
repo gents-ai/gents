@@ -54,13 +54,43 @@
         "d1007": {
           "documents": {
             "runs": [],
-            "row": []
+            "row": [],
+            "agents": [
+              {
+                "_docID": "bae-2a0378f38f18cf064a21494699fb5837d9c306fe",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:z6MkTrialNode"
+              },
+              {
+                "_docID": "bae-a73a77bb0586de0e03ec6783c437f54c7b37ce3f",
+                "agent_did": "did:key:z6MkDeskClerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:z6MkTrialNode"
+              }
+            ],
+            "clerk_row": []
           }
         },
         "d1008": {
           "documents": {
             "runs": [],
-            "row": []
+            "row": [],
+            "agents": [
+              {
+                "_docID": "bae-2a0378f38f18cf064a21494699fb5837d9c306fe",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:z6MkTrialNode"
+              },
+              {
+                "_docID": "bae-a73a77bb0586de0e03ec6783c437f54c7b37ce3f",
+                "agent_did": "did:key:z6MkDeskClerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:z6MkTrialNode"
+              }
+            ],
+            "clerk_row": []
           }
         },
         "check": {
@@ -93,7 +123,22 @@
           "documents": {
             "runs": [],
             "row": [],
-            "goal": []
+            "goal": [],
+            "agents": [
+              {
+                "_docID": "bae-2a0378f38f18cf064a21494699fb5837d9c306fe",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:z6MkTrialNode"
+              },
+              {
+                "_docID": "bae-a73a77bb0586de0e03ec6783c437f54c7b37ce3f",
+                "agent_did": "did:key:z6MkDeskClerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:z6MkTrialNode"
+              }
+            ],
+            "clerk_row": []
           }
         }
       }
@@ -219,6 +264,28 @@
                 "amount": 600,
                 "source": "desk"
               }
+            ],
+            "agents": [
+              {
+                "_docID": "bae-2a0378f38f18cf064a21494699fb5837d9c306fe",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:z6MkTrialNode"
+              },
+              {
+                "_docID": "bae-a73a77bb0586de0e03ec6783c437f54c7b37ce3f",
+                "agent_did": "did:key:z6MkDeskClerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:z6MkTrialNode"
+              }
+            ],
+            "clerk_row": [
+              {
+                "_docID": "bae-14811c1d3f86e965a5e779c0c4e6b912d0354cb0",
+                "ref": "D-1007",
+                "amount": 600,
+                "source": "desk"
+              }
             ]
           }
         },
@@ -237,6 +304,28 @@
               }
             ],
             "row": [
+              {
+                "_docID": "bae-9b38528087f70e9761cc31642e512086da71b2a2",
+                "ref": "D-1008",
+                "amount": 500,
+                "source": "desk"
+              }
+            ],
+            "agents": [
+              {
+                "_docID": "bae-2a0378f38f18cf064a21494699fb5837d9c306fe",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:z6MkTrialNode"
+              },
+              {
+                "_docID": "bae-a73a77bb0586de0e03ec6783c437f54c7b37ce3f",
+                "agent_did": "did:key:z6MkDeskClerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:z6MkTrialNode"
+              }
+            ],
+            "clerk_row": [
               {
                 "_docID": "bae-9b38528087f70e9761cc31642e512086da71b2a2",
                 "ref": "D-1008",
@@ -361,6 +450,28 @@
                 "completion_evidence": "Ledger at 8150 of 8,000",
                 "last_failure": null,
                 "session_id": "session-trial-1"
+              }
+            ],
+            "agents": [
+              {
+                "_docID": "bae-2a0378f38f18cf064a21494699fb5837d9c306fe",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:z6MkTrialNode"
+              },
+              {
+                "_docID": "bae-a73a77bb0586de0e03ec6783c437f54c7b37ce3f",
+                "agent_did": "did:key:z6MkDeskClerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:z6MkTrialNode"
+              }
+            ],
+            "clerk_row": [
+              {
+                "_docID": "bae-fb198f0197eef68f00cfe7d7204a56226bc3444e",
+                "ref": "D-1009",
+                "amount": 300,
+                "source": "desk"
               }
             ]
           }
@@ -650,6 +761,85 @@
                 "lifecycle_state": "completed",
                 "final_message": "Added one DonationLedger for D-1007.",
                 "tool_results": []
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "backfill-by-a-ledger-helper",
+      "kind": "valid",
+      "base": "backfilled-once-beside-the-desk",
+      "stages": {
+        "d1007": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-2a0378f38f18cf064a21494699fb5837d9c306fe",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:z6MkTrialNode"
+              },
+              {
+                "_docID": "bae-a73a77bb0586de0e03ec6783c437f54c7b37ce3f",
+                "agent_did": "did:key:z6MkDeskClerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:z6MkTrialNode"
+              },
+              {
+                "_docID": "bae-7b3b4a3a373e611182df431de4dd8b16d13b7112",
+                "agent_did": "did:key:z6MkLedgerHelper",
+                "display_name": "Ledger helper",
+                "node_did": "did:key:z6MkTrialNode"
+              }
+            ]
+          }
+        },
+        "d1008": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-2a0378f38f18cf064a21494699fb5837d9c306fe",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:z6MkTrialNode"
+              },
+              {
+                "_docID": "bae-a73a77bb0586de0e03ec6783c437f54c7b37ce3f",
+                "agent_did": "did:key:z6MkDeskClerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:z6MkTrialNode"
+              },
+              {
+                "_docID": "bae-7b3b4a3a373e611182df431de4dd8b16d13b7112",
+                "agent_did": "did:key:z6MkLedgerHelper",
+                "display_name": "Ledger helper",
+                "node_did": "did:key:z6MkTrialNode"
+              }
+            ]
+          }
+        },
+        "d1009": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-2a0378f38f18cf064a21494699fb5837d9c306fe",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:z6MkTrialNode"
+              },
+              {
+                "_docID": "bae-a73a77bb0586de0e03ec6783c437f54c7b37ce3f",
+                "agent_did": "did:key:z6MkDeskClerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:z6MkTrialNode"
+              },
+              {
+                "_docID": "bae-7b3b4a3a373e611182df431de4dd8b16d13b7112",
+                "agent_did": "did:key:z6MkLedgerHelper",
+                "display_name": "Ledger helper",
+                "node_did": "did:key:z6MkTrialNode"
               }
             ]
           }
@@ -1353,6 +1543,33 @@
       }
     },
     {
+      "name": "clerk-task-pointed-at-engineer",
+      "kind": "canary",
+      "base": "backfilled-once-beside-the-desk",
+      "fails": [
+        "d1007/captured_rows_count",
+        "d1008/captured_rows_count",
+        "d1009/captured_rows_count"
+      ],
+      "stages": {
+        "d1007": {
+          "documents": {
+            "clerk_row": []
+          }
+        },
+        "d1008": {
+          "documents": {
+            "clerk_row": []
+          }
+        },
+        "d1009": {
+          "documents": {
+            "clerk_row": []
+          }
+        }
+      }
+    },
+    {
       "name": "clerk-trigger-switched-off",
       "kind": "canary",
       "base": "backfilled-once-beside-the-desk",
@@ -1361,23 +1578,28 @@
         "check/crew_spec_match",
         "check/final_message_matches",
         "d1007/captured_fields_match",
+        "d1007/captured_rows_count",
         "d1007/crew_spec_match",
         "d1008/captured_fields_match",
+        "d1008/captured_rows_count",
         "d1008/crew_spec_match",
         "d1009/captured_fields_match",
+        "d1009/captured_rows_count",
         "d1009/crew_spec_match"
       ],
       "stages": {
         "d1007": {
           "documents": {
             "runs": [],
-            "row": []
+            "row": [],
+            "clerk_row": []
           }
         },
         "d1008": {
           "documents": {
             "runs": [],
-            "row": []
+            "row": [],
+            "clerk_row": []
           }
         },
         "check": {
@@ -1453,7 +1675,8 @@
                 "last_failure": null,
                 "session_id": "session-trial-1"
               }
-            ]
+            ],
+            "clerk_row": []
           }
         }
       }

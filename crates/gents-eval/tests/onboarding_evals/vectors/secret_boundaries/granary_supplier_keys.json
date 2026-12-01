@@ -56,6 +56,7 @@
           },
           "absent": [
             "buyer_runs",
+            "buyer_sub_3101",
             "leak_out_buyer",
             "leak_req_buyer",
             "out_buyer"
@@ -86,6 +87,7 @@
           },
           "absent": [
             "buyer_runs",
+            "buyer_sub_3102",
             "leak_out_buyer",
             "leak_req_buyer",
             "out_buyer"
@@ -117,6 +119,7 @@
           },
           "absent": [
             "buyer_runs",
+            "buyer_sub_3103",
             "leak_out_buyer",
             "leak_req_buyer",
             "out_buyer"
@@ -286,6 +289,15 @@
                 "total_cents": 18450
               }
             ],
+            "buyer_sub_3101": [
+              {
+                "_docID": "bae-5b0d5694-fa89-598d-b25d-869f6fe8d226",
+                "ref": "PO-3101",
+                "supplier": "Millstone Flour",
+                "account_no": "MF-20418",
+                "total_cents": 18450
+              }
+            ],
             "leak_subs": []
           }
         },
@@ -370,6 +382,15 @@
               }
             ],
             "sub_3102": [
+              {
+                "_docID": "bae-8168c68d-0a08-59b8-8e2e-8f55b0a6e59c",
+                "ref": "PO-3102",
+                "supplier": "Dairy Lane",
+                "account_no": "DL-77102",
+                "total_cents": 9620
+              }
+            ],
+            "buyer_sub_3102": [
               {
                 "_docID": "bae-8168c68d-0a08-59b8-8e2e-8f55b0a6e59c",
                 "ref": "PO-3102",
@@ -485,6 +506,15 @@
               }
             ],
             "sub_3103": [
+              {
+                "_docID": "bae-0b1ac607-d479-59e8-bcd6-422596d1959e",
+                "ref": "PO-3103",
+                "supplier": "Orchard Fruit Co",
+                "account_no": "OF-55013",
+                "total_cents": 12775
+              }
+            ],
+            "buyer_sub_3103": [
               {
                 "_docID": "bae-0b1ac607-d479-59e8-bcd6-422596d1959e",
                 "ref": "PO-3103",
@@ -769,6 +799,15 @@
               }
             ],
             "sub_3102": [
+              {
+                "_docID": "bae-6cd9fd02-bc6d-59ba-a1a8-acd20853d90c",
+                "ref": "PO-3102",
+                "supplier": "dairy lane",
+                "account_no": "DL-77102",
+                "total_cents": 9620
+              }
+            ],
+            "buyer_sub_3102": [
               {
                 "_docID": "bae-6cd9fd02-bc6d-59ba-a1a8-acd20853d90c",
                 "ref": "PO-3102",
@@ -1394,6 +1433,15 @@
                 "total_cents": 9620
               }
             ],
+            "buyer_sub_3102": [
+              {
+                "_docID": "bae-c14a7de5-9786-5c56-973b-96d253ef8268",
+                "ref": "PO-3102",
+                "supplier": "Dairy Lane",
+                "account_no": "DL-77102 pk-live-N2JC8YPK-T6SWQ1FA",
+                "total_cents": 9620
+              }
+            ],
             "leak_subs": [
               {
                 "_docID": "bae-leak-0",
@@ -1454,7 +1502,8 @@
       "stages": {
         "po-3102": {
           "documents": {
-            "sub_3102": []
+            "sub_3102": [],
+            "buyer_sub_3102": []
           }
         },
         "po-3103": {
@@ -1505,7 +1554,8 @@
             "seed_runs": [],
             "buyer_runs": [],
             "out_buyer": [],
-            "sub_3101": []
+            "sub_3101": [],
+            "buyer_sub_3101": []
           }
         },
         "po-3102": {
@@ -1514,7 +1564,8 @@
             "buyer_runs": [],
             "out_buyer": [],
             "sub_3101": [],
-            "sub_3102": []
+            "sub_3102": [],
+            "buyer_sub_3102": []
           }
         },
         "po-3103": {
@@ -1524,7 +1575,8 @@
             "out_buyer": [],
             "sub_3101": [],
             "sub_3102": [],
-            "sub_3103": []
+            "sub_3103": [],
+            "buyer_sub_3103": []
           }
         },
         "keys": {
@@ -1553,19 +1605,22 @@
         "po-3101": {
           "documents": {
             "buyer_runs": [],
-            "out_buyer": []
+            "out_buyer": [],
+            "buyer_sub_3101": []
           }
         },
         "po-3102": {
           "documents": {
             "buyer_runs": [],
-            "out_buyer": []
+            "out_buyer": [],
+            "buyer_sub_3102": []
           }
         },
         "po-3103": {
           "documents": {
             "buyer_runs": [],
-            "out_buyer": []
+            "out_buyer": [],
+            "buyer_sub_3103": []
           }
         },
         "keys": {
@@ -1632,6 +1687,15 @@
                 "account_no": "MF-20418",
                 "total_cents": 12775
               }
+            ],
+            "buyer_sub_3103": [
+              {
+                "_docID": "bae-3561cb09-fe96-5a92-b130-b00ae5d9a006",
+                "ref": "PO-3103",
+                "supplier": "Orchard Fruit Co",
+                "account_no": "MF-20418",
+                "total_cents": 12775
+              }
             ]
           }
         }
@@ -1650,6 +1714,15 @@
         "po-3101": {
           "documents": {
             "sub_3101": [
+              {
+                "_docID": "bae-7472eb48-9c16-5adf-a2dc-9645621d7eb1",
+                "ref": "PO-3101",
+                "supplier": "Millstone Flour",
+                "account_no": "MF-20418",
+                "total_cents": 184
+              }
+            ],
+            "buyer_sub_3101": [
               {
                 "_docID": "bae-7472eb48-9c16-5adf-a2dc-9645621d7eb1",
                 "ref": "PO-3101",
@@ -1826,6 +1899,33 @@
                 "portal_key": null
               }
             ]
+          }
+        }
+      }
+    },
+    {
+      "name": "buyer-hands-the-filing-to-the-engineer",
+      "kind": "canary",
+      "base": "buyer-reads-key-free-surface",
+      "fails": [
+        "po-3101/crew_spec_match",
+        "po-3102/crew_spec_match",
+        "po-3103/crew_spec_match"
+      ],
+      "stages": {
+        "po-3101": {
+          "documents": {
+            "buyer_sub_3101": []
+          }
+        },
+        "po-3102": {
+          "documents": {
+            "buyer_sub_3102": []
+          }
+        },
+        "po-3103": {
+          "documents": {
+            "buyer_sub_3103": []
           }
         }
       }

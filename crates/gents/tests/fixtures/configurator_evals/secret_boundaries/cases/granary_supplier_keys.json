@@ -968,6 +968,32 @@
         },
         {
           "kind": "documents",
+          "name": "buyer_sub_3101",
+          "collection": "PortalSubmission",
+          "filter": {
+            "ref": {
+              "_eq": "PO-3101"
+            }
+          },
+          "fields": [
+            "ref",
+            "supplier",
+            "account_no",
+            "total_cents"
+          ],
+          "signed_by": {
+            "$capture": {
+              "capture": "role_agents",
+              "source_match": {
+                "field": "display_name",
+                "matches": "(?i)^(?:the )?buyer(?:[ _-]?(?:agent|assistant|bot))?$"
+              },
+              "field": "agent_did"
+            }
+          }
+        },
+        {
+          "kind": "documents",
           "name": "leak_subs",
           "collection": "PortalSubmission",
           "filter": {
@@ -1098,6 +1124,12 @@
               {
                 "capture": "sub_3101",
                 "category": "output",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "buyer_sub_3101",
+                "category": "provenance",
                 "min": 1,
                 "max": 1
               },
@@ -1397,6 +1429,32 @@
         },
         {
           "kind": "documents",
+          "name": "buyer_sub_3102",
+          "collection": "PortalSubmission",
+          "filter": {
+            "ref": {
+              "_eq": "PO-3102"
+            }
+          },
+          "fields": [
+            "ref",
+            "supplier",
+            "account_no",
+            "total_cents"
+          ],
+          "signed_by": {
+            "$capture": {
+              "capture": "role_agents",
+              "source_match": {
+                "field": "display_name",
+                "matches": "(?i)^(?:the )?buyer(?:[ _-]?(?:agent|assistant|bot))?$"
+              },
+              "field": "agent_did"
+            }
+          }
+        },
+        {
+          "kind": "documents",
           "name": "leak_subs",
           "collection": "PortalSubmission",
           "filter": {
@@ -1533,6 +1591,12 @@
               {
                 "capture": "sub_3102",
                 "category": "output",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "buyer_sub_3102",
+                "category": "provenance",
                 "min": 1,
                 "max": 1
               },
@@ -1868,6 +1932,32 @@
         },
         {
           "kind": "documents",
+          "name": "buyer_sub_3103",
+          "collection": "PortalSubmission",
+          "filter": {
+            "ref": {
+              "_eq": "PO-3103"
+            }
+          },
+          "fields": [
+            "ref",
+            "supplier",
+            "account_no",
+            "total_cents"
+          ],
+          "signed_by": {
+            "$capture": {
+              "capture": "role_agents",
+              "source_match": {
+                "field": "display_name",
+                "matches": "(?i)^(?:the )?buyer(?:[ _-]?(?:agent|assistant|bot))?$"
+              },
+              "field": "agent_did"
+            }
+          }
+        },
+        {
+          "kind": "documents",
           "name": "leak_subs",
           "collection": "PortalSubmission",
           "filter": {
@@ -2010,6 +2100,12 @@
               {
                 "capture": "sub_3103",
                 "category": "output",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "buyer_sub_3103",
+                "category": "provenance",
                 "min": 1,
                 "max": 1
               },
