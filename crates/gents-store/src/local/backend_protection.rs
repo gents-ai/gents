@@ -417,7 +417,7 @@ impl<'a> FreshBackendStore<'a> {
         .with_storage_durability(self.durability)
         .with_node_identity_did(did.clone())
         .with_node_acp_owner(nac_owner.as_str());
-        let builder =
+        let (builder, new_device) =
             document_acp::configure_fresh(builder, &self.data, key, document_acp, node, connection)
                 .await?;
         let (builder, host_setup) = if let document_acp::VeraConnection::Shared {
@@ -455,7 +455,8 @@ impl<'a> FreshBackendStore<'a> {
                 &crate::node_extension::Extensions::of(Arc::new(document_acp::BoundPolicyIds(ids))),
             )?;
             let mut deployment =
-                document_acp::created(&node, document_acp, connection, &self.data, key).await?;
+                document_acp::created(&node, document_acp, connection, &self.data, key, new_device)
+                    .await?;
             grant_node_runtime(&node, nac_owner, &did).await?;
             if let document_acp::VeraConnection::ExternalFollower { anchor, .. } = connection {
                 require_device_group(&node, &did, &anchor.account).await?;

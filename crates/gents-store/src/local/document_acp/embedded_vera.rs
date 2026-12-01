@@ -10,6 +10,7 @@ use defra_node::{
 };
 use sha2::{Digest as _, Sha256};
 use vera::vera_rs::{DelegationAlgorithm, DelegationSigner, SignerError};
+use vera_embedded::DeviceKey;
 use zeroize::Zeroizing;
 
 use crate::identity::NodeIdentity;
@@ -272,8 +273,18 @@ pub(super) enum Role {
     /// Validates the home with its signing material.
     Active(Keys),
     /// Follows the active device it reaches at `active`, from the home's
-    /// genesis `record`.
-    Backup { record: Vec<u8>, active: SocketAddr },
+    /// genesis `record`, under the device key the home keeps in `keys`.
+    Backup {
+        record: Vec<u8>,
+        active: SocketAddr,
+        keys: super::HeldKeys,
+    },
+}
+
+/// A new device key for a new home's device.
+pub(super) fn new_device() -> Result<DeviceKey, super::DocumentAcpError> {
+    DeviceKey::generate()
+        .map_err(|source| super::DocumentAcpError::KeysNotCreated(Box::new(source)))
 }
 
 pub(super) fn configure(
@@ -288,20 +299,34 @@ pub(super) fn configure(
     let listen = SocketAddr::from((Ipv4Addr::LOCALHOST, 0));
     let identity = deployment(node.did(), account);
     let device = match role {
-        Role::Active(keys) => EmbeddedVeraDevice::Active {
-            deployment: Box::new(match keys {
-                Keys::Deal => identity
+        Role::Active(Keys::Deal) => EmbeddedVeraDevice::Active {
+            deployment: Box::new(
+                identity
                     .deal(listen)
                     .map_err(|source| super::DocumentAcpError::KeysNotCreated(Box::new(source)))?,
-                Keys::Held(held) => held_keys::load(held, key, root)?,
-            }),
+            ),
             switching: None,
         },
-        Role::Backup { record, active } => EmbeddedVeraDevice::Backup {
+        Role::Active(Keys::Held(held)) => EmbeddedVeraDevice::Active {
+            deployment: Box::new(
+                held_keys::load(held, key, root)?
+                    .deployment
+                    .ok_or(super::DocumentAcpError::KeysMissing)?,
+            ),
+            switching: None,
+        },
+        Role::Backup {
             record,
             active,
-            switching: None,
-        },
+            keys,
+        } => {
+            held_keys::load(keys, key, root)?;
+            EmbeddedVeraDevice::Backup {
+                record,
+                active,
+                switching: None,
+            }
+        }
     };
     Ok(builder.with_embedded_vera(EmbeddedVeraConfig {
         data_dir: node_dir.to_path_buf(),
@@ -321,22 +346,32 @@ pub(super) fn configure(
     }))
 }
 
-/// Keep the signing material of the deployment `node` runs, which
+/// Keep what this device holds of the home `node` runs: its new `device`
+/// key and, on a device that validates the home, the signing material
 /// [`Keys::Deal`] dealt, where the home keeps its store key.
 pub(super) async fn keep_keys(
     node: &defra_node::Node,
+    device: DeviceKey,
+    validates: bool,
     key: &StoreKey,
     root: &Path,
 ) -> Result<super::HeldKeys, super::DocumentAcpError> {
     let hosted = node
         .embedded_vera()
         .ok_or(super::DocumentAcpError::Unavailable)?;
-    let deployment = hosted
-        .export()
-        .await
-        .map_err(|source| super::DocumentAcpError::KeysNotKept(Box::new(source)))?;
+    let deployment = if validates {
+        Some(
+            hosted
+                .export()
+                .await
+                .map_err(|source| super::DocumentAcpError::KeysNotKept(Box::new(source)))?,
+        )
+    } else {
+        None
+    };
+    let held = held_keys::Held { device, deployment };
     let place = held_keys::Place::of(key, root)?;
-    tokio::task::spawn_blocking(move || place.keep(&deployment))
+    tokio::task::spawn_blocking(move || place.keep(&held))
         .await
         .map_err(|source| super::DocumentAcpError::KeysNotKept(Box::new(source)))?
 }

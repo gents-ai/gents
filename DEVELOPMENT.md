@@ -71,7 +71,8 @@ both the account and this device's Node, and this device starts as the
 active one. Every device of a shared home runs its own embedded node; pairing
 another device as a backup is not available yet.
 
-A Vera home keeps its node's validator key and consensus share where it keeps
+A Vera home keeps its node's validator key and consensus share, and the
+device key the account's other devices know this device by, where it keeps
 its store key: in the login keychain beside a keychain store key, and
 otherwise sealed under the store key in `data/vera/signing`. The node
 directory holds neither.

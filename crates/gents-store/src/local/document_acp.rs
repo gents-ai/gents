@@ -697,31 +697,41 @@ pub(crate) fn recorded(data: &Path) -> Result<DocumentAcp> {
     })
 }
 
-/// Once the node runs, the signing material it was dealt is kept where the
-/// home keeps its store key, before anything records the home as created.
+/// The device key a new Vera home gives this device, kept with what else the
+/// device holds once its node runs. None for a home without Vera.
+pub(crate) struct NewDevice(#[cfg(feature = "vera")] Option<vera_embedded::DeviceKey>);
+
+/// Once the node runs, the device key this device was given and the signing
+/// material it was dealt are kept where the home keeps its store key, before
+/// anything records the home as created.
 pub(crate) async fn created(
     node: &defra_node::Node,
     requested: DocumentAcp,
     connection: &VeraConnection,
     data: &Path,
     key: &StoreKey,
+    device: NewDevice,
 ) -> Result<Option<Deployment>> {
     match requested {
         DocumentAcp::Local => Ok(None),
         DocumentAcp::Vera => {
             let mut deployment = started(node, connection).ok_or(DocumentAcpError::Unavailable)?;
             #[cfg(feature = "vera")]
-            if !matches!(
-                connection,
-                VeraConnection::Shared {
-                    device: SharedDevice::Backup { .. },
-                    ..
-                }
-            ) {
-                deployment.keys = Some(embedded_vera::keep_keys(node, key, &vera_dir(data)).await?);
+            {
+                let validates = !matches!(
+                    connection,
+                    VeraConnection::Shared {
+                        device: SharedDevice::Backup { .. },
+                        ..
+                    }
+                );
+                let device = device.0.ok_or(DocumentAcpError::Unavailable)?;
+                deployment.keys = Some(
+                    embedded_vera::keep_keys(node, device, validates, key, &vera_dir(data)).await?,
+                );
             }
             #[cfg(not(feature = "vera"))]
-            let _ = (data, key, &mut deployment);
+            let _ = (data, key, device, &mut deployment);
             Ok(Some(deployment))
         }
     }
@@ -918,7 +928,9 @@ pub async fn configure(
     requested: DocumentAcp,
     node: &Arc<dyn NodeIdentity>,
 ) -> Result<defra_node::NodeBuilder> {
-    apply(builder, data, key, Open::Serve, requested, node).await
+    apply(builder, data, key, Open::Serve, requested, node)
+        .await
+        .map(|(builder, _)| builder)
 }
 
 pub(crate) async fn configure_preflight(
@@ -928,7 +940,9 @@ pub(crate) async fn configure_preflight(
     requested: DocumentAcp,
     node: &Arc<dyn NodeIdentity>,
 ) -> Result<defra_node::NodeBuilder> {
-    apply(builder, data, key, Open::Preflight, requested, node).await
+    apply(builder, data, key, Open::Preflight, requested, node)
+        .await
+        .map(|(builder, _)| builder)
 }
 
 enum Open<'a> {
@@ -944,7 +958,7 @@ pub(crate) async fn configure_fresh(
     requested: DocumentAcp,
     node: &Arc<dyn NodeIdentity>,
     connection: &VeraConnection,
-) -> Result<defra_node::NodeBuilder> {
+) -> Result<(defra_node::NodeBuilder, NewDevice)> {
     apply(builder, data, key, Open::Fresh(connection), requested, node).await
 }
 
@@ -955,7 +969,7 @@ async fn apply(
     open: Open<'_>,
     requested: DocumentAcp,
     node: &Arc<dyn NodeIdentity>,
-) -> Result<defra_node::NodeBuilder> {
+) -> Result<(defra_node::NodeBuilder, NewDevice)> {
     let available = cfg!(feature = "vera");
     match admit(
         data,
@@ -967,7 +981,13 @@ async fn apply(
         DocumentAcp::Local if matches!(open, Open::Fresh(connection) if *connection != VeraConnection::Solo) => {
             Err(DocumentAcpError::ShareRequiresVera)
         }
-        DocumentAcp::Local => Ok(builder),
+        DocumentAcp::Local => Ok((
+            builder,
+            NewDevice(
+                #[cfg(feature = "vera")]
+                None,
+            ),
+        )),
         #[cfg(feature = "vera")]
         DocumentAcp::Vera => {
             let recorded;
@@ -988,7 +1008,7 @@ async fn apply(
             } = connection
             {
                 let selected = select_healthy_rpc_url(rpc_urls, anchor.deployment).await?;
-                return embedded_vera::configure_external(
+                let builder = embedded_vera::configure_external(
                     builder,
                     embedded_vera::ExternalVeraTarget {
                         rpc_url: &selected.url,
@@ -999,7 +1019,8 @@ async fn apply(
                     data,
                     key,
                     node,
-                );
+                )?;
+                return Ok((builder, NewDevice(None)));
             }
             if let VeraConnection::ExternalHost {
                 rpc_urls,
@@ -1009,7 +1030,7 @@ async fn apply(
             } = connection
             {
                 let selected = select_healthy_rpc_url(rpc_urls, *deployment).await?;
-                return embedded_vera::configure_external(
+                let builder = embedded_vera::configure_external(
                     builder,
                     embedded_vera::ExternalVeraTarget {
                         rpc_url: &selected.url,
@@ -1020,8 +1041,10 @@ async fn apply(
                     data,
                     key,
                     node,
-                );
+                )?;
+                return Ok((builder, NewDevice(None)));
             }
+            let mut new_device = None;
             let role = match (connection, held) {
                 (
                     VeraConnection::Shared {
@@ -1035,12 +1058,16 @@ async fn apply(
                         device: SharedDevice::Backup { record, active, .. },
                         ..
                     },
-                    Some(None),
+                    Some(Some(held)),
                 ) => embedded_vera::Role::Backup {
                     record: record.clone().into_bytes(),
                     active: *active,
+                    keys: held,
                 },
-                (_, None) => embedded_vera::Role::Active(embedded_vera::Keys::Deal),
+                (_, None) => {
+                    new_device = Some(embedded_vera::new_device()?);
+                    embedded_vera::Role::Active(embedded_vera::Keys::Deal)
+                }
                 (_, Some(Some(held))) => {
                     embedded_vera::Role::Active(embedded_vera::Keys::Held(held))
                 }
@@ -1050,7 +1077,7 @@ async fn apply(
                 ensure_present(data)?;
             }
             let account = connection.shared_account();
-            embedded_vera::configure(
+            let builder = embedded_vera::configure(
                 builder,
                 &node_dir(data),
                 &vera_dir(data),
@@ -1058,7 +1085,8 @@ async fn apply(
                 key,
                 node,
                 role,
-            )
+            )?;
+            Ok((builder, NewDevice(new_device)))
         }
         #[cfg(not(feature = "vera"))]
         DocumentAcp::Vera => {

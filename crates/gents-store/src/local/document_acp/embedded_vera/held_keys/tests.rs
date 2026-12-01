@@ -1,6 +1,6 @@
 use std::net::{Ipv4Addr, SocketAddr};
 
-use super::{load, Place};
+use super::{load, Held, Place};
 use crate::local::document_acp::{DocumentAcpError, HeldKeys};
 use crate::local::store_key::StoreKey;
 
@@ -12,18 +12,25 @@ fn dealt() -> vera_embedded::SoloDeployment {
         .unwrap()
 }
 
+fn held(deployment: Option<vera_embedded::SoloDeployment>) -> Held {
+    Held {
+        device: vera_embedded::DeviceKey::generate().unwrap(),
+        deployment,
+    }
+}
+
 #[test]
 fn sealed_keys_reopen_with_the_store_key_alone() {
     let root = tempfile::tempdir().unwrap();
     let key = StoreKey::from_host(&[3; 32]).unwrap();
-    let deployment = dealt();
-    let held = Place::of(&key, root.path())
-        .unwrap()
-        .keep(&deployment)
-        .unwrap();
+    let kept = held(Some(dealt()));
+    let deployment = kept.deployment.as_ref().unwrap();
+    let held = Place::of(&key, root.path()).unwrap().keep(&kept).unwrap();
     assert_eq!(held, HeldKeys::Sealed);
 
     let reopened = load(held, &key, root.path()).unwrap();
+    assert_eq!(reopened.device.public_key(), kept.device.public_key());
+    let reopened = reopened.deployment.unwrap();
     assert_eq!(reopened.record(), deployment.record());
     assert_eq!(
         *reopened.keys().validator_key(),
@@ -42,22 +49,35 @@ fn sealed_keys_reopen_with_the_store_key_alone() {
 fn sealed_keys_stay_out_of_plain_files() {
     let root = tempfile::tempdir().unwrap();
     let key = StoreKey::from_host(&[5; 32]).unwrap();
-    let deployment = dealt();
-    Place::of(&key, root.path())
-        .unwrap()
-        .keep(&deployment)
-        .unwrap();
-    let seed = deployment.keys().validator_key();
-    for entry in walkdir(root.path()) {
-        let bytes = std::fs::read(&entry).unwrap();
-        assert!(
-            !bytes
-                .windows(seed.len())
-                .any(|window| window == seed.as_slice()),
-            "{} holds the validator key",
-            entry.display()
-        );
+    let kept = held(Some(dealt()));
+    Place::of(&key, root.path()).unwrap().keep(&kept).unwrap();
+    let validator = kept.deployment.as_ref().unwrap().keys().validator_key();
+    let device = kept.device.encode();
+    for (name, seed) in [
+        ("validator key", validator.as_slice()),
+        ("device key", &device[..]),
+    ] {
+        for entry in walkdir(root.path()) {
+            let bytes = std::fs::read(&entry).unwrap();
+            assert!(
+                !bytes.windows(seed.len()).any(|window| window == seed),
+                "{} holds the {name}",
+                entry.display()
+            );
+        }
     }
+}
+
+#[test]
+fn a_backup_holds_its_device_key_alone() {
+    let root = tempfile::tempdir().unwrap();
+    let key = StoreKey::from_host(&[7; 32]).unwrap();
+    let kept = held(None);
+    let held = Place::of(&key, root.path()).unwrap().keep(&kept).unwrap();
+
+    let reopened = load(held, &key, root.path()).unwrap();
+    assert_eq!(reopened.device.public_key(), kept.device.public_key());
+    assert!(reopened.deployment.is_none());
 }
 
 #[test]
@@ -76,6 +96,8 @@ fn missing_or_damaged_keys_are_refused() {
         &[][..],
         &[0, 0, 0, 9, 1][..],
         &[0, 0, 0, 1, 7, 0, 0, 0, 0][..],
+        &[0, 0, 0, 1, 7][..],
+        &[[0, 0, 0, 32].as_slice(), &[1; 32], &[0, 0, 0, 9, 1]].concat()[..],
     ] {
         assert!(matches!(
             super::decode(damaged),

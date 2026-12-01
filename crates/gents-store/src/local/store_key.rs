@@ -320,21 +320,13 @@ impl StoreEncryption {
         match &self.custody {
             StoreKeyCustody::MacosKeychain { keychain_label } => {
                 let label = keychain_label.clone();
-                read_keychain_key(
+                Ok(read_keychain_key(
                     keychain_label,
                     data_path,
                     KEYCHAIN_ANSWER_DEADLINE,
                     move || keychain::load(&label),
-                )
-
-                match keychain::load(keychain_label)? {
-                    Ok(bytes) => Ok(StoreKey::from_slice(
-                        &bytes,
-                        &format!("Keychain item {keychain_label}"),
-                    )?
-                    .in_keychain(keychain_label)),
-                    Err(code) => Err(keychain_failure(code, data_path)),
-                }
+                )?
+                .in_keychain(keychain_label))
             }
             StoreKeyCustody::File => match crate::identity::read_private_key_file(key_file)? {
                 Some(bytes) => {

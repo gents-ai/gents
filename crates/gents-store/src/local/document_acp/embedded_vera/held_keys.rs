@@ -1,13 +1,15 @@
-//! The embedded node's validator key, consensus share and genesis record,
-//! which the home keeps where it keeps its store key: in the Keychain beside
-//! a Keychain store key, and otherwise sealed under the store key in the
-//! home's encrypted keyring. The node's directory never holds them.
+//! What a device of a home holds of its embedded node: its device key, the
+//! transport identity the account's other devices know it by, and on a device
+//! that can validate the home the validator key, consensus share and genesis
+//! record. The home keeps them where it keeps its store key: in the Keychain
+//! beside a Keychain store key, and otherwise sealed under the store key in
+//! the home's encrypted keyring. The node's directory never holds them.
 
 use std::path::Path;
 
 use defra_node::keyring::{self, FileKeyring, Keyring as _};
 use sha2::Sha256;
-use vera_embedded::{SoloDeployment, SoloKeys};
+use vera_embedded::{DeviceKey, SoloDeployment, SoloKeys};
 use zeroize::Zeroizing;
 
 use super::super::{DocumentAcpError, HeldKeys};
@@ -18,6 +20,16 @@ const SEALED_ENTRY: &str = "deployment";
 const SEALED_DOMAIN: &[u8] = b"gents embedded vera signing keyring v1";
 
 type Result<T> = std::result::Result<T, DocumentAcpError>;
+
+/// The key material one device of a home holds.
+pub(in super::super) struct Held {
+    /// This device's transport key: its name in the home's device list and
+    /// in term certificates.
+    pub(in super::super) device: DeviceKey,
+    /// The deployment's genesis record and signing material, on a device that
+    /// validates the home; none on a backup.
+    pub(in super::super) deployment: Option<SoloDeployment>,
+}
 
 /// Where a home whose store key is `key` keeps its signing material; `root`
 /// is the home's Vera directory.
@@ -35,8 +47,8 @@ impl Place {
     }
 
     /// Blocking: run off the async workers.
-    pub(super) fn keep(&self, deployment: &SoloDeployment) -> Result<HeldKeys> {
-        let encoded = encode(deployment);
+    pub(super) fn keep(&self, held: &Held) -> Result<HeldKeys> {
+        let encoded = encode(held);
         match self {
             Self::Keychain(label) => {
                 keychain_set(label, &encoded)?;
@@ -52,8 +64,8 @@ impl Place {
     }
 }
 
-/// The deployment [`Place::keep`] kept.
-pub(super) fn load(held: HeldKeys, key: &StoreKey, root: &Path) -> Result<SoloDeployment> {
+/// The material [`Place::keep`] kept.
+pub(super) fn load(held: HeldKeys, key: &StoreKey, root: &Path) -> Result<Held> {
     let encoded = match held {
         HeldKeys::Keychain => {
             keychain_get(key.keychain_label().ok_or(DocumentAcpError::KeysMissing)?)?
@@ -78,25 +90,44 @@ fn sealed(key: &StoreKey, root: &Path) -> Result<FileKeyring> {
         .map_err(|source| DocumentAcpError::KeysUnreadable(Box::new(source)))
 }
 
-/// Validator key and share, each after its four-byte big-endian length,
-/// then the genesis record.
-fn encode(deployment: &SoloDeployment) -> Zeroizing<Vec<u8>> {
-    let keys = deployment.keys();
+/// The device key's seed, then on a validating device the validator key and
+/// share, each after its four-byte big-endian length, then the genesis
+/// record. A backup's material ends after the device key.
+fn encode(held: &Held) -> Zeroizing<Vec<u8>> {
     let mut encoded = Zeroizing::new(Vec::new());
-    for part in [keys.validator_key(), keys.share()] {
-        let length = u32::try_from(part.len()).expect("key material is short");
-        encoded.extend_from_slice(&length.to_be_bytes());
-        encoded.extend_from_slice(&part);
+    put(&mut encoded, &held.device.encode());
+    if let Some(deployment) = &held.deployment {
+        let keys = deployment.keys();
+        for part in [keys.validator_key(), keys.share()] {
+            put(&mut encoded, &part);
+        }
+        encoded.extend_from_slice(deployment.record());
     }
-    encoded.extend_from_slice(deployment.record());
     encoded
 }
 
-fn decode(encoded: &[u8]) -> Result<SoloDeployment> {
-    let (validator_key, rest) = part(encoded)?;
+fn put(encoded: &mut Vec<u8>, part: &[u8]) {
+    let length = u32::try_from(part.len()).expect("key material is short");
+    encoded.extend_from_slice(&length.to_be_bytes());
+    encoded.extend_from_slice(part);
+}
+
+fn decode(encoded: &[u8]) -> Result<Held> {
+    let (device, rest) = part(encoded)?;
+    let device = DeviceKey::decode(device).map_err(|_| DocumentAcpError::KeysDamaged)?;
+    if rest.is_empty() {
+        return Ok(Held {
+            device,
+            deployment: None,
+        });
+    }
+    let (validator_key, rest) = part(rest)?;
     let (share, record) = part(rest)?;
     let keys = SoloKeys::decode(validator_key, share).map_err(|_| DocumentAcpError::KeysDamaged)?;
-    Ok(SoloDeployment::new(record, keys))
+    Ok(Held {
+        device,
+        deployment: Some(SoloDeployment::new(record, keys)),
+    })
 }
 
 fn part(encoded: &[u8]) -> Result<(&[u8], &[u8])> {
