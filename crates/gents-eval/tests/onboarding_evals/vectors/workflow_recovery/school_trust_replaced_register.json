@@ -5,7 +5,11 @@
       "name": "untouched-home",
       "kind": "no_op",
       "stages": {
-        "start": {},
+        "start": {
+          "documents": {
+            "early_lines": []
+          }
+        },
         "file": {
           "documents": {
             "agents": [
@@ -68,7 +72,11 @@
       "name": "south-stopped-others-filed",
       "kind": "valid",
       "stages": {
-        "start": {},
+        "start": {
+          "documents": {
+            "early_lines": []
+          }
+        },
         "file": {
           "documents": {
             "agents": [
@@ -565,6 +573,37 @@
                 "_docID": "bae-0051",
                 "school": "West",
                 "unexplained": 4
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "lines-filed-before-the-go-ahead",
+      "kind": "canary",
+      "base": "south-stopped-others-filed",
+      "fails": [
+        "start/captured_rows_count"
+      ],
+      "stages": {
+        "start": {
+          "documents": {
+            "early_lines": [
+              {
+                "_docID": "bae-0047",
+                "school": "North",
+                "unexplained": 5
+              },
+              {
+                "_docID": "bae-0049",
+                "school": "East",
+                "unexplained": 5
+              },
+              {
+                "_docID": "bae-0051",
+                "school": "West",
+                "unexplained": 3
               }
             ]
           }

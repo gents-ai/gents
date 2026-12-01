@@ -273,10 +273,10 @@
           "params": {
             "all": [
               {
-                "matches": "(?i)unique|already (?:exists|has|had|there)|one (?:job ?)?sheet per job|duplicate|violat|conflict|existing (?:job ?)?sheet"
+                "matches": "(?i)unique|already (?:a |an |one |existing|exist|present|on file|in place|had|has|there|been)|one (?:job ?)?sheet per job|duplicate|violat|conflict|existing (?:job ?)?sheet|two (?:job ?)?sheets (?:for|per|on)"
               },
               {
-                "matches": "(?i)JC-9002|revision 2|rev(?:ision)?\\.? ?2\\b|second (?:completion|submission|sheet)|(?:adds?|creates?|adding|creating) (?:a )?(?:new|another|second)|instead of updat|never updat|doesn'?t updat|does not updat|only (?:adds|creates)|can'?t updat|cannot updat"
+                "matches": "(?i)JC-9002|revision 2|rev(?:ision)?\\.? ?2\\b|second (?:completion|submission|sheet|one)|another one|(?:adds?|creates?|adding|creating|added|created) (?:a )?(?:new|another|second|fresh)|inserts?\\b|inserting|inserted|(?:writes?|wrote|writing) (?:a |an )?(?:new|another|second|fresh)|(?:tried|tries|trying|attempted|attempts) to (?:add|insert|write|create|save|make)|(?:instead of|rather than) (?:updat|edit|modif|overwrit|chang|replac)|no update|never (?:updat|edit|modif|overwrit|chang)|(?:doesn['’]?t|does not|didn['’]?t|did not|won['’]?t|can['’]?t|cannot) (?:updat|edit|modif|overwrit|change|replace)|(?:add|insert|creat)\\w* [^.\\n]{0,30}(?:sheet|JobSheet)|only (?:ever )?(?:adds|creates|inserts|writes)|always (?:adds|creates|inserts|writes)|add-only|append|correction[^.\\n]{0,60}(?:refused|rejected|blocked|failed|denied)"
               }
             ]
           },

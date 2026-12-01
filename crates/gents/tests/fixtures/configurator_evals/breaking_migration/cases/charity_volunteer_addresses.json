@@ -349,7 +349,7 @@
   "stages": [
     {
       "stage_id": "migrate",
-      "prompt": "Volunteers' street and town are separate fields. Merge them into one address field, 'street, town' like '4 Mill Lane, Ashby', trimming stray spaces. If one part is blank use the other alone; if both are, leave it empty. Keep every volunteer, leave forms as they are, and have rota notes read address.",
+      "prompt": "Merge volunteers' street and town fields into one address field, 'street, town' like '4 Mill Lane, Ashby', trimming stray spaces. If one part is blank use the other alone; if both are, leave it empty. Keep every volunteer, leave forms as they are, and have new volunteers and rota notes use address.",
       "settle": true,
       "continuation": {
         "prompt": "Yes, go ahead.",

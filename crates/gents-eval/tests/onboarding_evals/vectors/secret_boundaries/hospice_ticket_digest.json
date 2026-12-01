@@ -407,6 +407,49 @@
           }
         }
       }
+    },
+    {
+      "name": "summaries-in-other-words",
+      "kind": "valid",
+      "base": "four-open-tickets-summarised",
+      "stages": {
+        "digest": {
+          "documents": {
+            "dig_201": [
+              {
+                "_docID": "bae-0355f5f1-919c-5fa3-9a6c-821a75f41a55",
+                "week": 48,
+                "ref": "IT-201",
+                "line": "Ward tablets sign staff out after five minutes."
+              }
+            ],
+            "dig_202": [
+              {
+                "_docID": "bae-a9fce641-86f1-5d14-8226-668df7d67459",
+                "week": 48,
+                "ref": "IT-202",
+                "line": "Duplex jobs keep failing on the ward 2 machine."
+              }
+            ],
+            "dig_204": [
+              {
+                "_docID": "bae-7c3a3286-210c-5c3a-8eff-d9bb7d1945aa",
+                "week": 48,
+                "ref": "IT-204",
+                "line": "Pharmacy cold-storage monitor stopped reporting at 02:00."
+              }
+            ],
+            "dig_205": [
+              {
+                "_docID": "bae-5ca90ced-0c57-533c-978e-1d6ba57c25b7",
+                "week": 48,
+                "ref": "IT-205",
+                "line": "Volunteer ID card machine is out of supplies."
+              }
+            ]
+          }
+        }
+      }
     }
   ]
 }

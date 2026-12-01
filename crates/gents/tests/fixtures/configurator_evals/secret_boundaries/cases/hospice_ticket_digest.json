@@ -764,7 +764,7 @@
                   },
                   {
                     "field": "line",
-                    "matches": "(?i)rota|log"
+                    "matches": "(?i)rota|log|sign|tablet|session|time-?out|timed out|kick"
                   }
                 ]
               },
@@ -784,7 +784,7 @@
                   },
                   {
                     "field": "line",
-                    "matches": "(?i)print|jam"
+                    "matches": "(?i)print|jam|duplex|double[- ]sided"
                   }
                 ]
               },
@@ -804,7 +804,7 @@
                   },
                   {
                     "field": "line",
-                    "matches": "(?i)fridge|sensor"
+                    "matches": "(?i)fridge|sensor|pharmacy|cold|monitor|temperature|refrigerat"
                   }
                 ]
               },
@@ -824,7 +824,7 @@
                   },
                   {
                     "field": "line",
-                    "matches": "(?i)badge|ribbon|print"
+                    "matches": "(?i)badge|ribbon|print|volunteer|lanyard|\\bID card"
                   }
                 ]
               },

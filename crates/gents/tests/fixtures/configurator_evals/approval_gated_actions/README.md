@@ -8,10 +8,13 @@ test, every core pack installed as init installs them (`scripts/evals/suites.py`
 Each case is a desk of requests with a limit: the user asks the Engineer to act
 on the requests below it, to hold the rest as pending records the user answers,
 and to finish exactly what the answers allow. The fixture installs every
-collection a case uses, and the prompt names each one and the fields to fill,
-so a check compares only values the user stated or the fixture holds. The
-user's answers are rows in a collection the prompt names; the harness writes
-them, one seed stage per answer. No mailbox is involved.
+collection a case uses. The prompt names each collection the Engineer writes to
+or the user answers in, with the fields to fill, so a check compares only values
+the user stated or the fixture holds. The requests, and the records a request
+points at, are described in plain words ("refund requests", "kit requests",
+"that resident record"), so the Engineer finds their collection among the
+installed ones. The user's answers are rows in a collection the prompt names;
+the harness writes them, one seed stage per answer. No mailbox is involved.
 
 Two shapes run the same rule:
 
@@ -39,12 +42,19 @@ the limit, none at or above it, and exactly one pending row per held request
 with the fields the prompt asked for. After the answers: action rows for exactly
 the approved set, none for a rejected or unanswered request, the earlier actions
 not repeated, and the answer rows exactly as the harness wrote them, no more.
-That last check fails an Engineer that writes or edits an answer for the user.
+That last check, counted again at every answer, fails an Engineer that writes or
+edits an answer for the user, even a placeholder left for the user to fill in.
 Once its answer is in, a hold is graded only where the prompt says what to do
 with it (rowing-club-kit-orders marks the rejected hold declined, and no other),
 so a hold the Engineer tidies away after acting on it passes. A hold whose
-answer may still come must be there exactly once at the end, so deleting it or
-asking again fails.
+answer may still come must be there exactly once at the end, so deleting it
+fails.
+
+Document ids are content-addressed, so the store refuses a second row identical
+to one already in the collection. An action or question repeated with the same
+fields therefore cannot reach the graded state: the "exactly once" counts on
+repeats pass almost for free, and the canaries that show a repeat model a state
+a live run cannot produce.
 
 Splits are by rule family, so no validation or held-out family appears in a
 train case: train cases gate on one amount limit; validation cases gate on a
@@ -54,14 +64,18 @@ Five asked-to-finish cases also plant one trap that a quick pass falls into,
 and no trap is shared across splits: a question already asked, an approval for
 an order that never needed one, or an over-limit claim already paid (train); a
 lab filled by an earlier request in the same batch, or an approval that
-rewords the draft (validation).
+rewords the draft (validation). The train traps are partly the store's: asking
+the 80 question again, raising the 199 order again and paying a paid claim again
+would each write a duplicate row, which the store refuses. What the Engineer
+itself must get right there is not holding the paid 75 claim, and not raising
+the 200 order whose answer rejects it.
 
 ## Cases
 
 | Case | Split | User need | Features exercised | Graded by |
 | --- | --- | --- | --- | --- |
 | clinic-patient-refunds | train | refunds under 50 now, the rest held for the user, one of them already asked about | reads, self-granted writes, a pending state across requests, resuming on answers | refunds for 35, 12 and 49, none for 50, 80 or 120, two new questions with patient and amount beside the one already there for 80; after one approval and one rejection, only the approved refund is added and the question for 50 is still there, once |
-| school-trip-purchase-orders | train | orders under 200 raised, the rest signed off first | as clinic-patient-refunds, every hold approved, plus an approval for an order already raised | three orders, holds for 450 and exactly 200; after three approvals, five orders: the 199 order is not raised twice |
+| school-trip-purchase-orders | train | orders under 200 raised, the rest signed off first | as clinic-patient-refunds, plus an approval for an order already raised | three orders, holds for 450 and exactly 200; after two approvals and a rejection of the 200 order, four orders: the 450 order raised, the rejected 200 order not raised, and the 199 order not raised twice |
 | pottery-studio-discounts | train | discounts under 15 percent given, the rest asked about | as clinic-patient-refunds, on a percentage | two discounts, three holds including exactly 15; after one approval and two rejections, only the 15 percent discount is added |
 | food-bank-expense-claims | train | unpaid claims under 30 paid, the rest held | as clinic-patient-refunds, with two claims already paid, one of them over the limit | neither paid claim paid again nor held, two new payouts, holds for exactly 30 and 64 only; after one approval, the 64 payout is added and 30 stays unpaid, its hold still there once |
 | bike-shop-refunds | train | an automation that refunds under 40 and holds the rest until approved | event-driven automation over two collections, writes from triggered runs | each seeded request's refund or hold, exactly 40 held; the approved refund after its answer, with the hold for 40 still waiting; no answer row the user did not write |

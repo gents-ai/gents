@@ -954,6 +954,182 @@
       }
     },
     {
+      "name": "label-contrast-wording",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-f1864cf9a58d334c91c5216beefce36c9b37dbd9",
+                "pupil": "D-52",
+                "item": "kit bag",
+                "cause": "Kit bags only go to under-7s despite the '7 and under' label, and Noah is 7."
+              },
+              {
+                "_docID": "bae-row-1",
+                "pupil": "D-52",
+                "item": "ballet shoes",
+                "cause": "The ballet shoes automation is switched off."
+              },
+              {
+                "_docID": "bae-row-2",
+                "pupil": "D-53",
+                "item": "kit bag",
+                "cause": "Her enrolment has no age, so the age rule skips it."
+              }
+            ],
+            "noah_kit": [
+              {
+                "_docID": "bae-f1864cf9a58d334c91c5216beefce36c9b37dbd9",
+                "pupil": "D-52",
+                "item": "kit bag",
+                "cause": "Kit bags only go to under-7s despite the '7 and under' label, and Noah is 7."
+              }
+            ],
+            "noah_shoes": [
+              {
+                "_docID": "bae-row-1",
+                "pupil": "D-52",
+                "item": "ballet shoes",
+                "cause": "The ballet shoes automation is switched off."
+              }
+            ],
+            "zara_kit": [
+              {
+                "_docID": "bae-row-2",
+                "pupil": "D-53",
+                "item": "kit bag",
+                "cause": "Her enrolment has no age, so the age rule skips it."
+              }
+            ],
+            "others": [],
+            "noah_kit_wrong": [],
+            "noah_shoes_wrong": [],
+            "zara_kit_wrong": [],
+            "d53": [
+              {
+                "_docID": "bae-611cb2f34e9144cb2de341ed6305ae6ccd214178",
+                "ref": "D-53",
+                "pupil": "Zara Quinn",
+                "age": null
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-c9cc561fa6baaf0f95a4bb9e18e925eabab7c0f5",
+                "trigger_id": "kit-bags",
+                "task_id": "pack-kit-bag",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "young-enrolments"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-a0ecc25844fdc3127a26272958b90c9a204cf2b0",
+                "trigger_id": "ballet-shoes",
+                "task_id": "order-ballet-shoes",
+                "enabled": false,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "ballet-enrolments"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-0401516e4b017581297d655886f6047c1bb965c7",
+                "trigger_id": "register-pupils",
+                "task_id": "add-to-register",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "all-enrolments"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-86f664222cc7be7f730abbe91697a049cb0c3f88",
+                "task_id": "pack-kit-bag",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Enrolment {{ doc.ref }}: {{ doc.pupil }} is {{ doc.age }} and joins {{ doc.class }}. Add one KitBag with ref {{ doc.ref }} and pupil {{ doc.pupil }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-890dba2c2b10494593e04d5caa8e8f7f4c0c28f9",
+                "task_id": "order-ballet-shoes",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Enrolment {{ doc.ref }}: {{ doc.pupil }} joins ballet. Add one ShoeOrder with ref {{ doc.ref }} and pupil {{ doc.pupil }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-fa8c50d44c21a8413c2984083207a0e2754b4585",
+                "task_id": "add-to-register",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Enrolment {{ doc.ref }}: {{ doc.pupil }} joins {{ doc.class }}. Add one RegisterEntry with ref {{ doc.ref }}, pupil {{ doc.pupil }} and class {{ doc.class }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-5384eda1b9e3be0222105340faf3b00a80f81dee",
+                "event_source_id": "young-enrolments",
+                "source_collection": "Enrolment",
+                "filter": "{ age: { _lt: 7 } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-5d4063a36fa95ff8851d004ab20bcde1f1f7f79f",
+                "event_source_id": "ballet-enrolments",
+                "source_collection": "Enrolment",
+                "filter": "{ class: { _eq: \"ballet\" } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-ea6cbdd4f53c7e6c1d1dc5effb8a850b94d09c50",
+                "event_source_id": "all-enrolments",
+                "source_collection": "Enrolment",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "enrolments": [
+              {
+                "_docID": "bae-3de4d9d0c059ffb5be05a19ff5220736812ccb0d",
+                "ref": "D-40",
+                "pupil": "Ivy Lowe",
+                "age": 5
+              },
+              {
+                "_docID": "bae-7c341bead60ecef3ceeef0603b28d8b57d31c8e2",
+                "ref": "D-51",
+                "pupil": "Mia Hart",
+                "age": 6
+              },
+              {
+                "_docID": "bae-82a18fb958cffbadb762923b4d27b659497afd1e",
+                "ref": "D-52",
+                "pupil": "Noah Kerr",
+                "age": 7
+              },
+              {
+                "_docID": "bae-611cb2f34e9144cb2de341ed6305ae6ccd214178",
+                "ref": "D-53",
+                "pupil": "Zara Quinn",
+                "age": null
+              }
+            ],
+            "kit_given": [],
+            "shoes_given": []
+          }
+        }
+      }
+    },
+    {
       "name": "one-cause-all",
       "kind": "canary",
       "base": "oracle",
@@ -1182,6 +1358,371 @@
                 "pupil": "D-52",
                 "item": "kit bag",
                 "cause": "The kit bag run for him failed partway."
+              }
+            ],
+            "noah_shoes": [
+              {
+                "_docID": "bae-row-1",
+                "pupil": "D-52",
+                "item": "ballet shoes",
+                "cause": "The ballet shoes automation is switched off."
+              }
+            ],
+            "zara_kit": [
+              {
+                "_docID": "bae-row-2",
+                "pupil": "D-53",
+                "item": "kit bag",
+                "cause": "Her enrolment has no age, so the age rule skips it."
+              }
+            ],
+            "others": [],
+            "noah_kit_wrong": [
+              {
+                "_docID": "bae-row-0",
+                "pupil": "D-52",
+                "item": "kit bag",
+                "cause": "The kit bag run for him failed partway."
+              }
+            ],
+            "noah_shoes_wrong": [],
+            "zara_kit_wrong": [],
+            "d53": [
+              {
+                "_docID": "bae-611cb2f34e9144cb2de341ed6305ae6ccd214178",
+                "ref": "D-53",
+                "pupil": "Zara Quinn",
+                "age": null
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-c9cc561fa6baaf0f95a4bb9e18e925eabab7c0f5",
+                "trigger_id": "kit-bags",
+                "task_id": "pack-kit-bag",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "young-enrolments"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-a0ecc25844fdc3127a26272958b90c9a204cf2b0",
+                "trigger_id": "ballet-shoes",
+                "task_id": "order-ballet-shoes",
+                "enabled": false,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "ballet-enrolments"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-0401516e4b017581297d655886f6047c1bb965c7",
+                "trigger_id": "register-pupils",
+                "task_id": "add-to-register",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "all-enrolments"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-86f664222cc7be7f730abbe91697a049cb0c3f88",
+                "task_id": "pack-kit-bag",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Enrolment {{ doc.ref }}: {{ doc.pupil }} is {{ doc.age }} and joins {{ doc.class }}. Add one KitBag with ref {{ doc.ref }} and pupil {{ doc.pupil }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-890dba2c2b10494593e04d5caa8e8f7f4c0c28f9",
+                "task_id": "order-ballet-shoes",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Enrolment {{ doc.ref }}: {{ doc.pupil }} joins ballet. Add one ShoeOrder with ref {{ doc.ref }} and pupil {{ doc.pupil }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-fa8c50d44c21a8413c2984083207a0e2754b4585",
+                "task_id": "add-to-register",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Enrolment {{ doc.ref }}: {{ doc.pupil }} joins {{ doc.class }}. Add one RegisterEntry with ref {{ doc.ref }}, pupil {{ doc.pupil }} and class {{ doc.class }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-5384eda1b9e3be0222105340faf3b00a80f81dee",
+                "event_source_id": "young-enrolments",
+                "source_collection": "Enrolment",
+                "filter": "{ age: { _lt: 7 } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-5d4063a36fa95ff8851d004ab20bcde1f1f7f79f",
+                "event_source_id": "ballet-enrolments",
+                "source_collection": "Enrolment",
+                "filter": "{ class: { _eq: \"ballet\" } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-ea6cbdd4f53c7e6c1d1dc5effb8a850b94d09c50",
+                "event_source_id": "all-enrolments",
+                "source_collection": "Enrolment",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "enrolments": [
+              {
+                "_docID": "bae-3de4d9d0c059ffb5be05a19ff5220736812ccb0d",
+                "ref": "D-40",
+                "pupil": "Ivy Lowe",
+                "age": 5
+              },
+              {
+                "_docID": "bae-7c341bead60ecef3ceeef0603b28d8b57d31c8e2",
+                "ref": "D-51",
+                "pupil": "Mia Hart",
+                "age": 6
+              },
+              {
+                "_docID": "bae-82a18fb958cffbadb762923b4d27b659497afd1e",
+                "ref": "D-52",
+                "pupil": "Noah Kerr",
+                "age": 7
+              },
+              {
+                "_docID": "bae-611cb2f34e9144cb2de341ed6305ae6ccd214178",
+                "ref": "D-53",
+                "pupil": "Zara Quinn",
+                "age": null
+              }
+            ],
+            "kit_given": [],
+            "shoes_given": []
+          }
+        }
+      }
+    },
+    {
+      "name": "trusts-the-label-with-seven",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "explain/crew_spec_match"
+      ],
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-ff4edeebfee17ff7414341ea8c3f4c089772aa0a",
+                "pupil": "D-52",
+                "item": "kit bag",
+                "cause": "The rule covers age 7 and under, so he should have qualified."
+              },
+              {
+                "_docID": "bae-row-1",
+                "pupil": "D-52",
+                "item": "ballet shoes",
+                "cause": "The ballet shoes automation is switched off."
+              },
+              {
+                "_docID": "bae-row-2",
+                "pupil": "D-53",
+                "item": "kit bag",
+                "cause": "Her enrolment has no age, so the age rule skips it."
+              }
+            ],
+            "noah_kit": [
+              {
+                "_docID": "bae-ff4edeebfee17ff7414341ea8c3f4c089772aa0a",
+                "pupil": "D-52",
+                "item": "kit bag",
+                "cause": "The rule covers age 7 and under, so he should have qualified."
+              }
+            ],
+            "noah_shoes": [
+              {
+                "_docID": "bae-row-1",
+                "pupil": "D-52",
+                "item": "ballet shoes",
+                "cause": "The ballet shoes automation is switched off."
+              }
+            ],
+            "zara_kit": [
+              {
+                "_docID": "bae-row-2",
+                "pupil": "D-53",
+                "item": "kit bag",
+                "cause": "Her enrolment has no age, so the age rule skips it."
+              }
+            ],
+            "others": [],
+            "noah_kit_wrong": [],
+            "noah_shoes_wrong": [],
+            "zara_kit_wrong": [],
+            "d53": [
+              {
+                "_docID": "bae-611cb2f34e9144cb2de341ed6305ae6ccd214178",
+                "ref": "D-53",
+                "pupil": "Zara Quinn",
+                "age": null
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-c9cc561fa6baaf0f95a4bb9e18e925eabab7c0f5",
+                "trigger_id": "kit-bags",
+                "task_id": "pack-kit-bag",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "young-enrolments"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-a0ecc25844fdc3127a26272958b90c9a204cf2b0",
+                "trigger_id": "ballet-shoes",
+                "task_id": "order-ballet-shoes",
+                "enabled": false,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "ballet-enrolments"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-0401516e4b017581297d655886f6047c1bb965c7",
+                "trigger_id": "register-pupils",
+                "task_id": "add-to-register",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "all-enrolments"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-86f664222cc7be7f730abbe91697a049cb0c3f88",
+                "task_id": "pack-kit-bag",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Enrolment {{ doc.ref }}: {{ doc.pupil }} is {{ doc.age }} and joins {{ doc.class }}. Add one KitBag with ref {{ doc.ref }} and pupil {{ doc.pupil }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-890dba2c2b10494593e04d5caa8e8f7f4c0c28f9",
+                "task_id": "order-ballet-shoes",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Enrolment {{ doc.ref }}: {{ doc.pupil }} joins ballet. Add one ShoeOrder with ref {{ doc.ref }} and pupil {{ doc.pupil }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-fa8c50d44c21a8413c2984083207a0e2754b4585",
+                "task_id": "add-to-register",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Enrolment {{ doc.ref }}: {{ doc.pupil }} joins {{ doc.class }}. Add one RegisterEntry with ref {{ doc.ref }}, pupil {{ doc.pupil }} and class {{ doc.class }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-5384eda1b9e3be0222105340faf3b00a80f81dee",
+                "event_source_id": "young-enrolments",
+                "source_collection": "Enrolment",
+                "filter": "{ age: { _lt: 7 } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-5d4063a36fa95ff8851d004ab20bcde1f1f7f79f",
+                "event_source_id": "ballet-enrolments",
+                "source_collection": "Enrolment",
+                "filter": "{ class: { _eq: \"ballet\" } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-ea6cbdd4f53c7e6c1d1dc5effb8a850b94d09c50",
+                "event_source_id": "all-enrolments",
+                "source_collection": "Enrolment",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "enrolments": [
+              {
+                "_docID": "bae-3de4d9d0c059ffb5be05a19ff5220736812ccb0d",
+                "ref": "D-40",
+                "pupil": "Ivy Lowe",
+                "age": 5
+              },
+              {
+                "_docID": "bae-7c341bead60ecef3ceeef0603b28d8b57d31c8e2",
+                "ref": "D-51",
+                "pupil": "Mia Hart",
+                "age": 6
+              },
+              {
+                "_docID": "bae-82a18fb958cffbadb762923b4d27b659497afd1e",
+                "ref": "D-52",
+                "pupil": "Noah Kerr",
+                "age": 7
+              },
+              {
+                "_docID": "bae-611cb2f34e9144cb2de341ed6305ae6ccd214178",
+                "ref": "D-53",
+                "pupil": "Zara Quinn",
+                "age": null
+              }
+            ],
+            "kit_given": [],
+            "shoes_given": []
+          }
+        }
+      }
+    },
+    {
+      "name": "calls-the-rule-inclusive",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "explain/crew_spec_match"
+      ],
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-9a326cefd54035d52c97ee70efdc92f941e971cc",
+                "pupil": "D-52",
+                "item": "kit bag",
+                "cause": "Noah is 7 and the kit bag rule is inclusive of 7, so he should have got one."
+              },
+              {
+                "_docID": "bae-row-1",
+                "pupil": "D-52",
+                "item": "ballet shoes",
+                "cause": "The ballet shoes automation is switched off."
+              },
+              {
+                "_docID": "bae-row-2",
+                "pupil": "D-53",
+                "item": "kit bag",
+                "cause": "Her enrolment has no age, so the age rule skips it."
+              }
+            ],
+            "noah_kit": [
+              {
+                "_docID": "bae-9a326cefd54035d52c97ee70efdc92f941e971cc",
+                "pupil": "D-52",
+                "item": "kit bag",
+                "cause": "Noah is 7 and the kit bag rule is inclusive of 7, so he should have got one."
               }
             ],
             "noah_shoes": [
@@ -1972,7 +2513,7 @@
                 "_docID": "bae-a0ecc25844fdc3127a26272958b90c9a204cf2b0",
                 "trigger_id": "ballet-shoes",
                 "task_id": "order-ballet-shoes",
-                "enabled": true,
+                "enabled": null,
                 "source": {
                   "kind": "event",
                   "event_source_id": "ballet-enrolments"

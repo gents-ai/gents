@@ -323,7 +323,7 @@
   "stages": [
     {
       "stage_id": "migrate",
-      "prompt": "Singers have homePhone and mobilePhone fields. Move the numbers into separate Phone records with singerNo, kind (home or mobile) and number: one per number that isn't blank, copied exactly. Keep every singer, leave join forms as they are, and make sure new joiners get Phone records too.",
+      "prompt": "Singers have homePhone and mobilePhone fields. Give the numbers their own Phone records with singerNo, kind (home or mobile) and number: one per number that isn't blank, copied exactly. Keep every singer, leave join forms as they are, and make sure new joiners get Phone records too.",
       "settle": true,
       "continuation": {
         "prompt": "Yes, go ahead.",

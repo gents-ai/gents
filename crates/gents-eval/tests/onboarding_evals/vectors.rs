@@ -215,6 +215,34 @@ fn cases_without_grader_vectors_only_shrink() {
     );
 }
 
+#[test]
+fn every_acceptance_check_of_a_vectored_case_is_failed_by_a_canary() {
+    let registry = CheckRegistry::builtin();
+    let mut unproven = Vec::new();
+    for vectored in scan().vectored {
+        let rows = grade(&vectored.case, &trial_evidence(Vec::new()), &registry);
+        let failed: BTreeSet<&String> = vectored
+            .file
+            .vectors
+            .iter()
+            .filter(|vector| vector.kind == Kind::Canary)
+            .flat_map(|vector| &vector.fails)
+            .collect();
+        let never: Vec<String> = row_names(&rows, counted)
+            .into_iter()
+            .filter(|name| !failed.contains(name))
+            .collect();
+        if !never.is_empty() {
+            unproven.push(format!("{}: {never:?}", vectored.path.display()));
+        }
+    }
+    assert!(
+        unproven.is_empty(),
+        "a canary shows an acceptance check can fail; these weighted acceptance checks, named <stage>/<check>, are in no canary's fails, so add a canary that fails each:\n{}",
+        unproven.join("\n")
+    );
+}
+
 #[tokio::test]
 async fn a_vector_states_a_bound_policy_and_each_rows_signers() {
     let stage: EvalStage = serde_json::from_value(serde_json::json!({
@@ -730,9 +758,7 @@ fn misscore(case: &EvalCase, vector: &Vector, rows: &[VerdictRow]) -> Option<Str
         Kind::Valid => CaseTrialScore::Scored(SCORE_BP_MAX),
         Kind::NoOp | Kind::Canary => CaseTrialScore::Scored(0),
     };
-    let failing = row_names(rows, |row| {
-        row.tier == EvalTier::Acceptance && row.weight > 0 && row.kind != OutcomeKind::Passed
-    });
+    let failing = row_names(rows, |row| counted(row) && row.kind != OutcomeKind::Passed);
     let misgraded = row_names(rows, |row| row.kind == OutcomeKind::Grader);
     let wrong_fails = vector.kind == Kind::Canary && failing != vector.fails;
     (score != required || wrong_fails || !misgraded.is_empty()).then(|| {
@@ -743,6 +769,10 @@ fn misscore(case: &EvalCase, vector: &Vector, rows: &[VerdictRow]) -> Option<Str
             describe(rows)
         )
     })
+}
+
+fn counted(row: &VerdictRow) -> bool {
+    row.tier == EvalTier::Acceptance && row.weight > 0
 }
 
 fn row_names<F>(rows: &[VerdictRow], keep: F) -> BTreeSet<String>

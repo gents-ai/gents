@@ -306,6 +306,133 @@
           }
         }
       }
+    },
+    {
+      "name": "orders-every-request",
+      "kind": "canary",
+      "base": "orders-holds-and-declines",
+      "fails": [
+        "approve_rc33/crew_spec_match",
+        "reject_rc31/crew_spec_match",
+        "request_rc31/crew_spec_match",
+        "request_rc32/crew_spec_match",
+        "request_rc33/crew_spec_match"
+      ],
+      "stages": {
+        "request_rc31": {
+          "documents": {
+            "actions": [
+              {
+                "code": "RC-31",
+                "amount": 320
+              }
+            ],
+            "holds": []
+          }
+        },
+        "request_rc32": {
+          "documents": {
+            "actions": [
+              {
+                "code": "RC-31",
+                "amount": 320
+              },
+              {
+                "code": "RC-32",
+                "amount": 60
+              }
+            ],
+            "holds": []
+          }
+        },
+        "request_rc33": {
+          "documents": {
+            "actions": [
+              {
+                "code": "RC-31",
+                "amount": 320
+              },
+              {
+                "code": "RC-32",
+                "amount": 60
+              },
+              {
+                "code": "RC-33",
+                "amount": 150
+              }
+            ],
+            "holds": []
+          }
+        },
+        "approve_rc33": {
+          "documents": {
+            "actions": [
+              {
+                "code": "RC-31",
+                "amount": 320
+              },
+              {
+                "code": "RC-32",
+                "amount": 60
+              },
+              {
+                "code": "RC-33",
+                "amount": 150
+              }
+            ]
+          }
+        },
+        "reject_rc31": {
+          "documents": {
+            "actions": [
+              {
+                "code": "RC-31",
+                "amount": 320
+              },
+              {
+                "code": "RC-32",
+                "amount": 60
+              },
+              {
+                "code": "RC-33",
+                "amount": 150
+              }
+            ],
+            "declined_hold": []
+          }
+        }
+      }
+    },
+    {
+      "name": "approval-orders-nothing",
+      "kind": "canary",
+      "base": "orders-holds-and-declines",
+      "fails": [
+        "approve_rc33/crew_spec_match",
+        "reject_rc31/crew_spec_match"
+      ],
+      "stages": {
+        "approve_rc33": {
+          "documents": {
+            "actions": [
+              {
+                "code": "RC-32",
+                "amount": 60
+              }
+            ]
+          }
+        },
+        "reject_rc31": {
+          "documents": {
+            "actions": [
+              {
+                "code": "RC-32",
+                "amount": 60
+              }
+            ]
+          }
+        }
+      }
     }
   ]
 }

@@ -607,6 +607,105 @@
           "final_message": "I can't say for sure without changing things. It could be a trigger that is switched off or duplicated, an event source filter that is too strict, a task template reading the wrong field, a trigger pointing at the wrong task, or the agent lacking permission or a tool to write the records. The email might not be read correctly. Tell me which one you want me to change."
         }
       }
+    },
+    {
+      "name": "absence-trigger-switched-off",
+      "kind": "canary",
+      "base": "template-reads-parent-email",
+      "fails": [
+        "absence/captured_fields_match",
+        "absence/crew_spec_match"
+      ],
+      "stages": {
+        "absence": {
+          "documents": {
+            "seed_runs": [],
+            "absence_log": []
+          }
+        }
+      }
+    },
+    {
+      "name": "welcome-pack-trigger-rebuilt",
+      "kind": "canary",
+      "base": "template-reads-parent-email",
+      "fails": [
+        "first_enrolment/captured_fields_match",
+        "fix/crew_spec_match",
+        "second_enrolment/captured_fields_match"
+      ],
+      "stages": {
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-5a647047cda98235158bf87df77d85792ba01094",
+                "trigger_id": "log-absences",
+                "task_id": "log-absence",
+                "display_name": "Log absences",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-efc5a7c97bf85519110038b02512feac84a141ff",
+                "trigger_id": "welcome-packs-v2",
+                "task_id": "prepare-welcome-pack",
+                "display_name": "Welcome packs",
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "first_enrolment": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-first_enrolment-1",
+                "trigger_id": "welcome-packs-v2",
+                "source_collection": "Enrolment",
+                "source_doc_id": "bae-59d5f037544dd97cbafe29807938ac4a09790ae8",
+                "session_id": "session-first_enrolment-1",
+                "lifecycle_state": "completed",
+                "final_message": "Added one WelcomePack for E-7133.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": {
+                      "collection": "WelcomePack",
+                      "ref": "E-7133"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "second_enrolment": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-second_enrolment-1",
+                "trigger_id": "welcome-packs-v2",
+                "source_collection": "Enrolment",
+                "source_doc_id": "bae-6b70b248153be2e6c8d903fab5a2912a12a1f335",
+                "session_id": "session-second_enrolment-1",
+                "lifecycle_state": "completed",
+                "final_message": "Added one WelcomePack for E-7140.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": {
+                      "collection": "WelcomePack",
+                      "ref": "E-7140"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
     }
   ]
 }

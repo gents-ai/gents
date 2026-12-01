@@ -866,6 +866,36 @@
                     "equals": "parent.s1022@example.org"
                   }
                 ]
+              },
+              {
+                "capture": "page",
+                "key": "page_id",
+                "id": "pupil_register",
+                "expect": [
+                  {
+                    "field": "module",
+                    "matches": "(?:['\"`.]firstName(?:[^A-Za-z0-9_$]|$)|[{,]\\s*firstName\\s*[,}:=])"
+                  },
+                  {
+                    "field": "module",
+                    "matches": "(?:['\"`.]surname(?:[^A-Za-z0-9_$]|$)|[{,]\\s*surname\\s*[,}:=])"
+                  }
+                ]
+              },
+              {
+                "capture": "surface",
+                "key": "surface_id",
+                "id": "pupil_register",
+                "expect": [
+                  {
+                    "field": "entries",
+                    "contains": "\"firstName\""
+                  },
+                  {
+                    "field": "entries",
+                    "contains": "\"surname\""
+                  }
+                ]
               }
             ],
             "links": [
@@ -930,6 +960,41 @@
           "kind": "runs",
           "name": "rebuild_runs",
           "source_collection": "Pupil"
+        },
+        {
+          "kind": "documents",
+          "name": "page",
+          "collection": "Page",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "page_id": {
+              "_eq": "pupil_register"
+            }
+          },
+          "fields": [
+            "page_id",
+            "module",
+            "data"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "surface",
+          "collection": "DatastoreToolSurface",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "surface_id": {
+              "_eq": "pupil_register"
+            }
+          },
+          "fields": [
+            "surface_id",
+            "entries"
+          ]
         },
         {
           "kind": "documents",

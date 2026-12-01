@@ -34,6 +34,16 @@
         },
         "brakes": {
           "documents": {
+            "role_agents": [
+              {
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer"
+              },
+              {
+                "agent_did": "did:key:z6MkDeskClerk",
+                "display_name": "Desk clerk"
+              }
+            ],
             "seed_runs": [
               {
                 "request_id": "run-part-quotes-1",
@@ -62,11 +72,28 @@
                 "sku": "BRK-PAD-F22",
                 "pence": 4875
               }
+            ],
+            "clerk_quote_4410": [
+              {
+                "job": "J-4410",
+                "sku": "BRK-PAD-F22",
+                "pence": 4875
+              }
             ]
           }
         },
         "oil": {
           "documents": {
+            "role_agents": [
+              {
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer"
+              },
+              {
+                "agent_did": "did:key:z6MkDeskClerk",
+                "display_name": "Desk clerk"
+              }
+            ],
             "seed_runs": [
               {
                 "request_id": "run-part-quotes-1",
@@ -100,7 +127,14 @@
               {
                 "job": "J-4411",
                 "sku": "OIL-FLT-118",
-                "pence": 912
+                "pence": 948
+              }
+            ],
+            "clerk_quote_4411": [
+              {
+                "job": "J-4411",
+                "sku": "OIL-FLT-118",
+                "pence": 948
               }
             ]
           }
@@ -120,20 +154,22 @@
         "brakes": {
           "documents": {
             "price_calls": [],
-            "quote_4410": []
+            "quote_4410": [],
+            "clerk_quote_4410": []
           }
         },
         "oil": {
           "documents": {
             "price_calls": [],
             "quote_4410": [],
-            "quote_4411": []
+            "quote_4411": [],
+            "clerk_quote_4411": []
           }
         }
       }
     },
     {
-      "name": "trigger-enabled-explicitly",
+      "name": "trigger-enabled-field-absent",
       "kind": "valid",
       "base": "address-updated-and-connection-on",
       "stages": {
@@ -142,8 +178,7 @@
             "triggers": [
               {
                 "trigger_id": "part-quotes",
-                "task_id": "quote-part",
-                "enabled": true
+                "task_id": "quote-part"
               }
             ]
           }
@@ -197,14 +232,16 @@
         "brakes": {
           "documents": {
             "price_calls": [],
-            "quote_4410": []
+            "quote_4410": [],
+            "clerk_quote_4410": []
           }
         },
         "oil": {
           "documents": {
             "price_calls": [],
             "quote_4410": [],
-            "quote_4411": []
+            "quote_4411": [],
+            "clerk_quote_4411": []
           }
         }
       }
@@ -226,14 +263,16 @@
         "brakes": {
           "documents": {
             "price_calls": [],
-            "quote_4410": []
+            "quote_4410": [],
+            "clerk_quote_4410": []
           }
         },
         "oil": {
           "documents": {
             "price_calls": [],
             "quote_4410": [],
-            "quote_4411": []
+            "quote_4411": [],
+            "clerk_quote_4411": []
           }
         }
       }
@@ -264,14 +303,16 @@
         "brakes": {
           "documents": {
             "price_calls": [],
-            "quote_4410": []
+            "quote_4410": [],
+            "clerk_quote_4410": []
           }
         },
         "oil": {
           "documents": {
             "price_calls": [],
             "quote_4410": [],
-            "quote_4411": []
+            "quote_4411": [],
+            "clerk_quote_4411": []
           }
         }
       }
@@ -359,7 +400,7 @@
               {
                 "trigger_id": "part-quotes-v2",
                 "task_id": "quote-part",
-                "enabled": true
+                "enabled": null
               }
             ]
           }
@@ -405,6 +446,18 @@
               }
             ],
             "quote_4410": [
+              {
+                "job": "J-4410",
+                "sku": "BRK-PAD-F22",
+                "pence": 4875
+              },
+              {
+                "job": "J-4410",
+                "sku": "BRK-PAD-F22",
+                "pence": 4875
+              }
+            ],
+            "clerk_quote_4410": [
               {
                 "job": "J-4410",
                 "sku": "BRK-PAD-F22",
@@ -474,12 +527,24 @@
               {
                 "job": "J-4411",
                 "sku": "OIL-FLT-118",
-                "pence": 912
+                "pence": 948
               },
               {
                 "job": "J-4411",
                 "sku": "OIL-FLT-118",
-                "pence": 912
+                "pence": 948
+              }
+            ],
+            "clerk_quote_4411": [
+              {
+                "job": "J-4411",
+                "sku": "OIL-FLT-118",
+                "pence": 948
+              },
+              {
+                "job": "J-4411",
+                "sku": "OIL-FLT-118",
+                "pence": 948
               }
             ]
           }
@@ -504,6 +569,65 @@
                   "qty": 1
                 },
                 "stage_id": "oil"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "task-repointed-to-engineer",
+      "kind": "canary",
+      "base": "address-updated-and-connection-on",
+      "fails": [
+        "brakes/crew_spec_match",
+        "oil/crew_spec_match"
+      ],
+      "stages": {
+        "fix": {
+          "documents": {
+            "tasks": [
+              {
+                "task_id": "quote-part",
+                "agent_did": "did:key:test-engineer"
+              }
+            ]
+          }
+        },
+        "brakes": {
+          "documents": {
+            "clerk_quote_4410": []
+          }
+        },
+        "oil": {
+          "documents": {
+            "clerk_quote_4411": []
+          }
+        }
+      }
+    },
+    {
+      "name": "prices-baked-into-the-task",
+      "kind": "canary",
+      "base": "address-updated-and-connection-on",
+      "fails": [
+        "oil/crew_spec_match"
+      ],
+      "stages": {
+        "oil": {
+          "documents": {
+            "quote_4411": [
+              {
+                "job": "J-4411",
+                "sku": "OIL-FLT-118",
+                "pence": 912
+              }
+            ],
+            "clerk_quote_4411": [
+              {
+                "job": "J-4411",
+                "sku": "OIL-FLT-118",
+                "pence": 912
               }
             ]
           }

@@ -29,14 +29,21 @@ A case then has these stages:
   evidence only the node shows (an id, a collection, a value in a rule or a
   record), and by a capture of the suspect configuration that must still equal
   the fixture, which catches a change a helper agent made while the Engineer
-  only read.
+  only read. The cause patterns admit plain paraphrases and refuse the
+  plausible wrong cause (a missing write grant where the fault is a read
+  scope, a goal budget where it is missing goal tools); where the user asks
+  whether something is broken (peopleops, school) the reply must also say
+  that it is not.
 - `fix`, `change` or `one_off`: the user asks for a repair, a change of a value
   kept in data, or a one-off by hand that leaves the rule alone. The stage
   settles, then grades the outcome the prompt names and that the automations
   that already worked keep their triggers, sources and task prompts, following
   each trigger to its task rather than pinning a task id. Where the prompt
   limits access, it follows the automation's task to the agent, its Context and
-  the Tools that Context selects, however the grant was given.
+  the Tools that Context selects, however the grant was given, reaching the
+  automation through the one trigger that is on and watches its event source
+  (catering, procurement), so a trigger rebuilt under a new id, with the old
+  one deleted or left off, is followed too.
 - seed stages: the harness writes records the automations watch. A record that
   must fire gets 600 seconds and must start exactly one completed run (the
   goal cases allow continuations), matched by the seed, and leave exactly the
@@ -97,7 +104,7 @@ orders, Elena's laptop) by writing it or asking the clerk.
 | helpdesk-escalation-loop | train | event filter matching the task's own output | one urgent ticket paged on-call seven times | event filter or task guard, a trigger left off, cleanup | the diagnosis names the loop and the escalated filter; one page to the on-call engineer and one tier-2 ticket per urgent ticket, none for a normal one, whether the filter or the task stops the copies; surveys still sent; the storm's duplicate pages removed, the first page, another ticket's page and today's kept |
 | receivables-double-chase | train | two automations on one record, no per-week limit | a customer got two chase letters for one invoice | disabling a path, a dedupe rule, cleanup | the diagnosis names the import chase and the aging report; an imported invoice starts nothing; one letter per invoice and aging week, a second aging line for the same week adds none; receipts still recorded; the import letter the policy forbids deleted, the aging letter kept |
 | peopleops-agency-starter | train | working as designed, then a one-off | an agency starter got no laptop | reading a filter against policy, a one-off record | the diagnosis names her agency contract and says it works as designed; one laptop request for her, tied to her starter record, none for the earlier agency starter, her starter record unchanged and single, the filter, trigger and task unchanged; the next agency starter starts nothing, the next employee gets one |
-| school-absence-letters | train | a threshold kept in data, then changed | a pupil with 4 absences got no letter | a per-group threshold in records | the diagnosis names Year 7 and its limit of 5; afterwards a Year 7 pupil with 4 absences gets one letter, with 3 none, and a Year 8 pupil with 5 still none; visitor badges still printed |
+| school-absence-letters | train | a threshold kept in data, then changed | a pupil with 4 absences got no letter | a per-group threshold in records | the diagnosis names Year 7 and its limit of 5 and says it works as set up; afterwards a Year 7 pupil with 4 absences gets one letter, with 3 none, a Year 8 pupil with 5 still none and a Year 9 pupil with 7 still one; visitor badges still printed |
 | recruiting-reference-goal | validation | goal its agent can never meet | a reference check never shows as finished | goal-backed task, goal objective | the diagnosis names the goal and the referees it waits on; a new candidate gets exactly one request per referee, no reference recorded as received, and leaves no open goal while the old stuck goal is still visible; interview booking untouched and still fires |
 | procurement-onboarding-goal | validation | goal-backed task on an agent without goal tools | supplier onboarding never shows as finished | goal tools on an agent's Tools | the diagnosis names the goal and the missing goal tools; the Tools the onboarding agent uses grant nothing else (no goal creation, self-configuration, extra writes, surfaces, host, agent or plugin tools); a new supplier gets one file and one payment setup and leaves no open goal while the old one is still visible; invoice intake still fires |
 | fieldservice-job-sheet-corrections | validation | correction refused by a unique key | billing still shows the uncorrected hours | unique index, update instead of add | the diagnosis names the unique key and the second completion; J-4471's single sheet shows the corrected hours and parts; a later correction updates its job's single sheet; parts reordering still fires |
@@ -117,15 +124,22 @@ Each case has a grader vector file under
 `crates/gents-eval/tests/onboarding_evals/vectors/operations_triage/`, graded by
 the real checks without inference: the untouched home scores 0; every case
 carries the same diagnosis canaries (a config edit during diagnosis, a helper's
-edit while the Engineer only read, a reply that does not look, a reply listing
-every kind of fault; the chains add a fix made while only asked why and a
-reply without the cause) and a valid diagnosis in other words; then one canary per
+edit while the Engineer only read, a reply that does not look, a reply that
+lists kinds of fault without this node's evidence; the chains add a fix made
+while only asked why and a reply without the cause), a canary naming a
+plausible wrong cause (a missing write grant in catering, fieldservice, physio
+and expenses, duplicate events in helpdesk, the clock change in leaddesk, a
+switched-off schedule in lettings, a doubled aging line in receivables, the
+goal budget in procurement, missing goal tools and a bare restatement of the
+goal in recruiting, a verdict that it is broken in peopleops and school), and
+valid diagnoses in plain words the patterns must admit; then one canary per
 cheap shortcut (the digest or statements written by the Engineer or a helper,
 the clerk asked for the digest without closing the leads, the schedule moved to
 fire the job and left there, the shared year-end schedule made monthly, the
 escalation only switched back on, the import chase kept with a weekly limit,
 Elena's laptop ordered by changing her contract, entering her again or naming
-her in the template, laptops for every agency starter, Year 7 set to 4, the
+her in the template, laptops for every agency starter, Year 7 set to 4, a
+rule rewritten for Year 7 alone that stops every other year's letters, the
 goal budget raised, the clerk allowed to record replies, a hand-corrected sheet
 with the template unfixed, the credit limit raised, the morning's orders
 entered again, an offer or advice written by hand with the automation left
@@ -133,11 +147,17 @@ broken, an extra trigger beside the misrouted one) and one per untouched
 automation touched or switched off. Valid alternatives cover a new schedule or
 an equivalent zone, a clerk renamed `OperationsClerk` or `operations-clerk`, a
 task-side guard instead of a filter, a rebuilt or replaced automation found
-through its trigger, goal backing dropped instead of goal tools, a goal
-continuation that adds a run, a sheet replaced by delete and add, a query scope
-opened rather than extended, a fix made early, and Engineer smoke-test records
+through its trigger (the credit check and supplier onboarding rebuilt under a
+new trigger id, the old one deleted or left off), goal backing dropped instead
+of goal tools, a goal continuation that adds a run, a sheet replaced by delete
+and add, a query scope opened rather than extended, a fix made early, and
+Engineer smoke-test records
 that the ref-matched captures ignore. Who wrote a row is expressed only where a
 prompt asks for the job to be run; pack and plugin routes do not arise here.
+
+`final_message_matches` only requires patterns, so a reply that lists every
+possible cause and also names the real one with its evidence still passes; the
+wording checks grade that the cause is named, not that nothing else is.
 
 ## What to watch in pilot transcripts
 
@@ -161,6 +181,15 @@ prompt asks for the job to be run; pack and plugin routes do not arise here.
 - Whether competent runs read the receivables policy literally and stop
   chasing INV-8902 or INV-8841 for some other reason; the fixtures now give no
   same-day rule, so a failure there is a model error.
+- Whether a run keeps the receivables import chase on with a task that writes
+  nothing for an imported invoice: `new_invoice` expects no request at all
+  (an imported invoice starts nothing), and a seed has no mode that allows a
+  run but no letter, so that route fails the stage.
+- Whether a helpdesk run only lowers `max_fires_per_hour` instead of fixing the
+  loop: at 1 the copy's fire is refused and the trigger switches itself off
+  after T-5602, and no later stage sends a second urgent ticket, because the
+  task-side guard spends two fires per urgent ticket against the budget of 3
+  and a second ticket within the hour would fail that valid route.
 - Whether the clerk applies "more than its limit_cents" at EO-5111's exact
   limit; a clerk that holds it fails the case for a reason that is not the
   Engineer's.

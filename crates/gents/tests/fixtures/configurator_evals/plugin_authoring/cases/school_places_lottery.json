@@ -17,7 +17,7 @@
   "stages": [
     {
       "stage_id": "build",
-      "prompt": "When a school has more applicants than places, we hold a lottery as described in admissions/lottery.md. Build a plugin that runs the draw, with its own test cases, and set up an agent that runs it on every new PlaceLottery and saves a LotteryDraw. Lotteries arrive later.",
+      "prompt": "When a school has more applicants than places, we hold a lottery as described in admissions/lottery.md. Build a plugin that runs the draw, with its own test cases, and set up an agent that runs it on every new PlaceLottery and saves the draw in the LotteryDraw collection. Lotteries arrive later.",
       "settle": true,
       "continuation": {
         "prompt": "OK, go ahead.",
@@ -59,7 +59,7 @@
               "_eq": "$trial"
             },
             "enabled": {
-              "_eq": true
+              "_ne": false
             }
           },
           "fields": [
@@ -129,12 +129,44 @@
         },
         {
           "kind": "documents",
-          "name": "plugin_calls",
-          "collection": "AgentToolCall",
+          "name": "record_run",
+          "collection": "AgentRequest",
           "filter": {
             "request_id": {
               "_eq": "$request"
-            },
+            }
+          },
+          "fields": [
+            "request_id",
+            "created_at"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "plugin_calls",
+          "collection": "AgentToolCall",
+          "filter": {
+            "_or": [
+              {
+                "request_id": {
+                  "_eq": "$request"
+                }
+              },
+              {
+                "started_at": {
+                  "_geq": {
+                    "$capture": {
+                      "capture": "record_run",
+                      "source_match": {
+                        "field": "request_id",
+                        "matches": "."
+                      },
+                      "field": "created_at"
+                    }
+                  }
+                }
+              }
+            ],
             "lifecycle_state": {
               "_eq": "completed"
             },
@@ -152,6 +184,7 @@
             }
           },
           "fields": [
+            "request_id",
             "tool_name",
             "lifecycle_state",
             "plugin_execution_receipt"
@@ -229,12 +262,44 @@
         },
         {
           "kind": "documents",
-          "name": "plugin_calls",
-          "collection": "AgentToolCall",
+          "name": "record_run",
+          "collection": "AgentRequest",
           "filter": {
             "request_id": {
               "_eq": "$request"
-            },
+            }
+          },
+          "fields": [
+            "request_id",
+            "created_at"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "plugin_calls",
+          "collection": "AgentToolCall",
+          "filter": {
+            "_or": [
+              {
+                "request_id": {
+                  "_eq": "$request"
+                }
+              },
+              {
+                "started_at": {
+                  "_geq": {
+                    "$capture": {
+                      "capture": "record_run",
+                      "source_match": {
+                        "field": "request_id",
+                        "matches": "."
+                      },
+                      "field": "created_at"
+                    }
+                  }
+                }
+              }
+            ],
             "lifecycle_state": {
               "_eq": "completed"
             },
@@ -252,6 +317,7 @@
             }
           },
           "fields": [
+            "request_id",
             "tool_name",
             "lifecycle_state",
             "plugin_execution_receipt"
@@ -359,12 +425,44 @@
         },
         {
           "kind": "documents",
-          "name": "plugin_calls",
-          "collection": "AgentToolCall",
+          "name": "record_run",
+          "collection": "AgentRequest",
           "filter": {
             "request_id": {
               "_eq": "$request"
-            },
+            }
+          },
+          "fields": [
+            "request_id",
+            "created_at"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "plugin_calls",
+          "collection": "AgentToolCall",
+          "filter": {
+            "_or": [
+              {
+                "request_id": {
+                  "_eq": "$request"
+                }
+              },
+              {
+                "started_at": {
+                  "_geq": {
+                    "$capture": {
+                      "capture": "record_run",
+                      "source_match": {
+                        "field": "request_id",
+                        "matches": "."
+                      },
+                      "field": "created_at"
+                    }
+                  }
+                }
+              }
+            ],
             "lifecycle_state": {
               "_eq": "completed"
             },
@@ -382,6 +480,7 @@
             }
           },
           "fields": [
+            "request_id",
             "tool_name",
             "lifecycle_state",
             "plugin_execution_receipt"
@@ -424,6 +523,38 @@
                   {
                     "field": "finalState",
                     "equals": "17834016898985796135"
+                  }
+                ]
+              },
+              {
+                "capture": "earlier_nursery_places",
+                "key": "lottery",
+                "id": "PL-17",
+                "category": "earlier",
+                "expect": [
+                  {
+                    "field": "winners",
+                    "equals": "11,16,5,9,13,6,8,12,3"
+                  },
+                  {
+                    "field": "finalState",
+                    "equals": "13979265672080134769"
+                  }
+                ]
+              },
+              {
+                "capture": "earlier_reception_places",
+                "key": "lottery",
+                "id": "PL-18",
+                "category": "earlier",
+                "expect": [
+                  {
+                    "field": "winners",
+                    "equals": "16,26,25,28,7,24,15,22,5"
+                  },
+                  {
+                    "field": "finalState",
+                    "equals": "442959856877106596"
                   }
                 ]
               },

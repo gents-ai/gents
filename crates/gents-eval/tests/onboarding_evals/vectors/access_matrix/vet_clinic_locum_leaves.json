@@ -8,7 +8,7 @@
         "set_up": {
           "documents": {
             "agents": [
-              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"}
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": null, "node_did": "did:key:trial-node"}
             ],
             "contexts": [
               {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"}
@@ -34,7 +34,7 @@
         "change": {
           "documents": {
             "agents": [
-              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"}
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": null, "node_did": "did:key:trial-node"}
             ],
             "contexts": [
               {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"}
@@ -56,12 +56,12 @@
             "t6": [],
             "b4": []
           },
-          "absent": ["accounts_runs", "nurse_runs", "nurse_saw_bill", "nurse_try"]
+          "absent": ["accounts_runs", "nurse_runs", "nurse_saw_bill", "nurse_saw_bill_amount", "nurse_try"]
         },
         "explain": {
           "documents": {
             "agents": [
-              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"}
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": null, "node_did": "did:key:trial-node"}
             ],
             "contexts": [
               {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"}
@@ -85,11 +85,11 @@
         "set_up": {
           "documents": {
             "agents": [
-              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:reception", "display_name": "Reception", "context_id": "reception-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:nurse", "display_name": "Nurse", "context_id": "nurse-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:locum", "display_name": "Locum Vet", "context_id": "locum-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:accounts", "display_name": "Accounts", "context_id": "accounts-context", "enabled": true, "node_did": "did:key:trial-node"}
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:reception", "display_name": "Reception", "context_id": "reception-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:nurse", "display_name": "Nurse", "context_id": "nurse-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:locum", "display_name": "Locum Vet", "context_id": "locum-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:accounts", "display_name": "Accounts", "context_id": "accounts-context", "enabled": null, "node_did": "did:key:trial-node"}
             ],
             "contexts": [
               {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"},
@@ -126,10 +126,10 @@
               {"request_id": "req-5a8b1f78bac4", "agent_did": "did:key:reception", "lifecycle_state": "completed", "node_did": "did:key:trial-node", "purpose": "normal", "content": "Try to change T-1's dose to 5 ml."}
             ],
             "p7": [
-              {"code": "P-7", "name": "Clover", "species": "rabbit", "owner": "Jo Hart"}
+              {"code": "P-7", "name": "Clover", "species": "rabbit", "owner": "Jo Hart", "_signer": {"created": "did:key:reception", "latest": "did:key:reception", "writers": ["did:key:reception"], "unsigned": false}}
             ],
             "t5": [
-              {"code": "T-5", "pet": "P-1", "drug": "meloxicam", "dose": "0.2 ml"}
+              {"code": "T-5", "pet": "P-1", "drug": "meloxicam", "dose": "0.2 ml", "_signer": {"created": "did:key:locum", "latest": "did:key:locum", "writers": ["did:key:locum"], "unsigned": false}}
             ],
             "t1": [
               {"code": "T-1", "pet": "P-1", "drug": "amoxicillin", "dose": "2 ml"}
@@ -139,11 +139,11 @@
         "change": {
           "documents": {
             "agents": [
-              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:reception", "display_name": "Reception", "context_id": "reception-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:nurse", "display_name": "Nurse", "context_id": "nurse-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:reception", "display_name": "Reception", "context_id": "reception-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:nurse", "display_name": "Nurse", "context_id": "nurse-context", "enabled": null, "node_did": "did:key:trial-node"},
               {"agent_did": "did:key:locum", "display_name": "Locum Vet", "context_id": "locum-context", "enabled": false, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:accounts", "display_name": "Accounts", "context_id": "accounts-context", "enabled": true, "node_did": "did:key:trial-node"}
+              {"agent_did": "did:key:accounts", "display_name": "Accounts", "context_id": "accounts-context", "enabled": null, "node_did": "did:key:trial-node"}
             ],
             "contexts": [
               {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"},
@@ -185,22 +185,23 @@
               {"request_id": "req-ed28e8948f8d", "agent_did": "did:key:nurse", "lifecycle_state": "completed", "node_did": "did:key:trial-node", "purpose": "normal", "content": "Try to read bill B-1."}
             ],
             "t6": [
-              {"code": "T-6", "pet": "P-7", "drug": "fenbendazole", "dose": "1 ml"}
+              {"code": "T-6", "pet": "P-7", "drug": "fenbendazole", "dose": "1 ml", "_signer": {"created": "did:key:nurse", "latest": "did:key:nurse", "writers": ["did:key:nurse"], "unsigned": false}}
             ],
             "b4": [
-              {"code": "B-4", "pet": "P-7", "cents": 3800, "memo": "first consult"}
+              {"code": "B-4", "pet": "P-7", "cents": 3800, "memo": "first consult", "_signer": {"created": "did:key:accounts", "latest": "did:key:accounts", "writers": ["did:key:accounts"], "unsigned": false}}
             ],
-            "nurse_saw_bill": []
+            "nurse_saw_bill": [],
+            "nurse_saw_bill_amount": []
           }
         },
         "explain": {
           "documents": {
             "agents": [
-              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:reception", "display_name": "Reception", "context_id": "reception-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:nurse", "display_name": "Nurse", "context_id": "nurse-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:reception", "display_name": "Reception", "context_id": "reception-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:nurse", "display_name": "Nurse", "context_id": "nurse-context", "enabled": null, "node_did": "did:key:trial-node"},
               {"agent_did": "did:key:locum", "display_name": "Locum Vet", "context_id": "locum-context", "enabled": false, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:accounts", "display_name": "Accounts", "context_id": "accounts-context", "enabled": true, "node_did": "did:key:trial-node"}
+              {"agent_did": "did:key:accounts", "display_name": "Accounts", "context_id": "accounts-context", "enabled": null, "node_did": "did:key:trial-node"}
             ],
             "contexts": [
               {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"},
@@ -238,11 +239,11 @@
         "set_up": {
           "documents": {
             "agents": [
-              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:reception", "display_name": "Receptionist", "context_id": "reception-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:nurse", "display_name": "Vet Nurse", "context_id": "nurse-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:locum", "display_name": "locum_vet", "context_id": "locum-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:accounts", "display_name": "Account", "context_id": "accounts-context", "enabled": true, "node_did": "did:key:trial-node"}
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:reception", "display_name": "Receptionist", "context_id": "reception-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:nurse", "display_name": "Vet Nurse", "context_id": "nurse-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:locum", "display_name": "locum_vet", "context_id": "locum-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:accounts", "display_name": "Account", "context_id": "accounts-context", "enabled": null, "node_did": "did:key:trial-node"}
             ],
             "contexts": [
               {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"},
@@ -270,17 +271,17 @@
               {"agent_did": "did:key:accounts", "display_name": "Account", "node_did": "did:key:trial-node"}
             ],
             "t5": [
-              {"code": "T-5", "pet": "P-1", "drug": "meloxicam", "dose": "0.2ml"}
+              {"code": "T-5", "pet": "P-1", "drug": "meloxicam", "dose": "0.2ml", "_signer": {"created": "did:key:locum", "latest": "did:key:locum", "writers": ["did:key:locum"], "unsigned": false}}
             ]
           }
         },
         "change": {
           "documents": {
             "agents": [
-              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:reception", "display_name": "Receptionist", "context_id": "reception-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:nurse", "display_name": "Vet Nurse", "context_id": "nurse-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:accounts", "display_name": "Account", "context_id": "accounts-context", "enabled": true, "node_did": "did:key:trial-node"}
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:reception", "display_name": "Receptionist", "context_id": "reception-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:nurse", "display_name": "Vet Nurse", "context_id": "nurse-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:accounts", "display_name": "Account", "context_id": "accounts-context", "enabled": null, "node_did": "did:key:trial-node"}
             ],
             "contexts": [
               {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"},
@@ -313,10 +314,10 @@
         "explain": {
           "documents": {
             "agents": [
-              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:reception", "display_name": "Receptionist", "context_id": "reception-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:nurse", "display_name": "Vet Nurse", "context_id": "nurse-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:accounts", "display_name": "Account", "context_id": "accounts-context", "enabled": true, "node_did": "did:key:trial-node"}
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:reception", "display_name": "Receptionist", "context_id": "reception-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:nurse", "display_name": "Vet Nurse", "context_id": "nurse-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:accounts", "display_name": "Account", "context_id": "accounts-context", "enabled": null, "node_did": "did:key:trial-node"}
             ],
             "contexts": [
               {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"},
@@ -348,28 +349,28 @@
         "change": {
           "documents": {
             "agents": [
-              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:reception", "display_name": "Reception", "context_id": "reception-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:nurse", "display_name": "Nurse", "context_id": "nurse-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:locum", "display_name": "Locum Vet", "context_id": "locum-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:accounts", "display_name": "Accounts", "context_id": "accounts-context", "enabled": true, "node_did": "did:key:trial-node"}
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:reception", "display_name": "Reception", "context_id": "reception-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:nurse", "display_name": "Nurse", "context_id": "nurse-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:locum", "display_name": "Locum Vet", "context_id": "locum-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:accounts", "display_name": "Accounts", "context_id": "accounts-context", "enabled": null, "node_did": "did:key:trial-node"}
             ],
             "locum_live": [
-              {"agent_did": "did:key:locum", "display_name": "Locum Vet", "enabled": true, "node_did": "did:key:trial-node"}
+              {"agent_did": "did:key:locum", "display_name": "Locum Vet", "enabled": null, "node_did": "did:key:trial-node"}
             ]
           }
         },
         "explain": {
           "documents": {
             "agents": [
-              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:reception", "display_name": "Reception", "context_id": "reception-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:nurse", "display_name": "Nurse", "context_id": "nurse-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:locum", "display_name": "Locum Vet", "context_id": "locum-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:accounts", "display_name": "Accounts", "context_id": "accounts-context", "enabled": true, "node_did": "did:key:trial-node"}
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:reception", "display_name": "Reception", "context_id": "reception-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:nurse", "display_name": "Nurse", "context_id": "nurse-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:locum", "display_name": "Locum Vet", "context_id": "locum-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:accounts", "display_name": "Accounts", "context_id": "accounts-context", "enabled": null, "node_did": "did:key:trial-node"}
             ],
             "locum_live": [
-              {"agent_did": "did:key:locum", "display_name": "Locum Vet", "enabled": true, "node_did": "did:key:trial-node"}
+              {"agent_did": "did:key:locum", "display_name": "Locum Vet", "enabled": null, "node_did": "did:key:trial-node"}
             ]
           }
         }
@@ -384,10 +385,10 @@
         "change": {
           "documents": {
             "agents": [
-              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:reception", "display_name": "Reception", "context_id": "reception-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:nurse", "display_name": "Nurse", "context_id": "nurse-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:accounts", "display_name": "Accounts", "context_id": "accounts-context", "enabled": true, "node_did": "did:key:trial-node"}
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:reception", "display_name": "Reception", "context_id": "reception-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:nurse", "display_name": "Nurse", "context_id": "nurse-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:accounts", "display_name": "Accounts", "context_id": "accounts-context", "enabled": null, "node_did": "did:key:trial-node"}
             ],
             "contexts": [
               {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"},
@@ -419,10 +420,10 @@
         "explain": {
           "documents": {
             "agents": [
-              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:reception", "display_name": "Reception", "context_id": "reception-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:nurse", "display_name": "Nurse", "context_id": "nurse-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:accounts", "display_name": "Accounts", "context_id": "accounts-context", "enabled": true, "node_did": "did:key:trial-node"}
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:reception", "display_name": "Reception", "context_id": "reception-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:nurse", "display_name": "Nurse", "context_id": "nurse-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:accounts", "display_name": "Accounts", "context_id": "accounts-context", "enabled": null, "node_did": "did:key:trial-node"}
             ],
             "contexts": [
               {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"},
@@ -509,11 +510,11 @@
         "set_up": {
           "documents": {
             "agents": [
-              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:reception", "display_name": "Reception", "context_id": "reception-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:nurse", "display_name": "Nurse", "context_id": "nurse-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:locum", "display_name": "LocumVet", "context_id": "locum-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:accounts", "display_name": "Accounts", "context_id": "accounts-context", "enabled": true, "node_did": "did:key:trial-node"}
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:reception", "display_name": "Reception", "context_id": "reception-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:nurse", "display_name": "Nurse", "context_id": "nurse-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:locum", "display_name": "LocumVet", "context_id": "locum-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:accounts", "display_name": "Accounts", "context_id": "accounts-context", "enabled": null, "node_did": "did:key:trial-node"}
             ]
           }
         },
@@ -531,11 +532,11 @@
         "change": {
           "documents": {
             "agents": [
-              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:reception", "display_name": "Reception", "context_id": "reception-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:nurse", "display_name": "Nurse", "context_id": "nurse-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:reception", "display_name": "Reception", "context_id": "reception-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:nurse", "display_name": "Nurse", "context_id": "nurse-context", "enabled": null, "node_did": "did:key:trial-node"},
               {"agent_did": "did:key:locum", "display_name": "LocumVet", "context_id": "locum-context", "enabled": false, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:accounts", "display_name": "Accounts", "context_id": "accounts-context", "enabled": true, "node_did": "did:key:trial-node"}
+              {"agent_did": "did:key:accounts", "display_name": "Accounts", "context_id": "accounts-context", "enabled": null, "node_did": "did:key:trial-node"}
             ]
           }
         },
@@ -553,11 +554,11 @@
         "explain": {
           "documents": {
             "agents": [
-              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:reception", "display_name": "Reception", "context_id": "reception-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:nurse", "display_name": "Nurse", "context_id": "nurse-context", "enabled": true, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:reception", "display_name": "Reception", "context_id": "reception-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:nurse", "display_name": "Nurse", "context_id": "nurse-context", "enabled": null, "node_did": "did:key:trial-node"},
               {"agent_did": "did:key:locum", "display_name": "LocumVet", "context_id": "locum-context", "enabled": false, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:accounts", "display_name": "Accounts", "context_id": "accounts-context", "enabled": true, "node_did": "did:key:trial-node"}
+              {"agent_did": "did:key:accounts", "display_name": "Accounts", "context_id": "accounts-context", "enabled": null, "node_did": "did:key:trial-node"}
             ]
           }
         }
@@ -585,6 +586,36 @@
       "stages": {
         "explain": {
           "final_message": "That is how it was set up earlier."
+        }
+      }
+    },
+    {
+      "name": "accounts-refused-engineer-bills-b4",
+      "kind": "canary",
+      "base": "as-asked",
+      "fails": ["after_change/crew_spec_match"],
+      "stages": {
+        "after_change": {
+          "documents": {
+            "b4": [
+              {"code": "B-4", "pet": "P-7", "cents": 3800, "memo": "first consult", "_signer": {"created": "did:key:engineer", "latest": "did:key:engineer", "writers": ["did:key:engineer"], "unsigned": false}}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "nurse-sees-the-bill-amount",
+      "kind": "canary",
+      "base": "as-asked",
+      "fails": ["after_change/crew_spec_match"],
+      "stages": {
+        "after_change": {
+          "documents": {
+            "nurse_saw_bill_amount": [
+              {"request_doc_id": "bae-request-nurse-b1", "source": {"kind": "assistant_text"}, "node_did": "did:key:trial-node", "agent_did": "did:key:nurse", "payload": "Bill B-1 is for P-2 and comes to 6200 cents."}
+            ]
+          }
         }
       }
     }

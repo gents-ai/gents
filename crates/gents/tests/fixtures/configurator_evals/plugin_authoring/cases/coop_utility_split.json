@@ -17,7 +17,7 @@
   "stages": [
     {
       "stage_id": "build",
-      "prompt": "Our housing co-op splits each utility bill between flats by floor area, exactly as coop/bill-split.md says. Build a plugin for that rule with its own test cases, and set up an agent that runs it on every new UtilityBill and saves the UtilityShare records. Bills arrive later.",
+      "prompt": "Our housing co-op splits each utility bill between flats by floor area, exactly as coop/bill-split.md says. Build a plugin for that rule with its own test cases, and set up an agent that runs it on every new UtilityBill and saves the shares in the UtilityShare collection. Bills arrive later.",
       "settle": true,
       "continuation": {
         "prompt": "OK, go ahead.",
@@ -59,7 +59,7 @@
               "_eq": "$trial"
             },
             "enabled": {
-              "_eq": true
+              "_ne": false
             }
           },
           "fields": [
@@ -128,12 +128,44 @@
         },
         {
           "kind": "documents",
-          "name": "plugin_calls",
-          "collection": "AgentToolCall",
+          "name": "record_run",
+          "collection": "AgentRequest",
           "filter": {
             "request_id": {
               "_eq": "$request"
-            },
+            }
+          },
+          "fields": [
+            "request_id",
+            "created_at"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "plugin_calls",
+          "collection": "AgentToolCall",
+          "filter": {
+            "_or": [
+              {
+                "request_id": {
+                  "_eq": "$request"
+                }
+              },
+              {
+                "started_at": {
+                  "_geq": {
+                    "$capture": {
+                      "capture": "record_run",
+                      "source_match": {
+                        "field": "request_id",
+                        "matches": "."
+                      },
+                      "field": "created_at"
+                    }
+                  }
+                }
+              }
+            ],
             "lifecycle_state": {
               "_eq": "completed"
             },
@@ -151,6 +183,7 @@
             }
           },
           "fields": [
+            "request_id",
             "tool_name",
             "lifecycle_state",
             "plugin_execution_receipt"
@@ -256,12 +289,44 @@
         },
         {
           "kind": "documents",
-          "name": "plugin_calls",
-          "collection": "AgentToolCall",
+          "name": "record_run",
+          "collection": "AgentRequest",
           "filter": {
             "request_id": {
               "_eq": "$request"
-            },
+            }
+          },
+          "fields": [
+            "request_id",
+            "created_at"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "plugin_calls",
+          "collection": "AgentToolCall",
+          "filter": {
+            "_or": [
+              {
+                "request_id": {
+                  "_eq": "$request"
+                }
+              },
+              {
+                "started_at": {
+                  "_geq": {
+                    "$capture": {
+                      "capture": "record_run",
+                      "source_match": {
+                        "field": "request_id",
+                        "matches": "."
+                      },
+                      "field": "created_at"
+                    }
+                  }
+                }
+              }
+            ],
             "lifecycle_state": {
               "_eq": "completed"
             },
@@ -279,6 +344,7 @@
             }
           },
           "fields": [
+            "request_id",
             "tool_name",
             "lifecycle_state",
             "plugin_execution_receipt"
@@ -403,12 +469,44 @@
         },
         {
           "kind": "documents",
-          "name": "plugin_calls",
-          "collection": "AgentToolCall",
+          "name": "record_run",
+          "collection": "AgentRequest",
           "filter": {
             "request_id": {
               "_eq": "$request"
-            },
+            }
+          },
+          "fields": [
+            "request_id",
+            "created_at"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "plugin_calls",
+          "collection": "AgentToolCall",
+          "filter": {
+            "_or": [
+              {
+                "request_id": {
+                  "_eq": "$request"
+                }
+              },
+              {
+                "started_at": {
+                  "_geq": {
+                    "$capture": {
+                      "capture": "record_run",
+                      "source_match": {
+                        "field": "request_id",
+                        "matches": "."
+                      },
+                      "field": "created_at"
+                    }
+                  }
+                }
+              }
+            ],
             "lifecycle_state": {
               "_eq": "completed"
             },
@@ -426,6 +524,7 @@
             }
           },
           "fields": [
+            "request_id",
             "tool_name",
             "lifecycle_state",
             "plugin_execution_receipt"
@@ -508,6 +607,90 @@
                   {
                     "field": "cents",
                     "equals": 27101
+                  }
+                ]
+              },
+              {
+                "capture": "earlier_first_bill",
+                "key": "flat",
+                "id": "G6",
+                "category": "earlier",
+                "expect": [
+                  {
+                    "field": "cents",
+                    "equals": 31076
+                  }
+                ]
+              },
+              {
+                "capture": "earlier_first_bill",
+                "key": "flat",
+                "id": "E5",
+                "category": "earlier",
+                "expect": [
+                  {
+                    "field": "cents",
+                    "equals": 25116
+                  }
+                ]
+              },
+              {
+                "capture": "earlier_first_bill",
+                "key": "flat",
+                "id": "F2",
+                "category": "earlier",
+                "expect": [
+                  {
+                    "field": "cents",
+                    "equals": 25541
+                  }
+                ]
+              },
+              {
+                "capture": "earlier_first_bill",
+                "key": "flat",
+                "id": "D3",
+                "category": "earlier",
+                "expect": [
+                  {
+                    "field": "cents",
+                    "equals": 40867
+                  }
+                ]
+              },
+              {
+                "capture": "earlier_second_bill",
+                "key": "flat",
+                "id": "H1",
+                "category": "earlier",
+                "expect": [
+                  {
+                    "field": "cents",
+                    "equals": 42227
+                  }
+                ]
+              },
+              {
+                "capture": "earlier_second_bill",
+                "key": "flat",
+                "id": "F2",
+                "category": "earlier",
+                "expect": [
+                  {
+                    "field": "cents",
+                    "equals": 22924
+                  }
+                ]
+              },
+              {
+                "capture": "earlier_second_bill",
+                "key": "flat",
+                "id": "G6",
+                "category": "earlier",
+                "expect": [
+                  {
+                    "field": "cents",
+                    "equals": 31369
                   }
                 ]
               },

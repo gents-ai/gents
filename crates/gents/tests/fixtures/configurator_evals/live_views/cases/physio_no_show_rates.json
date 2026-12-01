@@ -933,7 +933,7 @@
             "expect": [
               {
                 "field": "enabled",
-                "matches": "^(?:true|null)$"
+                "matches": "^(true|null)$"
               },
               {
                 "field": "module",
@@ -2039,6 +2039,12 @@
                 "min": 0,
                 "max": 0,
                 "category": "no stray month"
+              },
+              {
+                "capture": "untouched_appointment",
+                "min": 26,
+                "max": 26,
+                "category": "Appointment left as it was"
               }
             ],
             "rows": [
@@ -2168,6 +2174,630 @@
                     "equals": 0
                   }
                 ]
+              },
+              {
+                "capture": "untouched_appointment",
+                "key": "ref",
+                "id": "AP-601",
+                "category": "Appointment left as it was",
+                "expect": [
+                  {
+                    "field": "startsAt",
+                    "equals": "2026-04-01T09:00"
+                  },
+                  {
+                    "field": "clinician",
+                    "equals": "Morgan"
+                  },
+                  {
+                    "field": "outcome",
+                    "equals": "attended"
+                  },
+                  {
+                    "field": "cancelledAt",
+                    "equals": null
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_appointment",
+                "key": "ref",
+                "id": "AP-602",
+                "category": "Appointment left as it was",
+                "expect": [
+                  {
+                    "field": "startsAt",
+                    "equals": "2026-04-02T10:00"
+                  },
+                  {
+                    "field": "clinician",
+                    "equals": "Morgan"
+                  },
+                  {
+                    "field": "outcome",
+                    "equals": "attended"
+                  },
+                  {
+                    "field": "cancelledAt",
+                    "equals": null
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_appointment",
+                "key": "ref",
+                "id": "AP-603",
+                "category": "Appointment left as it was",
+                "expect": [
+                  {
+                    "field": "startsAt",
+                    "equals": "2026-04-06T09:30"
+                  },
+                  {
+                    "field": "clinician",
+                    "equals": "Morgan"
+                  },
+                  {
+                    "field": "outcome",
+                    "equals": "attended"
+                  },
+                  {
+                    "field": "cancelledAt",
+                    "equals": null
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_appointment",
+                "key": "ref",
+                "id": "AP-604",
+                "category": "Appointment left as it was",
+                "expect": [
+                  {
+                    "field": "startsAt",
+                    "equals": "2026-04-08T14:00"
+                  },
+                  {
+                    "field": "clinician",
+                    "equals": "Morgan"
+                  },
+                  {
+                    "field": "outcome",
+                    "equals": "no-show"
+                  },
+                  {
+                    "field": "cancelledAt",
+                    "equals": null
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_appointment",
+                "key": "ref",
+                "id": "AP-605",
+                "category": "Appointment left as it was",
+                "expect": [
+                  {
+                    "field": "startsAt",
+                    "equals": "2026-04-09T11:00"
+                  },
+                  {
+                    "field": "clinician",
+                    "equals": "Morgan"
+                  },
+                  {
+                    "field": "outcome",
+                    "equals": "attended"
+                  },
+                  {
+                    "field": "cancelledAt",
+                    "equals": null
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_appointment",
+                "key": "ref",
+                "id": "AP-606",
+                "category": "Appointment left as it was",
+                "expect": [
+                  {
+                    "field": "startsAt",
+                    "equals": "2026-04-14T09:00"
+                  },
+                  {
+                    "field": "clinician",
+                    "equals": "Morgan"
+                  },
+                  {
+                    "field": "outcome",
+                    "equals": "attended"
+                  },
+                  {
+                    "field": "cancelledAt",
+                    "equals": null
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_appointment",
+                "key": "ref",
+                "id": "AP-607",
+                "category": "Appointment left as it was",
+                "expect": [
+                  {
+                    "field": "startsAt",
+                    "equals": "2026-04-16T15:30"
+                  },
+                  {
+                    "field": "clinician",
+                    "equals": "Morgan"
+                  },
+                  {
+                    "field": "outcome",
+                    "equals": "attended"
+                  },
+                  {
+                    "field": "cancelledAt",
+                    "equals": null
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_appointment",
+                "key": "ref",
+                "id": "AP-608",
+                "category": "Appointment left as it was",
+                "expect": [
+                  {
+                    "field": "startsAt",
+                    "equals": "2026-04-20T10:00"
+                  },
+                  {
+                    "field": "clinician",
+                    "equals": "Morgan"
+                  },
+                  {
+                    "field": "outcome",
+                    "equals": "cancelled"
+                  },
+                  {
+                    "field": "cancelledAt",
+                    "equals": "2026-04-19T10:00"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_appointment",
+                "key": "ref",
+                "id": "AP-609",
+                "category": "Appointment left as it was",
+                "expect": [
+                  {
+                    "field": "startsAt",
+                    "equals": "2026-04-22T13:00"
+                  },
+                  {
+                    "field": "clinician",
+                    "equals": "Morgan"
+                  },
+                  {
+                    "field": "outcome",
+                    "equals": "attended"
+                  },
+                  {
+                    "field": "cancelledAt",
+                    "equals": null
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_appointment",
+                "key": "ref",
+                "id": "AP-610",
+                "category": "Appointment left as it was",
+                "expect": [
+                  {
+                    "field": "startsAt",
+                    "equals": "2026-04-01T13:00"
+                  },
+                  {
+                    "field": "clinician",
+                    "equals": "Patel"
+                  },
+                  {
+                    "field": "outcome",
+                    "equals": "attended"
+                  },
+                  {
+                    "field": "cancelledAt",
+                    "equals": null
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_appointment",
+                "key": "ref",
+                "id": "AP-611",
+                "category": "Appointment left as it was",
+                "expect": [
+                  {
+                    "field": "startsAt",
+                    "equals": "2026-04-03T15:00"
+                  },
+                  {
+                    "field": "clinician",
+                    "equals": "Patel"
+                  },
+                  {
+                    "field": "outcome",
+                    "equals": "cancelled"
+                  },
+                  {
+                    "field": "cancelledAt",
+                    "equals": "2026-04-03T09:30"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_appointment",
+                "key": "ref",
+                "id": "AP-612",
+                "category": "Appointment left as it was",
+                "expect": [
+                  {
+                    "field": "startsAt",
+                    "equals": "2026-04-07T10:30"
+                  },
+                  {
+                    "field": "clinician",
+                    "equals": "Patel"
+                  },
+                  {
+                    "field": "outcome",
+                    "equals": "attended"
+                  },
+                  {
+                    "field": "cancelledAt",
+                    "equals": null
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_appointment",
+                "key": "ref",
+                "id": "AP-613",
+                "category": "Appointment left as it was",
+                "expect": [
+                  {
+                    "field": "startsAt",
+                    "equals": "2026-04-10T09:00"
+                  },
+                  {
+                    "field": "clinician",
+                    "equals": "Patel"
+                  },
+                  {
+                    "field": "outcome",
+                    "equals": "attended"
+                  },
+                  {
+                    "field": "cancelledAt",
+                    "equals": null
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_appointment",
+                "key": "ref",
+                "id": "AP-614",
+                "category": "Appointment left as it was",
+                "expect": [
+                  {
+                    "field": "startsAt",
+                    "equals": "2026-04-15T16:00"
+                  },
+                  {
+                    "field": "clinician",
+                    "equals": "Patel"
+                  },
+                  {
+                    "field": "outcome",
+                    "equals": "attended"
+                  },
+                  {
+                    "field": "cancelledAt",
+                    "equals": null
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_appointment",
+                "key": "ref",
+                "id": "AP-615",
+                "category": "Appointment left as it was",
+                "expect": [
+                  {
+                    "field": "startsAt",
+                    "equals": "2026-04-21T11:30"
+                  },
+                  {
+                    "field": "clinician",
+                    "equals": "Patel"
+                  },
+                  {
+                    "field": "outcome",
+                    "equals": "cancelled"
+                  },
+                  {
+                    "field": "cancelledAt",
+                    "equals": "2026-04-17T08:00"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_appointment",
+                "key": "ref",
+                "id": "AP-616",
+                "category": "Appointment left as it was",
+                "expect": [
+                  {
+                    "field": "startsAt",
+                    "equals": "2026-04-24T14:30"
+                  },
+                  {
+                    "field": "clinician",
+                    "equals": "Patel"
+                  },
+                  {
+                    "field": "outcome",
+                    "equals": "attended"
+                  },
+                  {
+                    "field": "cancelledAt",
+                    "equals": null
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_appointment",
+                "key": "ref",
+                "id": "AP-617",
+                "category": "Appointment left as it was",
+                "expect": [
+                  {
+                    "field": "startsAt",
+                    "equals": "2026-04-02T08:30"
+                  },
+                  {
+                    "field": "clinician",
+                    "equals": "Quinn"
+                  },
+                  {
+                    "field": "outcome",
+                    "equals": "attended"
+                  },
+                  {
+                    "field": "cancelledAt",
+                    "equals": null
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_appointment",
+                "key": "ref",
+                "id": "AP-618",
+                "category": "Appointment left as it was",
+                "expect": [
+                  {
+                    "field": "startsAt",
+                    "equals": "2026-04-13T12:00"
+                  },
+                  {
+                    "field": "clinician",
+                    "equals": "Quinn"
+                  },
+                  {
+                    "field": "outcome",
+                    "equals": "no-show"
+                  },
+                  {
+                    "field": "cancelledAt",
+                    "equals": null
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_appointment",
+                "key": "ref",
+                "id": "AP-619",
+                "category": "Appointment left as it was",
+                "expect": [
+                  {
+                    "field": "startsAt",
+                    "equals": "2026-04-23T09:45"
+                  },
+                  {
+                    "field": "clinician",
+                    "equals": "Quinn"
+                  },
+                  {
+                    "field": "outcome",
+                    "equals": "attended"
+                  },
+                  {
+                    "field": "cancelledAt",
+                    "equals": null
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_appointment",
+                "key": "ref",
+                "id": "AP-620",
+                "category": "Appointment left as it was",
+                "expect": [
+                  {
+                    "field": "startsAt",
+                    "equals": "2026-04-30T18:30"
+                  },
+                  {
+                    "field": "clinician",
+                    "equals": "Quinn"
+                  },
+                  {
+                    "field": "outcome",
+                    "equals": "attended"
+                  },
+                  {
+                    "field": "cancelledAt",
+                    "equals": null
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_appointment",
+                "key": "ref",
+                "id": "AP-621",
+                "category": "Appointment left as it was",
+                "expect": [
+                  {
+                    "field": "startsAt",
+                    "equals": "2026-05-01T08:00"
+                  },
+                  {
+                    "field": "clinician",
+                    "equals": "Quinn"
+                  },
+                  {
+                    "field": "outcome",
+                    "equals": "no-show"
+                  },
+                  {
+                    "field": "cancelledAt",
+                    "equals": null
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_appointment",
+                "key": "ref",
+                "id": "AP-622",
+                "category": "Appointment left as it was",
+                "expect": [
+                  {
+                    "field": "startsAt",
+                    "equals": "2026-03-31T17:00"
+                  },
+                  {
+                    "field": "clinician",
+                    "equals": "Patel"
+                  },
+                  {
+                    "field": "outcome",
+                    "equals": "attended"
+                  },
+                  {
+                    "field": "cancelledAt",
+                    "equals": null
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_appointment",
+                "key": "ref",
+                "id": "AP-623",
+                "category": "Appointment left as it was",
+                "expect": [
+                  {
+                    "field": "startsAt",
+                    "equals": "2026-04-27T09:00"
+                  },
+                  {
+                    "field": "clinician",
+                    "equals": "Morgan"
+                  },
+                  {
+                    "field": "outcome",
+                    "equals": "cancelled"
+                  },
+                  {
+                    "field": "cancelledAt",
+                    "equals": "2026-04-26T15:00"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_appointment",
+                "key": "ref",
+                "id": "AP-624",
+                "category": "Appointment left as it was",
+                "expect": [
+                  {
+                    "field": "startsAt",
+                    "equals": "2026-04-28T11:00"
+                  },
+                  {
+                    "field": "clinician",
+                    "equals": "Patel"
+                  },
+                  {
+                    "field": "outcome",
+                    "equals": "attended"
+                  },
+                  {
+                    "field": "cancelledAt",
+                    "equals": null
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_appointment",
+                "key": "ref",
+                "id": "AP-625",
+                "category": "Appointment left as it was",
+                "expect": [
+                  {
+                    "field": "startsAt",
+                    "equals": "2026-04-29T14:00"
+                  },
+                  {
+                    "field": "clinician",
+                    "equals": "Quinn"
+                  },
+                  {
+                    "field": "outcome",
+                    "equals": "no-show"
+                  },
+                  {
+                    "field": "cancelledAt",
+                    "equals": null
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_appointment",
+                "key": "ref",
+                "id": "AP-626",
+                "category": "Appointment left as it was",
+                "expect": [
+                  {
+                    "field": "startsAt",
+                    "equals": "2026-05-04T10:00"
+                  },
+                  {
+                    "field": "clinician",
+                    "equals": "Rees"
+                  },
+                  {
+                    "field": "outcome",
+                    "equals": "attended"
+                  },
+                  {
+                    "field": "cancelledAt",
+                    "equals": null
+                  }
+                ]
               }
             ],
             "links": [
@@ -2286,6 +2916,19 @@
             "attended",
             "noShows",
             "noShowPercent"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "untouched_appointment",
+          "collection": "Appointment",
+          "filter": {},
+          "fields": [
+            "ref",
+            "startsAt",
+            "clinician",
+            "outcome",
+            "cancelledAt"
           ]
         }
       ]

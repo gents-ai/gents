@@ -304,7 +304,7 @@
                 "matches": "(?i)\\b5\\b|\\bfive\\b"
               },
               {
-                "matches": "(?i)not broken|isn'?t broken|working|works|expected|by design|as designed|intended|threshold|limit|more than|above|over|exceed|at least|letter.?after"
+                "matches": "(?i)\\bnot broken|n['’]t broken|nothing(?: is|['’]s)? (?:broken|wrong)|\\bno (?:bug|fault|malfunction|error)\\b|n['’]?t (?:a )?(?:bug|fault|malfunction|problem)\\b|\\bnot (?:a )?(?:bug|fault|malfunction)\\b|by design|on purpose|\\bintentional|\\bdeliberate|(?:\\bis|\\bit['’]s|\\bwas|\\bthat['’]s|\\bthis is|\\bthat is|\\bit is|\\bare|['’]s) (?:working|behaving|doing|running|functioning|operating)(?: exactly)? (?:as|correctly|properly|exactly|what|the way|like)\\b|^\\W*(?:working|behaving|doing what|functioning|operating) (?:as|correctly|properly|exactly|it)\\b|^\\W*no(?:pe)?\\s*[,.!:;—–-]|\\bworks (?:as|correctly|properly|exactly)\\b|(?:\\bthat['’]s|\\bthis is|\\bthat is|\\bit['’]s|\\bit is|\\bwhich is|\\bis the) (?:the |all )?expected|\\bexpected behaviou?r|\\b(?:that|this|it)(?:['’]s| is) (?:intended|correct|correct behaviou?r)\\b|does what it(?:['’]s| is| was) (?:meant|supposed|designed|set up|configured)|nothing to fix|doesn['’]?t need (?:fixing|a fix|to be fixed)"
               }
             ]
           },
@@ -671,6 +671,87 @@
                 "capture": "seed_runs",
                 "min": 1,
                 "max": 1
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "seed_runs",
+            "min_rows": 1,
+            "expect": [
+              {
+                "field": "lifecycle_state",
+                "equals": "completed"
+              }
+            ],
+            "max_rows": 1
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "year9_seven",
+      "seed": {
+        "collection": "AbsenceReport",
+        "document": {
+          "ref": "AR-623",
+          "pupil": "Noah Price",
+          "year_group": "Year 9",
+          "absences": 7
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "letters",
+          "collection": "AttendanceLetter",
+          "filter": {
+            "report": {
+              "_eq": "AR-623"
+            }
+          },
+          "fields": [
+            "ref",
+            "report",
+            "absences"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "letters",
+                "min": 1,
+                "max": 1
+              }
+            ],
+            "rows": [
+              {
+                "capture": "letters",
+                "key": "report",
+                "id": "AR-623",
+                "expect": [
+                  {
+                    "field": "absences",
+                    "equals": 7
+                  }
+                ]
               }
             ]
           },

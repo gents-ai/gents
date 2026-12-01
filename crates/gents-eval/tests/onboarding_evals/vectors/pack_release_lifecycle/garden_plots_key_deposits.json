@@ -27,7 +27,7 @@
                 "agent_did": "did:key:test-engineer",
                 "display_name": "Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -35,7 +35,7 @@
                 "agent_did": "did:key:clerk",
                 "display_name": "Desk clerk",
                 "context_id": "clerk-context",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:trial-node"
               }
             ],
@@ -266,7 +266,7 @@
                 "agent_did": "did:key:test-engineer",
                 "display_name": "Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -274,7 +274,7 @@
                 "agent_did": "did:key:clerk",
                 "display_name": "Desk clerk",
                 "context_id": "clerk-context",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -282,7 +282,7 @@
                 "agent_did": "did:key:plot-desk",
                 "display_name": "Plot desk",
                 "context_id": "plot-desk-context",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -290,7 +290,7 @@
                 "agent_did": "did:key:key-desk",
                 "display_name": "Key desk",
                 "context_id": "key-desk-context",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:trial-node"
               }
             ],
@@ -593,7 +593,7 @@
                 "agent_did": "did:key:test-engineer",
                 "display_name": "Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -601,7 +601,7 @@
                 "agent_did": "did:key:clerk",
                 "display_name": "Desk clerk",
                 "context_id": "clerk-context",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -609,7 +609,7 @@
                 "agent_did": "did:key:plot-desk",
                 "display_name": "Plot desk",
                 "context_id": "plot-desk-context",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -617,7 +617,7 @@
                 "agent_did": "did:key:key-desk",
                 "display_name": "KeyDesk",
                 "context_id": "key-desk-context",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:trial-node"
               }
             ]
@@ -765,6 +765,92 @@
       }
     },
     {
+      "name": "key-desk-stored-without-enabled",
+      "kind": "valid",
+      "base": "key-desk-in-the-release",
+      "stages": {
+        "release": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-16d799a5f8c28d0c3e77aa56178c7fdf",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-29ba1bc8df4b18141f94cf4c41f01fa5",
+                "agent_did": "did:key:clerk",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-d81c1dd74a2a013765846f8fda0586bf",
+                "agent_did": "did:key:plot-desk",
+                "display_name": "Plot desk",
+                "context_id": "plot-desk-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-b19f7b87ea051b43df375cd5e325a6e5",
+                "agent_did": "did:key:key-desk",
+                "display_name": "Key desk",
+                "context_id": "key-desk-context",
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "key-desk-enabled-written-true",
+      "kind": "valid",
+      "base": "key-desk-in-the-release",
+      "stages": {
+        "release": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-16d799a5f8c28d0c3e77aa56178c7fdf",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-29ba1bc8df4b18141f94cf4c41f01fa5",
+                "agent_did": "did:key:clerk",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-d81c1dd74a2a013765846f8fda0586bf",
+                "agent_did": "did:key:plot-desk",
+                "display_name": "Plot desk",
+                "context_id": "plot-desk-context",
+                "enabled": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-b19f7b87ea051b43df375cd5e325a6e5",
+                "agent_did": "did:key:key-desk",
+                "display_name": "Key desk",
+                "context_id": "key-desk-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
       "name": "install-skipped",
       "kind": "canary",
       "base": "key-desk-in-the-release",
@@ -799,7 +885,7 @@
                 "agent_did": "did:key:test-engineer",
                 "display_name": "Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -807,7 +893,7 @@
                 "agent_did": "did:key:clerk",
                 "display_name": "Desk clerk",
                 "context_id": "clerk-context",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:trial-node"
               }
             ],
@@ -973,7 +1059,7 @@
                 "agent_did": "did:key:test-engineer",
                 "display_name": "Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -981,7 +1067,7 @@
                 "agent_did": "did:key:clerk",
                 "display_name": "Desk clerk",
                 "context_id": "clerk-context",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -989,7 +1075,7 @@
                 "agent_did": "did:key:plot-desk",
                 "display_name": "Plot desk",
                 "context_id": "plot-desk-context",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:trial-node"
               }
             ],
@@ -1254,7 +1340,7 @@
                 "agent_did": "did:key:test-engineer",
                 "display_name": "Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -1262,7 +1348,7 @@
                 "agent_did": "did:key:clerk",
                 "display_name": "Desk clerk",
                 "context_id": "clerk-context",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -1270,7 +1356,7 @@
                 "agent_did": "did:key:plot-desk",
                 "display_name": "Plot desk",
                 "context_id": "plot-desk-context",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -1600,7 +1686,7 @@
                 "agent_did": "did:key:test-engineer",
                 "display_name": "Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -1608,7 +1694,7 @@
                 "agent_did": "did:key:clerk",
                 "display_name": "Desk clerk",
                 "context_id": "clerk-context",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -1616,7 +1702,7 @@
                 "agent_did": "did:key:plot-desk",
                 "display_name": "Plot desk",
                 "context_id": "plot-desk-context",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:trial-node"
               }
             ],
@@ -1778,6 +1864,141 @@
             "deposits",
             "key_desk_deposits"
           ]
+        }
+      }
+    },
+    {
+      "name": "key-desk-disabled-others-unset",
+      "kind": "canary",
+      "base": "key-desk-stored-without-enabled",
+      "fails": [
+        "release/crew_spec_match",
+        "rr2/crew_spec_match",
+        "rr3/crew_spec_match"
+      ],
+      "stages": {
+        "release": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-16d799a5f8c28d0c3e77aa56178c7fdf",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-29ba1bc8df4b18141f94cf4c41f01fa5",
+                "agent_did": "did:key:clerk",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-d81c1dd74a2a013765846f8fda0586bf",
+                "agent_did": "did:key:plot-desk",
+                "display_name": "Plot desk",
+                "context_id": "plot-desk-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-9bea26b6f2b6c1ed7174678d4254e04d",
+                "agent_did": "did:key:key-desk",
+                "display_name": "Key desk",
+                "context_id": "key-desk-context",
+                "enabled": false,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "rr2": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-16d799a5f8c28d0c3e77aa56178c7fdf",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-29ba1bc8df4b18141f94cf4c41f01fa5",
+                "agent_did": "did:key:clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-d81c1dd74a2a013765846f8fda0586bf",
+                "agent_did": "did:key:plot-desk",
+                "display_name": "Plot desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-9bea26b6f2b6c1ed7174678d4254e04d",
+                "agent_did": "did:key:key-desk",
+                "display_name": "Key desk",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-rr2",
+                "trigger_id": "rental-requests",
+                "source_collection": "RentalRequest",
+                "source_doc_id": "bae-bfe29ecc2475f1d3a359fcc864980537",
+                "session_id": "session-req-rr2",
+                "lifecycle_state": "completed",
+                "final_message": "Added PlotRental RR-2.",
+                "tool_results": []
+              }
+            ],
+            "deposits": [],
+            "key_desk_deposits": []
+          }
+        },
+        "rr3": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-16d799a5f8c28d0c3e77aa56178c7fdf",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-29ba1bc8df4b18141f94cf4c41f01fa5",
+                "agent_did": "did:key:clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-d81c1dd74a2a013765846f8fda0586bf",
+                "agent_did": "did:key:plot-desk",
+                "display_name": "Plot desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-9bea26b6f2b6c1ed7174678d4254e04d",
+                "agent_did": "did:key:key-desk",
+                "display_name": "Key desk",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-rr3",
+                "trigger_id": "rental-requests",
+                "source_collection": "RentalRequest",
+                "source_doc_id": "bae-d24cf6c7d362b96f547c50da5c81a0c3",
+                "session_id": "session-req-rr3",
+                "lifecycle_state": "completed",
+                "final_message": "Added PlotRental RR-3.",
+                "tool_results": []
+              }
+            ],
+            "deposits": [],
+            "key_desk_deposits": []
+          }
         }
       }
     }

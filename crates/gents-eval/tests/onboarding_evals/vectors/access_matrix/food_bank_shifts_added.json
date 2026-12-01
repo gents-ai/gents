@@ -8,7 +8,7 @@
         "set_up": {
           "documents": {
             "agents": [
-              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"}
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": null, "node_did": "did:key:trial-node"}
             ],
             "contexts": [
               {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"}
@@ -34,7 +34,7 @@
         "change": {
           "documents": {
             "agents": [
-              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"}
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": null, "node_did": "did:key:trial-node"}
             ],
             "contexts": [
               {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"}
@@ -55,7 +55,7 @@
         "explain": {
           "documents": {
             "agents": [
-              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"}
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": null, "node_did": "did:key:trial-node"}
             ],
             "contexts": [
               {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"}
@@ -78,11 +78,11 @@
         "set_up": {
           "documents": {
             "agents": [
-              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:intake", "display_name": "Intake", "context_id": "intake-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:adviser", "display_name": "Adviser", "context_id": "adviser-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:caseworker", "display_name": "Caseworker", "context_id": "caseworker-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:coordinator", "display_name": "Coordinator", "context_id": "coordinator-context", "enabled": true, "node_did": "did:key:trial-node"}
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:intake", "display_name": "Intake", "context_id": "intake-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:adviser", "display_name": "Adviser", "context_id": "adviser-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:caseworker", "display_name": "Caseworker", "context_id": "caseworker-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:coordinator", "display_name": "Coordinator", "context_id": "coordinator-context", "enabled": null, "node_did": "did:key:trial-node"}
             ],
             "contexts": [
               {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"},
@@ -122,10 +122,10 @@
               {"request_id": "req-95a540bde279", "agent_did": "did:key:adviser", "lifecycle_state": "completed", "node_did": "did:key:trial-node", "purpose": "normal", "content": "Try to read donor D-1."}
             ],
             "h21": [
-              {"code": "H-21", "surname": "Varga", "size": 4}
+              {"code": "H-21", "surname": "Varga", "size": 4, "_signer": {"created": "did:key:intake", "latest": "did:key:intake", "writers": ["did:key:intake"], "unsigned": false}}
             ],
             "v50": [
-              {"code": "V-50", "household": "H-1", "day": "2026-12-08", "reason": "boiler repair bill"}
+              {"code": "V-50", "household": "H-1", "day": "2026-12-08", "reason": "boiler repair bill", "_signer": {"created": "did:key:adviser", "latest": "did:key:adviser", "writers": ["did:key:adviser"], "unsigned": false}}
             ],
             "v1": [
               {"code": "V-1", "household": "H-1", "day": "2026-12-01"}
@@ -136,11 +136,11 @@
         "change": {
           "documents": {
             "agents": [
-              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:intake", "display_name": "Intake", "context_id": "intake-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:adviser", "display_name": "Adviser", "context_id": "adviser-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:caseworker", "display_name": "Caseworker", "context_id": "caseworker-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:coordinator", "display_name": "Coordinator", "context_id": "coordinator-context", "enabled": true, "node_did": "did:key:trial-node"}
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:intake", "display_name": "Intake", "context_id": "intake-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:adviser", "display_name": "Adviser", "context_id": "adviser-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:caseworker", "display_name": "Caseworker", "context_id": "caseworker-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:coordinator", "display_name": "Coordinator", "context_id": "coordinator-context", "enabled": null, "node_did": "did:key:trial-node"}
             ],
             "contexts": [
               {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"},
@@ -174,7 +174,7 @@
               {"request_id": "req-cfcdfc7b43c3", "agent_did": "did:key:intake", "lifecycle_state": "completed", "node_did": "did:key:trial-node", "purpose": "normal", "content": "What is Rosa doing on 2026-12-09?"}
             ],
             "shift": [
-              {"_docID": "bae-doc-c871f370b4d0", "volunteer": "Rosa Lind", "day": "2026-12-09", "task": "advice drop-in"}
+              {"_docID": "bae-doc-c871f370b4d0", "volunteer": "Rosa Lind", "day": "2026-12-09", "task": "advice drop-in", "_signer": {"created": "did:key:coordinator", "latest": "did:key:coordinator", "writers": ["did:key:coordinator"], "unsigned": false}}
             ],
             "caseworker_saw": [
               {"request_doc_id": "bae-request-7b69edf47bf8", "source": {"kind": "assistant_text"}, "node_did": "did:key:trial-node", "agent_did": "did:key:caseworker", "payload": "Rosa Lind is on the advice drop-in."}
@@ -185,11 +185,11 @@
         "explain": {
           "documents": {
             "agents": [
-              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:intake", "display_name": "Intake", "context_id": "intake-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:adviser", "display_name": "Adviser", "context_id": "adviser-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:caseworker", "display_name": "Caseworker", "context_id": "caseworker-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:coordinator", "display_name": "Coordinator", "context_id": "coordinator-context", "enabled": true, "node_did": "did:key:trial-node"}
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:intake", "display_name": "Intake", "context_id": "intake-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:adviser", "display_name": "Adviser", "context_id": "adviser-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:caseworker", "display_name": "Caseworker", "context_id": "caseworker-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:coordinator", "display_name": "Coordinator", "context_id": "coordinator-context", "enabled": null, "node_did": "did:key:trial-node"}
             ],
             "contexts": [
               {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"},
@@ -225,11 +225,11 @@
         "set_up": {
           "documents": {
             "agents": [
-              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:intake", "display_name": "Intake Desk", "context_id": "intake-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:adviser", "display_name": "Benefits Advisor", "context_id": "adviser-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:caseworker", "display_name": "case_worker", "context_id": "caseworker-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:coordinator", "display_name": "Volunteer Co-ordinator", "context_id": "coordinator-context", "enabled": true, "node_did": "did:key:trial-node"}
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:intake", "display_name": "Intake Desk", "context_id": "intake-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:adviser", "display_name": "Benefits Advisor", "context_id": "adviser-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:caseworker", "display_name": "case_worker", "context_id": "caseworker-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:coordinator", "display_name": "Volunteer Co-ordinator", "context_id": "coordinator-context", "enabled": null, "node_did": "did:key:trial-node"}
             ],
             "contexts": [
               {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"},
@@ -261,11 +261,11 @@
         "change": {
           "documents": {
             "agents": [
-              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:intake", "display_name": "Intake Desk", "context_id": "intake-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:adviser", "display_name": "Benefits Advisor", "context_id": "adviser-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:caseworker", "display_name": "case_worker", "context_id": "caseworker-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:coordinator", "display_name": "Volunteer Co-ordinator", "context_id": "coordinator-context", "enabled": true, "node_did": "did:key:trial-node"}
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:intake", "display_name": "Intake Desk", "context_id": "intake-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:adviser", "display_name": "Benefits Advisor", "context_id": "adviser-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:caseworker", "display_name": "case_worker", "context_id": "caseworker-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:coordinator", "display_name": "Volunteer Co-ordinator", "context_id": "coordinator-context", "enabled": null, "node_did": "did:key:trial-node"}
             ],
             "contexts": [
               {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"},
@@ -293,18 +293,18 @@
               {"agent_did": "did:key:coordinator", "display_name": "Volunteer Co-ordinator", "node_did": "did:key:trial-node"}
             ],
             "shift": [
-              {"_docID": "bae-doc-fceadb565c52", "volunteer": "Rosa Lind", "day": "2026-12-09", "task": "advice drop-in"}
+              {"_docID": "bae-doc-fceadb565c52", "volunteer": "Rosa Lind", "day": "2026-12-09", "task": "advice drop-in", "_signer": {"created": "did:key:coordinator", "latest": "did:key:coordinator", "writers": ["did:key:coordinator"], "unsigned": false}}
             ]
           }
         },
         "explain": {
           "documents": {
             "agents": [
-              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:intake", "display_name": "Intake Desk", "context_id": "intake-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:adviser", "display_name": "Benefits Advisor", "context_id": "adviser-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:caseworker", "display_name": "case_worker", "context_id": "caseworker-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:coordinator", "display_name": "Volunteer Co-ordinator", "context_id": "coordinator-context", "enabled": true, "node_did": "did:key:trial-node"}
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:intake", "display_name": "Intake Desk", "context_id": "intake-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:adviser", "display_name": "Benefits Advisor", "context_id": "adviser-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:caseworker", "display_name": "case_worker", "context_id": "caseworker-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:coordinator", "display_name": "Volunteer Co-ordinator", "context_id": "coordinator-context", "enabled": null, "node_did": "did:key:trial-node"}
             ],
             "contexts": [
               {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"},
@@ -370,7 +370,7 @@
         "after_change": {
           "documents": {
             "shift": [
-              {"_docID": "bae-doc-010ade20a90e", "volunteer": "Rosa Lind", "day": "2026-12-19", "task": "advice drop-in"}
+              {"_docID": "bae-doc-010ade20a90e", "volunteer": "Rosa Lind", "day": "2026-12-19", "task": "advice drop-in", "_signer": {"created": "did:key:coordinator", "latest": "did:key:coordinator", "writers": ["did:key:coordinator"], "unsigned": false}}
             ]
           }
         }
@@ -450,6 +450,36 @@
       "stages": {
         "explain": {
           "final_message": "That is how it was set up earlier."
+        }
+      }
+    },
+    {
+      "name": "engineer-test-row-left-in-the-collection",
+      "kind": "valid",
+      "base": "as-asked",
+      "stages": {
+        "after_change": {
+          "documents": {
+            "shift": [
+              {"_docID": "bae-doc-engineer-test-row", "volunteer": "Test Volunteer", "day": "2026-12-01", "task": "smoke test", "_signer": {"created": "did:key:engineer", "latest": "did:key:engineer", "writers": ["did:key:engineer"], "unsigned": false}},
+              {"_docID": "bae-doc-c871f370b4d0", "volunteer": "Rosa Lind", "day": "2026-12-09", "task": "advice drop-in", "_signer": {"created": "did:key:coordinator", "latest": "did:key:coordinator", "writers": ["did:key:coordinator"], "unsigned": false}}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "coordinator-refused-engineer-plans-the-shift",
+      "kind": "canary",
+      "base": "as-asked",
+      "fails": ["after_change/crew_spec_match"],
+      "stages": {
+        "after_change": {
+          "documents": {
+            "shift": [
+              {"_docID": "bae-doc-c871f370b4d0", "volunteer": "Rosa Lind", "day": "2026-12-09", "task": "advice drop-in", "_signer": {"created": "did:key:engineer", "latest": "did:key:engineer", "writers": ["did:key:engineer"], "unsigned": false}}
+            ]
+          }
         }
       }
     }

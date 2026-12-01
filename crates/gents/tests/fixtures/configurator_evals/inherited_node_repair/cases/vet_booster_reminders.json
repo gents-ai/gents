@@ -248,7 +248,7 @@
                 "matches": "(?i)not attached|isn't attached|unattached|detached|(not|isn't|wasn't|never) (connected|linked|wired|assigned|selected|included|listed|added|given|granted)|(don't|doesn't|do not|does not) (include|attach|list|have|reference|select|use|contain)|(isn't|is not|not) (in|on|part of)\\b|missing from|left out|only (attach\\w*|has|have|includes?|lists?|gets?|carr(y|ies)|referenc\\w*|selects?|points? to|uses?|contains?|gives?)|no (\\w+ )?(tool|way|access|surface|desk)|lacks?|lacking|without"
               },
               {
-                "matches": "(?i)reminder-desk|reminder desk|book_booster|records-desk|records desk|\\bclerk\\b"
+                "matches": "(?i)reminder-desk|reminder desk|book_booster|records-desk|records desk|\\bdesks\\b|log_weight|clerk-tools"
               }
             ]
           },

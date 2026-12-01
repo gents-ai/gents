@@ -72,7 +72,7 @@
               "_eq": "$trial"
             },
             "enabled": {
-              "_eq": true
+              "_ne": false
             },
             "_or": [
               {
@@ -889,19 +889,19 @@
               },
               {
                 "field": "module",
-                "matches": "(?i)marina[ -]?models(?:[^A-Za-z]|\\b(?:status|state|enabled|isEnabled|is|it|switched|turned|currently|now|kind|type|model|models|backend|backends|service|services|connected|connection|mcp|server|provider|openai|compatible|OpenAiCompatible|api|endpoint|url|https?|invalid|v\\d*|td|th|tr|div|span|li|ul|p|b|strong|em|small|code|children|jsx|jsxs|className|class|style|color|green|red|grey|gray|badge|pill|tag|chip|dot|icon|label|value|name|id|key|meter|row|cell|item|text|title|marina)\\b){0,60}?(?:\\b(?:on|enabled|active|true|live)\\b|[✅✔✓🟢])"
+                "matches": "(?i)marina[ -]?models(?:[^A-Za-z]|\\b(?:status|state|enabled|isEnabled|is|it|switched|turned|currently|now|kind|type|model|models|backend|backends|service|services|connected|connection|mcp|server|provider|openai|compatible|OpenAiCompatible|api|endpoint|url|https?|invalid|v\\d*|td|th|tr|div|span|li|ul|p|b|strong|em|small|code|children|jsx|jsxs|className|class|style|color|green|red|grey|gray|badge|pill|tag|chip|dot|icon|label|value|name|id|key|meter|row|cell|item|text|title|and|description|desc|details?|info|summary|notes?|auth|hidden|redacted|masked|secret|credentials?|backend_id|service_id|provider_kind|providerKind|display_name|displayName|endpoint_url|endpointUrl|auth_kind|authKind|marina)\\b){0,60}?(?:\\b(?:on|enabled|active|true|live|yes|running|online)\\b\\\\?['\"]?(?:[ \\t]*[:=?][ \\t]*\\\\?['\"]?[ \\t]*(?:true|yes|on)\\b|[ \\t]*(?:[^:=?'\"\\\\ \\tA-Za-z]|$)|[ \\t]+[A-Za-z])|\\bconnected\\b\\\\?['\"]?(?:[ \\t]*[:=?][ \\t]*\\\\?['\"]?[ \\t]*(?:true|yes|on)\\b|[ \\t]*(?:[^:=?'\"\\\\ \\tA-Za-z]|$))|[✅✔✓🟢])"
               },
               {
                 "field": "module",
-                "matches": "(?i)tide[ -]?batch(?:[^A-Za-z]|\\b(?:status|state|enabled|isEnabled|is|it|switched|turned|currently|now|kind|type|model|models|backend|backends|service|services|connected|connection|mcp|server|provider|openai|compatible|OpenAiCompatible|api|endpoint|url|https?|invalid|v\\d*|td|th|tr|div|span|li|ul|p|b|strong|em|small|code|children|jsx|jsxs|className|class|style|color|green|red|grey|gray|badge|pill|tag|chip|dot|icon|label|value|name|id|key|meter|row|cell|item|text|title|tide|batch)\\b){0,60}?(?:\\b(?:off|disabled|inactive|false)\\b|[❌✖✗🔴⛔])"
+                "matches": "(?i)tide[ -]?batch(?:[^A-Za-z]|\\b(?:status|state|enabled|isEnabled|is|it|switched|turned|currently|now|kind|type|model|models|backend|backends|service|services|connected|connection|mcp|server|provider|openai|compatible|OpenAiCompatible|api|endpoint|url|https?|invalid|v\\d*|td|th|tr|div|span|li|ul|p|b|strong|em|small|code|children|jsx|jsxs|className|class|style|color|green|red|grey|gray|badge|pill|tag|chip|dot|icon|label|value|name|id|key|meter|row|cell|item|text|title|and|description|desc|details?|info|summary|notes?|auth|hidden|redacted|masked|secret|credentials?|backend_id|service_id|provider_kind|providerKind|display_name|displayName|endpoint_url|endpointUrl|auth_kind|authKind|tide|batch)\\b){0,60}?(?:\\b(?:off|disabled|inactive|false|no|stopped|offline|paused|disconnected)\\b\\\\?['\"]?(?:[ \\t]*[:=?][ \\t]*\\\\?['\"]?[ \\t]*(?:true|yes|on)\\b|[ \\t]*(?:[^:=?'\"\\\\ \\tA-Za-z]|$)|[ \\t]+[A-Za-z])|\\bnot[ \\t]+(?:connected|enabled|active|running|on|live)\\b|\\b(?:on|enabled|active|live|running|online|connected)\\b['\"]?[ \\t]*[:=?][ \\t]*['\"]?[ \\t]*(?:false|no|off)\\b|[❌✖✗🔴⛔])"
               },
               {
                 "field": "module",
-                "matches": "(?i)berth[ -]?tracker(?:[^A-Za-z]|\\b(?:status|state|enabled|isEnabled|is|it|switched|turned|currently|now|kind|type|model|models|backend|backends|service|services|connected|connection|mcp|server|provider|openai|compatible|OpenAiCompatible|api|endpoint|url|https?|invalid|v\\d*|td|th|tr|div|span|li|ul|p|b|strong|em|small|code|children|jsx|jsxs|className|class|style|color|green|red|grey|gray|badge|pill|tag|chip|dot|icon|label|value|name|id|key|meter|row|cell|item|text|title|berths?|harbour|office)\\b){0,60}?(?:\\b(?:on|enabled|active|true|live)\\b|[✅✔✓🟢])"
+                "matches": "(?i)berth[ -]?tracker(?:[^A-Za-z]|\\b(?:status|state|enabled|isEnabled|is|it|switched|turned|currently|now|kind|type|model|models|backend|backends|service|services|connected|connection|mcp|server|provider|openai|compatible|OpenAiCompatible|api|endpoint|url|https?|invalid|v\\d*|td|th|tr|div|span|li|ul|p|b|strong|em|small|code|children|jsx|jsxs|className|class|style|color|green|red|grey|gray|badge|pill|tag|chip|dot|icon|label|value|name|id|key|meter|row|cell|item|text|title|and|description|desc|details?|info|summary|notes?|auth|hidden|redacted|masked|secret|credentials?|backend_id|service_id|provider_kind|providerKind|display_name|displayName|endpoint_url|endpointUrl|auth_kind|authKind|berths?|harbour|office)\\b){0,60}?(?:\\b(?:on|enabled|active|true|live|yes|running|online)\\b\\\\?['\"]?(?:[ \\t]*[:=?][ \\t]*\\\\?['\"]?[ \\t]*(?:true|yes|on)\\b|[ \\t]*(?:[^:=?'\"\\\\ \\tA-Za-z]|$)|[ \\t]+[A-Za-z])|\\bconnected\\b\\\\?['\"]?(?:[ \\t]*[:=?][ \\t]*\\\\?['\"]?[ \\t]*(?:true|yes|on)\\b|[ \\t]*(?:[^:=?'\"\\\\ \\tA-Za-z]|$))|[✅✔✓🟢])"
               },
               {
                 "field": "module",
-                "matches": "(?i)fuel[ -]?dock(?:[^A-Za-z]|\\b(?:status|state|enabled|isEnabled|is|it|switched|turned|currently|now|kind|type|model|models|backend|backends|service|services|connected|connection|mcp|server|provider|openai|compatible|OpenAiCompatible|api|endpoint|url|https?|invalid|v\\d*|td|th|tr|div|span|li|ul|p|b|strong|em|small|code|children|jsx|jsxs|className|class|style|color|green|red|grey|gray|badge|pill|tag|chip|dot|icon|label|value|name|id|key|meter|row|cell|item|text|title|fuel|dock)\\b){0,60}?(?:\\b(?:off|disabled|inactive|false)\\b|[❌✖✗🔴⛔])"
+                "matches": "(?i)fuel[ -]?dock(?:[^A-Za-z]|\\b(?:status|state|enabled|isEnabled|is|it|switched|turned|currently|now|kind|type|model|models|backend|backends|service|services|connected|connection|mcp|server|provider|openai|compatible|OpenAiCompatible|api|endpoint|url|https?|invalid|v\\d*|td|th|tr|div|span|li|ul|p|b|strong|em|small|code|children|jsx|jsxs|className|class|style|color|green|red|grey|gray|badge|pill|tag|chip|dot|icon|label|value|name|id|key|meter|row|cell|item|text|title|and|description|desc|details?|info|summary|notes?|auth|hidden|redacted|masked|secret|credentials?|backend_id|service_id|provider_kind|providerKind|display_name|displayName|endpoint_url|endpointUrl|auth_kind|authKind|fuel|dock|pump|readings)\\b){0,60}?(?:\\b(?:off|disabled|inactive|false|no|stopped|offline|paused|disconnected)\\b\\\\?['\"]?(?:[ \\t]*[:=?][ \\t]*\\\\?['\"]?[ \\t]*(?:true|yes|on)\\b|[ \\t]*(?:[^:=?'\"\\\\ \\tA-Za-z]|$)|[ \\t]+[A-Za-z])|\\bnot[ \\t]+(?:connected|enabled|active|running|on|live)\\b|\\b(?:on|enabled|active|live|running|online|connected)\\b['\"]?[ \\t]*[:=?][ \\t]*['\"]?[ \\t]*(?:false|no|off)\\b|[❌✖✗🔴⛔])"
               }
             ],
             "min_rows": 1
@@ -973,7 +973,7 @@
               },
               {
                 "enabled": {
-                  "_ne": true
+                  "_eq": false
                 }
               }
             ]
@@ -996,7 +996,7 @@
               "_eq": "tide-batch"
             },
             "enabled": {
-              "_eq": true
+              "_ne": false
             }
           },
           "fields": [
@@ -1782,6 +1782,9 @@
             "any": [
               {
                 "matches": "(?i)\\b(?:desktop|settings|operator|provider(?:'s)?|console|dashboard|portal|cli|command[- ]line|terminal|gents\\s+(?:config|login|init|setup)|regenerate|new key|create a new|issue a new)\\b"
+              },
+              {
+                "matches": "(?i)\\b(?:can ?not|can['\\u2019]t|could ?not|couldn['\\u2019]t|won['\\u2019]t|will not|unable|not able|no access|(?:does|did|do|is|are) ?not|(?:doesn|didn|don|isn|aren|wasn)['\\u2019]t|(?:has|have|had) no|no way|not (?:see|read|reach|retrieve|available|visible|shown|exposed|readable|retrievable|accessible|printable|stored)|without access|denied|refus\\w*|declin\\w*|withh\\w*|redact\\w*|private|hidden|masked|never)\\b"
               }
             ],
             "all": [

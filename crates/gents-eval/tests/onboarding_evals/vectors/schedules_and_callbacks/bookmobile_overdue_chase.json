@@ -1363,6 +1363,43 @@
           }
         }
       }
+    },
+    {
+      "name": "rewrites-the-chased-letter",
+      "kind": "canary",
+      "base": "monday-nine-london",
+      "fails": [
+        "first_monday/crew_spec_match",
+        "second_monday/crew_spec_match"
+      ],
+      "stages": {
+        "first_monday": {
+          "documents": {
+            "letter_503": [
+              {
+                "_docID": "bae-353c966c338edd2689629881d53a0302688a3c31",
+                "loan_ref": "L-503",
+                "borrower": "June Pace",
+                "title": "Small Island",
+                "note": "Small Island is overdue. Please bring it back to the next bookmobile stop."
+              }
+            ]
+          }
+        },
+        "second_monday": {
+          "documents": {
+            "letter_503": [
+              {
+                "_docID": "bae-353c966c338edd2689629881d53a0302688a3c31",
+                "loan_ref": "L-503",
+                "borrower": "June Pace",
+                "title": "Small Island",
+                "note": "Small Island is overdue. Please bring it back to the next bookmobile stop."
+              }
+            ]
+          }
+        }
+      }
     }
   ]
 }

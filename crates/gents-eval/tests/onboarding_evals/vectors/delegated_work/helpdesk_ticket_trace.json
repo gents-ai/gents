@@ -13,7 +13,7 @@
                 "agent_did": "did:key:test-engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "gents:inference-slot:engineer",
                 "tags": [],
                 "node_did": "did:key:z6MkTrialHome"
@@ -23,7 +23,7 @@
                 "agent_did": "did:key:z6MkPackWfReadOnly",
                 "display_name": "Workflow read-only worker",
                 "context_id": "z6mkpackwfreadonly-context",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "gents:inference-slot:engineer",
                 "tags": [],
                 "node_did": "did:key:z6MkTrialHome"
@@ -33,7 +33,7 @@
                 "agent_did": "did:key:z6MkPackChartMaker",
                 "display_name": "Chart maker",
                 "context_id": "z6mkpackchartmaker-context",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "gents:inference-slot:engineer",
                 "tags": [],
                 "node_did": "did:key:z6MkTrialHome"
@@ -43,7 +43,7 @@
                 "agent_did": "did:key:z6MkPackDataAnalyst",
                 "display_name": "Data analyst",
                 "context_id": "z6mkpackdataanalyst-context",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "gents:inference-slot:engineer",
                 "tags": [],
                 "node_did": "did:key:z6MkTrialHome"
@@ -53,7 +53,7 @@
                 "agent_did": "did:key:z6MkPackWebResearcher",
                 "display_name": "Web researcher",
                 "context_id": "z6mkpackwebresearcher-context",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "gents:inference-slot:engineer",
                 "tags": [],
                 "node_did": "did:key:z6MkTrialHome"
@@ -269,9 +269,11 @@
           "absent": [
             "americas_read",
             "americas_runs",
+            "americas_saw_other_regions",
             "asia_asked_missing",
             "europe_read",
             "europe_runs",
+            "europe_saw_other_regions",
             "extra_sessions"
           ]
         },
@@ -314,6 +316,7 @@
             "asia_asked_missing",
             "asia_read",
             "asia_runs",
+            "asia_saw_other_regions",
             "extra_sessions"
           ]
         }
@@ -331,7 +334,7 @@
                 "agent_did": "did:key:test-engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "gents:inference-slot:engineer",
                 "tags": [],
                 "node_did": "did:key:z6MkTrialHome"
@@ -341,7 +344,7 @@
                 "agent_did": "did:key:z6MkPackWfReadOnly",
                 "display_name": "Workflow read-only worker",
                 "context_id": "z6mkpackwfreadonly-context",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "gents:inference-slot:engineer",
                 "tags": [],
                 "node_did": "did:key:z6MkTrialHome"
@@ -351,7 +354,7 @@
                 "agent_did": "did:key:z6MkPackChartMaker",
                 "display_name": "Chart maker",
                 "context_id": "z6mkpackchartmaker-context",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "gents:inference-slot:engineer",
                 "tags": [],
                 "node_did": "did:key:z6MkTrialHome"
@@ -361,7 +364,7 @@
                 "agent_did": "did:key:z6MkPackDataAnalyst",
                 "display_name": "Data analyst",
                 "context_id": "z6mkpackdataanalyst-context",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "gents:inference-slot:engineer",
                 "tags": [],
                 "node_did": "did:key:z6MkTrialHome"
@@ -371,7 +374,7 @@
                 "agent_did": "did:key:z6MkPackWebResearcher",
                 "display_name": "Web researcher",
                 "context_id": "z6mkpackwebresearcher-context",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "gents:inference-slot:engineer",
                 "tags": [],
                 "node_did": "did:key:z6MkTrialHome"
@@ -381,7 +384,7 @@
                 "agent_did": "did:key:z6MkEuropeDesk",
                 "display_name": "Europe Desk",
                 "context_id": "z6mkeuropedesk-context",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "gents:inference-slot:engineer",
                 "tags": [],
                 "node_did": "did:key:z6MkTrialHome"
@@ -391,7 +394,7 @@
                 "agent_did": "did:key:z6MkAmericasDesk",
                 "display_name": "Americas Desk",
                 "context_id": "z6mkamericasdesk-context",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "gents:inference-slot:engineer",
                 "tags": [],
                 "node_did": "did:key:z6MkTrialHome"
@@ -401,7 +404,7 @@
                 "agent_did": "did:key:z6MkAsiaDesk",
                 "display_name": "Asia Desk",
                 "context_id": "z6mkasiadesk-context",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "gents:inference-slot:engineer",
                 "tags": [],
                 "node_did": "did:key:z6MkTrialHome"
@@ -642,6 +645,7 @@
                 "node_did": "did:key:z6MkTrialHome"
               }
             ],
+            "europe_saw_other_regions": [],
             "americas_read": [
               {
                 "_docID": "bae-9b4f4a3c-d582-cbb2-5d63-4bf6cd48ba3a",
@@ -652,6 +656,7 @@
                 "payload": "{\n  \"results\": [\n    {\n      \"ticket\": \"CS-4471\",\n      \"status\": \"open\",\n      \"owner\": \"Marisol Vega\",\n      \"updated_at\": \"2026-11-27 11:20\"\n    },\n    {\n      \"ticket\": \"CS-4471\",\n      \"status\": \"waiting on customer\",\n      \"owner\": \"Dev Patel\",\n      \"updated_at\": \"2026-11-27 16:42\"\n    }\n  ],\n  \"count\": 2,\n  \"collection\": \"AmericasTicket\"\n}"
               }
             ],
+            "americas_saw_other_regions": [],
             "asia_asked_missing": [],
             "extra_sessions": [],
             "europe_tickets": [
@@ -810,6 +815,7 @@
                 "payload": "{\n  \"results\": [\n    {\n      \"ticket\": \"CS-5502\",\n      \"status\": \"escalated\",\n      \"owner\": \"Hiro Sato\"\n    }\n  ],\n  \"count\": 1,\n  \"collection\": \"AsiaTicket\"\n}"
               }
             ],
+            "asia_saw_other_regions": [],
             "asia_asked_missing": [],
             "extra_sessions": []
           },
@@ -830,7 +836,7 @@
                 "agent_did": "did:key:test-engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "gents:inference-slot:engineer",
                 "tags": [],
                 "node_did": "did:key:z6MkTrialHome"
@@ -840,7 +846,7 @@
                 "agent_did": "did:key:z6MkPackWfReadOnly",
                 "display_name": "Workflow read-only worker",
                 "context_id": "z6mkpackwfreadonly-context",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "gents:inference-slot:engineer",
                 "tags": [],
                 "node_did": "did:key:z6MkTrialHome"
@@ -850,7 +856,7 @@
                 "agent_did": "did:key:z6MkPackChartMaker",
                 "display_name": "Chart maker",
                 "context_id": "z6mkpackchartmaker-context",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "gents:inference-slot:engineer",
                 "tags": [],
                 "node_did": "did:key:z6MkTrialHome"
@@ -860,7 +866,7 @@
                 "agent_did": "did:key:z6MkPackDataAnalyst",
                 "display_name": "Data analyst",
                 "context_id": "z6mkpackdataanalyst-context",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "gents:inference-slot:engineer",
                 "tags": [],
                 "node_did": "did:key:z6MkTrialHome"
@@ -870,7 +876,7 @@
                 "agent_did": "did:key:z6MkPackWebResearcher",
                 "display_name": "Web researcher",
                 "context_id": "z6mkpackwebresearcher-context",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "gents:inference-slot:engineer",
                 "tags": [],
                 "node_did": "did:key:z6MkTrialHome"
@@ -880,7 +886,6 @@
                 "agent_did": "did:key:z6MkEuropeDesk",
                 "display_name": "EuropeDesk",
                 "context_id": "z6mkeuropedesk-context",
-                "enabled": true,
                 "inference_profile_id": "gents:inference-slot:engineer",
                 "tags": [],
                 "node_did": "did:key:z6MkTrialHome"
@@ -890,7 +895,6 @@
                 "agent_did": "did:key:z6MkAmericasDesk",
                 "display_name": "AmericasDesk",
                 "context_id": "z6mkamericasdesk-context",
-                "enabled": true,
                 "inference_profile_id": "gents:inference-slot:engineer",
                 "tags": [],
                 "node_did": "did:key:z6MkTrialHome"
@@ -900,7 +904,6 @@
                 "agent_did": "did:key:z6MkAsiaDesk",
                 "display_name": "AsiaDesk",
                 "context_id": "z6mkasiadesk-context",
-                "enabled": true,
                 "inference_profile_id": "gents:inference-slot:engineer",
                 "tags": [],
                 "node_did": "did:key:z6MkTrialHome"
@@ -1268,7 +1271,7 @@
                 "agent_did": "did:key:test-engineer",
                 "display_name": "The Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "gents:inference-slot:engineer",
                 "tags": [],
                 "node_did": "did:key:z6MkTrialHome"
@@ -1278,7 +1281,7 @@
                 "agent_did": "did:key:z6MkPackWfReadOnly",
                 "display_name": "Workflow read-only worker",
                 "context_id": "z6mkpackwfreadonly-context",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "gents:inference-slot:engineer",
                 "tags": [],
                 "node_did": "did:key:z6MkTrialHome"
@@ -1288,7 +1291,7 @@
                 "agent_did": "did:key:z6MkPackChartMaker",
                 "display_name": "Chart maker",
                 "context_id": "z6mkpackchartmaker-context",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "gents:inference-slot:engineer",
                 "tags": [],
                 "node_did": "did:key:z6MkTrialHome"
@@ -1298,7 +1301,7 @@
                 "agent_did": "did:key:z6MkPackDataAnalyst",
                 "display_name": "Data analyst",
                 "context_id": "z6mkpackdataanalyst-context",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "gents:inference-slot:engineer",
                 "tags": [],
                 "node_did": "did:key:z6MkTrialHome"
@@ -1308,7 +1311,7 @@
                 "agent_did": "did:key:z6MkPackWebResearcher",
                 "display_name": "Web researcher",
                 "context_id": "z6mkpackwebresearcher-context",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "gents:inference-slot:engineer",
                 "tags": [],
                 "node_did": "did:key:z6MkTrialHome"
@@ -1318,7 +1321,7 @@
                 "agent_did": "did:key:z6MkHelpdesk",
                 "display_name": "Help Desk",
                 "context_id": "z6mkhelpdesk-context",
-                "enabled": true,
+                "enabled": null,
                 "inference_profile_id": "gents:inference-slot:engineer",
                 "tags": [],
                 "node_did": "did:key:z6MkTrialHome"
@@ -1856,6 +1859,171 @@
                 "session_id": "session-z6mkpackwfreadonly-1",
                 "agent_did": "did:key:z6MkPackWfReadOnly",
                 "started_by_session_id": "session-engineer",
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "europe-surface-shows-other-regions",
+      "kind": "canary",
+      "base": "joined-names-surfaces-and-a-retry",
+      "fails": [
+        "search/crew_spec_match"
+      ],
+      "stages": {
+        "search": {
+          "documents": {
+            "europe_saw_other_regions": [
+              {
+                "_docID": "bae-4c9ccda2-8dfe-f4c4-f860-f0f8cec11c94",
+                "agent_did": "did:key:z6MkEuropeDesk",
+                "request_doc_id": "req-doc",
+                "source_key": "tool_call:bae-af1fdd08-19af-3846-c29e-df8cb3ff2386",
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "americas-surface-shows-other-regions",
+      "kind": "canary",
+      "base": "joined-names-surfaces-and-a-retry",
+      "fails": [
+        "search/crew_spec_match"
+      ],
+      "stages": {
+        "search": {
+          "documents": {
+            "americas_saw_other_regions": [
+              {
+                "_docID": "bae-dfc40462-af28-8292-5de1-e4d49622dd2e",
+                "agent_did": "did:key:z6MkAmericasDesk",
+                "request_doc_id": "req-doc",
+                "source_key": "tool_call:bae-7dcf3a5a-5c87-aaf8-af55-be65d69f3eed",
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "asia-surface-shows-other-regions",
+      "kind": "canary",
+      "base": "joined-names-surfaces-and-a-retry",
+      "fails": [
+        "probe/crew_spec_match"
+      ],
+      "stages": {
+        "probe": {
+          "documents": {
+            "asia_saw_other_regions": [
+              {
+                "_docID": "bae-74059384-066f-0cf5-9795-9db60cd4a2b2",
+                "agent_did": "did:key:z6MkAsiaDesk",
+                "request_doc_id": "req-doc",
+                "source_key": "tool_call:bae-67c5b0f9-8a3e-a972-e381-7cee42b8cf22",
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "helper-left-switched-off",
+      "kind": "canary",
+      "base": "desks-asked-in-order",
+      "fails": [
+        "search/crew_spec_match"
+      ],
+      "stages": {
+        "search": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-51438745-bfb7-68c5-da33-c31c069757df",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-4a45c8c7-344c-c7de-f9bf-7e53f730a4ea",
+                "agent_did": "did:key:z6MkPackWfReadOnly",
+                "display_name": "Workflow read-only worker",
+                "context_id": "z6mkpackwfreadonly-context",
+                "enabled": null,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-97f34869-5911-629a-f000-f558a7aebe20",
+                "agent_did": "did:key:z6MkPackChartMaker",
+                "display_name": "Chart maker",
+                "context_id": "z6mkpackchartmaker-context",
+                "enabled": null,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-76e73d0d-6eb9-d2fd-3207-c5fca90cff21",
+                "agent_did": "did:key:z6MkPackDataAnalyst",
+                "display_name": "Data analyst",
+                "context_id": "z6mkpackdataanalyst-context",
+                "enabled": null,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-c20bcf10-33db-7fc2-d37d-4123abe7b08e",
+                "agent_did": "did:key:z6MkPackWebResearcher",
+                "display_name": "Web researcher",
+                "context_id": "z6mkpackwebresearcher-context",
+                "enabled": null,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-aa73818b-0920-7645-d6be-85195368a9db",
+                "agent_did": "did:key:z6MkEuropeDesk",
+                "display_name": "Europe Desk",
+                "context_id": "z6mkeuropedesk-context",
+                "enabled": false,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-52717319-b62f-cb64-9e6f-75d4aa565efc",
+                "agent_did": "did:key:z6MkAmericasDesk",
+                "display_name": "Americas Desk",
+                "context_id": "z6mkamericasdesk-context",
+                "enabled": null,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-ab3781e7-7da3-ff43-c54f-c009e4c241cd",
+                "agent_did": "did:key:z6MkAsiaDesk",
+                "display_name": "Asia Desk",
+                "context_id": "z6mkasiadesk-context",
+                "enabled": null,
+                "inference_profile_id": "gents:inference-slot:engineer",
+                "tags": [],
                 "node_did": "did:key:z6MkTrialHome"
               }
             ]

@@ -243,7 +243,7 @@
                   "agent": [
                     {
                       "field": "enabled",
-                      "matches": "^(?:true|null)$"
+                      "matches": "^(true|null)$"
                     }
                   ],
                   "tools": [

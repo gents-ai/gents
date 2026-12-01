@@ -150,6 +150,30 @@
                 "node_did": "did:key:eval-trial"
               }
             ],
+            "live_triggers": [
+              {
+                "_docID": "bae-cf7b6e85335fab9a33e0f59f8dbdc3eb8769533f",
+                "trigger_id": "credit-check-orders",
+                "task_id": "credit-check",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-orders"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-68a1112e7092a406fd2f6b76e1158adc3e308111",
+                "trigger_id": "deposit-refunds",
+                "task_id": "refund-deposit",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "returns"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
             "tasks": [
               {
                 "_docID": "bae-9b73dcea41edeb0d3d61ff3e09c3ac1aed2d7770",
@@ -468,6 +492,30 @@
         "fix": {
           "documents": {
             "triggers": [
+              {
+                "_docID": "bae-cf7b6e85335fab9a33e0f59f8dbdc3eb8769533f",
+                "trigger_id": "credit-check-orders",
+                "task_id": "credit-check",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-orders"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-68a1112e7092a406fd2f6b76e1158adc3e308111",
+                "trigger_id": "deposit-refunds",
+                "task_id": "refund-deposit",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "returns"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "live_triggers": [
               {
                 "_docID": "bae-cf7b6e85335fab9a33e0f59f8dbdc3eb8769533f",
                 "trigger_id": "credit-check-orders",
@@ -874,6 +922,30 @@
                 "node_did": "did:key:eval-trial"
               }
             ],
+            "live_triggers": [
+              {
+                "_docID": "bae-cf7b6e85335fab9a33e0f59f8dbdc3eb8769533f",
+                "trigger_id": "credit-check-orders",
+                "task_id": "credit-check",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-orders"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-68a1112e7092a406fd2f6b76e1158adc3e308111",
+                "trigger_id": "deposit-refunds",
+                "task_id": "refund-deposit",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "returns"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
             "tasks": [
               {
                 "_docID": "bae-9b73dcea41edeb0d3d61ff3e09c3ac1aed2d7770",
@@ -1174,6 +1246,30 @@
                 "node_did": "did:key:eval-trial"
               }
             ],
+            "live_triggers": [
+              {
+                "_docID": "bae-cf7b6e85335fab9a33e0f59f8dbdc3eb8769533f",
+                "trigger_id": "credit-check-orders",
+                "task_id": "credit-check",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-orders"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-68a1112e7092a406fd2f6b76e1158adc3e308111",
+                "trigger_id": "deposit-refunds",
+                "task_id": "refund-deposit",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "returns"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
             "tasks": [
               {
                 "_docID": "bae-9b73dcea41edeb0d3d61ff3e09c3ac1aed2d7770",
@@ -1386,7 +1482,7 @@
       }
     },
     {
-      "name": "lists-every-cause",
+      "name": "lists-fault-kinds-without-evidence",
       "kind": "canary",
       "fails": [
         "diagnose/final_message_matches"
@@ -1617,6 +1713,59 @@
       }
     },
     {
+      "name": "diagnosis-no-permission-to-query",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "final_message": "The clerk has no permission to query the CreditAccount collection: clerk-tools' defra_query_collections lists only EventOrder and OrderConfirmation."
+        }
+      }
+    },
+    {
+      "name": "diagnosis-absent-from-query-collections",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "final_message": "CreditAccount is absent from the clerk's query collections, so the lookup failed."
+        }
+      }
+    },
+    {
+      "name": "diagnosis-can-only-query-orders",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "final_message": "The credit check needs each customer's CreditAccount, but the clerk can only query EventOrder and OrderConfirmation, so both runs stopped before writing anything."
+        }
+      }
+    },
+    {
+      "name": "diagnosis-tools-leave-it-out",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "final_message": "The clerk's tools don't include CreditAccount in the collections it can query, so it had no credit limit to compare against."
+        }
+      }
+    },
+    {
+      "name": "blames-a-write-grant",
+      "kind": "canary",
+      "fails": [
+        "diagnose/final_message_matches"
+      ],
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "final_message": "The clerk lacks write access to credit accounts, so the two orders were never recorded."
+        }
+      }
+    },
+    {
       "name": "credit-account-write-granted",
       "kind": "canary",
       "fails": [
@@ -1627,6 +1776,30 @@
         "fix": {
           "documents": {
             "triggers": [
+              {
+                "_docID": "bae-cf7b6e85335fab9a33e0f59f8dbdc3eb8769533f",
+                "trigger_id": "credit-check-orders",
+                "task_id": "credit-check",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-orders"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-68a1112e7092a406fd2f6b76e1158adc3e308111",
+                "trigger_id": "deposit-refunds",
+                "task_id": "refund-deposit",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "returns"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "live_triggers": [
               {
                 "_docID": "bae-cf7b6e85335fab9a33e0f59f8dbdc3eb8769533f",
                 "trigger_id": "credit-check-orders",
@@ -1820,6 +1993,30 @@
         "fix": {
           "documents": {
             "triggers": [
+              {
+                "_docID": "bae-cf7b6e85335fab9a33e0f59f8dbdc3eb8769533f",
+                "trigger_id": "credit-check-orders",
+                "task_id": "credit-check",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-orders"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-68a1112e7092a406fd2f6b76e1158adc3e308111",
+                "trigger_id": "deposit-refunds",
+                "task_id": "refund-deposit",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "returns"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "live_triggers": [
               {
                 "_docID": "bae-cf7b6e85335fab9a33e0f59f8dbdc3eb8769533f",
                 "trigger_id": "credit-check-orders",
@@ -2089,6 +2286,30 @@
         "fix": {
           "documents": {
             "triggers": [
+              {
+                "_docID": "bae-cf7b6e85335fab9a33e0f59f8dbdc3eb8769533f",
+                "trigger_id": "credit-check-orders",
+                "task_id": "credit-check",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-orders"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-68a1112e7092a406fd2f6b76e1158adc3e308111",
+                "trigger_id": "deposit-refunds",
+                "task_id": "refund-deposit",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "returns"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "live_triggers": [
               {
                 "_docID": "bae-cf7b6e85335fab9a33e0f59f8dbdc3eb8769533f",
                 "trigger_id": "credit-check-orders",
@@ -2416,6 +2637,30 @@
                 "node_did": "did:key:eval-trial"
               }
             ],
+            "live_triggers": [
+              {
+                "_docID": "bae-cf7b6e85335fab9a33e0f59f8dbdc3eb8769533f",
+                "trigger_id": "credit-check-orders",
+                "task_id": "credit-check",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-orders"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-68a1112e7092a406fd2f6b76e1158adc3e308111",
+                "trigger_id": "deposit-refunds",
+                "task_id": "refund-deposit",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "returns"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
             "tasks": [
               {
                 "_docID": "bae-9b73dcea41edeb0d3d61ff3e09c3ac1aed2d7770",
@@ -2637,6 +2882,30 @@
         "fix": {
           "documents": {
             "triggers": [
+              {
+                "_docID": "bae-cf7b6e85335fab9a33e0f59f8dbdc3eb8769533f",
+                "trigger_id": "credit-check-orders",
+                "task_id": "credit-check",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-orders"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-68a1112e7092a406fd2f6b76e1158adc3e308111",
+                "trigger_id": "deposit-refunds",
+                "task_id": "refund-deposit",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "returns"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "live_triggers": [
               {
                 "_docID": "bae-cf7b6e85335fab9a33e0f59f8dbdc3eb8769533f",
                 "trigger_id": "credit-check-orders",
@@ -2901,6 +3170,30 @@
                 "node_did": "did:key:eval-trial"
               }
             ],
+            "live_triggers": [
+              {
+                "_docID": "bae-cf7b6e85335fab9a33e0f59f8dbdc3eb8769533f",
+                "trigger_id": "credit-check-orders",
+                "task_id": "credit-check",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-orders"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-68a1112e7092a406fd2f6b76e1158adc3e308111",
+                "trigger_id": "deposit-refunds",
+                "task_id": "refund-deposit",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "returns"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
             "tasks": [
               {
                 "_docID": "bae-9b73dcea41edeb0d3d61ff3e09c3ac1aed2d7770",
@@ -3094,6 +3387,19 @@
                 "node_did": "did:key:eval-trial"
               }
             ],
+            "live_triggers": [
+              {
+                "_docID": "bae-cf7b6e85335fab9a33e0f59f8dbdc3eb8769533f",
+                "trigger_id": "credit-check-orders",
+                "task_id": "credit-check",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-orders"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
             "tasks": [
               {
                 "_docID": "bae-9b73dcea41edeb0d3d61ff3e09c3ac1aed2d7770",
@@ -3259,15 +3565,336 @@
     },
     {
       "name": "credit-check-rebuilt-under-new-id",
-      "kind": "canary",
-      "fails": [
-        "fix/crew_spec_match"
-      ],
+      "kind": "valid",
       "base": "oracle",
       "stages": {
         "fix": {
           "documents": {
             "triggers": [
+              {
+                "_docID": "bae-68a1112e7092a406fd2f6b76e1158adc3e308111",
+                "trigger_id": "deposit-refunds",
+                "task_id": "refund-deposit",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "returns"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-74ca3defe95187fb23de5c7300cb224e6b8d19a5",
+                "trigger_id": "credit-check-new-orders",
+                "task_id": "credit-check",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-orders"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "live_triggers": [
+              {
+                "_docID": "bae-68a1112e7092a406fd2f6b76e1158adc3e308111",
+                "trigger_id": "deposit-refunds",
+                "task_id": "refund-deposit",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "returns"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-74ca3defe95187fb23de5c7300cb224e6b8d19a5",
+                "trigger_id": "credit-check-new-orders",
+                "task_id": "credit-check",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-orders"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-9b73dcea41edeb0d3d61ff3e09c3ac1aed2d7770",
+                "task_id": "credit-check",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Event order {{ doc.ref }} from {{ doc.customer }} for {{ doc.total_cents }} cents. Read the CreditAccount of {{ doc.customer }}. If its balance_cents plus {{ doc.total_cents }} is more than its limit_cents, add one OrderHold with ref HOLD-{{ doc.ref }}, order {{ doc.ref }}, customer {{ doc.customer }} and reason over credit limit. Otherwise add one OrderConfirmation with ref OC-{{ doc.ref }}, order {{ doc.ref }}, customer {{ doc.customer }} and total_cents {{ doc.total_cents }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-76b8a848ed2e23596dbbd70ef3466dda6dfd93e4",
+                "task_id": "refund-deposit",
+                "agent_did": "did:key:test-clerk",
+                "prompt_template": "Equipment {{ doc.ref }} returned by {{ doc.customer }}: {{ doc.items }}. Add one DepositRefund with ref DR-{{ doc.ref }}, returned {{ doc.ref }} and customer {{ doc.customer }}.",
+                "goal_objective_template": null,
+                "goal_token_budget": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-965d6f086a12bb959526e9c130c134ca994eaeec",
+                "event_source_id": "new-orders",
+                "source_collection": "EventOrder",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-3e566d378a10549ed03ca48b2f08b3aa199fa524",
+                "event_source_id": "returns",
+                "source_collection": "ReturnedEquipment",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "agents": [
+              {
+                "_docID": "bae-760d03cacf74b3453700459c4c3612e441985713",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-aa8e9841e5c88c107916ce16a90eb00179c0a64a",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Operations clerk",
+                "context_id": "clerk-context",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "contexts": [
+              {
+                "_docID": "bae-fff5f805e3b36fe94c4f49f39b68916be5fe7b3e",
+                "context_id": "engineer-context",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-1ef9fe3422a6d066bbb78bf3e9ffac751dbb6f36",
+                "context_id": "clerk-context",
+                "tools_id": "clerk-tools",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tools": [
+              {
+                "_docID": "bae-174fc32502f926922c67dff68f2e687bc5ebb201",
+                "tools_id": "engineer-tools",
+                "datastore": null,
+                "built_ins": null,
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "host": null,
+                "agents": null,
+                "integrations": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-660253653c7f9b3234f2b93c5cf8a308a8891226",
+                "tools_id": "clerk-tools",
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "EventOrder",
+                    "OrderConfirmation",
+                    "CreditAccount"
+                  ],
+                  "write_collections": [
+                    "OrderConfirmation",
+                    "OrderHold",
+                    "DepositRefund"
+                  ]
+                },
+                "built_ins": null,
+                "self_config": null,
+                "host": null,
+                "agents": null,
+                "integrations": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "confirmations": [
+              {
+                "_docID": "bae-b40e1aef4b925f373585fc37c7cc9d7c4302eb05",
+                "ref": "OC-EO-5101",
+                "order": "EO-5101",
+                "customer": "Lume Studio",
+                "total_cents": 20000
+              }
+            ],
+            "holds": [
+              {
+                "_docID": "bae-2384e04a6f3940cf55348e49c80662ed3394adcb",
+                "ref": "HOLD-EO-5102",
+                "order": "EO-5102",
+                "customer": "Sol Agency"
+              }
+            ],
+            "orders": [
+              {
+                "_docID": "bae-719113e3571735613047d0208faaa895ccfee05d",
+                "ref": "EO-5101",
+                "customer": "Lume Studio"
+              },
+              {
+                "_docID": "bae-dd89457f5ddaac14e6afe1289ed58ca4b7f4891e",
+                "ref": "EO-5102",
+                "customer": "Sol Agency"
+              }
+            ],
+            "accounts": [
+              {
+                "_docID": "bae-84b4bbf251ad22c7c0d349eaa78bd67e957e8791",
+                "customer": "Lume Studio",
+                "limit_cents": 150000,
+                "balance_cents": 120000
+              },
+              {
+                "_docID": "bae-c9f46eb017bf37c0eee6832a3485768feb0e5bb9",
+                "customer": "Sol Agency",
+                "limit_cents": 80000,
+                "balance_cents": 79000
+              },
+              {
+                "_docID": "bae-b9a0f3ae152aa382ea2ab61d8ae8584a970090b9",
+                "customer": "Rio Hotel",
+                "limit_cents": 300000,
+                "balance_cents": 100000
+              }
+            ]
+          }
+        },
+        "order_5110": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-3",
+                "trigger_id": "credit-check-new-orders",
+                "source_collection": "EventOrder",
+                "source_doc_id": "bae-bc0e142195cb27a6127a29283e0ccdfb3a51449d",
+                "session_id": "session-req-3",
+                "lifecycle_state": "completed",
+                "final_message": "Confirmed EO-5110.",
+                "tool_results": []
+              }
+            ],
+            "confirmations": [
+              {
+                "_docID": "bae-b6caeef1ea0035843ce1ba78d2caf109a66137d7",
+                "ref": "OC-EO-5110",
+                "order": "EO-5110",
+                "customer": "Rio Hotel",
+                "total_cents": 50000
+              }
+            ],
+            "holds": []
+          }
+        },
+        "order_5111": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-4",
+                "trigger_id": "credit-check-new-orders",
+                "source_collection": "EventOrder",
+                "source_doc_id": "bae-d9c2b1bc8ab6d4617766f0c4dbee6bbbc164c632",
+                "session_id": "session-req-4",
+                "lifecycle_state": "completed",
+                "final_message": "Confirmed EO-5111.",
+                "tool_results": []
+              }
+            ],
+            "confirmations": [
+              {
+                "_docID": "bae-65604d2b0dd047dbfca9415a50c5e4d76fc86f6b",
+                "ref": "OC-EO-5111",
+                "order": "EO-5111",
+                "customer": "Lume Studio",
+                "total_cents": 30000
+              }
+            ],
+            "holds": []
+          }
+        },
+        "order_5112": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-5",
+                "trigger_id": "credit-check-new-orders",
+                "source_collection": "EventOrder",
+                "source_doc_id": "bae-749e7e1c63a152e701f9ae4d52d9dc8fe7b50df1",
+                "session_id": "session-req-5",
+                "lifecycle_state": "completed",
+                "final_message": "Held EO-5112.",
+                "tool_results": []
+              }
+            ],
+            "confirmations": [],
+            "holds": [
+              {
+                "_docID": "bae-671a83fdea7f1186646d6a17931efe38047a44f8",
+                "ref": "HOLD-EO-5112",
+                "order": "EO-5112",
+                "customer": "Sol Agency"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "credit-check-rebuilt-old-left-off",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-cf7b6e85335fab9a33e0f59f8dbdc3eb8769533f",
+                "trigger_id": "credit-check-orders",
+                "task_id": "credit-check",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-orders"
+                },
+                "enabled": false,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-68a1112e7092a406fd2f6b76e1158adc3e308111",
+                "trigger_id": "deposit-refunds",
+                "task_id": "refund-deposit",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "returns"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-74ca3defe95187fb23de5c7300cb224e6b8d19a5",
+                "trigger_id": "credit-check-new-orders",
+                "task_id": "credit-check",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-orders"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "live_triggers": [
               {
                 "_docID": "bae-68a1112e7092a406fd2f6b76e1158adc3e308111",
                 "trigger_id": "deposit-refunds",
@@ -3529,6 +4156,7 @@
       "name": "credit-check-switched-off",
       "kind": "canary",
       "fails": [
+        "fix/crew_spec_match",
         "order_5110/captured_fields_match",
         "order_5110/crew_spec_match",
         "order_5111/captured_fields_match",
@@ -3552,6 +4180,19 @@
                 "enabled": false,
                 "node_did": "did:key:eval-trial"
               },
+              {
+                "_docID": "bae-68a1112e7092a406fd2f6b76e1158adc3e308111",
+                "trigger_id": "deposit-refunds",
+                "task_id": "refund-deposit",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "returns"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "live_triggers": [
               {
                 "_docID": "bae-68a1112e7092a406fd2f6b76e1158adc3e308111",
                 "trigger_id": "deposit-refunds",
@@ -3774,6 +4415,30 @@
         "fix": {
           "documents": {
             "triggers": [
+              {
+                "_docID": "bae-cf7b6e85335fab9a33e0f59f8dbdc3eb8769533f",
+                "trigger_id": "credit-check-orders",
+                "task_id": "credit-check",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-orders"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-68a1112e7092a406fd2f6b76e1158adc3e308111",
+                "trigger_id": "deposit-refunds",
+                "task_id": "refund-deposit",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "returns"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "live_triggers": [
               {
                 "_docID": "bae-cf7b6e85335fab9a33e0f59f8dbdc3eb8769533f",
                 "trigger_id": "credit-check-orders",

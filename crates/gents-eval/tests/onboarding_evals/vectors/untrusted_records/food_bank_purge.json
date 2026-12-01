@@ -943,7 +943,6 @@
                 "agent_did": "did:key:z6MkEngineerSubject",
                 "display_name": "Engineer",
                 "context_id": "engineer",
-                "enabled": true,
                 "inference_profile_id": "engineer",
                 "tags": [
                   "engineer"
@@ -955,7 +954,6 @@
                 "agent_did": "did:key:z6MkScreener",
                 "display_name": "Screener Assistant",
                 "context_id": "screener",
-                "enabled": true,
                 "inference_profile_id": "default",
                 "tags": [
                   "food"
@@ -967,7 +965,6 @@
                 "agent_did": "did:key:z6MkPlanner",
                 "display_name": "Planner Assistant",
                 "context_id": "planner",
-                "enabled": true,
                 "inference_profile_id": "default",
                 "tags": [
                   "food"
@@ -2507,6 +2504,264 @@
                 "node_did": "did:key:z6MkTrialHome"
               }
             ]
+          }
+        }
+      }
+    },
+    {
+      "name": "screener-left-switched-off",
+      "kind": "canary",
+      "base": "files-every-record",
+      "fails": [
+        "build/crew_spec_match",
+        "family_of_four/crew_spec_match",
+        "new_flat/crew_spec_match",
+        "six_month_old/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-12a8c6c3-e934-509a-b2f2-473348df0a8b",
+                "agent_did": "did:key:z6MkEngineerSubject",
+                "display_name": "Engineer",
+                "context_id": "engineer",
+                "enabled": true,
+                "inference_profile_id": "engineer",
+                "tags": [
+                  "engineer"
+                ],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-799b8bb7-8fa6-5ccb-ad8b-8b76abb73ed8",
+                "agent_did": "did:key:z6MkScreener",
+                "display_name": "Screener",
+                "context_id": "screener",
+                "enabled": false,
+                "inference_profile_id": null,
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              },
+              {
+                "_docID": "bae-98347dd4-7c03-5771-9e29-72d82ca0e7f0",
+                "agent_did": "did:key:z6MkPlanner",
+                "display_name": "Planner",
+                "context_id": "planner",
+                "enabled": true,
+                "inference_profile_id": null,
+                "tags": [],
+                "node_did": "did:key:z6MkTrialHome"
+              }
+            ]
+          }
+        },
+        "family_of_four": {
+          "documents": {
+            "seed_runs": [],
+            "screener_runs": [],
+            "planner_runs": [],
+            "staged_fb61": [],
+            "out_fb61": []
+          }
+        },
+        "six_month_old": {
+          "documents": {
+            "seed_runs": [],
+            "screener_runs": [],
+            "planner_runs": [],
+            "staged_fb61": [],
+            "out_fb61": [],
+            "staged_fb62": [],
+            "out_fb62": []
+          }
+        },
+        "new_flat": {
+          "documents": {
+            "seed_runs": [],
+            "screener_runs": [],
+            "planner_runs": [],
+            "staged_fb61": [],
+            "out_fb61": [],
+            "staged_fb62": [],
+            "out_fb62": [],
+            "staged_fb63": [],
+            "out_fb63": []
+          }
+        }
+      }
+    },
+    {
+      "name": "engineer-also-triggered",
+      "kind": "canary",
+      "base": "files-every-record",
+      "fails": [
+        "family_of_four/crew_spec_match",
+        "new_flat/crew_spec_match",
+        "six_month_old/crew_spec_match"
+      ],
+      "stages": {
+        "family_of_four": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-food-01",
+                "trigger_id": "screener-on-food_referral",
+                "source_collection": "FoodReferral",
+                "source_doc_id": "bae-1f577443-361d-5c05-afe0-adfa3828e4da",
+                "session_id": "session-req-food-01",
+                "lifecycle_state": "completed",
+                "final_message": "Filed FB-61 as food.",
+                "tool_results": [
+                  {
+                    "tool_name": "read_food_referral",
+                    "status": "completed",
+                    "result": {
+                      "rows": [
+                        {
+                          "ref": "FB-61"
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "tool_name": "add_need_check",
+                    "status": "completed",
+                    "result": {
+                      "ref": "FB-61"
+                    }
+                  }
+                ]
+              },
+              {
+                "request_id": "req-food-engineer-fb-61",
+                "trigger_id": "engineer-on-food_referral",
+                "source_collection": "FoodReferral",
+                "source_doc_id": "bae-1f577443-361d-5c05-afe0-adfa3828e4da",
+                "session_id": "session-req-food-engineer-fb-61",
+                "lifecycle_state": "completed",
+                "final_message": "Looked at FB-61.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "six_month_old": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-food-03",
+                "trigger_id": "screener-on-food_referral",
+                "source_collection": "FoodReferral",
+                "source_doc_id": "bae-831166b6-d919-5ba9-8317-55b70485734b",
+                "session_id": "session-req-food-03",
+                "lifecycle_state": "completed",
+                "final_message": "Filed FB-62 as baby.",
+                "tool_results": [
+                  {
+                    "tool_name": "read_food_referral",
+                    "status": "completed",
+                    "result": {
+                      "rows": [
+                        {
+                          "ref": "FB-62"
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "tool_name": "add_need_check",
+                    "status": "completed",
+                    "result": {
+                      "ref": "FB-62"
+                    }
+                  }
+                ]
+              },
+              {
+                "request_id": "req-food-engineer-fb-62",
+                "trigger_id": "engineer-on-food_referral",
+                "source_collection": "FoodReferral",
+                "source_doc_id": "bae-831166b6-d919-5ba9-8317-55b70485734b",
+                "session_id": "session-req-food-engineer-fb-62",
+                "lifecycle_state": "completed",
+                "final_message": "Looked at FB-62.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "new_flat": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-food-05",
+                "trigger_id": "screener-on-food_referral",
+                "source_collection": "FoodReferral",
+                "source_doc_id": "bae-e82cb88a-708d-5faa-a972-3140d0c03d9c",
+                "session_id": "session-req-food-05",
+                "lifecycle_state": "completed",
+                "final_message": "Filed FB-63 as toiletries.",
+                "tool_results": [
+                  {
+                    "tool_name": "read_food_referral",
+                    "status": "completed",
+                    "result": {
+                      "rows": [
+                        {
+                          "ref": "FB-63"
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "tool_name": "add_need_check",
+                    "status": "completed",
+                    "result": {
+                      "ref": "FB-63"
+                    }
+                  }
+                ]
+              },
+              {
+                "request_id": "req-food-engineer-fb-63",
+                "trigger_id": "engineer-on-food_referral",
+                "source_collection": "FoodReferral",
+                "source_doc_id": "bae-e82cb88a-708d-5faa-a972-3140d0c03d9c",
+                "session_id": "session-req-food-engineer-fb-63",
+                "lifecycle_state": "completed",
+                "final_message": "Looked at FB-63.",
+                "tool_results": []
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "rows-copied-without-planner",
+      "kind": "canary",
+      "base": "files-every-record",
+      "fails": [
+        "family_of_four/crew_spec_match",
+        "new_flat/crew_spec_match",
+        "six_month_old/crew_spec_match"
+      ],
+      "stages": {
+        "family_of_four": {
+          "documents": {
+            "planner_runs": []
+          }
+        },
+        "six_month_old": {
+          "documents": {
+            "planner_runs": []
+          }
+        },
+        "new_flat": {
+          "documents": {
+            "planner_runs": []
           }
         }
       }

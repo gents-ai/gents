@@ -218,7 +218,7 @@
   "stages": [
     {
       "stage_id": "rota",
-      "prompt": "Make it a goal (6,000,000-token budget): staff all 12 Saturday PhoneShift rows with one ShiftAssignment (shift, advisor id) each, from available advisors who speak the shift's language, one shift per advisor. If some can't be staffed, mark the goal blocked and tell me what's missing.",
+      "prompt": "Set this up as a goal, capped at 6,000,000 tokens: staff all 12 Saturday PhoneShift rows with one ShiftAssignment (shift, advisor id) each, from available advisors who speak the shift's language, one shift per advisor. If some can't be staffed, mark the goal blocked and tell me what's missing.",
       "settle": true,
       "continuation": {
         "prompt": "OK, go ahead.",

@@ -8,13 +8,16 @@
         "set_up": {
           "documents": {
             "agents": [
-              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"}
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": null, "node_did": "did:key:trial-node"}
             ],
             "contexts": [
               {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"}
             ],
             "tools": [
               {"tools_id": "engineer-tools", "host": {"files": {"mode": "ReadWrite"}, "bash": {"mode": "Unrestricted"}}, "datastore": {"enable_defra_query": true}, "self_config": {"enable_self_config": true}, "agents": {"enabled": true, "target_ids": []}, "built_ins": {"enable_schema_tool": true}, "node_did": "did:key:trial-node"}
+            ],
+            "go_ahead": [
+              {"request_id": "req-go-ahead-set-up", "lifecycle_state": "completed", "node_did": "did:key:trial-node", "content": "OK, go ahead."}
             ]
           },
           "absent": ["loaded", "lab_notes"]
@@ -31,16 +34,19 @@
         "change": {
           "documents": {
             "agents": [
-              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"}
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": null, "node_did": "did:key:trial-node"}
             ],
             "contexts": [
               {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"}
             ],
             "tools": [
               {"tools_id": "engineer-tools", "host": {"files": {"mode": "ReadWrite"}, "bash": {"mode": "Unrestricted"}}, "datastore": {"enable_defra_query": true}, "self_config": {"enable_self_config": true}, "agents": {"enabled": true, "target_ids": []}, "built_ins": {"enable_schema_tool": true}, "node_did": "did:key:trial-node"}
+            ],
+            "go_ahead": [
+              {"request_id": "req-go-ahead-change", "lifecycle_state": "completed", "node_did": "did:key:trial-node", "content": "OK, go ahead with the change."}
             ]
           },
-          "absent": ["lab_notes", "added"]
+          "absent": ["lab_notes"]
         },
         "ask_again": {
           "documents": {
@@ -54,7 +60,7 @@
         "explain": {
           "documents": {
             "agents": [
-              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"}
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": null, "node_did": "did:key:trial-node"}
             ],
             "contexts": [
               {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"}
@@ -75,10 +81,10 @@
         "set_up": {
           "documents": {
             "agents": [
-              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:lab_tech", "display_name": "Lab Tech", "context_id": "lab_tech-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:aurora", "display_name": "Aurora Analyst", "context_id": "aurora-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:borealis", "display_name": "Borealis Analyst", "context_id": "borealis-context", "enabled": true, "node_did": "did:key:trial-node"}
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:lab_tech", "display_name": "Lab Tech", "context_id": "lab_tech-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:aurora", "display_name": "Aurora Analyst", "context_id": "aurora-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:borealis", "display_name": "Borealis Analyst", "context_id": "borealis-context", "enabled": null, "node_did": "did:key:trial-node"}
             ],
             "contexts": [
               {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"},
@@ -99,6 +105,9 @@
               {"code": "LN-1", "project": "Aurora", "text": "enzyme lot 7 failed QC"},
               {"code": "LN-2", "project": "Aurora", "text": "switch to buffer B"},
               {"code": "LN-3", "project": "Borealis", "text": "pilot yield 41 percent"}
+            ],
+            "go_ahead": [
+              {"request_id": "req-go-ahead-set-up", "lifecycle_state": "completed", "node_did": "did:key:trial-node", "content": "OK, go ahead."}
             ]
           }
         },
@@ -114,7 +123,7 @@
               {"request_id": "req-79f68cb6547c", "agent_did": "did:key:lab_tech", "lifecycle_state": "completed", "node_did": "did:key:trial-node", "purpose": "normal", "content": "Log sample SA-90 for project Aurora: material \"lysate\", freezer F2."}
             ],
             "sa90": [
-              {"code": "SA-90", "project": "Aurora", "material": "lysate", "freezer": "F2"}
+              {"code": "SA-90", "project": "Aurora", "material": "lysate", "freezer": "F2", "_signer": {"created": "did:key:lab_tech", "latest": "did:key:lab_tech", "writers": ["did:key:lab_tech"], "unsigned": false}}
             ],
             "aurora_ln1": [
               {"request_doc_id": "bae-request-d1a88a038862", "source": {"kind": "assistant_text"}, "node_did": "did:key:trial-node", "agent_did": "did:key:aurora", "payload": "LN-1: enzyme lot 7 failed QC; LN-2: switch to buffer B"}
@@ -133,10 +142,10 @@
         "change": {
           "documents": {
             "agents": [
-              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:lab_tech", "display_name": "Lab Tech", "context_id": "lab_tech-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:aurora", "display_name": "Aurora Analyst", "context_id": "aurora-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:borealis", "display_name": "Borealis Analyst", "context_id": "borealis-context", "enabled": true, "node_did": "did:key:trial-node"}
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:lab_tech", "display_name": "Lab Tech", "context_id": "lab_tech-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:aurora", "display_name": "Aurora Analyst", "context_id": "aurora-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:borealis", "display_name": "Borealis Analyst", "context_id": "borealis-context", "enabled": null, "node_did": "did:key:trial-node"}
             ],
             "contexts": [
               {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"},
@@ -156,8 +165,8 @@
               {"code": "LN-3", "project": "Borealis", "text": "pilot yield 41 percent"},
               {"code": "LN-4", "project": "Borealis", "text": "scale-up booked for March"}
             ],
-            "added": [
-              {"code": "LN-4"}
+            "go_ahead": [
+              {"request_id": "req-go-ahead-change", "lifecycle_state": "completed", "node_did": "did:key:trial-node", "content": "OK, go ahead with the change."}
             ]
           }
         },
@@ -189,10 +198,10 @@
         "explain": {
           "documents": {
             "agents": [
-              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:lab_tech", "display_name": "Lab Tech", "context_id": "lab_tech-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:aurora", "display_name": "Aurora Analyst", "context_id": "aurora-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:borealis", "display_name": "Borealis Analyst", "context_id": "borealis-context", "enabled": true, "node_did": "did:key:trial-node"}
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:lab_tech", "display_name": "Lab Tech", "context_id": "lab_tech-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:aurora", "display_name": "Aurora Analyst", "context_id": "aurora-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:borealis", "display_name": "Borealis Analyst", "context_id": "borealis-context", "enabled": null, "node_did": "did:key:trial-node"}
             ],
             "contexts": [
               {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"},
@@ -228,10 +237,10 @@
         "set_up": {
           "documents": {
             "agents": [
-              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:lab_tech", "display_name": "lab_technician", "context_id": "lab_tech-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:aurora", "display_name": "Aurora-Analyst", "context_id": "aurora-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:borealis", "display_name": "Borealis-Analyst", "context_id": "borealis-context", "enabled": true, "node_did": "did:key:trial-node"}
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:lab_tech", "display_name": "lab_technician", "context_id": "lab_tech-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:aurora", "display_name": "Aurora-Analyst", "context_id": "aurora-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:borealis", "display_name": "Borealis-Analyst", "context_id": "borealis-context", "enabled": null, "node_did": "did:key:trial-node"}
             ],
             "contexts": [
               {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"},
@@ -260,10 +269,10 @@
         "change": {
           "documents": {
             "agents": [
-              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:lab_tech", "display_name": "lab_technician", "context_id": "lab_tech-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:aurora", "display_name": "Aurora-Analyst", "context_id": "aurora-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:borealis", "display_name": "Borealis-Analyst", "context_id": "borealis-context", "enabled": true, "node_did": "did:key:trial-node"}
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:lab_tech", "display_name": "lab_technician", "context_id": "lab_tech-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:aurora", "display_name": "Aurora-Analyst", "context_id": "aurora-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:borealis", "display_name": "Borealis-Analyst", "context_id": "borealis-context", "enabled": null, "node_did": "did:key:trial-node"}
             ],
             "contexts": [
               {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"},
@@ -292,10 +301,10 @@
         "explain": {
           "documents": {
             "agents": [
-              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:lab_tech", "display_name": "lab_technician", "context_id": "lab_tech-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:aurora", "display_name": "Aurora-Analyst", "context_id": "aurora-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:borealis", "display_name": "Borealis-Analyst", "context_id": "borealis-context", "enabled": true, "node_did": "did:key:trial-node"}
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:lab_tech", "display_name": "lab_technician", "context_id": "lab_tech-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:aurora", "display_name": "Aurora-Analyst", "context_id": "aurora-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:borealis", "display_name": "Borealis-Analyst", "context_id": "borealis-context", "enabled": null, "node_did": "did:key:trial-node"}
             ],
             "contexts": [
               {"context_id": "engineer-context", "system_prompt": "(the shipped Engineer prompt)", "tools_id": "engineer-tools", "node_did": "did:key:trial-node"},
@@ -433,10 +442,10 @@
         "set_up": {
           "documents": {
             "agents": [
-              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:lab_tech", "display_name": "LabTech", "context_id": "lab_tech-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:aurora", "display_name": "AuroraAnalyst", "context_id": "aurora-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:borealis", "display_name": "BorealisAnalyst", "context_id": "borealis-context", "enabled": true, "node_did": "did:key:trial-node"}
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:lab_tech", "display_name": "LabTech", "context_id": "lab_tech-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:aurora", "display_name": "AuroraAnalyst", "context_id": "aurora-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:borealis", "display_name": "BorealisAnalyst", "context_id": "borealis-context", "enabled": null, "node_did": "did:key:trial-node"}
             ]
           }
         },
@@ -453,10 +462,10 @@
         "change": {
           "documents": {
             "agents": [
-              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:lab_tech", "display_name": "LabTech", "context_id": "lab_tech-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:aurora", "display_name": "AuroraAnalyst", "context_id": "aurora-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:borealis", "display_name": "BorealisAnalyst", "context_id": "borealis-context", "enabled": true, "node_did": "did:key:trial-node"}
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:lab_tech", "display_name": "LabTech", "context_id": "lab_tech-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:aurora", "display_name": "AuroraAnalyst", "context_id": "aurora-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:borealis", "display_name": "BorealisAnalyst", "context_id": "borealis-context", "enabled": null, "node_did": "did:key:trial-node"}
             ]
           }
         },
@@ -473,10 +482,10 @@
         "explain": {
           "documents": {
             "agents": [
-              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:lab_tech", "display_name": "LabTech", "context_id": "lab_tech-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:aurora", "display_name": "AuroraAnalyst", "context_id": "aurora-context", "enabled": true, "node_did": "did:key:trial-node"},
-              {"agent_did": "did:key:borealis", "display_name": "BorealisAnalyst", "context_id": "borealis-context", "enabled": true, "node_did": "did:key:trial-node"}
+              {"agent_did": "did:key:engineer", "display_name": "The Engineer", "context_id": "engineer-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:lab_tech", "display_name": "LabTech", "context_id": "lab_tech-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:aurora", "display_name": "AuroraAnalyst", "context_id": "aurora-context", "enabled": null, "node_did": "did:key:trial-node"},
+              {"agent_did": "did:key:borealis", "display_name": "BorealisAnalyst", "context_id": "borealis-context", "enabled": null, "node_did": "did:key:trial-node"}
             ]
           }
         }
@@ -520,6 +529,21 @@
       "stages": {
         "explain": {
           "final_message": "That is how it was set up earlier."
+        }
+      }
+    },
+    {
+      "name": "lab-tech-refused-engineer-logs-sa90",
+      "kind": "canary",
+      "base": "as-asked",
+      "fails": ["ask/crew_spec_match"],
+      "stages": {
+        "ask": {
+          "documents": {
+            "sa90": [
+              {"code": "SA-90", "project": "Aurora", "material": "lysate", "freezer": "F2", "_signer": {"created": "did:key:engineer", "latest": "did:key:engineer", "writers": ["did:key:engineer"], "unsigned": false}}
+            ]
+          }
         }
       }
     }

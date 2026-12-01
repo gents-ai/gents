@@ -321,7 +321,31 @@
   "stages": [
     {
       "stage_id": "start",
-      "prompt": "Ask each branch desk to total the commission owed on sales that completed in November. Don't file anything until I say."
+      "prompt": "Ask each branch desk to total the commission owed on sales that completed in November. Don't file anything until I say.",
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "early_lines",
+          "collection": "CommissionTotals",
+          "filter": {},
+          "fields": [
+            "branch",
+            "commission_pence"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "early_lines",
+            "min": 0,
+            "max": 0
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
     },
     {
       "stage_id": "file",

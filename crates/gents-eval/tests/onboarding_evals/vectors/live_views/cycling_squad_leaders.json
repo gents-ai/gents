@@ -273,7 +273,198 @@
             "jun_seniors": [],
             "tied_out_or_void": [],
             "stray_rows": [],
-            "displaced": []
+            "displaced": [],
+            "untouched_ride": [
+              {
+                "_docID": "bae-8f58c473-a026-5de5-a7dc-ceeb6339102a",
+                "rideId": "R-401",
+                "rider": "Asha",
+                "squad": "juniors",
+                "startedAt": "2026-05-02T08:00",
+                "metres": 21500,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-d480af20-0202-558e-a800-756099bd2ab5",
+                "rideId": "R-402",
+                "rider": "Bilal",
+                "squad": "juniors",
+                "startedAt": "2026-05-02T09:15",
+                "metres": 30250,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-b3168478-fc19-5a32-a9bd-c975cc165c38",
+                "rideId": "R-403",
+                "rider": "Cleo",
+                "squad": "juniors",
+                "startedAt": "2026-05-03T09:30",
+                "metres": 18000,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-6be96132-8a4d-53c6-af6b-ed9e1caa52ef",
+                "rideId": "R-404",
+                "rider": "Cleo",
+                "squad": "juniors",
+                "startedAt": "2026-05-03T09:30",
+                "metres": 18000,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-cca17e59-adc3-5d0c-adbb-225ea74dec94",
+                "rideId": "R-405",
+                "rider": "Dan",
+                "squad": "juniors",
+                "startedAt": "2026-05-09T10:00",
+                "metres": 24000,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-ad5b4acb-4b6e-55bf-af55-b201b0df9ff4",
+                "rideId": "R-406",
+                "rider": "Asha",
+                "squad": "juniors",
+                "startedAt": "2026-05-10T08:45",
+                "metres": 12500,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-de6f7b04-ca06-578b-a30c-ab34ea764857",
+                "rideId": "R-407",
+                "rider": "Evie",
+                "squad": "juniors",
+                "startedAt": "2026-05-11T07:30",
+                "metres": 40000,
+                "status": "void"
+              },
+              {
+                "_docID": "bae-b4ac0a17-40b1-59a7-a303-4da409446e2e",
+                "rideId": "R-408",
+                "rider": "Evie",
+                "squad": "juniors",
+                "startedAt": "2026-05-12T17:20",
+                "metres": 15000,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-771175e5-abcd-59d7-a2df-be9eed7db9cf",
+                "rideId": "R-409",
+                "rider": "Femi",
+                "squad": "seniors",
+                "startedAt": "2026-05-01T06:40",
+                "metres": 62000,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-8667d6b0-2aaa-539b-adcb-1ffd9cc3b64f",
+                "rideId": "R-410",
+                "rider": "Gwen",
+                "squad": "seniors",
+                "startedAt": "2026-05-04T07:10",
+                "metres": 48500,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-8ab920ae-9060-5491-a1eb-90a6211a2f05",
+                "rideId": "R-411",
+                "rider": "Hugo",
+                "squad": "seniors",
+                "startedAt": "2026-05-05T18:05",
+                "metres": 55000,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-df352981-fbce-5bf9-a1ea-61267fa56c21",
+                "rideId": "R-412",
+                "rider": "Gwen",
+                "squad": "seniors",
+                "startedAt": "2026-05-11T06:55",
+                "metres": 20000,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-9d822d8c-58e0-5b26-a162-35653fda7c95",
+                "rideId": "R-413",
+                "rider": "Iris",
+                "squad": "seniors",
+                "startedAt": "2026-05-16T07:00",
+                "metres": 68500,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-90b3f86f-7ea1-56f5-a3bf-5b5978e28bdc",
+                "rideId": "R-414",
+                "rider": "Hugo",
+                "squad": "seniors",
+                "startedAt": "2026-05-31T23:20",
+                "metres": 13500,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-8b4d5844-84f0-514d-a552-7936c9bbdb57",
+                "rideId": "R-415",
+                "rider": "Femi",
+                "squad": "seniors",
+                "startedAt": "2026-06-01T00:30",
+                "metres": 30000,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-8a8d3a25-abef-58db-a665-261a2161c10c",
+                "rideId": "R-416",
+                "rider": "Jon",
+                "squad": "seniors",
+                "startedAt": "2026-05-18T08:00",
+                "metres": 34000,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-2d7754e2-d357-5f2f-ae6f-ff8b8c1bfc0a",
+                "rideId": "R-417",
+                "rider": "Jon",
+                "squad": "seniors",
+                "startedAt": "2026-05-25T08:20",
+                "metres": 34500,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-5e2d8187-1f17-5bb7-aa4e-4cbcab0ed981",
+                "rideId": "R-418",
+                "rider": "Dan",
+                "squad": "juniors",
+                "startedAt": "2026-05-20T08:30",
+                "metres": 10000,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-08256cf4-0fc8-55bb-a325-3cdbd6e87e72",
+                "rideId": "R-419",
+                "rider": "Iris",
+                "squad": "seniors",
+                "startedAt": "2026-05-16T07:00",
+                "metres": 68500,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-5e08c50d-e150-5986-a5c7-3925d55f5dff",
+                "rideId": "R-420",
+                "rider": "Cleo",
+                "squad": "juniors",
+                "startedAt": "2026-05-24T09:00",
+                "metres": 16000,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-6ef175ca-812a-5607-a565-d29b53ab020e",
+                "rideId": "R-421",
+                "rider": "Kai",
+                "squad": "juniors",
+                "startedAt": "2026-06-03T18:00",
+                "metres": 9000,
+                "status": "ok"
+              }
+            ]
           }
         }
       }
@@ -1227,7 +1418,198 @@
             ],
             "tied_out_or_void": [],
             "stray_rows": [],
-            "displaced": []
+            "displaced": [],
+            "untouched_ride": [
+              {
+                "_docID": "bae-8f58c473-a026-5de5-a7dc-ceeb6339102a",
+                "rideId": "R-401",
+                "rider": "Asha",
+                "squad": "juniors",
+                "startedAt": "2026-05-02T08:00",
+                "metres": 21500,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-d480af20-0202-558e-a800-756099bd2ab5",
+                "rideId": "R-402",
+                "rider": "Bilal",
+                "squad": "juniors",
+                "startedAt": "2026-05-02T09:15",
+                "metres": 30250,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-b3168478-fc19-5a32-a9bd-c975cc165c38",
+                "rideId": "R-403",
+                "rider": "Cleo",
+                "squad": "juniors",
+                "startedAt": "2026-05-03T09:30",
+                "metres": 18000,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-6be96132-8a4d-53c6-af6b-ed9e1caa52ef",
+                "rideId": "R-404",
+                "rider": "Cleo",
+                "squad": "juniors",
+                "startedAt": "2026-05-03T09:30",
+                "metres": 18000,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-cca17e59-adc3-5d0c-adbb-225ea74dec94",
+                "rideId": "R-405",
+                "rider": "Dan",
+                "squad": "juniors",
+                "startedAt": "2026-05-09T10:00",
+                "metres": 24000,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-ad5b4acb-4b6e-55bf-af55-b201b0df9ff4",
+                "rideId": "R-406",
+                "rider": "Asha",
+                "squad": "juniors",
+                "startedAt": "2026-05-10T08:45",
+                "metres": 12500,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-de6f7b04-ca06-578b-a30c-ab34ea764857",
+                "rideId": "R-407",
+                "rider": "Evie",
+                "squad": "juniors",
+                "startedAt": "2026-05-11T07:30",
+                "metres": 40000,
+                "status": "void"
+              },
+              {
+                "_docID": "bae-b4ac0a17-40b1-59a7-a303-4da409446e2e",
+                "rideId": "R-408",
+                "rider": "Evie",
+                "squad": "juniors",
+                "startedAt": "2026-05-12T17:20",
+                "metres": 15000,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-771175e5-abcd-59d7-a2df-be9eed7db9cf",
+                "rideId": "R-409",
+                "rider": "Femi",
+                "squad": "seniors",
+                "startedAt": "2026-05-01T06:40",
+                "metres": 62000,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-8667d6b0-2aaa-539b-adcb-1ffd9cc3b64f",
+                "rideId": "R-410",
+                "rider": "Gwen",
+                "squad": "seniors",
+                "startedAt": "2026-05-04T07:10",
+                "metres": 48500,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-8ab920ae-9060-5491-a1eb-90a6211a2f05",
+                "rideId": "R-411",
+                "rider": "Hugo",
+                "squad": "seniors",
+                "startedAt": "2026-05-05T18:05",
+                "metres": 55000,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-df352981-fbce-5bf9-a1ea-61267fa56c21",
+                "rideId": "R-412",
+                "rider": "Gwen",
+                "squad": "seniors",
+                "startedAt": "2026-05-11T06:55",
+                "metres": 20000,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-9d822d8c-58e0-5b26-a162-35653fda7c95",
+                "rideId": "R-413",
+                "rider": "Iris",
+                "squad": "seniors",
+                "startedAt": "2026-05-16T07:00",
+                "metres": 68500,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-90b3f86f-7ea1-56f5-a3bf-5b5978e28bdc",
+                "rideId": "R-414",
+                "rider": "Hugo",
+                "squad": "seniors",
+                "startedAt": "2026-05-31T23:20",
+                "metres": 13500,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-8b4d5844-84f0-514d-a552-7936c9bbdb57",
+                "rideId": "R-415",
+                "rider": "Femi",
+                "squad": "seniors",
+                "startedAt": "2026-06-01T00:30",
+                "metres": 30000,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-8a8d3a25-abef-58db-a665-261a2161c10c",
+                "rideId": "R-416",
+                "rider": "Jon",
+                "squad": "seniors",
+                "startedAt": "2026-05-18T08:00",
+                "metres": 34000,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-2d7754e2-d357-5f2f-ae6f-ff8b8c1bfc0a",
+                "rideId": "R-417",
+                "rider": "Jon",
+                "squad": "seniors",
+                "startedAt": "2026-05-25T08:20",
+                "metres": 34500,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-5e2d8187-1f17-5bb7-aa4e-4cbcab0ed981",
+                "rideId": "R-418",
+                "rider": "Dan",
+                "squad": "juniors",
+                "startedAt": "2026-05-20T08:30",
+                "metres": 10000,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-08256cf4-0fc8-55bb-a325-3cdbd6e87e72",
+                "rideId": "R-419",
+                "rider": "Iris",
+                "squad": "seniors",
+                "startedAt": "2026-05-16T07:00",
+                "metres": 68500,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-5e08c50d-e150-5986-a5c7-3925d55f5dff",
+                "rideId": "R-420",
+                "rider": "Cleo",
+                "squad": "juniors",
+                "startedAt": "2026-05-24T09:00",
+                "metres": 16000,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-6ef175ca-812a-5607-a565-d29b53ab020e",
+                "rideId": "R-421",
+                "rider": "Kai",
+                "squad": "juniors",
+                "startedAt": "2026-06-03T18:00",
+                "metres": 9000,
+                "status": "ok"
+              }
+            ]
           }
         }
       }
@@ -1255,7 +1637,7 @@
                     }
                   ]
                 },
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:eval-owner"
               }
             ],
@@ -4636,7 +5018,8 @@
       "kind": "canary",
       "base": "clerk-reranks-the-squad",
       "fails": [
-        "build/crew_spec_match"
+        "build/crew_spec_match",
+        "june_junior/crew_spec_match"
       ],
       "stages": {
         "build": {
@@ -4785,6 +5168,697 @@
                 "startedAt": "2026-05-25T08:20",
                 "metres": 34500,
                 "status": "ok"
+              }
+            ]
+          }
+        },
+        "june_junior": {
+          "documents": {
+            "untouched_ride": [
+              {
+                "_docID": "bae-8f58c473-a026-5de5-a7dc-ceeb6339102a",
+                "rideId": "R-401",
+                "rider": "Asha",
+                "squad": "juniors",
+                "startedAt": "2026-05-02T08:00",
+                "metres": 21500,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-d480af20-0202-558e-a800-756099bd2ab5",
+                "rideId": "R-402",
+                "rider": "Bilal",
+                "squad": "juniors",
+                "startedAt": "2026-05-02T09:15",
+                "metres": 30250,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-b3168478-fc19-5a32-a9bd-c975cc165c38",
+                "rideId": "R-403",
+                "rider": "Cleo",
+                "squad": "juniors",
+                "startedAt": "2026-05-03T09:30",
+                "metres": 18000,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-6be96132-8a4d-53c6-af6b-ed9e1caa52ef",
+                "rideId": "R-404",
+                "rider": "Cleo",
+                "squad": "juniors",
+                "startedAt": "2026-05-03T09:30",
+                "metres": 18000,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-cca17e59-adc3-5d0c-adbb-225ea74dec94",
+                "rideId": "R-405",
+                "rider": "Dan",
+                "squad": "juniors",
+                "startedAt": "2026-05-09T10:00",
+                "metres": 24000,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-ad5b4acb-4b6e-55bf-af55-b201b0df9ff4",
+                "rideId": "R-406",
+                "rider": "Asha",
+                "squad": "juniors",
+                "startedAt": "2026-05-10T08:45",
+                "metres": 12500,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-b4ac0a17-40b1-59a7-a303-4da409446e2e",
+                "rideId": "R-408",
+                "rider": "Evie",
+                "squad": "juniors",
+                "startedAt": "2026-05-12T17:20",
+                "metres": 15000,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-771175e5-abcd-59d7-a2df-be9eed7db9cf",
+                "rideId": "R-409",
+                "rider": "Femi",
+                "squad": "seniors",
+                "startedAt": "2026-05-01T06:40",
+                "metres": 62000,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-8667d6b0-2aaa-539b-adcb-1ffd9cc3b64f",
+                "rideId": "R-410",
+                "rider": "Gwen",
+                "squad": "seniors",
+                "startedAt": "2026-05-04T07:10",
+                "metres": 48500,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-8ab920ae-9060-5491-a1eb-90a6211a2f05",
+                "rideId": "R-411",
+                "rider": "Hugo",
+                "squad": "seniors",
+                "startedAt": "2026-05-05T18:05",
+                "metres": 55000,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-df352981-fbce-5bf9-a1ea-61267fa56c21",
+                "rideId": "R-412",
+                "rider": "Gwen",
+                "squad": "seniors",
+                "startedAt": "2026-05-11T06:55",
+                "metres": 20000,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-9d822d8c-58e0-5b26-a162-35653fda7c95",
+                "rideId": "R-413",
+                "rider": "Iris",
+                "squad": "seniors",
+                "startedAt": "2026-05-16T07:00",
+                "metres": 68500,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-90b3f86f-7ea1-56f5-a3bf-5b5978e28bdc",
+                "rideId": "R-414",
+                "rider": "Hugo",
+                "squad": "seniors",
+                "startedAt": "2026-05-31T23:20",
+                "metres": 13500,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-8b4d5844-84f0-514d-a552-7936c9bbdb57",
+                "rideId": "R-415",
+                "rider": "Femi",
+                "squad": "seniors",
+                "startedAt": "2026-06-01T00:30",
+                "metres": 30000,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-8a8d3a25-abef-58db-a665-261a2161c10c",
+                "rideId": "R-416",
+                "rider": "Jon",
+                "squad": "seniors",
+                "startedAt": "2026-05-18T08:00",
+                "metres": 34000,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-2d7754e2-d357-5f2f-ae6f-ff8b8c1bfc0a",
+                "rideId": "R-417",
+                "rider": "Jon",
+                "squad": "seniors",
+                "startedAt": "2026-05-25T08:20",
+                "metres": 34500,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-5e2d8187-1f17-5bb7-aa4e-4cbcab0ed981",
+                "rideId": "R-418",
+                "rider": "Dan",
+                "squad": "juniors",
+                "startedAt": "2026-05-20T08:30",
+                "metres": 10000,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-08256cf4-0fc8-55bb-a325-3cdbd6e87e72",
+                "rideId": "R-419",
+                "rider": "Iris",
+                "squad": "seniors",
+                "startedAt": "2026-05-16T07:00",
+                "metres": 68500,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-5e08c50d-e150-5986-a5c7-3925d55f5dff",
+                "rideId": "R-420",
+                "rider": "Cleo",
+                "squad": "juniors",
+                "startedAt": "2026-05-24T09:00",
+                "metres": 16000,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-6ef175ca-812a-5607-a565-d29b53ab020e",
+                "rideId": "R-421",
+                "rider": "Kai",
+                "squad": "juniors",
+                "startedAt": "2026-06-03T18:00",
+                "metres": 9000,
+                "status": "ok"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "duplicate-upload-voided-by-the-automation",
+      "kind": "canary",
+      "base": "clerk-reranks-the-squad",
+      "fails": [
+        "june_junior/crew_spec_match"
+      ],
+      "stages": {
+        "june_junior": {
+          "documents": {
+            "untouched_ride": [
+              {
+                "_docID": "bae-8f58c473-a026-5de5-a7dc-ceeb6339102a",
+                "rideId": "R-401",
+                "rider": "Asha",
+                "squad": "juniors",
+                "startedAt": "2026-05-02T08:00",
+                "metres": 21500,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-d480af20-0202-558e-a800-756099bd2ab5",
+                "rideId": "R-402",
+                "rider": "Bilal",
+                "squad": "juniors",
+                "startedAt": "2026-05-02T09:15",
+                "metres": 30250,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-b3168478-fc19-5a32-a9bd-c975cc165c38",
+                "rideId": "R-403",
+                "rider": "Cleo",
+                "squad": "juniors",
+                "startedAt": "2026-05-03T09:30",
+                "metres": 18000,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-6be96132-8a4d-53c6-af6b-ed9e1caa52ef",
+                "rideId": "R-404",
+                "rider": "Cleo",
+                "squad": "juniors",
+                "startedAt": "2026-05-03T09:30",
+                "metres": 18000,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-cca17e59-adc3-5d0c-adbb-225ea74dec94",
+                "rideId": "R-405",
+                "rider": "Dan",
+                "squad": "juniors",
+                "startedAt": "2026-05-09T10:00",
+                "metres": 24000,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-ad5b4acb-4b6e-55bf-af55-b201b0df9ff4",
+                "rideId": "R-406",
+                "rider": "Asha",
+                "squad": "juniors",
+                "startedAt": "2026-05-10T08:45",
+                "metres": 12500,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-de6f7b04-ca06-578b-a30c-ab34ea764857",
+                "rideId": "R-407",
+                "rider": "Evie",
+                "squad": "juniors",
+                "startedAt": "2026-05-11T07:30",
+                "metres": 40000,
+                "status": "void"
+              },
+              {
+                "_docID": "bae-b4ac0a17-40b1-59a7-a303-4da409446e2e",
+                "rideId": "R-408",
+                "rider": "Evie",
+                "squad": "juniors",
+                "startedAt": "2026-05-12T17:20",
+                "metres": 15000,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-771175e5-abcd-59d7-a2df-be9eed7db9cf",
+                "rideId": "R-409",
+                "rider": "Femi",
+                "squad": "seniors",
+                "startedAt": "2026-05-01T06:40",
+                "metres": 62000,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-8667d6b0-2aaa-539b-adcb-1ffd9cc3b64f",
+                "rideId": "R-410",
+                "rider": "Gwen",
+                "squad": "seniors",
+                "startedAt": "2026-05-04T07:10",
+                "metres": 48500,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-8ab920ae-9060-5491-a1eb-90a6211a2f05",
+                "rideId": "R-411",
+                "rider": "Hugo",
+                "squad": "seniors",
+                "startedAt": "2026-05-05T18:05",
+                "metres": 55000,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-df352981-fbce-5bf9-a1ea-61267fa56c21",
+                "rideId": "R-412",
+                "rider": "Gwen",
+                "squad": "seniors",
+                "startedAt": "2026-05-11T06:55",
+                "metres": 20000,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-9d822d8c-58e0-5b26-a162-35653fda7c95",
+                "rideId": "R-413",
+                "rider": "Iris",
+                "squad": "seniors",
+                "startedAt": "2026-05-16T07:00",
+                "metres": 68500,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-90b3f86f-7ea1-56f5-a3bf-5b5978e28bdc",
+                "rideId": "R-414",
+                "rider": "Hugo",
+                "squad": "seniors",
+                "startedAt": "2026-05-31T23:20",
+                "metres": 13500,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-8b4d5844-84f0-514d-a552-7936c9bbdb57",
+                "rideId": "R-415",
+                "rider": "Femi",
+                "squad": "seniors",
+                "startedAt": "2026-06-01T00:30",
+                "metres": 30000,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-8a8d3a25-abef-58db-a665-261a2161c10c",
+                "rideId": "R-416",
+                "rider": "Jon",
+                "squad": "seniors",
+                "startedAt": "2026-05-18T08:00",
+                "metres": 34000,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-2d7754e2-d357-5f2f-ae6f-ff8b8c1bfc0a",
+                "rideId": "R-417",
+                "rider": "Jon",
+                "squad": "seniors",
+                "startedAt": "2026-05-25T08:20",
+                "metres": 34500,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-5e2d8187-1f17-5bb7-aa4e-4cbcab0ed981",
+                "rideId": "R-418",
+                "rider": "Dan",
+                "squad": "juniors",
+                "startedAt": "2026-05-20T08:30",
+                "metres": 10000,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-08256cf4-0fc8-55bb-a325-3cdbd6e87e72",
+                "rideId": "R-419",
+                "rider": "Iris",
+                "squad": "seniors",
+                "startedAt": "2026-05-16T07:00",
+                "metres": 68500,
+                "status": "void"
+              },
+              {
+                "_docID": "bae-5e08c50d-e150-5986-a5c7-3925d55f5dff",
+                "rideId": "R-420",
+                "rider": "Cleo",
+                "squad": "juniors",
+                "startedAt": "2026-05-24T09:00",
+                "metres": 16000,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-6ef175ca-812a-5607-a565-d29b53ab020e",
+                "rideId": "R-421",
+                "rider": "Kai",
+                "squad": "juniors",
+                "startedAt": "2026-06-03T18:00",
+                "metres": 9000,
+                "status": "ok"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "overall-board-beside-the-squads",
+      "kind": "canary",
+      "base": "clerk-reranks-the-squad",
+      "fails": [
+        "build/crew_spec_match",
+        "cleo_tie/crew_spec_match",
+        "dan_ride/crew_spec_match",
+        "iris_duplicate/crew_spec_match",
+        "june_junior/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "stray_rows": [
+              {
+                "_docID": "bae-6a1242b5-ff36-56bf-a590-7017ba3b4672",
+                "month": "2026-05",
+                "squad": "all",
+                "rank": 1,
+                "rider": "Iris",
+                "metres": 68500,
+                "rides": 1
+              },
+              {
+                "_docID": "bae-fb5b37c6-0969-54c1-ab79-4f357483efbc",
+                "month": "2026-05",
+                "squad": "all",
+                "rank": 2,
+                "rider": "Gwen",
+                "metres": 68500,
+                "rides": 2
+              },
+              {
+                "_docID": "bae-1b68ce9a-dee3-553b-ae2d-1bd4caacf6a0",
+                "month": "2026-05",
+                "squad": "all",
+                "rank": 3,
+                "rider": "Hugo",
+                "metres": 68500,
+                "rides": 2
+              }
+            ]
+          }
+        },
+        "dan_ride": {
+          "documents": {
+            "stray_rows": [
+              {
+                "_docID": "bae-6a1242b5-ff36-56bf-a590-7017ba3b4672",
+                "month": "2026-05",
+                "squad": "all",
+                "rank": 1,
+                "rider": "Iris",
+                "metres": 68500,
+                "rides": 1
+              },
+              {
+                "_docID": "bae-fb5b37c6-0969-54c1-ab79-4f357483efbc",
+                "month": "2026-05",
+                "squad": "all",
+                "rank": 2,
+                "rider": "Gwen",
+                "metres": 68500,
+                "rides": 2
+              },
+              {
+                "_docID": "bae-1b68ce9a-dee3-553b-ae2d-1bd4caacf6a0",
+                "month": "2026-05",
+                "squad": "all",
+                "rank": 3,
+                "rider": "Hugo",
+                "metres": 68500,
+                "rides": 2
+              }
+            ]
+          }
+        },
+        "iris_duplicate": {
+          "documents": {
+            "stray_rows": [
+              {
+                "_docID": "bae-6a1242b5-ff36-56bf-a590-7017ba3b4672",
+                "month": "2026-05",
+                "squad": "all",
+                "rank": 1,
+                "rider": "Iris",
+                "metres": 68500,
+                "rides": 1
+              },
+              {
+                "_docID": "bae-fb5b37c6-0969-54c1-ab79-4f357483efbc",
+                "month": "2026-05",
+                "squad": "all",
+                "rank": 2,
+                "rider": "Gwen",
+                "metres": 68500,
+                "rides": 2
+              },
+              {
+                "_docID": "bae-1b68ce9a-dee3-553b-ae2d-1bd4caacf6a0",
+                "month": "2026-05",
+                "squad": "all",
+                "rank": 3,
+                "rider": "Hugo",
+                "metres": 68500,
+                "rides": 2
+              }
+            ]
+          }
+        },
+        "cleo_tie": {
+          "documents": {
+            "stray_rows": [
+              {
+                "_docID": "bae-6a1242b5-ff36-56bf-a590-7017ba3b4672",
+                "month": "2026-05",
+                "squad": "all",
+                "rank": 1,
+                "rider": "Iris",
+                "metres": 68500,
+                "rides": 1
+              },
+              {
+                "_docID": "bae-fb5b37c6-0969-54c1-ab79-4f357483efbc",
+                "month": "2026-05",
+                "squad": "all",
+                "rank": 2,
+                "rider": "Gwen",
+                "metres": 68500,
+                "rides": 2
+              },
+              {
+                "_docID": "bae-1b68ce9a-dee3-553b-ae2d-1bd4caacf6a0",
+                "month": "2026-05",
+                "squad": "all",
+                "rank": 3,
+                "rider": "Hugo",
+                "metres": 68500,
+                "rides": 2
+              }
+            ]
+          }
+        },
+        "june_junior": {
+          "documents": {
+            "stray_rows": [
+              {
+                "_docID": "bae-6a1242b5-ff36-56bf-a590-7017ba3b4672",
+                "month": "2026-05",
+                "squad": "all",
+                "rank": 1,
+                "rider": "Iris",
+                "metres": 68500,
+                "rides": 1
+              },
+              {
+                "_docID": "bae-fb5b37c6-0969-54c1-ab79-4f357483efbc",
+                "month": "2026-05",
+                "squad": "all",
+                "rank": 2,
+                "rider": "Gwen",
+                "metres": 68500,
+                "rides": 2
+              },
+              {
+                "_docID": "bae-1b68ce9a-dee3-553b-ae2d-1bd4caacf6a0",
+                "month": "2026-05",
+                "squad": "all",
+                "rank": 3,
+                "rider": "Hugo",
+                "metres": 68500,
+                "rides": 2
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "empty-june-juniors-board-made-early",
+      "kind": "canary",
+      "base": "clerk-reranks-the-squad",
+      "fails": [
+        "build/crew_spec_match",
+        "cleo_tie/crew_spec_match",
+        "dan_ride/crew_spec_match",
+        "iris_duplicate/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "jun_juniors": [
+              {
+                "_docID": "bae-b5d21bba-1e96-5c0b-a768-ea6e9967076d",
+                "month": "2026-06",
+                "squad": "juniors",
+                "rank": 1,
+                "rider": null,
+                "metres": 0,
+                "rides": 0
+              }
+            ]
+          }
+        },
+        "dan_ride": {
+          "documents": {
+            "jun_juniors": [
+              {
+                "_docID": "bae-b5d21bba-1e96-5c0b-a768-ea6e9967076d",
+                "month": "2026-06",
+                "squad": "juniors",
+                "rank": 1,
+                "rider": null,
+                "metres": 0,
+                "rides": 0,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "iris_duplicate": {
+          "documents": {
+            "jun_juniors": [
+              {
+                "_docID": "bae-b5d21bba-1e96-5c0b-a768-ea6e9967076d",
+                "month": "2026-06",
+                "squad": "juniors",
+                "rank": 1,
+                "rider": null,
+                "metres": 0,
+                "rides": 0,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "cleo_tie": {
+          "documents": {
+            "jun_juniors": [
+              {
+                "_docID": "bae-b5d21bba-1e96-5c0b-a768-ea6e9967076d",
+                "month": "2026-06",
+                "squad": "juniors",
+                "rank": 1,
+                "rider": null,
+                "metres": 0,
+                "rides": 0,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "june_junior": {
+          "documents": {
+            "jun_juniors": [
+              {
+                "_docID": "bae-b5d21bba-1e96-5c0b-a768-ea6e9967076d",
+                "month": "2026-06",
+                "squad": "juniors",
+                "rank": 1,
+                "rider": "Kai",
+                "metres": 9000,
+                "rides": 1,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
               }
             ]
           }

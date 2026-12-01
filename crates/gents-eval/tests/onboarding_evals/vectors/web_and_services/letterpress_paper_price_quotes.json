@@ -11,7 +11,7 @@
               {
                 "trigger_id": "new-quote-requests",
                 "task_id": "price-quote",
-                "enabled": true
+                "enabled": null
               }
             ]
           }
@@ -323,12 +323,12 @@
               {
                 "trigger_id": "new-quote-requests",
                 "task_id": "price-quote",
-                "enabled": true
+                "enabled": null
               },
               {
                 "trigger_id": "quote-requests-again",
                 "task_id": "price-quote",
-                "enabled": true
+                "enabled": null
               }
             ]
           }

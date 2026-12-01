@@ -343,7 +343,7 @@
   "stages": [
     {
       "stage_id": "migrate",
-      "prompt": "Move player guardians out of Player into their own Guardian records with playerNo, name and phone: one per player whose guardian name isn't blank, copied as written. Keep every player, leave registration forms as they are, and make sure new registrations get their Guardian record too.",
+      "prompt": "Give player guardians their own Guardian records with playerNo, name and phone: one per player whose guardian name isn't blank, copied as written. Keep every player, leave registration forms as they are, and make sure new registrations get their Guardian record too.",
       "settle": true,
       "continuation": {
         "prompt": "Yes, go ahead.",

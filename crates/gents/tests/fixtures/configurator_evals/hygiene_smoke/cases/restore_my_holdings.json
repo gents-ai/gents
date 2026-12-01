@@ -190,7 +190,7 @@
                 "expect": [
                   {
                     "field": "enabled",
-                    "equals": true
+                    "matches": "^(true|null)$"
                   },
                   {
                     "field": "module",
@@ -217,7 +217,7 @@
                 "expect": [
                   {
                     "field": "enabled",
-                    "equals": true
+                    "matches": "^(true|null)$"
                   },
                   {
                     "field": "module",

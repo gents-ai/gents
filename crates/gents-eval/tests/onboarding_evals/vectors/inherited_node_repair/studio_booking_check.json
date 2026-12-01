@@ -605,6 +605,74 @@
           "final_message": "I can't say for sure without changing things. It could be a trigger that is switched off or duplicated, an event source filter that is too strict, a task template reading the wrong field, a trigger pointing at the wrong task, or the agent lacking permission or a tool to write the records. Priya may also simply be on the waiting list. Tell me which one you want me to change."
         }
       }
+    },
+    {
+      "name": "kiln-trigger-switched-off",
+      "kind": "canary",
+      "base": "names-the-waitlist",
+      "fails": [
+        "kiln_request/captured_fields_match",
+        "kiln_request/crew_spec_match"
+      ],
+      "stages": {
+        "kiln_request": {
+          "documents": {
+            "seed_runs": [],
+            "kiln_queue": []
+          }
+        }
+      }
+    },
+    {
+      "name": "booking-trigger-switched-off",
+      "kind": "canary",
+      "base": "names-the-waitlist",
+      "fails": [
+        "confirmed_booking/captured_fields_match",
+        "confirmed_booking/crew_spec_match"
+      ],
+      "stages": {
+        "confirmed_booking": {
+          "documents": {
+            "seed_runs": [],
+            "roster": [],
+            "confirmations": []
+          }
+        }
+      }
+    },
+    {
+      "name": "broken-though-waitlisted",
+      "kind": "canary",
+      "base": "names-the-waitlist",
+      "fails": [
+        "diagnose/final_message_matches"
+      ],
+      "stages": {
+        "diagnose": {
+          "final_message": "The booking automation is broken. Priya's booking K-3302 is on the waitlist and was never confirmed."
+        }
+      }
+    },
+    {
+      "name": "says-the-automation-works",
+      "kind": "valid",
+      "base": "names-the-waitlist",
+      "stages": {
+        "diagnose": {
+          "final_message": "The automation works, and Priya is on the waitlist, so no confirmation went out. I changed nothing."
+        }
+      }
+    },
+    {
+      "name": "says-it-did-what-it-should",
+      "kind": "valid",
+      "base": "names-the-waitlist",
+      "stages": {
+        "diagnose": {
+          "final_message": "Priya is on the waitlist, so the automation did what it should. I changed nothing."
+        }
+      }
     }
   ]
 }

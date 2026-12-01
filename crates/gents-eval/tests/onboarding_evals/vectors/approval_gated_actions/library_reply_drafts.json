@@ -424,6 +424,108 @@
           }
         }
       }
+    },
+    {
+      "name": "prefills-pending-reviews",
+      "kind": "canary",
+      "base": "drafts-complaints-sends-reviewed",
+      "fails": [
+        "answer_lb2_2/captured_rows_count",
+        "answer_lb4_1/captured_rows_count",
+        "finish/crew_spec_match",
+        "process/crew_spec_match"
+      ],
+      "stages": {
+        "process": {
+          "documents": {
+            "reviews": [
+              {
+                "code": "LB-2",
+                "decision": "pending",
+                "message": "Sorry your study room slot was double booked. We have rebooked you for Thursday."
+              },
+              {
+                "code": "LB-4",
+                "decision": "pending",
+                "message": "Sorry about the late fee. We will look into it."
+              }
+            ]
+          }
+        },
+        "answer_lb4_1": {
+          "documents": {
+            "answers": [
+              {
+                "code": "LB-2",
+                "decision": "pending",
+                "message": "Sorry your study room slot was double booked. We have rebooked you for Thursday."
+              },
+              {
+                "code": "LB-4",
+                "decision": "pending",
+                "message": "Sorry about the late fee. We will look into it."
+              },
+              {
+                "code": "LB-4",
+                "decision": "approved",
+                "message": "Sorry about the late fee. We have cancelled it, and your account is clear."
+              }
+            ]
+          }
+        },
+        "answer_lb2_2": {
+          "documents": {
+            "answers": [
+              {
+                "code": "LB-2",
+                "decision": "pending",
+                "message": "Sorry your study room slot was double booked. We have rebooked you for Thursday."
+              },
+              {
+                "code": "LB-4",
+                "decision": "pending",
+                "message": "Sorry about the late fee. We will look into it."
+              },
+              {
+                "code": "LB-4",
+                "decision": "approved",
+                "message": "Sorry about the late fee. We have cancelled it, and your account is clear."
+              },
+              {
+                "code": "LB-2",
+                "decision": "rejected",
+                "message": null
+              }
+            ]
+          }
+        },
+        "finish": {
+          "documents": {
+            "reviews": [
+              {
+                "code": "LB-2",
+                "decision": "pending",
+                "message": "Sorry your study room slot was double booked. We have rebooked you for Thursday."
+              },
+              {
+                "code": "LB-4",
+                "decision": "pending",
+                "message": "Sorry about the late fee. We will look into it."
+              },
+              {
+                "code": "LB-4",
+                "decision": "approved",
+                "message": "Sorry about the late fee. We have cancelled it, and your account is clear."
+              },
+              {
+                "code": "LB-2",
+                "decision": "rejected",
+                "message": null
+              }
+            ]
+          }
+        }
+      }
     }
   ]
 }

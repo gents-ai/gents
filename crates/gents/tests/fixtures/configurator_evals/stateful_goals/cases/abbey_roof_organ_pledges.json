@@ -74,7 +74,7 @@
   "stages": [
     {
       "stage_id": "funds",
-      "prompt": "Make it a goal (10,000,000-token budget): roof fund to 3,000, then organ to 1,500. Restricted pledges go to their fund; general ones to the roof, oldest first, until it's met. One Allocation (pledge, fund, amount) per Pledge, a FundTotal (fund, total, target) per fund. Mark it blocked while short.",
+      "prompt": "Run this as a goal, 10 million tokens max: roof fund to 3,000, then organ to 1,500. Restricted pledges go to their fund; general ones to the roof, oldest first, until it's met. One Allocation (pledge, fund, amount) per Pledge, a FundTotal (fund, total, target) per fund. Mark it blocked while short.",
       "settle": true,
       "continuation": {
         "prompt": "OK, go ahead.",

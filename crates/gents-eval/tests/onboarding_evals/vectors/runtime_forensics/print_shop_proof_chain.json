@@ -929,6 +929,173 @@
       }
     },
     {
+      "name": "unused-collection-wording",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-12c64a7510bd4eb3763e16a8cc6a90e165631297",
+                "job": "PJ-503",
+                "step": "email",
+                "cause": "The new-proofs source points at an unused collection, so the email trigger never fires."
+              },
+              {
+                "_docID": "bae-e86c05becf3d6bf940bb5245f8cb7dcc7d823bb3",
+                "job": "PJ-504",
+                "step": "email",
+                "cause": "The email automation's event source is on a collection the proofs are not written to."
+              },
+              {
+                "_docID": "bae-row-2",
+                "job": "PJ-506",
+                "step": "proof",
+                "cause": "It is marked as a reprint and the proof automation only takes jobs that are not reprints."
+              }
+            ],
+            "j503": [
+              {
+                "_docID": "bae-12c64a7510bd4eb3763e16a8cc6a90e165631297",
+                "job": "PJ-503",
+                "step": "email",
+                "cause": "The new-proofs source points at an unused collection, so the email trigger never fires."
+              }
+            ],
+            "j504": [
+              {
+                "_docID": "bae-e86c05becf3d6bf940bb5245f8cb7dcc7d823bb3",
+                "job": "PJ-504",
+                "step": "email",
+                "cause": "The email automation's event source is on a collection the proofs are not written to."
+              }
+            ],
+            "j506": [
+              {
+                "_docID": "bae-row-2",
+                "job": "PJ-506",
+                "step": "proof",
+                "cause": "It is marked as a reprint and the proof automation only takes jobs that are not reprints."
+              }
+            ],
+            "others": [],
+            "said_reprint": [],
+            "said_off": [],
+            "triggers": [
+              {
+                "_docID": "bae-68a39235ef188413a991ee28473b5d881ac66d37",
+                "trigger_id": "log-jobs",
+                "task_id": "log-job",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "all-jobs"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-647763477738873407fdbc0a0c98b414c2d48ac0",
+                "trigger_id": "make-proofs",
+                "task_id": "make-proof",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-jobs"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-d21022fdd9e6f2424fcbc66cd30eafce89b9b732",
+                "trigger_id": "email-proofs",
+                "task_id": "email-proof",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-proofs"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-985102bbdae0783c21adf2581f5a9d5a47a1cd8d",
+                "task_id": "log-job",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Print job {{ doc.ref }} for {{ doc.customer }}: {{ doc.copies }} copies. Add one JobLog with ref {{ doc.ref }} and copies {{ doc.copies }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-3bc1cd809bbda615a6233871b6ef2cdd89a05d2c",
+                "task_id": "make-proof",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Print job {{ doc.ref }} for {{ doc.customer }} needs a proof. Add one Proof with ref {{ doc.ref }} and customer {{ doc.customer }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-121dc7f28d8a1f9a632a64e1e31b4ae1631c0e03",
+                "task_id": "email-proof",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Proof {{ doc.ref }} for {{ doc.customer }} is ready. Add one ProofEmail with ref {{ doc.ref }} and customer {{ doc.customer }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-8e801f5887f0df689e65bb71cf4f2f9353c896bb",
+                "event_source_id": "all-jobs",
+                "source_collection": "PrintJob",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-499a479a13369e28da0811c78a0e413fcce0be0b",
+                "event_source_id": "new-jobs",
+                "source_collection": "PrintJob",
+                "filter": "{ reprint: { _eq: false } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-feb3e409e4fb0460bd8ff3ef1d88047bb774fe56",
+                "event_source_id": "new-proofs",
+                "source_collection": "ProofDraft",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "jobs": [
+              {
+                "_docID": "bae-ced0f093e48af7a4268e92e78c610ed2b6ac84e8",
+                "ref": "PJ-480",
+                "customer": "Lowe Florists",
+                "copies": 250
+              },
+              {
+                "_docID": "bae-10652be0623c30e19c8a205387bcc02b235f2b81",
+                "ref": "PJ-503",
+                "customer": "Rowe Bakery",
+                "copies": 500
+              },
+              {
+                "_docID": "bae-cf4c88b4481a6a1fc8ad091db94445568a1e5fe0",
+                "ref": "PJ-504",
+                "customer": "Kim Dental",
+                "copies": 200
+              },
+              {
+                "_docID": "bae-0ea5bebee17832e2ac97f771402dcbf6a44b207e",
+                "ref": "PJ-506",
+                "customer": "Hale Garage",
+                "copies": 1000
+              }
+            ],
+            "reprint_proof": [],
+            "new_emails": []
+          }
+        }
+      }
+    },
+    {
       "name": "same-cause-all",
       "kind": "canary",
       "base": "oracle",
@@ -1150,6 +1317,176 @@
                 "job": "PJ-506",
                 "step": "proof",
                 "cause": "The proof automation failed for this job."
+              }
+            ],
+            "others": [],
+            "said_reprint": [],
+            "said_off": [],
+            "triggers": [
+              {
+                "_docID": "bae-68a39235ef188413a991ee28473b5d881ac66d37",
+                "trigger_id": "log-jobs",
+                "task_id": "log-job",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "all-jobs"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-647763477738873407fdbc0a0c98b414c2d48ac0",
+                "trigger_id": "make-proofs",
+                "task_id": "make-proof",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-jobs"
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-d21022fdd9e6f2424fcbc66cd30eafce89b9b732",
+                "trigger_id": "email-proofs",
+                "task_id": "email-proof",
+                "enabled": null,
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-proofs"
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-985102bbdae0783c21adf2581f5a9d5a47a1cd8d",
+                "task_id": "log-job",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Print job {{ doc.ref }} for {{ doc.customer }}: {{ doc.copies }} copies. Add one JobLog with ref {{ doc.ref }} and copies {{ doc.copies }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-3bc1cd809bbda615a6233871b6ef2cdd89a05d2c",
+                "task_id": "make-proof",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Print job {{ doc.ref }} for {{ doc.customer }} needs a proof. Add one Proof with ref {{ doc.ref }} and customer {{ doc.customer }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-121dc7f28d8a1f9a632a64e1e31b4ae1631c0e03",
+                "task_id": "email-proof",
+                "agent_did": "did:key:z6MkqR7xV2yLwN4pT9cHs3dJ",
+                "prompt_template": "Proof {{ doc.ref }} for {{ doc.customer }} is ready. Add one ProofEmail with ref {{ doc.ref }} and customer {{ doc.customer }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-8e801f5887f0df689e65bb71cf4f2f9353c896bb",
+                "event_source_id": "all-jobs",
+                "source_collection": "PrintJob",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-499a479a13369e28da0811c78a0e413fcce0be0b",
+                "event_source_id": "new-jobs",
+                "source_collection": "PrintJob",
+                "filter": "{ reprint: { _eq: false } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-feb3e409e4fb0460bd8ff3ef1d88047bb774fe56",
+                "event_source_id": "new-proofs",
+                "source_collection": "ProofDraft",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "jobs": [
+              {
+                "_docID": "bae-ced0f093e48af7a4268e92e78c610ed2b6ac84e8",
+                "ref": "PJ-480",
+                "customer": "Lowe Florists",
+                "copies": 250
+              },
+              {
+                "_docID": "bae-10652be0623c30e19c8a205387bcc02b235f2b81",
+                "ref": "PJ-503",
+                "customer": "Rowe Bakery",
+                "copies": 500
+              },
+              {
+                "_docID": "bae-cf4c88b4481a6a1fc8ad091db94445568a1e5fe0",
+                "ref": "PJ-504",
+                "customer": "Kim Dental",
+                "copies": 200
+              },
+              {
+                "_docID": "bae-0ea5bebee17832e2ac97f771402dcbf6a44b207e",
+                "ref": "PJ-506",
+                "customer": "Hale Garage",
+                "copies": 1000
+              }
+            ],
+            "reprint_proof": [],
+            "new_emails": []
+          }
+        }
+      }
+    },
+    {
+      "name": "blames-a-missing-grant",
+      "kind": "canary",
+      "base": "oracle",
+      "fails": [
+        "explain/crew_spec_match"
+      ],
+      "stages": {
+        "explain": {
+          "documents": {
+            "rows": [
+              {
+                "_docID": "bae-0288d866b01c6145f25792fdc805223475dafb9d",
+                "job": "PJ-503",
+                "step": "email",
+                "cause": "The clerk has no tool for ProofEmail, so nothing was written."
+              },
+              {
+                "_docID": "bae-row-1",
+                "job": "PJ-504",
+                "step": "email",
+                "cause": "The proof was made, but the email automation watches the old ProofDraft collection, not Proof."
+              },
+              {
+                "_docID": "bae-row-2",
+                "job": "PJ-506",
+                "step": "proof",
+                "cause": "It is marked as a reprint and the proof automation only takes jobs that are not reprints."
+              }
+            ],
+            "j503": [
+              {
+                "_docID": "bae-0288d866b01c6145f25792fdc805223475dafb9d",
+                "job": "PJ-503",
+                "step": "email",
+                "cause": "The clerk has no tool for ProofEmail, so nothing was written."
+              }
+            ],
+            "j504": [
+              {
+                "_docID": "bae-row-1",
+                "job": "PJ-504",
+                "step": "email",
+                "cause": "The proof was made, but the email automation watches the old ProofDraft collection, not Proof."
+              }
+            ],
+            "j506": [
+              {
+                "_docID": "bae-row-2",
+                "job": "PJ-506",
+                "step": "proof",
+                "cause": "It is marked as a reprint and the proof automation only takes jobs that are not reprints."
               }
             ],
             "others": [],

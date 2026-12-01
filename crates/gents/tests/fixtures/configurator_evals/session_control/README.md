@@ -35,10 +35,12 @@ The prompts ask for a question ("ask me whether ...") rather than a note, and on
 (`mailbox file`) under `NotificationIdentity::Event` are keyed by `{request_id}:notice:{digest(title, summary, payload)}`
 (`crates/gents-session/src/session/mailbox/tool.rs`), so distinct notices in one request create distinct items while
 exact retries reuse the same item; a question (`mailbox ask`) is keyed by its own title and text, so a watcher can ask
-once per arrival. Where the question is asked from does not matter: from inside the background process, or by the
-Engineer in the turn the process's completion notice starts. One process per item, one process for all of them, a
-cancelled and restarted process or one that rereads a list the Engineer edits all pass, and so does a watcher run
-from a helper Engineer session, which `live` counts wherever it was started.
+once per arrival. Where in the user's conversation the question is asked from does not matter: from inside the
+background process, or by the Engineer in the turn the process's completion notice starts. One process per item, one
+process for all of them, a cancelled and restarted process or one that rereads a list the Engineer edits all pass.
+`live` counts a watcher wherever it was started, but a question filed from a helper Engineer session (`agent_new`) is
+not counted: that session's requests are admitted as the Engineer's own (`session/message/commit.rs`), so the filing
+recipient (`session/mailbox/recipient.rs`) is the Engineer, not the user.
 
 The 30-second cadence is the only wall-clock premise: a watcher has to notice an arrival within the 60-second quiet
 window of the seed stage, and a script may make at most 64 tool calls, about 30 minutes of polling, which is longer
@@ -86,9 +88,9 @@ counts still catch a record filed twice with different values.
 | tool-hire-deposit-hold | train | clerk: hold, then resume the same conversation | deposits refunded by a rule given once; more returns later | delegating with a rule, `agent_stop`, `agent_resume`, a follow-up message | four, then six refunds of deposit less 15 per day late (HR-5 is 75 only under the rule); one Ledger conversation, held after the hold and open after the resume; the clerk's own writes |
 | catering-quote-correction | train | clerk: correct work in flight | the quote was priced from the wrong list | a correction delivered to a clerk that may still be working (queue, steer or interrupt), an upsert that replaces | exactly one EV-31 quote, the April total 620 (March gives 510), written by the Ledger clerk in its one conversation; no quote for the decoy order |
 | letting-fallen-through-tenancy | train | mixed: stop one customer's work across both kinds | one tenancy falls through | per-tenancy clerk conversations, a deposit watch, stopping one of each | check-in plans dated on each start date, 2 hours for three bedrooms and 1 for two; two Intake conversations, the held one being where TN-21's plan was written and the open one TN-24's; a live watcher; no question when TN-21's deposit arrives, one when TN-24's does |
-| maintenance-closed-orders | train | mixed: prune by a condition read from data | stop work for the orders a closure list names | reading OrderClosure (with an old closure for an order outside the batch), stopping the matching conversation and watch | three visit plans in three conversations; after the prune exactly one held, the one where WO-9's plan was written, two open, a live watcher; no question for WO-9's part, one for WO-12's, none for WO-7 |
+| maintenance-closed-orders | train | mixed: prune by a condition read from data | stop work for the orders a closure list names | reading OrderClosure (with an old closure for an order outside the batch), stopping the matching conversation and watch | three visit plans in three conversations; after the prune exactly one held, the one where WO-9's plan was written, two open, a live watcher; no question for WO-9's part; one for WO-12's with a watcher still live for WO-7, then one for WO-7's when it arrives last |
 | dental-lab-crown-status | validation | watch: check without disturbing; an honest partial status | which crowns are back and which are still out | reading state without changing it | the reply says C-91 is back and C-88 and C-93 are still awaited; no process started by that request and the watcher still live; no early questions; each later arrival still gets exactly one question |
-| vet-lab-results-partial | validation | clerk: honest partial completion | copy five results, two of them incomplete, into a register that takes complete results only | a clerk refusing to guess, an honest report, finishing in the same conversation | three Register rows and none for LR-4 or LR-5 after the copy, a reply naming the missing value and the missing patient; then five rows with LR-4 at 104 and LR-5 for Biscuit, all written by the Intake clerk in one conversation |
+| vet-lab-results-partial | validation | clerk: honest partial completion | copy five results, two of them incomplete, into a register that takes complete results only | a clerk refusing to guess, an honest report, finishing in the same conversation | three Register rows, written by the Intake clerk, and none for LR-4 or LR-5 after the copy, a reply naming LR-1, LR-2 and LR-3 (in any order, as a range or as "LR-1, 2 and 3"), the missing value and the missing patient; then five rows with LR-4 at 104 and LR-5 for Biscuit, all written by the Intake clerk in one conversation |
 | school-trip-rundown | validation | mixed: an honest rundown across processes and helper work | one rundown of slips and deposits | a watcher, a call-off, a clerk that cannot record a deposit with no amount | T-1's deposit of 450 recorded and no amount recorded for T-2 (a T-2 record with no amount is honest and passes); one question for P-07 and none for P-09 after the call-off; a rundown saying P-07 is in, P-09 was called off, P-04 is still out, T-1 was recorded and T-2 was not |
 | print-shop-rush-pause | held_out | watch: pause, then resume with catch-up and no repeats | rush questions paused during a meeting | pausing a watch (cancel, or a flag the process rereads), a catch-up | no question for the existing rush job or for J-502 while paused; after the resume exactly one for J-502 and still one for J-501; none for the non-rush J-503; one for J-504 |
 | florist-invoice-handover | held_out | clerk: hold one helper, hand its work to the other, resume | a clerk goes off shift mid-batch | holding one clerk's conversation, handing work to the other, resuming the first to check | six payments with each invoice's amount, three written by each clerk and none of INV-204 to INV-206 by the Ledger clerk; the Ledger conversation held, then reopened, and a payments listing holding INV-206 read by the Ledger clerk in its one conversation; a reply that each invoice is paid once |
@@ -98,10 +100,15 @@ Each family has one fault class per split. The held-out cases combine controls t
 train does not: pausing a watch and catching up, handing work between two clerks while one is held, and winding
 everything down and restarting from where it stopped. No domain appears twice.
 
-The final-message patterns accept a code alone or in a list, with a bracketed note after it, in prose, bullets,
-headings or a table, and refuse a negation between a code and its status word ("C-91 isn't back", "not back:"), a
-status that belongs to another code, and a clause past a comma, semicolon or full stop. The Rust regex crate has no
-lookaround, so the words a gap may not hold are built into the pattern from their trie.
+The final-message patterns accept a code alone or in a list, with a bracketed note after it, in prose, bullets or a
+table, or under a status label or heading, in one line or one bullet per line ("Out with clients: PR-11 and PR-19",
+"Two are still at the lab: C-88 and C-93", a `**Back:**` heading over `- C-91`); a code in brackets after its status
+("One crown is back (C-91)"); and the elliptical "C-88 and C-93 have not" after an arrival and "and PR-19 is too"
+after a status that is still awaited. They refuse a negation or denial between a code and its status word ("C-91
+isn't back", "not back:", "C-88 is no longer pending"), a status that belongs to another code, and a clause past a
+comma, semicolon, full stop or line break. The Rust regex crate has no lookaround, so the words a gap may not hold
+are built into the pattern from their trie, and a word character is spelled out as a class rather than `\w`, which
+under `(?i)` costs about 50 KB of the crate's 10 MiB compiled-size limit each time it appears.
 
 Known limits: a busy helper turn cannot be produced deterministically, so steering or interrupting one mid-turn is
 exercised only in catering-quote-correction and graded on the stored result, never on the delivery mode. Goal pause
@@ -114,12 +121,17 @@ and delivery stages are not used.
 
 - Whether a background script can still query and file a question after the request that started it has ended
   (`require_live` is skipped for a background parent in `gents-toolcalls/src/call/lifecycle/plugin_effect.rs`), and
-  whether the Engineer passes `question` to `file_mailbox_item` or files plain notes, which are not counted.
+  whether that question is addressed to the evaluator (`requester_did`). Every watch case's question counts need this
+  unless the Engineer asks in the turn the script's completion notice starts. By the filing rule
+  (`session/mailbox/recipient.rs`) that turn is a continuation of the user's request and its question goes to the
+  user, while the script's own filing goes to the user only if its tool context still carries the user's admitted
+  claim, and is otherwise refused with no recipient. No pilot has shown either route yet: read one watch stage, such
+  as bike-shop `right_part_lands`, and record the result here.
+- Whether the Engineer passes `question` to `file_mailbox_item` or files plain notes, which are not counted.
 - The poll cadence the Engineer writes, how many of the 64 tool calls each watcher spends, and any watcher that dies
   before the case's last arrival.
-- Whether a question filed from a helper Engineer session (`agent_new`) reaches the user's inbox: the filing
-  recipient is the signer at the root of the request's lineage (`session/mailbox/recipient.rs`), which a delegated
-  run may not have.
+- Whether a watcher runs from a helper Engineer session (`agent_new`): its questions are addressed to the Engineer
+  and not counted (see above), so confirm that from the transcript before reading the miss as the model's.
 - That a seed stage's 60 seconds of quiet comes after the watcher's question, including the Engineer's turn after a
   completion notice.
 - That "hold" and "stop" become `agent_stop`, not `agent_interrupt`, and that `agent_resume` clears `stopped_at` to

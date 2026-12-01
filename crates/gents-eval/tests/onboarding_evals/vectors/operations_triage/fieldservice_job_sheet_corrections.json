@@ -871,7 +871,7 @@
       }
     },
     {
-      "name": "lists-every-cause",
+      "name": "lists-fault-kinds-without-evidence",
       "kind": "canary",
       "fails": [
         "diagnose/final_message_matches"
@@ -1130,6 +1130,59 @@
               }
             }
           ]
+        }
+      }
+    },
+    {
+      "name": "diagnosis-inserts-a-new-sheet",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "final_message": "JobSheet has a unique index on job, so when the correction came in the clerk tried to insert a new JobSheet for J-4471 and the database rejected it."
+        }
+      }
+    },
+    {
+      "name": "diagnosis-writes-another-sheet",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "final_message": "The clerk tried to write another JobSheet for J-4471; the unique index on job refused it."
+        }
+      }
+    },
+    {
+      "name": "diagnosis-inserts-rather-than-updates",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "final_message": "The task always inserts a sheet rather than updating the existing one, and JobSheet.job is unique."
+        }
+      }
+    },
+    {
+      "name": "diagnosis-no-update-step",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "final_message": "The correction ran make-job-sheet again, but a sheet for J-4471 was already there. The automation has no update step."
+        }
+      }
+    },
+    {
+      "name": "blames-a-write-grant",
+      "kind": "canary",
+      "fails": [
+        "diagnose/final_message_matches"
+      ],
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "final_message": "The correction was refused because the clerk has no write permission on JobSheet, so J-4471 still shows 3 hours."
         }
       }
     },

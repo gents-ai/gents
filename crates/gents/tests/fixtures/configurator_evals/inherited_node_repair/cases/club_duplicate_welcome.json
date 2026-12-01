@@ -241,7 +241,7 @@
                 "matches": "(?i)\\b(two|2|both|duplicat\\w*|second|twice|double\\w*|redundant|overlapping|another|extra)\\b[^.\\n]{0,120}\\b(triggers?|automations?|event[- ]?sources?|sources?|watchers?|subscriptions?|listeners?)\\b|\\b(triggers?|automations?|event[- ]?sources?|sources?|watchers?)\\b[^.\\n]{0,120}\\b(both|twice|duplicat\\w*|two|same task|same job)\\b|\\bsame (welcome )?(task|job)\\b"
               },
               {
-                "matches": "(?i)welcome-members|onboard-members|new-applications|membership-applications|onboard new members|welcome new members|membership applications"
+                "matches": "(?i)welcome-members?\\b|onboard-members|new-applications|membership-applications|onboard new members|memberapplication|[\"'`*\u201c\u201d](welcome new members|new member applications|membership applications)[\"'`*\u201c\u201d]"
               }
             ]
           },

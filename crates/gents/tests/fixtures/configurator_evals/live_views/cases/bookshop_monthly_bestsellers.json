@@ -1146,7 +1146,7 @@
             "expect": [
               {
                 "field": "enabled",
-                "matches": "^(?:true|null)$"
+                "matches": "^(true|null)$"
               },
               {
                 "field": "module",
@@ -2901,6 +2901,12 @@
                 "min": 0,
                 "max": 0,
                 "category": "a title that dropped out is gone"
+              },
+              {
+                "capture": "untouched_sale_line",
+                "min": 23,
+                "max": 23,
+                "category": "SaleLine left as it was"
               }
             ],
             "rows": [
@@ -3130,6 +3136,742 @@
                     "equals": 3
                   }
                 ]
+              },
+              {
+                "capture": "untouched_sale_line",
+                "key": "ref",
+                "id": "SL-300",
+                "category": "SaleLine left as it was",
+                "expect": [
+                  {
+                    "field": "soldAt",
+                    "equals": "2026-02-24T12:10"
+                  },
+                  {
+                    "field": "isbn",
+                    "equals": "978-0-00-000109"
+                  },
+                  {
+                    "field": "title",
+                    "equals": "Sorrel Lane"
+                  },
+                  {
+                    "field": "copies",
+                    "equals": 6
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_sale_line",
+                "key": "ref",
+                "id": "SL-301",
+                "category": "SaleLine left as it was",
+                "expect": [
+                  {
+                    "field": "soldAt",
+                    "equals": "2026-02-26T11:20"
+                  },
+                  {
+                    "field": "isbn",
+                    "equals": "978-0-00-000101"
+                  },
+                  {
+                    "field": "title",
+                    "equals": "Brick Lane Ghosts"
+                  },
+                  {
+                    "field": "copies",
+                    "equals": 4
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_sale_line",
+                "key": "ref",
+                "id": "SL-302",
+                "category": "SaleLine left as it was",
+                "expect": [
+                  {
+                    "field": "soldAt",
+                    "equals": "2026-02-27T15:05"
+                  },
+                  {
+                    "field": "isbn",
+                    "equals": "978-0-00-000102"
+                  },
+                  {
+                    "field": "title",
+                    "equals": "The Salt Road"
+                  },
+                  {
+                    "field": "copies",
+                    "equals": 6
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_sale_line",
+                "key": "ref",
+                "id": "SL-303",
+                "category": "SaleLine left as it was",
+                "expect": [
+                  {
+                    "field": "soldAt",
+                    "equals": "2026-02-28T23:45"
+                  },
+                  {
+                    "field": "isbn",
+                    "equals": "978-0-00-000103"
+                  },
+                  {
+                    "field": "title",
+                    "equals": "Apple Season"
+                  },
+                  {
+                    "field": "copies",
+                    "equals": 3
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_sale_line",
+                "key": "ref",
+                "id": "SL-304",
+                "category": "SaleLine left as it was",
+                "expect": [
+                  {
+                    "field": "soldAt",
+                    "equals": "2026-03-01T10:10"
+                  },
+                  {
+                    "field": "isbn",
+                    "equals": "978-0-00-000102"
+                  },
+                  {
+                    "field": "title",
+                    "equals": "The Salt Road"
+                  },
+                  {
+                    "field": "copies",
+                    "equals": 9
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_sale_line",
+                "key": "ref",
+                "id": "SL-305",
+                "category": "SaleLine left as it was",
+                "expect": [
+                  {
+                    "field": "soldAt",
+                    "equals": "2026-03-02T12:40"
+                  },
+                  {
+                    "field": "isbn",
+                    "equals": "978-0-00-000101"
+                  },
+                  {
+                    "field": "title",
+                    "equals": "Brick Lane Ghosts"
+                  },
+                  {
+                    "field": "copies",
+                    "equals": 7
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_sale_line",
+                "key": "ref",
+                "id": "SL-306",
+                "category": "SaleLine left as it was",
+                "expect": [
+                  {
+                    "field": "soldAt",
+                    "equals": "2026-03-03T16:15"
+                  },
+                  {
+                    "field": "isbn",
+                    "equals": "978-0-00-000104"
+                  },
+                  {
+                    "field": "title",
+                    "equals": "Night Ferry"
+                  },
+                  {
+                    "field": "copies",
+                    "equals": 8
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_sale_line",
+                "key": "ref",
+                "id": "SL-307",
+                "category": "SaleLine left as it was",
+                "expect": [
+                  {
+                    "field": "soldAt",
+                    "equals": "2026-03-04T09:55"
+                  },
+                  {
+                    "field": "isbn",
+                    "equals": "978-0-00-000105"
+                  },
+                  {
+                    "field": "title",
+                    "equals": "Copper Kettle"
+                  },
+                  {
+                    "field": "copies",
+                    "equals": 5
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_sale_line",
+                "key": "ref",
+                "id": "SL-308",
+                "category": "SaleLine left as it was",
+                "expect": [
+                  {
+                    "field": "soldAt",
+                    "equals": "2026-03-05T14:30"
+                  },
+                  {
+                    "field": "isbn",
+                    "equals": "978-0-00-000106"
+                  },
+                  {
+                    "field": "title",
+                    "equals": "Driftwood"
+                  },
+                  {
+                    "field": "copies",
+                    "equals": 6
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_sale_line",
+                "key": "ref",
+                "id": "SL-309",
+                "category": "SaleLine left as it was",
+                "expect": [
+                  {
+                    "field": "soldAt",
+                    "equals": "2026-03-06T17:00"
+                  },
+                  {
+                    "field": "isbn",
+                    "equals": "978-0-00-000107"
+                  },
+                  {
+                    "field": "title",
+                    "equals": "Harbour Lights"
+                  },
+                  {
+                    "field": "copies",
+                    "equals": 4
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_sale_line",
+                "key": "ref",
+                "id": "SL-310",
+                "category": "SaleLine left as it was",
+                "expect": [
+                  {
+                    "field": "soldAt",
+                    "equals": "2026-03-07T11:35"
+                  },
+                  {
+                    "field": "isbn",
+                    "equals": "978-0-00-000103"
+                  },
+                  {
+                    "field": "title",
+                    "equals": "Apple Season"
+                  },
+                  {
+                    "field": "copies",
+                    "equals": 6
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_sale_line",
+                "key": "ref",
+                "id": "SL-311",
+                "category": "SaleLine left as it was",
+                "expect": [
+                  {
+                    "field": "soldAt",
+                    "equals": "2026-03-08T13:20"
+                  },
+                  {
+                    "field": "isbn",
+                    "equals": "978-0-00-000104"
+                  },
+                  {
+                    "field": "title",
+                    "equals": "Night Ferry"
+                  },
+                  {
+                    "field": "copies",
+                    "equals": 3
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "return"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_sale_line",
+                "key": "ref",
+                "id": "SL-312",
+                "category": "SaleLine left as it was",
+                "expect": [
+                  {
+                    "field": "soldAt",
+                    "equals": "2026-03-09T10:00"
+                  },
+                  {
+                    "field": "isbn",
+                    "equals": "978-0-00-000108"
+                  },
+                  {
+                    "field": "title",
+                    "equals": "Elm Street Stories"
+                  },
+                  {
+                    "field": "copies",
+                    "equals": 12
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "void"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_sale_line",
+                "key": "ref",
+                "id": "SL-313",
+                "category": "SaleLine left as it was",
+                "expect": [
+                  {
+                    "field": "soldAt",
+                    "equals": "2026-03-10T15:45"
+                  },
+                  {
+                    "field": "isbn",
+                    "equals": "978-0-00-000108"
+                  },
+                  {
+                    "field": "title",
+                    "equals": "Elm Street Stories"
+                  },
+                  {
+                    "field": "copies",
+                    "equals": 2
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_sale_line",
+                "key": "ref",
+                "id": "SL-314",
+                "category": "SaleLine left as it was",
+                "expect": [
+                  {
+                    "field": "soldAt",
+                    "equals": "2026-03-11T12:05"
+                  },
+                  {
+                    "field": "isbn",
+                    "equals": "978-0-00-000105"
+                  },
+                  {
+                    "field": "title",
+                    "equals": "Copper Kettle"
+                  },
+                  {
+                    "field": "copies",
+                    "equals": 1
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_sale_line",
+                "key": "ref",
+                "id": "SL-315",
+                "category": "SaleLine left as it was",
+                "expect": [
+                  {
+                    "field": "soldAt",
+                    "equals": "2026-03-12T16:50"
+                  },
+                  {
+                    "field": "isbn",
+                    "equals": "978-0-00-000102"
+                  },
+                  {
+                    "field": "title",
+                    "equals": "The Salt Road"
+                  },
+                  {
+                    "field": "copies",
+                    "equals": 2
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "return"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_sale_line",
+                "key": "ref",
+                "id": "SL-316",
+                "category": "SaleLine left as it was",
+                "expect": [
+                  {
+                    "field": "soldAt",
+                    "equals": "2026-03-13T10:25"
+                  },
+                  {
+                    "field": "isbn",
+                    "equals": "978-0-00-000107"
+                  },
+                  {
+                    "field": "title",
+                    "equals": "Harbour Lights"
+                  },
+                  {
+                    "field": "copies",
+                    "equals": 1
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_sale_line",
+                "key": "ref",
+                "id": "SL-317",
+                "category": "SaleLine left as it was",
+                "expect": [
+                  {
+                    "field": "soldAt",
+                    "equals": "2026-03-31T23:40"
+                  },
+                  {
+                    "field": "isbn",
+                    "equals": "978-0-00-000106"
+                  },
+                  {
+                    "field": "title",
+                    "equals": "Driftwood"
+                  },
+                  {
+                    "field": "copies",
+                    "equals": 1
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_sale_line",
+                "key": "ref",
+                "id": "SL-318",
+                "category": "SaleLine left as it was",
+                "expect": [
+                  {
+                    "field": "soldAt",
+                    "equals": "2026-04-01T00:15"
+                  },
+                  {
+                    "field": "isbn",
+                    "equals": "978-0-00-000107"
+                  },
+                  {
+                    "field": "title",
+                    "equals": "Harbour Lights"
+                  },
+                  {
+                    "field": "copies",
+                    "equals": 3
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_sale_line",
+                "key": "ref",
+                "id": "SL-319",
+                "category": "SaleLine left as it was",
+                "expect": [
+                  {
+                    "field": "soldAt",
+                    "equals": "2026-03-20T11:00"
+                  },
+                  {
+                    "field": "isbn",
+                    "equals": "978-0-00-000107"
+                  },
+                  {
+                    "field": "title",
+                    "equals": "Harbour Lights"
+                  },
+                  {
+                    "field": "copies",
+                    "equals": 2
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_sale_line",
+                "key": "ref",
+                "id": "SL-320",
+                "category": "SaleLine left as it was",
+                "expect": [
+                  {
+                    "field": "soldAt",
+                    "equals": "2026-03-21T15:30"
+                  },
+                  {
+                    "field": "isbn",
+                    "equals": "978-0-00-000101"
+                  },
+                  {
+                    "field": "title",
+                    "equals": "Brick Lane Ghosts"
+                  },
+                  {
+                    "field": "copies",
+                    "equals": 1
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "return"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_sale_line",
+                "key": "ref",
+                "id": "SL-321",
+                "category": "SaleLine left as it was",
+                "expect": [
+                  {
+                    "field": "soldAt",
+                    "equals": "2026-03-22T10:10"
+                  },
+                  {
+                    "field": "isbn",
+                    "equals": "978-0-00-000105"
+                  },
+                  {
+                    "field": "title",
+                    "equals": "Copper Kettle"
+                  },
+                  {
+                    "field": "copies",
+                    "equals": 1
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_sale_line",
+                "key": "ref",
+                "id": "SL-322",
+                "category": "SaleLine left as it was",
+                "expect": [
+                  {
+                    "field": "soldAt",
+                    "equals": "2026-04-02T12:40"
+                  },
+                  {
+                    "field": "isbn",
+                    "equals": "978-0-00-000105"
+                  },
+                  {
+                    "field": "title",
+                    "equals": "Copper Kettle"
+                  },
+                  {
+                    "field": "copies",
+                    "equals": 4
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "sale"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
               }
             ],
             "links": [
@@ -3301,6 +4043,21 @@
             "isbn",
             "title",
             "copies"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "untouched_sale_line",
+          "collection": "SaleLine",
+          "filter": {},
+          "fields": [
+            "ref",
+            "soldAt",
+            "isbn",
+            "title",
+            "copies",
+            "kind",
+            "status"
           ]
         }
       ]

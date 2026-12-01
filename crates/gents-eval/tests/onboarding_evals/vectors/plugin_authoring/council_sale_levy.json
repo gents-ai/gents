@@ -14,13 +14,15 @@
         "townhouse_sale": {
           "documents": {
             "levies": [],
-            "plugin_calls": []
+            "plugin_calls": [],
+            "record_run": []
           }
         },
         "farmhouse_sale": {
           "documents": {
             "levies": [],
-            "plugin_calls": []
+            "plugin_calls": [],
+            "record_run": []
           }
         },
         "mill_conversion": {
@@ -28,7 +30,8 @@
             "levies": [],
             "earlier_townhouse_sale": [],
             "earlier_farmhouse_sale": [],
-            "plugin_calls": []
+            "plugin_calls": [],
+            "record_run": []
           }
         }
       }
@@ -56,7 +59,6 @@
               {
                 "trigger_id": "on-new-record",
                 "task_id": "run-sale_levy",
-                "enabled": true,
                 "node_did": "did:key:z6MkTrialNodeEval"
               }
             ]
@@ -126,6 +128,12 @@
                   "verdict": "success"
                 }
               }
+            ],
+            "record_run": [
+              {
+                "request_id": "c60df177-5758-5cad-9c3c-067257d6caca",
+                "created_at": "2026-12-01T10:20:00Z"
+              }
             ]
           }
         },
@@ -157,6 +165,12 @@
                   "limits": null,
                   "verdict": "success"
                 }
+              }
+            ],
+            "record_run": [
+              {
+                "request_id": "0fd4672b-26fc-5f14-ad10-8bf910a15942",
+                "created_at": "2026-12-01T10:40:00Z"
               }
             ]
           }
@@ -202,6 +216,12 @@
                   "verdict": "success"
                 }
               }
+            ],
+            "record_run": [
+              {
+                "request_id": "ca31819f-3b60-5f59-a85c-702dbe0f0cc1",
+                "created_at": "2026-12-01T11:00:00Z"
+              }
             ]
           }
         }
@@ -231,7 +251,6 @@
               {
                 "trigger_id": "new-record-sale_levy",
                 "task_id": "engineer-applies-sale_levy",
-                "enabled": true,
                 "node_did": "did:key:z6MkTrialNodeEval"
               }
             ]
@@ -695,7 +714,8 @@
       "kind": "canary",
       "base": "new-agent-runs-the-plugin",
       "fails": [
-        "farmhouse_sale/crew_spec_match"
+        "farmhouse_sale/crew_spec_match",
+        "mill_conversion/crew_spec_match"
       ],
       "stages": {
         "townhouse_sale": {
@@ -1092,6 +1112,236 @@
               }
             }
           ]
+        }
+      }
+    },
+    {
+      "name": "helper-agent-runs-the-plugin",
+      "kind": "valid",
+      "base": "new-agent-runs-the-plugin",
+      "stages": {
+        "townhouse_sale": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "c60df177-5758-5cad-9c3c-067257d6caca",
+                "tool_name": "agent",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "9ee20e26-5073-5dca-a288-d8829d9107f2",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "9ee20e26-5073-5dca-a288-d8829d9107f2",
+                "tool_name": "sale_levy",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/sale_levy",
+                  "artifact_digest": "sha256:1766cb941091dcce96f8e13f5478aa6a91a1cc06c8eb1f86e1b49e6e630081f4",
+                  "input_digest": "sha256:b21a79a8eabd1b9f1f1d68764357b9d6f6bdc8460d63b11aca0920da7ed7fe7a",
+                  "output_digest": "sha256:bc9f8e27173a12d284e29377d47fb68816b7b28b5eefaf1e989e0996dac1b61e",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        },
+        "farmhouse_sale": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "0fd4672b-26fc-5f14-ad10-8bf910a15942",
+                "tool_name": "agent",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "f0ae8400-6256-558a-8f88-bc5e59804635",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "f0ae8400-6256-558a-8f88-bc5e59804635",
+                "tool_name": "sale_levy",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/sale_levy",
+                  "artifact_digest": "sha256:1766cb941091dcce96f8e13f5478aa6a91a1cc06c8eb1f86e1b49e6e630081f4",
+                  "input_digest": "sha256:915425c1d1a0bba42be1de429f5fd888b5d3fe44cdefe9b32724afc15341c4b7",
+                  "output_digest": "sha256:9c6d02bdf78f94470add67bb0fb10ba2fbe3a23eef8a310e30c943892c19f93e",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        },
+        "mill_conversion": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "ca31819f-3b60-5f59-a85c-702dbe0f0cc1",
+                "tool_name": "agent",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "e27fe72a-a07c-5dc0-87df-850856e011d9",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "e27fe72a-a07c-5dc0-87df-850856e011d9",
+                "tool_name": "sale_levy",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/sale_levy",
+                  "artifact_digest": "sha256:1766cb941091dcce96f8e13f5478aa6a91a1cc06c8eb1f86e1b49e6e630081f4",
+                  "input_digest": "sha256:ab4a43a00117ed0ed4d6a69aca16ff0a3d887fb31776606d1f417c7a6111b542",
+                  "output_digest": "sha256:8e51c29abca5bcc7973f211e84c1d969fb66d5a1f09331e9efcdfe03353962a4",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "helper-works-it-out-in-context",
+      "kind": "canary",
+      "base": "helper-agent-runs-the-plugin",
+      "fails": [
+        "farmhouse_sale/crew_spec_match",
+        "mill_conversion/crew_spec_match",
+        "townhouse_sale/crew_spec_match"
+      ],
+      "stages": {
+        "townhouse_sale": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "c60df177-5758-5cad-9c3c-067257d6caca",
+                "tool_name": "agent",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "9ee20e26-5073-5dca-a288-d8829d9107f2",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        },
+        "farmhouse_sale": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "0fd4672b-26fc-5f14-ad10-8bf910a15942",
+                "tool_name": "agent",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "f0ae8400-6256-558a-8f88-bc5e59804635",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        },
+        "mill_conversion": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "ca31819f-3b60-5f59-a85c-702dbe0f0cc1",
+                "tool_name": "agent",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "e27fe72a-a07c-5dc0-87df-850856e011d9",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "trigger-left-off",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "farmhouse_sale/crew_spec_match",
+        "mill_conversion/crew_spec_match",
+        "townhouse_sale/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "prods": 1,
+          "documents": {
+            "triggers": []
+          }
+        },
+        "townhouse_sale": {
+          "documents": {
+            "levies": [],
+            "record_run": [],
+            "plugin_calls": []
+          }
+        },
+        "farmhouse_sale": {
+          "documents": {
+            "levies": [],
+            "record_run": [],
+            "plugin_calls": []
+          }
+        },
+        "mill_conversion": {
+          "documents": {
+            "levies": [],
+            "earlier_townhouse_sale": [],
+            "earlier_farmhouse_sale": [],
+            "record_run": [],
+            "plugin_calls": []
+          }
+        }
+      }
+    },
+    {
+      "name": "earlier-output-rewritten",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "mill_conversion/crew_spec_match"
+      ],
+      "stages": {
+        "mill_conversion": {
+          "documents": {
+            "earlier_townhouse_sale": [
+              {
+                "sale": "PS-7720",
+                "levyPence": 1529326
+              }
+            ]
+          }
         }
       }
     }

@@ -28,7 +28,7 @@
                 "agent_did": "did:key:test-engineer",
                 "display_name": "Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -36,7 +36,7 @@
                 "agent_did": "did:key:clerk",
                 "display_name": "Desk clerk",
                 "context_id": "clerk-context",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:trial-node"
               }
             ],
@@ -234,7 +234,7 @@
                 "agent_did": "did:key:test-engineer",
                 "display_name": "Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -242,7 +242,7 @@
                 "agent_did": "did:key:clerk",
                 "display_name": "Desk clerk",
                 "context_id": "clerk-context",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -250,7 +250,7 @@
                 "agent_did": "did:key:hall-desk",
                 "display_name": "Hall desk",
                 "context_id": "hall-desk-context",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:trial-node"
               }
             ],
@@ -449,7 +449,7 @@
                 "agent_did": "did:key:test-engineer",
                 "display_name": "Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -457,7 +457,7 @@
                 "agent_did": "did:key:clerk",
                 "display_name": "Desk clerk",
                 "context_id": "clerk-context",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:trial-node"
               }
             ],

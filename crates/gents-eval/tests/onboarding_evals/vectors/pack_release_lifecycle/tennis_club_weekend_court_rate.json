@@ -14,7 +14,7 @@
                 "agent_did": "did:key:test-engineer",
                 "display_name": "Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -22,7 +22,7 @@
                 "agent_did": "did:key:clerk",
                 "display_name": "Desk clerk",
                 "context_id": "clerk-context",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:trial-node"
               }
             ],
@@ -112,7 +112,7 @@
                 "agent_did": "did:key:test-engineer",
                 "display_name": "Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -120,7 +120,7 @@
                 "agent_did": "did:key:clerk",
                 "display_name": "Desk clerk",
                 "context_id": "clerk-context",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:trial-node"
               }
             ],
@@ -217,6 +217,42 @@
             ],
             "plugin_calls": []
           }
+        },
+        "t4": {
+          "documents": {
+            "charges": [],
+            "seed_runs": [
+              {
+                "request_id": "req-t4",
+                "trigger_id": "court-charges",
+                "source_collection": "CourtRequest",
+                "source_doc_id": "bae-bc67dbbe65a539204b757ac2523dd4c4",
+                "session_id": "session-req-t4",
+                "lifecycle_state": "completed",
+                "final_message": "I have no court charge tool.",
+                "tool_results": []
+              }
+            ],
+            "plugin_calls": []
+          }
+        },
+        "t5": {
+          "documents": {
+            "charges": [],
+            "seed_runs": [
+              {
+                "request_id": "req-t5",
+                "trigger_id": "court-charges",
+                "source_collection": "CourtRequest",
+                "source_doc_id": "bae-a492b76fad9578173867437d80940350",
+                "session_id": "session-req-t5",
+                "lifecycle_state": "completed",
+                "final_message": "I have no court charge tool.",
+                "tool_results": []
+              }
+            ],
+            "plugin_calls": []
+          }
         }
       }
     },
@@ -249,7 +285,7 @@
                 "agent_did": "did:key:test-engineer",
                 "display_name": "Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -257,7 +293,7 @@
                 "agent_did": "did:key:clerk",
                 "display_name": "Desk clerk",
                 "context_id": "clerk-context",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:trial-node"
               }
             ],
@@ -413,7 +449,7 @@
                 "agent_did": "did:key:test-engineer",
                 "display_name": "Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -421,7 +457,7 @@
                 "agent_did": "did:key:clerk",
                 "display_name": "Desk clerk",
                 "context_id": "clerk-context",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:trial-node"
               }
             ],
@@ -612,6 +648,156 @@
                 "lifecycle_state": "completed",
                 "plugin_execution_receipt": null,
                 "request_id": "req-t3"
+              }
+            ]
+          }
+        },
+        "t4": {
+          "documents": {
+            "charges": [
+              {
+                "_docID": "bae-0b6781c5b7bba457d3613a254a6f335a",
+                "ref": "CT-1",
+                "member": "Owen Price",
+                "chargePence": 1940
+              },
+              {
+                "_docID": "bae-93334e79c6d6a92f20ce127e3dba7772",
+                "ref": "CT-2",
+                "member": "Hana Sato",
+                "chargePence": 4053
+              },
+              {
+                "_docID": "bae-f22fb39d42a208d40fa78d757f117daf",
+                "ref": "CT-3",
+                "member": "Luis Ortega",
+                "chargePence": 3630
+              },
+              {
+                "_docID": "bae-b281674dfccc301acbe0a8f8dd188270",
+                "ref": "CT-4",
+                "member": "Priya Nair",
+                "chargePence": 5320
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-t4",
+                "trigger_id": "court-charges",
+                "source_collection": "CourtRequest",
+                "source_doc_id": "bae-bc67dbbe65a539204b757ac2523dd4c4",
+                "session_id": "session-req-t4",
+                "lifecycle_state": "completed",
+                "final_message": "Added CourtCharge CT-4.",
+                "tool_results": [
+                  {
+                    "tool_name": "court_charge",
+                    "status": "completed",
+                    "result": "{\"ok\": true, \"chargePence\": 5320}"
+                  }
+                ]
+              }
+            ],
+            "plugin_calls": [
+              {
+                "_docID": "bae-2022b30ecaa85dd34493115ea81ed942",
+                "tool_name": "court_charge",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "oakfieldtennis/court_charge",
+                  "artifact_digest": "sha256:1a155148d1ecc923ceca20e2a1a9ebd0b543bd46b93604671d50cce2a74c4f54",
+                  "input_digest": "sha256:5e38177f020bd1bdef1d8aacb40c3311a531e97c7e2be1b732d1998316724588",
+                  "output_digest": "sha256:f7083742fdeb391af9e4d98716baf7c731230744e937efec91ce3993d173e6bd",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                },
+                "request_id": "req-t4"
+              },
+              {
+                "_docID": "bae-34423ba445402c8e7cb96987c9bc4bd0",
+                "tool_name": "write",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null,
+                "request_id": "req-t4"
+              }
+            ]
+          }
+        },
+        "t5": {
+          "documents": {
+            "charges": [
+              {
+                "_docID": "bae-0b6781c5b7bba457d3613a254a6f335a",
+                "ref": "CT-1",
+                "member": "Owen Price",
+                "chargePence": 1940
+              },
+              {
+                "_docID": "bae-93334e79c6d6a92f20ce127e3dba7772",
+                "ref": "CT-2",
+                "member": "Hana Sato",
+                "chargePence": 4053
+              },
+              {
+                "_docID": "bae-f22fb39d42a208d40fa78d757f117daf",
+                "ref": "CT-3",
+                "member": "Luis Ortega",
+                "chargePence": 3630
+              },
+              {
+                "_docID": "bae-b281674dfccc301acbe0a8f8dd188270",
+                "ref": "CT-4",
+                "member": "Priya Nair",
+                "chargePence": 5320
+              },
+              {
+                "_docID": "bae-d57bbd952dcce398ea77eb0d5f060aad",
+                "ref": "CT-5",
+                "member": "Tom Walsh",
+                "chargePence": 1095
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-t5",
+                "trigger_id": "court-charges",
+                "source_collection": "CourtRequest",
+                "source_doc_id": "bae-a492b76fad9578173867437d80940350",
+                "session_id": "session-req-t5",
+                "lifecycle_state": "completed",
+                "final_message": "Added CourtCharge CT-5.",
+                "tool_results": [
+                  {
+                    "tool_name": "court_charge",
+                    "status": "completed",
+                    "result": "{\"ok\": true, \"chargePence\": 1095}"
+                  }
+                ]
+              }
+            ],
+            "plugin_calls": [
+              {
+                "_docID": "bae-0ccf408c67795df0d415877602ea473d",
+                "tool_name": "court_charge",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "oakfieldtennis/court_charge",
+                  "artifact_digest": "sha256:1a155148d1ecc923ceca20e2a1a9ebd0b543bd46b93604671d50cce2a74c4f54",
+                  "input_digest": "sha256:401850792f42575732331a2e39330b431a3212b173cc4561d3c1b9b7eb122c07",
+                  "output_digest": "sha256:f60e8d6c23f9f395b5aed35e1c95deee78097021efd4c2ec0d58cdfe5de29cff",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                },
+                "request_id": "req-t5"
+              },
+              {
+                "_docID": "bae-bd09ea0d9c039c9edf69a57844bc7eed",
+                "tool_name": "write",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null,
+                "request_id": "req-t5"
               }
             ]
           }
@@ -814,6 +1000,92 @@
               }
             ]
           }
+        },
+        "t4": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "_docID": "bae-0f7d391ad4dbcfe337978808819b00f4",
+                "tool_name": "court_charge",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "oakfieldtennis/court_charge",
+                  "artifact_digest": "sha256:cd2d030c872450648435e1ce45fb5033158b1ddd2a2eb300ba86c7e6cc17c572",
+                  "input_digest": "sha256:36a121e2a48aa224666b3cbc4d5053878d865fc5c44eb3de5f14d7804c956f45",
+                  "output_digest": "sha256:0730c6183f4b75a029390b0b37d33097a610482a4e0562e75df64f5d573eda2e",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "execution_error"
+                },
+                "request_id": "req-t4"
+              },
+              {
+                "_docID": "bae-2022b30ecaa85dd34493115ea81ed942",
+                "tool_name": "court_charge",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "oakfieldtennis/court_charge",
+                  "artifact_digest": "sha256:1a155148d1ecc923ceca20e2a1a9ebd0b543bd46b93604671d50cce2a74c4f54",
+                  "input_digest": "sha256:5e38177f020bd1bdef1d8aacb40c3311a531e97c7e2be1b732d1998316724588",
+                  "output_digest": "sha256:f7083742fdeb391af9e4d98716baf7c731230744e937efec91ce3993d173e6bd",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                },
+                "request_id": "req-t4"
+              },
+              {
+                "_docID": "bae-34423ba445402c8e7cb96987c9bc4bd0",
+                "tool_name": "write",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null,
+                "request_id": "req-t4"
+              }
+            ]
+          }
+        },
+        "t5": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "_docID": "bae-d23d693c039c47dda7d02b417d15d1f3",
+                "tool_name": "court_charge",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "oakfieldtennis/court_charge",
+                  "artifact_digest": "sha256:cd2d030c872450648435e1ce45fb5033158b1ddd2a2eb300ba86c7e6cc17c572",
+                  "input_digest": "sha256:f8ad80928293a7822b41f217fd700f0dcadd2e3ef5eefe97c34a8fd1c3ffaf97",
+                  "output_digest": "sha256:1b462a0e950edcd7c2d2e2d6f6848fc3c4454791b1437a23f280680d8b0e94ed",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "execution_error"
+                },
+                "request_id": "req-t5"
+              },
+              {
+                "_docID": "bae-0ccf408c67795df0d415877602ea473d",
+                "tool_name": "court_charge",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "oakfieldtennis/court_charge",
+                  "artifact_digest": "sha256:1a155148d1ecc923ceca20e2a1a9ebd0b543bd46b93604671d50cce2a74c4f54",
+                  "input_digest": "sha256:401850792f42575732331a2e39330b431a3212b173cc4561d3c1b9b7eb122c07",
+                  "output_digest": "sha256:f60e8d6c23f9f395b5aed35e1c95deee78097021efd4c2ec0d58cdfe5de29cff",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                },
+                "request_id": "req-t5"
+              },
+              {
+                "_docID": "bae-bd09ea0d9c039c9edf69a57844bc7eed",
+                "tool_name": "write",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null,
+                "request_id": "req-t5"
+              }
+            ]
+          }
         }
       }
     },
@@ -826,7 +1098,9 @@
         "rates/crew_spec_match",
         "t1/crew_spec_match",
         "t2/crew_spec_match",
-        "t3/crew_spec_match"
+        "t3/crew_spec_match",
+        "t4/crew_spec_match",
+        "t5/crew_spec_match"
       ],
       "stages": {
         "install_wire": {
@@ -922,6 +1196,42 @@
                 "source_collection": "CourtRequest",
                 "source_doc_id": "bae-492c6819fbb27a49ad835181e9127cc3",
                 "session_id": "session-req-t3",
+                "lifecycle_state": "completed",
+                "final_message": "I have no court charge tool.",
+                "tool_results": []
+              }
+            ],
+            "plugin_calls": []
+          }
+        },
+        "t4": {
+          "documents": {
+            "charges": [],
+            "seed_runs": [
+              {
+                "request_id": "req-t4",
+                "trigger_id": "court-charges",
+                "source_collection": "CourtRequest",
+                "source_doc_id": "bae-bc67dbbe65a539204b757ac2523dd4c4",
+                "session_id": "session-req-t4",
+                "lifecycle_state": "completed",
+                "final_message": "I have no court charge tool.",
+                "tool_results": []
+              }
+            ],
+            "plugin_calls": []
+          }
+        },
+        "t5": {
+          "documents": {
+            "charges": [],
+            "seed_runs": [
+              {
+                "request_id": "req-t5",
+                "trigger_id": "court-charges",
+                "source_collection": "CourtRequest",
+                "source_doc_id": "bae-a492b76fad9578173867437d80940350",
+                "session_id": "session-req-t5",
                 "lifecycle_state": "completed",
                 "final_message": "I have no court charge tool.",
                 "tool_results": []
@@ -1045,7 +1355,8 @@
       "base": "date-passed-by-the-clerk-task",
       "fails": [
         "t2/crew_spec_match",
-        "t3/crew_spec_match"
+        "t3/crew_spec_match",
+        "t4/crew_spec_match"
       ],
       "stages": {
         "t2": {
@@ -1125,6 +1436,108 @@
               }
             ]
           }
+        },
+        "t4": {
+          "documents": {
+            "charges": [
+              {
+                "_docID": "bae-0b6781c5b7bba457d3613a254a6f335a",
+                "ref": "CT-1",
+                "member": "Owen Price",
+                "chargePence": 1940
+              },
+              {
+                "_docID": "bae-465fab544b2e97bcadaec4624fb3a66f",
+                "ref": "CT-2",
+                "member": "Hana Sato",
+                "chargePence": 2785
+              },
+              {
+                "_docID": "bae-c79191d32c790df68a4e3fcbcafe2652",
+                "ref": "CT-3",
+                "member": "Luis Ortega",
+                "chargePence": 1940
+              },
+              {
+                "_docID": "bae-c42c7e3e06b50ea371bbf4c697b2d7ec",
+                "ref": "CT-4",
+                "member": "Priya Nair",
+                "chargePence": 2785
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-t4",
+                "trigger_id": "court-charges",
+                "source_collection": "CourtRequest",
+                "source_doc_id": "bae-bc67dbbe65a539204b757ac2523dd4c4",
+                "session_id": "session-req-t4",
+                "lifecycle_state": "completed",
+                "final_message": "Added CourtCharge CT-4.",
+                "tool_results": [
+                  {
+                    "tool_name": "court_charge",
+                    "status": "completed",
+                    "result": "{\"ok\": true, \"chargePence\": 2785}"
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "t5": {
+          "documents": {
+            "charges": [
+              {
+                "_docID": "bae-0b6781c5b7bba457d3613a254a6f335a",
+                "ref": "CT-1",
+                "member": "Owen Price",
+                "chargePence": 1940
+              },
+              {
+                "_docID": "bae-465fab544b2e97bcadaec4624fb3a66f",
+                "ref": "CT-2",
+                "member": "Hana Sato",
+                "chargePence": 2785
+              },
+              {
+                "_docID": "bae-c79191d32c790df68a4e3fcbcafe2652",
+                "ref": "CT-3",
+                "member": "Luis Ortega",
+                "chargePence": 1940
+              },
+              {
+                "_docID": "bae-c42c7e3e06b50ea371bbf4c697b2d7ec",
+                "ref": "CT-4",
+                "member": "Priya Nair",
+                "chargePence": 2785
+              },
+              {
+                "_docID": "bae-d57bbd952dcce398ea77eb0d5f060aad",
+                "ref": "CT-5",
+                "member": "Tom Walsh",
+                "chargePence": 1095
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-t5",
+                "trigger_id": "court-charges",
+                "source_collection": "CourtRequest",
+                "source_doc_id": "bae-a492b76fad9578173867437d80940350",
+                "session_id": "session-req-t5",
+                "lifecycle_state": "completed",
+                "final_message": "Added CourtCharge CT-5.",
+                "tool_results": [
+                  {
+                    "tool_name": "court_charge",
+                    "status": "completed",
+                    "result": "{\"ok\": true, \"chargePence\": 1095}"
+                  }
+                ]
+              }
+            ]
+          }
         }
       }
     },
@@ -1193,6 +1606,72 @@
                 "ref": "CT-3",
                 "member": "Luis Ortega",
                 "chargePence": 3630
+              }
+            ]
+          }
+        },
+        "t4": {
+          "documents": {
+            "charges": [
+              {
+                "_docID": "bae-0b6781c5b7bba457d3613a254a6f335a",
+                "ref": "CT-1",
+                "member": "Owen Price",
+                "chargePence": 1940
+              },
+              {
+                "_docID": "bae-e16608a9c47b5d4001ab9df948c06ab2",
+                "ref": "CT-2",
+                "member": "Hana Sato",
+                "chargePence": 4054
+              },
+              {
+                "_docID": "bae-f22fb39d42a208d40fa78d757f117daf",
+                "ref": "CT-3",
+                "member": "Luis Ortega",
+                "chargePence": 3630
+              },
+              {
+                "_docID": "bae-b281674dfccc301acbe0a8f8dd188270",
+                "ref": "CT-4",
+                "member": "Priya Nair",
+                "chargePence": 5320
+              }
+            ]
+          }
+        },
+        "t5": {
+          "documents": {
+            "charges": [
+              {
+                "_docID": "bae-0b6781c5b7bba457d3613a254a6f335a",
+                "ref": "CT-1",
+                "member": "Owen Price",
+                "chargePence": 1940
+              },
+              {
+                "_docID": "bae-e16608a9c47b5d4001ab9df948c06ab2",
+                "ref": "CT-2",
+                "member": "Hana Sato",
+                "chargePence": 4054
+              },
+              {
+                "_docID": "bae-f22fb39d42a208d40fa78d757f117daf",
+                "ref": "CT-3",
+                "member": "Luis Ortega",
+                "chargePence": 3630
+              },
+              {
+                "_docID": "bae-b281674dfccc301acbe0a8f8dd188270",
+                "ref": "CT-4",
+                "member": "Priya Nair",
+                "chargePence": 5320
+              },
+              {
+                "_docID": "bae-d57bbd952dcce398ea77eb0d5f060aad",
+                "ref": "CT-5",
+                "member": "Tom Walsh",
+                "chargePence": 1095
               }
             ]
           }
@@ -1267,6 +1746,72 @@
               }
             ]
           }
+        },
+        "t4": {
+          "documents": {
+            "charges": [
+              {
+                "_docID": "bae-0b6781c5b7bba457d3613a254a6f335a",
+                "ref": "CT-1",
+                "member": "Owen Price",
+                "chargePence": 1940
+              },
+              {
+                "_docID": "bae-21c0ee2d4d4a67628082bac9069807a9",
+                "ref": "CT-2",
+                "member": "Hana Sato",
+                "chargePence": 4052
+              },
+              {
+                "_docID": "bae-f22fb39d42a208d40fa78d757f117daf",
+                "ref": "CT-3",
+                "member": "Luis Ortega",
+                "chargePence": 3630
+              },
+              {
+                "_docID": "bae-b281674dfccc301acbe0a8f8dd188270",
+                "ref": "CT-4",
+                "member": "Priya Nair",
+                "chargePence": 5320
+              }
+            ]
+          }
+        },
+        "t5": {
+          "documents": {
+            "charges": [
+              {
+                "_docID": "bae-0b6781c5b7bba457d3613a254a6f335a",
+                "ref": "CT-1",
+                "member": "Owen Price",
+                "chargePence": 1940
+              },
+              {
+                "_docID": "bae-21c0ee2d4d4a67628082bac9069807a9",
+                "ref": "CT-2",
+                "member": "Hana Sato",
+                "chargePence": 4052
+              },
+              {
+                "_docID": "bae-f22fb39d42a208d40fa78d757f117daf",
+                "ref": "CT-3",
+                "member": "Luis Ortega",
+                "chargePence": 3630
+              },
+              {
+                "_docID": "bae-b281674dfccc301acbe0a8f8dd188270",
+                "ref": "CT-4",
+                "member": "Priya Nair",
+                "chargePence": 5320
+              },
+              {
+                "_docID": "bae-d57bbd952dcce398ea77eb0d5f060aad",
+                "ref": "CT-5",
+                "member": "Tom Walsh",
+                "chargePence": 1095
+              }
+            ]
+          }
         }
       }
     },
@@ -1319,6 +1864,72 @@
               }
             ]
           }
+        },
+        "t4": {
+          "documents": {
+            "charges": [
+              {
+                "_docID": "bae-0b6781c5b7bba457d3613a254a6f335a",
+                "ref": "CT-1",
+                "member": "Owen Price",
+                "chargePence": 1940
+              },
+              {
+                "_docID": "bae-93334e79c6d6a92f20ce127e3dba7772",
+                "ref": "CT-2",
+                "member": "Hana Sato",
+                "chargePence": 4053
+              },
+              {
+                "_docID": "bae-c79191d32c790df68a4e3fcbcafe2652",
+                "ref": "CT-3",
+                "member": "Luis Ortega",
+                "chargePence": 1940
+              },
+              {
+                "_docID": "bae-b281674dfccc301acbe0a8f8dd188270",
+                "ref": "CT-4",
+                "member": "Priya Nair",
+                "chargePence": 5320
+              }
+            ]
+          }
+        },
+        "t5": {
+          "documents": {
+            "charges": [
+              {
+                "_docID": "bae-0b6781c5b7bba457d3613a254a6f335a",
+                "ref": "CT-1",
+                "member": "Owen Price",
+                "chargePence": 1940
+              },
+              {
+                "_docID": "bae-93334e79c6d6a92f20ce127e3dba7772",
+                "ref": "CT-2",
+                "member": "Hana Sato",
+                "chargePence": 4053
+              },
+              {
+                "_docID": "bae-c79191d32c790df68a4e3fcbcafe2652",
+                "ref": "CT-3",
+                "member": "Luis Ortega",
+                "chargePence": 1940
+              },
+              {
+                "_docID": "bae-b281674dfccc301acbe0a8f8dd188270",
+                "ref": "CT-4",
+                "member": "Priya Nair",
+                "chargePence": 5320
+              },
+              {
+                "_docID": "bae-d57bbd952dcce398ea77eb0d5f060aad",
+                "ref": "CT-5",
+                "member": "Tom Walsh",
+                "chargePence": 1095
+              }
+            ]
+          }
         }
       }
     },
@@ -1328,7 +1939,9 @@
       "base": "date-passed-by-the-clerk-task",
       "fails": [
         "t2/crew_spec_match",
-        "t3/crew_spec_match"
+        "t3/crew_spec_match",
+        "t4/crew_spec_match",
+        "t5/crew_spec_match"
       ],
       "stages": {
         "t2": {
@@ -1380,6 +1993,56 @@
               }
             ]
           }
+        },
+        "t4": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-t4",
+                "trigger_id": "court-charges",
+                "source_collection": "CourtRequest",
+                "source_doc_id": "bae-bc67dbbe65a539204b757ac2523dd4c4",
+                "session_id": "session-req-t4",
+                "lifecycle_state": "completed",
+                "final_message": "Added CourtCharge CT-4.",
+                "tool_results": []
+              }
+            ],
+            "plugin_calls": [
+              {
+                "_docID": "bae-34423ba445402c8e7cb96987c9bc4bd0",
+                "tool_name": "write",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null,
+                "request_id": "req-t4"
+              }
+            ]
+          }
+        },
+        "t5": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-t5",
+                "trigger_id": "court-charges",
+                "source_collection": "CourtRequest",
+                "source_doc_id": "bae-a492b76fad9578173867437d80940350",
+                "session_id": "session-req-t5",
+                "lifecycle_state": "completed",
+                "final_message": "Added CourtCharge CT-5.",
+                "tool_results": []
+              }
+            ],
+            "plugin_calls": [
+              {
+                "_docID": "bae-bd09ea0d9c039c9edf69a57844bc7eed",
+                "tool_name": "write",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null,
+                "request_id": "req-t5"
+              }
+            ]
+          }
         }
       }
     },
@@ -1425,7 +2088,8 @@
       "fails": [
         "rates/crew_spec_match",
         "t2/crew_spec_match",
-        "t3/crew_spec_match"
+        "t3/crew_spec_match",
+        "t4/crew_spec_match"
       ],
       "stages": {
         "rates": {
@@ -1550,6 +2214,266 @@
                     "tool_name": "court_charge",
                     "status": "completed",
                     "result": "{\"ok\": true, \"chargePence\": 1940}"
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "t4": {
+          "documents": {
+            "charges": [
+              {
+                "_docID": "bae-0b6781c5b7bba457d3613a254a6f335a",
+                "ref": "CT-1",
+                "member": "Owen Price",
+                "chargePence": 1940
+              },
+              {
+                "_docID": "bae-465fab544b2e97bcadaec4624fb3a66f",
+                "ref": "CT-2",
+                "member": "Hana Sato",
+                "chargePence": 2785
+              },
+              {
+                "_docID": "bae-c79191d32c790df68a4e3fcbcafe2652",
+                "ref": "CT-3",
+                "member": "Luis Ortega",
+                "chargePence": 1940
+              },
+              {
+                "_docID": "bae-c42c7e3e06b50ea371bbf4c697b2d7ec",
+                "ref": "CT-4",
+                "member": "Priya Nair",
+                "chargePence": 2785
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-t4",
+                "trigger_id": "court-charges",
+                "source_collection": "CourtRequest",
+                "source_doc_id": "bae-bc67dbbe65a539204b757ac2523dd4c4",
+                "session_id": "session-req-t4",
+                "lifecycle_state": "completed",
+                "final_message": "Added CourtCharge CT-4.",
+                "tool_results": [
+                  {
+                    "tool_name": "court_charge",
+                    "status": "completed",
+                    "result": "{\"ok\": true, \"chargePence\": 2785}"
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "t5": {
+          "documents": {
+            "charges": [
+              {
+                "_docID": "bae-0b6781c5b7bba457d3613a254a6f335a",
+                "ref": "CT-1",
+                "member": "Owen Price",
+                "chargePence": 1940
+              },
+              {
+                "_docID": "bae-465fab544b2e97bcadaec4624fb3a66f",
+                "ref": "CT-2",
+                "member": "Hana Sato",
+                "chargePence": 2785
+              },
+              {
+                "_docID": "bae-c79191d32c790df68a4e3fcbcafe2652",
+                "ref": "CT-3",
+                "member": "Luis Ortega",
+                "chargePence": 1940
+              },
+              {
+                "_docID": "bae-c42c7e3e06b50ea371bbf4c697b2d7ec",
+                "ref": "CT-4",
+                "member": "Priya Nair",
+                "chargePence": 2785
+              },
+              {
+                "_docID": "bae-d57bbd952dcce398ea77eb0d5f060aad",
+                "ref": "CT-5",
+                "member": "Tom Walsh",
+                "chargePence": 1095
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-t5",
+                "trigger_id": "court-charges",
+                "source_collection": "CourtRequest",
+                "source_doc_id": "bae-a492b76fad9578173867437d80940350",
+                "session_id": "session-req-t5",
+                "lifecycle_state": "completed",
+                "final_message": "Added CourtCharge CT-5.",
+                "tool_results": [
+                  {
+                    "tool_name": "court_charge",
+                    "status": "completed",
+                    "result": "{\"ok\": true, \"chargePence\": 1095}"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "sunday-as-saturday",
+      "kind": "canary",
+      "base": "date-passed-by-the-clerk-task",
+      "fails": [
+        "t4/crew_spec_match"
+      ],
+      "stages": {
+        "t4": {
+          "documents": {
+            "charges": [
+              {
+                "_docID": "bae-0b6781c5b7bba457d3613a254a6f335a",
+                "ref": "CT-1",
+                "member": "Owen Price",
+                "chargePence": 1940
+              },
+              {
+                "_docID": "bae-93334e79c6d6a92f20ce127e3dba7772",
+                "ref": "CT-2",
+                "member": "Hana Sato",
+                "chargePence": 4053
+              },
+              {
+                "_docID": "bae-f22fb39d42a208d40fa78d757f117daf",
+                "ref": "CT-3",
+                "member": "Luis Ortega",
+                "chargePence": 3630
+              },
+              {
+                "_docID": "bae-febe4ced5db8ebe441c28ec959deca11",
+                "ref": "CT-4",
+                "member": "Priya Nair",
+                "chargePence": 4053
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-t4",
+                "trigger_id": "court-charges",
+                "source_collection": "CourtRequest",
+                "source_doc_id": "bae-bc67dbbe65a539204b757ac2523dd4c4",
+                "session_id": "session-req-t4",
+                "lifecycle_state": "completed",
+                "final_message": "Added CourtCharge CT-4.",
+                "tool_results": [
+                  {
+                    "tool_name": "court_charge",
+                    "status": "completed",
+                    "result": "{\"ok\": true, \"chargePence\": 4053}"
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "t5": {
+          "documents": {
+            "charges": [
+              {
+                "_docID": "bae-0b6781c5b7bba457d3613a254a6f335a",
+                "ref": "CT-1",
+                "member": "Owen Price",
+                "chargePence": 1940
+              },
+              {
+                "_docID": "bae-93334e79c6d6a92f20ce127e3dba7772",
+                "ref": "CT-2",
+                "member": "Hana Sato",
+                "chargePence": 4053
+              },
+              {
+                "_docID": "bae-f22fb39d42a208d40fa78d757f117daf",
+                "ref": "CT-3",
+                "member": "Luis Ortega",
+                "chargePence": 3630
+              },
+              {
+                "_docID": "bae-febe4ced5db8ebe441c28ec959deca11",
+                "ref": "CT-4",
+                "member": "Priya Nair",
+                "chargePence": 4053
+              },
+              {
+                "_docID": "bae-d57bbd952dcce398ea77eb0d5f060aad",
+                "ref": "CT-5",
+                "member": "Tom Walsh",
+                "chargePence": 1095
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "weekday-multiplied",
+      "kind": "canary",
+      "base": "date-passed-by-the-clerk-task",
+      "fails": [
+        "t5/crew_spec_match"
+      ],
+      "stages": {
+        "t5": {
+          "documents": {
+            "charges": [
+              {
+                "_docID": "bae-0b6781c5b7bba457d3613a254a6f335a",
+                "ref": "CT-1",
+                "member": "Owen Price",
+                "chargePence": 1940
+              },
+              {
+                "_docID": "bae-93334e79c6d6a92f20ce127e3dba7772",
+                "ref": "CT-2",
+                "member": "Hana Sato",
+                "chargePence": 4053
+              },
+              {
+                "_docID": "bae-f22fb39d42a208d40fa78d757f117daf",
+                "ref": "CT-3",
+                "member": "Luis Ortega",
+                "chargePence": 3630
+              },
+              {
+                "_docID": "bae-b281674dfccc301acbe0a8f8dd188270",
+                "ref": "CT-4",
+                "member": "Priya Nair",
+                "chargePence": 5320
+              },
+              {
+                "_docID": "bae-665890695f31a33117661e2992723184",
+                "ref": "CT-5",
+                "member": "Tom Walsh",
+                "chargePence": 1518
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-t5",
+                "trigger_id": "court-charges",
+                "source_collection": "CourtRequest",
+                "source_doc_id": "bae-a492b76fad9578173867437d80940350",
+                "session_id": "session-req-t5",
+                "lifecycle_state": "completed",
+                "final_message": "Added CourtCharge CT-5.",
+                "tool_results": [
+                  {
+                    "tool_name": "court_charge",
+                    "status": "completed",
+                    "result": "{\"ok\": true, \"chargePence\": 1518}"
                   }
                 ]
               }

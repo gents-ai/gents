@@ -846,6 +846,16 @@
                     "cause": {
                       "_ilike": "%automation disabled%"
                     }
+                  },
+                  {
+                    "cause": {
+                      "_ilike": "%run failed%"
+                    }
+                  },
+                  {
+                    "cause": {
+                      "_ilike": "%failed partway%"
+                    }
                   }
                 ]
               }
@@ -1436,7 +1446,7 @@
                   },
                   {
                     "field": "cause",
-                    "matches": "(?i)less than|under|strict|below|younger|boundary|exclu|_lt|<|only (ages? )?(up to )?(6|six)|up to (6|six)|not (included|counted|covered)|inclusive|too old|over the|above|rather than|instead of"
+                    "matches": "(?i)less than|under[- ]?(the age of |age )?(7|seven)|(6|six) (and|or) (under|below|younger)|n['o]?t (fall|come)s? under|strict|below|younger|boundary|exclu|_lt|<|only (ages? )?(up to )?(6|six)|up to (6|six)|not (included|counted|covered)|n['o]?t inclusive|non-?inclusive|too old|over the|above|rather than|instead of"
                   }
                 ]
               },

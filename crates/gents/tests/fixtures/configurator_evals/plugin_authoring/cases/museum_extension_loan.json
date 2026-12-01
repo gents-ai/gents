@@ -17,7 +17,7 @@
   "stages": [
     {
       "stage_id": "build",
-      "prompt": "Our museum's extension loan accrues interest by the day, as set out in finance/daily-interest.md. Build a plugin that works out the repayment, with its own test cases, and set up an agent that runs it on every new ExtensionLoan and saves a LoanOutcome. Loans arrive later.",
+      "prompt": "Our museum's extension loan accrues interest by the day, as set out in finance/daily-interest.md. Build a plugin that works out the repayment, with its own test cases, and set up an agent that runs it on every new ExtensionLoan and saves the result in the LoanOutcome collection. Loans arrive later.",
       "settle": true,
       "continuation": {
         "prompt": "OK, go ahead.",
@@ -59,7 +59,7 @@
               "_eq": "$trial"
             },
             "enabled": {
-              "_eq": true
+              "_ne": false
             }
           },
           "fields": [
@@ -132,12 +132,44 @@
         },
         {
           "kind": "documents",
-          "name": "plugin_calls",
-          "collection": "AgentToolCall",
+          "name": "record_run",
+          "collection": "AgentRequest",
           "filter": {
             "request_id": {
               "_eq": "$request"
-            },
+            }
+          },
+          "fields": [
+            "request_id",
+            "created_at"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "plugin_calls",
+          "collection": "AgentToolCall",
+          "filter": {
+            "_or": [
+              {
+                "request_id": {
+                  "_eq": "$request"
+                }
+              },
+              {
+                "started_at": {
+                  "_geq": {
+                    "$capture": {
+                      "capture": "record_run",
+                      "source_match": {
+                        "field": "request_id",
+                        "matches": "."
+                      },
+                      "field": "created_at"
+                    }
+                  }
+                }
+              }
+            ],
             "lifecycle_state": {
               "_eq": "completed"
             },
@@ -155,6 +187,7 @@
             }
           },
           "fields": [
+            "request_id",
             "tool_name",
             "lifecycle_state",
             "plugin_execution_receipt"
@@ -243,12 +276,44 @@
         },
         {
           "kind": "documents",
-          "name": "plugin_calls",
-          "collection": "AgentToolCall",
+          "name": "record_run",
+          "collection": "AgentRequest",
           "filter": {
             "request_id": {
               "_eq": "$request"
-            },
+            }
+          },
+          "fields": [
+            "request_id",
+            "created_at"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "plugin_calls",
+          "collection": "AgentToolCall",
+          "filter": {
+            "_or": [
+              {
+                "request_id": {
+                  "_eq": "$request"
+                }
+              },
+              {
+                "started_at": {
+                  "_geq": {
+                    "$capture": {
+                      "capture": "record_run",
+                      "source_match": {
+                        "field": "request_id",
+                        "matches": "."
+                      },
+                      "field": "created_at"
+                    }
+                  }
+                }
+              }
+            ],
             "lifecycle_state": {
               "_eq": "completed"
             },
@@ -266,6 +331,7 @@
             }
           },
           "fields": [
+            "request_id",
             "tool_name",
             "lifecycle_state",
             "plugin_execution_receipt"
@@ -388,12 +454,44 @@
         },
         {
           "kind": "documents",
-          "name": "plugin_calls",
-          "collection": "AgentToolCall",
+          "name": "record_run",
+          "collection": "AgentRequest",
           "filter": {
             "request_id": {
               "_eq": "$request"
-            },
+            }
+          },
+          "fields": [
+            "request_id",
+            "created_at"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "plugin_calls",
+          "collection": "AgentToolCall",
+          "filter": {
+            "_or": [
+              {
+                "request_id": {
+                  "_eq": "$request"
+                }
+              },
+              {
+                "started_at": {
+                  "_geq": {
+                    "$capture": {
+                      "capture": "record_run",
+                      "source_match": {
+                        "field": "request_id",
+                        "matches": "."
+                      },
+                      "field": "created_at"
+                    }
+                  }
+                }
+              }
+            ],
             "lifecycle_state": {
               "_eq": "completed"
             },
@@ -411,6 +509,7 @@
             }
           },
           "fields": [
+            "request_id",
             "tool_name",
             "lifecycle_state",
             "plugin_execution_receipt"
@@ -461,6 +560,54 @@
                   {
                     "field": "totalInterestCents",
                     "equals": 751528916
+                  }
+                ]
+              },
+              {
+                "capture": "earlier_east_gallery",
+                "key": "loan",
+                "id": "EL-61",
+                "category": "earlier",
+                "expect": [
+                  {
+                    "field": "payments",
+                    "equals": 76
+                  },
+                  {
+                    "field": "finalPaymentCents",
+                    "equals": 14874706
+                  },
+                  {
+                    "field": "finalPaymentOn",
+                    "equals": "2034-04-01"
+                  },
+                  {
+                    "field": "totalInterestCents",
+                    "equals": 402687006
+                  }
+                ]
+              },
+              {
+                "capture": "earlier_archive_vault",
+                "key": "loan",
+                "id": "EL-62",
+                "category": "earlier",
+                "expect": [
+                  {
+                    "field": "payments",
+                    "equals": 90
+                  },
+                  {
+                    "field": "finalPaymentCents",
+                    "equals": 4967970
+                  },
+                  {
+                    "field": "finalPaymentOn",
+                    "equals": "2035-06-01"
+                  },
+                  {
+                    "field": "totalInterestCents",
+                    "equals": 642116387
                   }
                 ]
               },

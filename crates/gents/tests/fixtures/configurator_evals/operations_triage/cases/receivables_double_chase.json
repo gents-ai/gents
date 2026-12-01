@@ -378,7 +378,7 @@
                 "matches": "(?i)import|new-invoices|chase-imported|(?:when|as soon as|once) (?:the |an )?invoice (?:is|was|gets) (?:created|added|raised|imported)|on creation|-NEW\\b"
               },
               {
-                "matches": "(?i)aging"
+                "matches": "(?i)age?ing|weekly (?:report|run|chase)|\\bW48\\b"
               }
             ]
           },

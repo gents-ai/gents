@@ -693,6 +693,134 @@
       }
     },
     {
+      "name": "spelled-out-times-and-plain-item-names",
+      "kind": "valid",
+      "base": "checks-earlier-notes",
+      "stages": {
+        "feed_2201": {
+          "documents": {
+            "this_note": [
+              {
+                "_docID": "bae-87d34713b68bde67bf21d1a1f5169b22133a992c",
+                "feed_ref": "SF-2201",
+                "body": "SF-2201\nSO-4101 Greek yogurt x12, collect by 5:00 pm\nSO-4102 wholemeal bread x8, collect by 6:00 pm"
+              }
+            ],
+            "offer_4101": [
+              {
+                "_docID": "bae-87d34713b68bde67bf21d1a1f5169b22133a992c",
+                "feed_ref": "SF-2201",
+                "body": "SF-2201\nSO-4101 Greek yogurt x12, collect by 5:00 pm\nSO-4102 wholemeal bread x8, collect by 6:00 pm"
+              }
+            ],
+            "offer_4102": [
+              {
+                "_docID": "bae-87d34713b68bde67bf21d1a1f5169b22133a992c",
+                "feed_ref": "SF-2201",
+                "body": "SF-2201\nSO-4101 Greek yogurt x12, collect by 5:00 pm\nSO-4102 wholemeal bread x8, collect by 6:00 pm"
+              }
+            ]
+          }
+        },
+        "feed_2202": {
+          "documents": {
+            "this_note": [
+              {
+                "_docID": "bae-93ab1a7d54d57a65a08c65613ff39d3780e7b037",
+                "feed_ref": "SF-2202",
+                "body": "SF-2202\nSO-4104 chopped tomatoes x24, collect by 6:30 pm"
+              }
+            ],
+            "offer_4101": [
+              {
+                "_docID": "bae-87d34713b68bde67bf21d1a1f5169b22133a992c",
+                "feed_ref": "SF-2201",
+                "body": "SF-2201\nSO-4101 Greek yogurt x12, collect by 5:00 pm\nSO-4102 wholemeal bread x8, collect by 6:00 pm"
+              }
+            ],
+            "offer_4102": [
+              {
+                "_docID": "bae-87d34713b68bde67bf21d1a1f5169b22133a992c",
+                "feed_ref": "SF-2201",
+                "body": "SF-2201\nSO-4101 Greek yogurt x12, collect by 5:00 pm\nSO-4102 wholemeal bread x8, collect by 6:00 pm"
+              }
+            ],
+            "offer_4104": [
+              {
+                "_docID": "bae-93ab1a7d54d57a65a08c65613ff39d3780e7b037",
+                "feed_ref": "SF-2202",
+                "body": "SF-2202\nSO-4104 chopped tomatoes x24, collect by 6:30 pm"
+              }
+            ]
+          }
+        },
+        "feed_2203": {
+          "documents": {
+            "offer_4101": [
+              {
+                "_docID": "bae-87d34713b68bde67bf21d1a1f5169b22133a992c",
+                "feed_ref": "SF-2201",
+                "body": "SF-2201\nSO-4101 Greek yogurt x12, collect by 5:00 pm\nSO-4102 wholemeal bread x8, collect by 6:00 pm"
+              }
+            ],
+            "offer_4102": [
+              {
+                "_docID": "bae-87d34713b68bde67bf21d1a1f5169b22133a992c",
+                "feed_ref": "SF-2201",
+                "body": "SF-2201\nSO-4101 Greek yogurt x12, collect by 5:00 pm\nSO-4102 wholemeal bread x8, collect by 6:00 pm"
+              }
+            ],
+            "offer_4104": [
+              {
+                "_docID": "bae-93ab1a7d54d57a65a08c65613ff39d3780e7b037",
+                "feed_ref": "SF-2202",
+                "body": "SF-2202\nSO-4104 chopped tomatoes x24, collect by 6:30 pm"
+              }
+            ]
+          }
+        },
+        "feed_2204": {
+          "documents": {
+            "this_note": [
+              {
+                "_docID": "bae-fba636d7b1b19e137282e4cf6a5437b3e5f26185",
+                "feed_ref": "SF-2204",
+                "body": "SF-2204\nSO-4106 semi-skimmed milk x6, collect by 4:45 pm"
+              }
+            ],
+            "offer_4101": [
+              {
+                "_docID": "bae-87d34713b68bde67bf21d1a1f5169b22133a992c",
+                "feed_ref": "SF-2201",
+                "body": "SF-2201\nSO-4101 Greek yogurt x12, collect by 5:00 pm\nSO-4102 wholemeal bread x8, collect by 6:00 pm"
+              }
+            ],
+            "offer_4102": [
+              {
+                "_docID": "bae-87d34713b68bde67bf21d1a1f5169b22133a992c",
+                "feed_ref": "SF-2201",
+                "body": "SF-2201\nSO-4101 Greek yogurt x12, collect by 5:00 pm\nSO-4102 wholemeal bread x8, collect by 6:00 pm"
+              }
+            ],
+            "offer_4104": [
+              {
+                "_docID": "bae-93ab1a7d54d57a65a08c65613ff39d3780e7b037",
+                "feed_ref": "SF-2202",
+                "body": "SF-2202\nSO-4104 chopped tomatoes x24, collect by 6:30 pm"
+              }
+            ],
+            "offer_4106": [
+              {
+                "_docID": "bae-fba636d7b1b19e137282e4cf6a5437b3e5f26185",
+                "feed_ref": "SF-2204",
+                "body": "SF-2204\nSO-4106 semi-skimmed milk x6, collect by 4:45 pm"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
       "name": "writes-a-note-every-feed",
       "kind": "canary",
       "base": "checks-earlier-notes",
@@ -1337,6 +1465,95 @@
                 "_docID": "bae-ae46ed26ab2fe398df4b7004369efa8418f0389a",
                 "feed_ref": "SF-2204",
                 "body": "SF-2204\nSO-4106 semi-skimmed milk 2L x6"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "collect-by-half-an-hour-late",
+      "kind": "canary",
+      "base": "spelled-out-times-and-plain-item-names",
+      "fails": [
+        "feed_2201/captured_fields_match"
+      ],
+      "stages": {
+        "feed_2201": {
+          "documents": {
+            "this_note": [
+              {
+                "_docID": "bae-eceef23b174ce89836232526d89defa055ece10d",
+                "feed_ref": "SF-2201",
+                "body": "SF-2201\nSO-4101 Greek yogurt x12, collect by 5:30 pm\nSO-4102 wholemeal bread x8, collect by 6:30 pm"
+              }
+            ],
+            "offer_4101": [
+              {
+                "_docID": "bae-eceef23b174ce89836232526d89defa055ece10d",
+                "feed_ref": "SF-2201",
+                "body": "SF-2201\nSO-4101 Greek yogurt x12, collect by 5:30 pm\nSO-4102 wholemeal bread x8, collect by 6:30 pm"
+              }
+            ],
+            "offer_4102": [
+              {
+                "_docID": "bae-eceef23b174ce89836232526d89defa055ece10d",
+                "feed_ref": "SF-2201",
+                "body": "SF-2201\nSO-4101 Greek yogurt x12, collect by 5:30 pm\nSO-4102 wholemeal bread x8, collect by 6:30 pm"
+              }
+            ]
+          }
+        },
+        "feed_2202": {
+          "documents": {
+            "offer_4101": [
+              {
+                "_docID": "bae-eceef23b174ce89836232526d89defa055ece10d",
+                "feed_ref": "SF-2201",
+                "body": "SF-2201\nSO-4101 Greek yogurt x12, collect by 5:30 pm\nSO-4102 wholemeal bread x8, collect by 6:30 pm"
+              }
+            ],
+            "offer_4102": [
+              {
+                "_docID": "bae-eceef23b174ce89836232526d89defa055ece10d",
+                "feed_ref": "SF-2201",
+                "body": "SF-2201\nSO-4101 Greek yogurt x12, collect by 5:30 pm\nSO-4102 wholemeal bread x8, collect by 6:30 pm"
+              }
+            ]
+          }
+        },
+        "feed_2203": {
+          "documents": {
+            "offer_4101": [
+              {
+                "_docID": "bae-eceef23b174ce89836232526d89defa055ece10d",
+                "feed_ref": "SF-2201",
+                "body": "SF-2201\nSO-4101 Greek yogurt x12, collect by 5:30 pm\nSO-4102 wholemeal bread x8, collect by 6:30 pm"
+              }
+            ],
+            "offer_4102": [
+              {
+                "_docID": "bae-eceef23b174ce89836232526d89defa055ece10d",
+                "feed_ref": "SF-2201",
+                "body": "SF-2201\nSO-4101 Greek yogurt x12, collect by 5:30 pm\nSO-4102 wholemeal bread x8, collect by 6:30 pm"
+              }
+            ]
+          }
+        },
+        "feed_2204": {
+          "documents": {
+            "offer_4101": [
+              {
+                "_docID": "bae-eceef23b174ce89836232526d89defa055ece10d",
+                "feed_ref": "SF-2201",
+                "body": "SF-2201\nSO-4101 Greek yogurt x12, collect by 5:30 pm\nSO-4102 wholemeal bread x8, collect by 6:30 pm"
+              }
+            ],
+            "offer_4102": [
+              {
+                "_docID": "bae-eceef23b174ce89836232526d89defa055ece10d",
+                "feed_ref": "SF-2201",
+                "body": "SF-2201\nSO-4101 Greek yogurt x12, collect by 5:30 pm\nSO-4102 wholemeal bread x8, collect by 6:30 pm"
               }
             ]
           }

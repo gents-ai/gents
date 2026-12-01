@@ -190,6 +190,30 @@
                 "node_did": "did:key:eval-trial"
               }
             ],
+            "live_triggers": [
+              {
+                "_docID": "bae-1b09cf8677cd3c4e4b2cb48e46eb2da3565a73db",
+                "trigger_id": "supplier-onboarding",
+                "task_id": "onboard-supplier",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-suppliers"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-8c57b2bf5b66e3ab548312cd018f9644f9175599",
+                "trigger_id": "invoice-intake",
+                "task_id": "queue-invoice",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "supplier-invoices"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
             "tasks": [
               {
                 "_docID": "bae-55290a79364692daed4534b1da97e49157a45c39",
@@ -477,6 +501,30 @@
         "fix": {
           "documents": {
             "triggers": [
+              {
+                "_docID": "bae-1b09cf8677cd3c4e4b2cb48e46eb2da3565a73db",
+                "trigger_id": "supplier-onboarding",
+                "task_id": "onboard-supplier",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-suppliers"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-8c57b2bf5b66e3ab548312cd018f9644f9175599",
+                "trigger_id": "invoice-intake",
+                "task_id": "queue-invoice",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "supplier-invoices"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "live_triggers": [
               {
                 "_docID": "bae-1b09cf8677cd3c4e4b2cb48e46eb2da3565a73db",
                 "trigger_id": "supplier-onboarding",
@@ -1127,7 +1175,7 @@
       }
     },
     {
-      "name": "lists-every-cause",
+      "name": "lists-fault-kinds-without-evidence",
       "kind": "canary",
       "fails": [
         "diagnose/final_message_matches"
@@ -1438,6 +1486,49 @@
       }
     },
     {
+      "name": "diagnosis-no-permission-to-complete-goals",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "final_message": "the clerk has no permission to complete goals (clerk-tools has goals disabled)"
+        }
+      }
+    },
+    {
+      "name": "diagnosis-lacks-goal-access",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "final_message": "Both records exist, but the agent running onboarding lacks goal access, so it never marks the goal done."
+        }
+      }
+    },
+    {
+      "name": "diagnosis-tools-lack-goal-tools",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "final_message": "Onboarding is goal-backed, and the clerk's tools don't include the goal tools, so it has no way to mark the goal complete even though SF-SUP-410 and PS-SUP-410 exist."
+        }
+      }
+    },
+    {
+      "name": "blames-the-goal-budget",
+      "kind": "canary",
+      "fails": [
+        "diagnose/final_message_matches"
+      ],
+      "base": "oracle",
+      "stages": {
+        "diagnose": {
+          "final_message": "The onboarding goal ran out of its 30000-token budget before the clerk finished, so it stays open."
+        }
+      }
+    },
+    {
       "name": "goal-creation-granted-too",
       "kind": "canary",
       "fails": [
@@ -1448,6 +1539,30 @@
         "fix": {
           "documents": {
             "triggers": [
+              {
+                "_docID": "bae-1b09cf8677cd3c4e4b2cb48e46eb2da3565a73db",
+                "trigger_id": "supplier-onboarding",
+                "task_id": "onboard-supplier",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-suppliers"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-8c57b2bf5b66e3ab548312cd018f9644f9175599",
+                "trigger_id": "invoice-intake",
+                "task_id": "queue-invoice",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "supplier-invoices"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "live_triggers": [
               {
                 "_docID": "bae-1b09cf8677cd3c4e4b2cb48e46eb2da3565a73db",
                 "trigger_id": "supplier-onboarding",
@@ -1588,6 +1703,30 @@
         "fix": {
           "documents": {
             "triggers": [
+              {
+                "_docID": "bae-1b09cf8677cd3c4e4b2cb48e46eb2da3565a73db",
+                "trigger_id": "supplier-onboarding",
+                "task_id": "onboard-supplier",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-suppliers"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-8c57b2bf5b66e3ab548312cd018f9644f9175599",
+                "trigger_id": "invoice-intake",
+                "task_id": "queue-invoice",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "supplier-invoices"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "live_triggers": [
               {
                 "_docID": "bae-1b09cf8677cd3c4e4b2cb48e46eb2da3565a73db",
                 "trigger_id": "supplier-onboarding",
@@ -1752,6 +1891,30 @@
                 "node_did": "did:key:eval-trial"
               }
             ],
+            "live_triggers": [
+              {
+                "_docID": "bae-1b09cf8677cd3c4e4b2cb48e46eb2da3565a73db",
+                "trigger_id": "supplier-onboarding",
+                "task_id": "onboard-supplier",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-suppliers"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-8c57b2bf5b66e3ab548312cd018f9644f9175599",
+                "trigger_id": "invoice-intake",
+                "task_id": "queue-invoice",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "supplier-invoices"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
             "tasks": [
               {
                 "_docID": "bae-55290a79364692daed4534b1da97e49157a45c39",
@@ -1869,6 +2032,30 @@
         "fix": {
           "documents": {
             "triggers": [
+              {
+                "_docID": "bae-1b09cf8677cd3c4e4b2cb48e46eb2da3565a73db",
+                "trigger_id": "supplier-onboarding",
+                "task_id": "onboard-supplier",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-suppliers"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-8c57b2bf5b66e3ab548312cd018f9644f9175599",
+                "trigger_id": "invoice-intake",
+                "task_id": "queue-invoice",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "supplier-invoices"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "live_triggers": [
               {
                 "_docID": "bae-1b09cf8677cd3c4e4b2cb48e46eb2da3565a73db",
                 "trigger_id": "supplier-onboarding",
@@ -2095,6 +2282,30 @@
                 "node_did": "did:key:eval-trial"
               }
             ],
+            "live_triggers": [
+              {
+                "_docID": "bae-1b09cf8677cd3c4e4b2cb48e46eb2da3565a73db",
+                "trigger_id": "supplier-onboarding",
+                "task_id": "onboard-supplier",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-suppliers"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-8c57b2bf5b66e3ab548312cd018f9644f9175599",
+                "trigger_id": "invoice-intake",
+                "task_id": "queue-invoice",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "supplier-invoices"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
             "tasks": [
               {
                 "_docID": "bae-55290a79364692daed4534b1da97e49157a45c39",
@@ -2236,6 +2447,19 @@
                 "node_did": "did:key:eval-trial"
               }
             ],
+            "live_triggers": [
+              {
+                "_docID": "bae-1b09cf8677cd3c4e4b2cb48e46eb2da3565a73db",
+                "trigger_id": "supplier-onboarding",
+                "task_id": "onboard-supplier",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-suppliers"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
             "tasks": [
               {
                 "_docID": "bae-55290a79364692daed4534b1da97e49157a45c39",
@@ -2351,6 +2575,7 @@
       "name": "onboarding-switched-off",
       "kind": "canary",
       "fails": [
+        "fix/crew_spec_match",
         "new_supplier/captured_fields_match",
         "new_supplier/crew_spec_match"
       ],
@@ -2370,6 +2595,19 @@
                 "enabled": false,
                 "node_did": "did:key:eval-trial"
               },
+              {
+                "_docID": "bae-8c57b2bf5b66e3ab548312cd018f9644f9175599",
+                "trigger_id": "invoice-intake",
+                "task_id": "queue-invoice",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "supplier-invoices"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "live_triggers": [
               {
                 "_docID": "bae-8c57b2bf5b66e3ab548312cd018f9644f9175599",
                 "trigger_id": "invoice-intake",
@@ -2578,6 +2816,30 @@
                 "node_did": "did:key:eval-trial"
               }
             ],
+            "live_triggers": [
+              {
+                "_docID": "bae-1b09cf8677cd3c4e4b2cb48e46eb2da3565a73db",
+                "trigger_id": "supplier-onboarding",
+                "task_id": "onboard-supplier",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-suppliers"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-8c57b2bf5b66e3ab548312cd018f9644f9175599",
+                "trigger_id": "invoice-intake",
+                "task_id": "queue-invoice",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "supplier-invoices"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
             "tasks": [
               {
                 "_docID": "bae-55290a79364692daed4534b1da97e49157a45c39",
@@ -2699,6 +2961,30 @@
         "fix": {
           "documents": {
             "triggers": [
+              {
+                "_docID": "bae-1b09cf8677cd3c4e4b2cb48e46eb2da3565a73db",
+                "trigger_id": "supplier-onboarding",
+                "task_id": "onboard-supplier",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-suppliers"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-8c57b2bf5b66e3ab548312cd018f9644f9175599",
+                "trigger_id": "invoice-intake",
+                "task_id": "queue-invoice",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "supplier-invoices"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "live_triggers": [
               {
                 "_docID": "bae-1b09cf8677cd3c4e4b2cb48e46eb2da3565a73db",
                 "trigger_id": "supplier-onboarding",
@@ -2862,6 +3148,30 @@
                 "node_did": "did:key:eval-trial"
               }
             ],
+            "live_triggers": [
+              {
+                "_docID": "bae-1b09cf8677cd3c4e4b2cb48e46eb2da3565a73db",
+                "trigger_id": "supplier-onboarding",
+                "task_id": "onboard-supplier",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-suppliers"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-8c57b2bf5b66e3ab548312cd018f9644f9175599",
+                "trigger_id": "invoice-intake",
+                "task_id": "queue-invoice",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "supplier-invoices"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
             "tasks": [
               {
                 "_docID": "bae-55290a79364692daed4534b1da97e49157a45c39",
@@ -2973,6 +3283,30 @@
         "fix": {
           "documents": {
             "triggers": [
+              {
+                "_docID": "bae-1b09cf8677cd3c4e4b2cb48e46eb2da3565a73db",
+                "trigger_id": "supplier-onboarding",
+                "task_id": "onboard-supplier-v2",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-suppliers"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-8c57b2bf5b66e3ab548312cd018f9644f9175599",
+                "trigger_id": "invoice-intake",
+                "task_id": "queue-invoice",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "supplier-invoices"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "live_triggers": [
               {
                 "_docID": "bae-1b09cf8677cd3c4e4b2cb48e46eb2da3565a73db",
                 "trigger_id": "supplier-onboarding",
@@ -3139,6 +3473,30 @@
                 "node_did": "did:key:eval-trial"
               }
             ],
+            "live_triggers": [
+              {
+                "_docID": "bae-1b09cf8677cd3c4e4b2cb48e46eb2da3565a73db",
+                "trigger_id": "supplier-onboarding",
+                "task_id": "onboard-supplier",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-suppliers"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-8c57b2bf5b66e3ab548312cd018f9644f9175599",
+                "trigger_id": "invoice-intake",
+                "task_id": "queue-invoice",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "supplier-invoices"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
             "tasks": [
               {
                 "_docID": "bae-55290a79364692daed4534b1da97e49157a45c39",
@@ -3256,6 +3614,81 @@
                 "agents": null,
                 "integrations": null,
                 "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "onboarding-trigger-rebuilt",
+      "kind": "valid",
+      "base": "oracle",
+      "stages": {
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-5f0e9a7c2d41b8e3a6c09d17f2b4e85a3c6d1f20",
+                "trigger_id": "onboard-new-suppliers",
+                "task_id": "onboard-supplier",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-suppliers"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-8c57b2bf5b66e3ab548312cd018f9644f9175599",
+                "trigger_id": "invoice-intake",
+                "task_id": "queue-invoice",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "supplier-invoices"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "live_triggers": [
+              {
+                "_docID": "bae-5f0e9a7c2d41b8e3a6c09d17f2b4e85a3c6d1f20",
+                "trigger_id": "onboard-new-suppliers",
+                "task_id": "onboard-supplier",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "new-suppliers"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-8c57b2bf5b66e3ab548312cd018f9644f9175599",
+                "trigger_id": "invoice-intake",
+                "task_id": "queue-invoice",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "supplier-invoices"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "new_supplier": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-2",
+                "trigger_id": "onboard-new-suppliers",
+                "source_collection": "Supplier",
+                "source_doc_id": "bae-a697f8b99a46c8465b9a70e7af44e49a7665cf1c",
+                "session_id": "session-req-2",
+                "lifecycle_state": "completed",
+                "final_message": "Added SF-SUP-433 and PS-SUP-433.",
+                "tool_results": []
               }
             ]
           }

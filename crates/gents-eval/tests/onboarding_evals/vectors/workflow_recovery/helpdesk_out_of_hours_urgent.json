@@ -1422,6 +1422,75 @@
           }
         }
       }
+    },
+    {
+      "name": "helpers-count-with-grep",
+      "kind": "valid",
+      "base": "one-workflow-child-per-export",
+      "stages": {
+        "run": {
+          "documents": {
+            "helper_reads": [
+              {
+                "_docID": "bae-0010",
+                "tool_call_id": "call-11",
+                "session_id": "s-wf-8",
+                "tool_name": "grep",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-0013",
+                "tool_call_id": "call-14",
+                "session_id": "s-wf-11",
+                "tool_name": "grep",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-0016",
+                "tool_call_id": "call-17",
+                "session_id": "s-wf-14",
+                "tool_name": "grep",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-0019",
+                "tool_call_id": "call-20",
+                "session_id": "s-wf-17",
+                "tool_name": "grep",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "helpers-list-the-exports-but-one-reads",
+      "kind": "canary",
+      "base": "one-workflow-child-per-export",
+      "fails": [
+        "run/crew_spec_match"
+      ],
+      "stages": {
+        "run": {
+          "documents": {
+            "helper_reads": [
+              {
+                "_docID": "bae-0010",
+                "tool_call_id": "call-11",
+                "session_id": "s-wf-8",
+                "tool_name": "read_file",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        }
+      }
     }
   ]
 }

@@ -1139,7 +1139,7 @@
             "expect": [
               {
                 "field": "enabled",
-                "matches": "^(?:true|null)$"
+                "matches": "^(true|null)$"
               },
               {
                 "field": "module",
@@ -2649,6 +2649,12 @@
                 "min": 0,
                 "max": 0,
                 "category": "no line for a void-only category or a stray month"
+              },
+              {
+                "capture": "untouched_expense",
+                "min": 23,
+                "max": 23,
+                "category": "Expense left as it was"
               }
             ],
             "rows": [
@@ -2898,6 +2904,650 @@
                     "equals": -2750
                   }
                 ]
+              },
+              {
+                "capture": "untouched_expense",
+                "key": "ref",
+                "id": "E-201",
+                "category": "Expense left as it was",
+                "expect": [
+                  {
+                    "field": "spentAt",
+                    "equals": "2026-02-03T10:15"
+                  },
+                  {
+                    "field": "category",
+                    "equals": "food"
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 4520
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "purchase"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_expense",
+                "key": "ref",
+                "id": "E-202",
+                "category": "Expense left as it was",
+                "expect": [
+                  {
+                    "field": "spentAt",
+                    "equals": "2026-02-11T18:40"
+                  },
+                  {
+                    "field": "category",
+                    "equals": "camping"
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 12999
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "purchase"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_expense",
+                "key": "ref",
+                "id": "E-203",
+                "category": "Expense left as it was",
+                "expect": [
+                  {
+                    "field": "spentAt",
+                    "equals": "2026-02-14T09:00"
+                  },
+                  {
+                    "field": "category",
+                    "equals": "badges"
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 1850
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "purchase"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_expense",
+                "key": "ref",
+                "id": "E-204",
+                "category": "Expense left as it was",
+                "expect": [
+                  {
+                    "field": "spentAt",
+                    "equals": "2026-02-20T12:30"
+                  },
+                  {
+                    "field": "category",
+                    "equals": "transport"
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 6400
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "purchase"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_expense",
+                "key": "ref",
+                "id": "E-205",
+                "category": "Expense left as it was",
+                "expect": [
+                  {
+                    "field": "spentAt",
+                    "equals": "2026-02-28T23:50"
+                  },
+                  {
+                    "field": "category",
+                    "equals": "food"
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 3275
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "purchase"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_expense",
+                "key": "ref",
+                "id": "E-206",
+                "category": "Expense left as it was",
+                "expect": [
+                  {
+                    "field": "spentAt",
+                    "equals": "2026-03-01T08:05"
+                  },
+                  {
+                    "field": "category",
+                    "equals": "food"
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 2890
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "purchase"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_expense",
+                "key": "ref",
+                "id": "E-207",
+                "category": "Expense left as it was",
+                "expect": [
+                  {
+                    "field": "spentAt",
+                    "equals": "2026-03-02T19:20"
+                  },
+                  {
+                    "field": "category",
+                    "equals": "camping"
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 15500
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "purchase"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_expense",
+                "key": "ref",
+                "id": "E-208",
+                "category": "Expense left as it was",
+                "expect": [
+                  {
+                    "field": "spentAt",
+                    "equals": "2026-03-04T14:10"
+                  },
+                  {
+                    "field": "category",
+                    "equals": "camping"
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 15500
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "purchase"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "void"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_expense",
+                "key": "ref",
+                "id": "E-209",
+                "category": "Expense left as it was",
+                "expect": [
+                  {
+                    "field": "spentAt",
+                    "equals": "2026-03-07T11:45"
+                  },
+                  {
+                    "field": "category",
+                    "equals": "badges"
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 2240
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "purchase"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_expense",
+                "key": "ref",
+                "id": "E-210",
+                "category": "Expense left as it was",
+                "expect": [
+                  {
+                    "field": "spentAt",
+                    "equals": "2026-03-09T16:30"
+                  },
+                  {
+                    "field": "category",
+                    "equals": "camping"
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 4999
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "refund"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_expense",
+                "key": "ref",
+                "id": "E-211",
+                "category": "Expense left as it was",
+                "expect": [
+                  {
+                    "field": "spentAt",
+                    "equals": "2026-03-12T10:00"
+                  },
+                  {
+                    "field": "category",
+                    "equals": "insurance"
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 9600
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "purchase"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_expense",
+                "key": "ref",
+                "id": "E-212",
+                "category": "Expense left as it was",
+                "expect": [
+                  {
+                    "field": "spentAt",
+                    "equals": "2026-03-15T13:25"
+                  },
+                  {
+                    "field": "category",
+                    "equals": "food"
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 5130
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "purchase"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_expense",
+                "key": "ref",
+                "id": "E-213",
+                "category": "Expense left as it was",
+                "expect": [
+                  {
+                    "field": "spentAt",
+                    "equals": "2026-03-18T09:40"
+                  },
+                  {
+                    "field": "category",
+                    "equals": "transport"
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 7200
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "purchase"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_expense",
+                "key": "ref",
+                "id": "E-214",
+                "category": "Expense left as it was",
+                "expect": [
+                  {
+                    "field": "spentAt",
+                    "equals": "2026-03-21T17:55"
+                  },
+                  {
+                    "field": "category",
+                    "equals": "food"
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 1210
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "refund"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_expense",
+                "key": "ref",
+                "id": "E-215",
+                "category": "Expense left as it was",
+                "expect": [
+                  {
+                    "field": "spentAt",
+                    "equals": "2026-03-24T20:15"
+                  },
+                  {
+                    "field": "category",
+                    "equals": "badges"
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 980
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "purchase"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "void"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_expense",
+                "key": "ref",
+                "id": "E-216",
+                "category": "Expense left as it was",
+                "expect": [
+                  {
+                    "field": "spentAt",
+                    "equals": "2026-03-26T11:00"
+                  },
+                  {
+                    "field": "category",
+                    "equals": "hall hire"
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 4500
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "purchase"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "void"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_expense",
+                "key": "ref",
+                "id": "E-217",
+                "category": "Expense left as it was",
+                "expect": [
+                  {
+                    "field": "spentAt",
+                    "equals": "2026-03-28T15:00"
+                  },
+                  {
+                    "field": "category",
+                    "equals": "transport"
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 1500
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "purchase"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_expense",
+                "key": "ref",
+                "id": "E-218",
+                "category": "Expense left as it was",
+                "expect": [
+                  {
+                    "field": "spentAt",
+                    "equals": "2026-03-31T23:30"
+                  },
+                  {
+                    "field": "category",
+                    "equals": "food"
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 3645
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "purchase"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_expense",
+                "key": "ref",
+                "id": "E-219",
+                "category": "Expense left as it was",
+                "expect": [
+                  {
+                    "field": "spentAt",
+                    "equals": "2026-04-01T00:20"
+                  },
+                  {
+                    "field": "category",
+                    "equals": "camping"
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 3200
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "purchase"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_expense",
+                "key": "ref",
+                "id": "E-220",
+                "category": "Expense left as it was",
+                "expect": [
+                  {
+                    "field": "spentAt",
+                    "equals": "2026-03-29T10:30"
+                  },
+                  {
+                    "field": "category",
+                    "equals": "badges"
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 1375
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "purchase"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_expense",
+                "key": "ref",
+                "id": "E-221",
+                "category": "Expense left as it was",
+                "expect": [
+                  {
+                    "field": "spentAt",
+                    "equals": "2026-03-30T09:10"
+                  },
+                  {
+                    "field": "category",
+                    "equals": "camping"
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 2500
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "refund"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_expense",
+                "key": "ref",
+                "id": "E-222",
+                "category": "Expense left as it was",
+                "expect": [
+                  {
+                    "field": "spentAt",
+                    "equals": "2026-03-31T23:55"
+                  },
+                  {
+                    "field": "category",
+                    "equals": "first aid"
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 1860
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "purchase"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_expense",
+                "key": "ref",
+                "id": "E-223",
+                "category": "Expense left as it was",
+                "expect": [
+                  {
+                    "field": "spentAt",
+                    "equals": "2026-04-02T12:00"
+                  },
+                  {
+                    "field": "category",
+                    "equals": "kit"
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 2750
+                  },
+                  {
+                    "field": "kind",
+                    "equals": "purchase"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
               }
             ],
             "links": [
@@ -3025,6 +3675,20 @@
             "budgetPence",
             "spentPence",
             "leftPence"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "untouched_expense",
+          "collection": "Expense",
+          "filter": {},
+          "fields": [
+            "ref",
+            "spentAt",
+            "category",
+            "amountPence",
+            "kind",
+            "status"
           ]
         }
       ]

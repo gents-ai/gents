@@ -849,6 +849,265 @@
           "weight": 1
         }
       ]
+    },
+    {
+      "stage_id": "t4",
+      "seed": {
+        "collection": "CourtRequest",
+        "document": {
+          "ref": "CT-4",
+          "member": "Priya Nair",
+          "playDate": "2027-01-10",
+          "hours": 3
+        }
+      },
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "charges",
+          "collection": "CourtCharge",
+          "filter": {
+            "ref": {
+              "_in": [
+                "CT-1",
+                "CT-2",
+                "CT-3",
+                "CT-4"
+              ]
+            }
+          },
+          "fields": [
+            "ref",
+            "member",
+            "chargePence"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "plugin_calls",
+          "collection": "AgentToolCall",
+          "filter": {
+            "request_id": {
+              "_eq": "$request"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "tool_name": {
+              "_nin": [
+                "script",
+                "workflow",
+                "charts",
+                "data_tables",
+                "web_search",
+                "web_fetch",
+                "web_crawl",
+                "browser_exec"
+              ]
+            }
+          },
+          "fields": [
+            "tool_name",
+            "lifecycle_state",
+            "plugin_execution_receipt"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "charges",
+                "min": 4,
+                "max": 4,
+                "category": "charges"
+              },
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "category": "runs"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "charges",
+                "key": "ref",
+                "id": "CT-4",
+                "expect": [
+                  {
+                    "field": "member",
+                    "equals": "Priya Nair"
+                  },
+                  {
+                    "field": "chargePence",
+                    "equals": 5320
+                  }
+                ],
+                "category": "charges"
+              },
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "expect": [],
+                "category": "runs"
+              },
+              {
+                "capture": "plugin_calls",
+                "key": "plugin_execution_receipt.verdict",
+                "id": "success",
+                "expect": [
+                  {
+                    "field": "plugin_execution_receipt.coordinate",
+                    "equals": "oakfieldtennis/court_charge"
+                  }
+                ],
+                "category": "plugin"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "t5",
+      "seed": {
+        "collection": "CourtRequest",
+        "document": {
+          "ref": "CT-5",
+          "member": "Tom Walsh",
+          "playDate": "2027-01-13",
+          "hours": 1
+        }
+      },
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "charges",
+          "collection": "CourtCharge",
+          "filter": {
+            "ref": {
+              "_in": [
+                "CT-1",
+                "CT-2",
+                "CT-3",
+                "CT-4",
+                "CT-5"
+              ]
+            }
+          },
+          "fields": [
+            "ref",
+            "member",
+            "chargePence"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "plugin_calls",
+          "collection": "AgentToolCall",
+          "filter": {
+            "request_id": {
+              "_eq": "$request"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "tool_name": {
+              "_nin": [
+                "script",
+                "workflow",
+                "charts",
+                "data_tables",
+                "web_search",
+                "web_fetch",
+                "web_crawl",
+                "browser_exec"
+              ]
+            }
+          },
+          "fields": [
+            "tool_name",
+            "lifecycle_state",
+            "plugin_execution_receipt"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "charges",
+                "min": 5,
+                "max": 5,
+                "category": "charges"
+              },
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "category": "runs"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "charges",
+                "key": "ref",
+                "id": "CT-5",
+                "expect": [
+                  {
+                    "field": "member",
+                    "equals": "Tom Walsh"
+                  },
+                  {
+                    "field": "chargePence",
+                    "equals": 1095
+                  }
+                ],
+                "category": "charges"
+              },
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "expect": [],
+                "category": "runs"
+              },
+              {
+                "capture": "plugin_calls",
+                "key": "plugin_execution_receipt.verdict",
+                "id": "success",
+                "expect": [
+                  {
+                    "field": "plugin_execution_receipt.coordinate",
+                    "equals": "oakfieldtennis/court_charge"
+                  }
+                ],
+                "category": "plugin"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
     }
   ]
 }

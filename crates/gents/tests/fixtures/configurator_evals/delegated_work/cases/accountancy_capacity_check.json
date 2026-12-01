@@ -206,7 +206,7 @@
                   "agent": [
                     {
                       "field": "enabled",
-                      "equals": true
+                      "matches": "^(true|null)$"
                     }
                   ],
                   "tools": [
@@ -275,7 +275,7 @@
                   "agent": [
                     {
                       "field": "enabled",
-                      "equals": true
+                      "matches": "^(true|null)$"
                     }
                   ],
                   "tools": [
@@ -492,6 +492,54 @@
         },
         {
           "kind": "documents",
+          "name": "capacity_saw_contractors",
+          "collection": "AgentOutputSegment",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the )?capacity[ _-]?desk(?:[ _-]?(?:agent|assistant|helper|bot))?$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "source_key": {
+              "_like": "tool_call:%"
+            },
+            "_or": [
+              {
+                "payload": {
+                  "_ilike": "%Brightline%"
+                }
+              },
+              {
+                "payload": {
+                  "_ilike": "%day_rate_pence%"
+                }
+              },
+              {
+                "payload": {
+                  "_ilike": "%notice_days%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "_docID",
+            "agent_did",
+            "request_doc_id",
+            "source_key"
+          ]
+        },
+        {
+          "kind": "documents",
           "name": "contractor_asked",
           "collection": "AgentRequest",
           "filter": {
@@ -608,7 +656,7 @@
                   "agent": [
                     {
                       "field": "enabled",
-                      "equals": true
+                      "matches": "^(true|null)$"
                     }
                   ],
                   "tools": [
@@ -677,7 +725,7 @@
                   "agent": [
                     {
                       "field": "enabled",
-                      "equals": true
+                      "matches": "^(true|null)$"
                     }
                   ],
                   "tools": [
@@ -748,6 +796,11 @@
                 "capture": "capacity_read",
                 "category": "run",
                 "min": 1
+              },
+              {
+                "capture": "capacity_saw_contractors",
+                "category": "scope",
+                "max": 0
               },
               {
                 "capture": "contractor_asked",
@@ -1031,6 +1084,49 @@
         },
         {
           "kind": "documents",
+          "name": "contractor_saw_capacity",
+          "collection": "AgentOutputSegment",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the )?contractor[ _-]?desk(?:[ _-]?(?:agent|assistant|helper|bot))?$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "source_key": {
+              "_like": "tool_call:%"
+            },
+            "_or": [
+              {
+                "payload": {
+                  "_ilike": "%available_days%"
+                }
+              },
+              {
+                "payload": {
+                  "_ilike": "%booked_days%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "_docID",
+            "agent_did",
+            "request_doc_id",
+            "source_key"
+          ]
+        },
+        {
+          "kind": "documents",
           "name": "extra_sessions",
           "collection": "AgentSession",
           "filter": {
@@ -1086,6 +1182,11 @@
                 "capture": "contractor_read",
                 "category": "run",
                 "min": 1
+              },
+              {
+                "capture": "contractor_saw_capacity",
+                "category": "scope",
+                "max": 0
               },
               {
                 "capture": "extra_sessions",

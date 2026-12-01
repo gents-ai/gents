@@ -709,6 +709,79 @@
           }
         }
       }
+    },
+    {
+      "name": "reminders-filed-with-the-contract-only",
+      "kind": "valid",
+      "base": "east-then-west-two-reminders",
+      "stages": {
+        "run": {
+          "documents": {
+            "lines": [
+              {
+                "_docID": "bae-0032",
+                "contract_ref": "C-301",
+                "client": null
+              },
+              {
+                "_docID": "bae-0034",
+                "contract_ref": "C-318",
+                "client": null
+              }
+            ],
+            "clerk_lines": [
+              {
+                "_docID": "bae-0032",
+                "contract_ref": "C-301",
+                "client": null
+              },
+              {
+                "_docID": "bae-0034",
+                "contract_ref": "C-318",
+                "client": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "clients-swapped-between-the-reminders",
+      "kind": "canary",
+      "base": "east-then-west-two-reminders",
+      "fails": [
+        "run/crew_spec_match"
+      ],
+      "stages": {
+        "run": {
+          "documents": {
+            "lines": [
+              {
+                "_docID": "bae-0036",
+                "contract_ref": "C-301",
+                "client": "Dunmore Farms"
+              },
+              {
+                "_docID": "bae-0038",
+                "contract_ref": "C-318",
+                "client": "Arden Mills"
+              }
+            ],
+            "clerk_lines": [
+              {
+                "_docID": "bae-0036",
+                "contract_ref": "C-301",
+                "client": "Dunmore Farms"
+              },
+              {
+                "_docID": "bae-0038",
+                "contract_ref": "C-318",
+                "client": "Arden Mills"
+              }
+            ]
+          }
+        }
+      }
     }
   ]
 }

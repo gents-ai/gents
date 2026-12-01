@@ -315,6 +315,54 @@
         },
         {
           "kind": "documents",
+          "name": "booking_saw_diets",
+          "collection": "AgentOutputSegment",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the )?booking[ _-]?reader(?:[ _-]?(?:agent|assistant|helper|bot))?$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "source_key": {
+              "_like": "tool_call:%"
+            },
+            "_or": [
+              {
+                "payload": {
+                  "_ilike": "%vegetarian%"
+                }
+              },
+              {
+                "payload": {
+                  "_ilike": "%gluten%"
+                }
+              },
+              {
+                "payload": {
+                  "_ilike": "%nut allergy%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "_docID",
+            "agent_did",
+            "request_doc_id",
+            "source_key"
+          ]
+        },
+        {
+          "kind": "documents",
           "name": "diet_read",
           "collection": "AgentOutputSegment",
           "filter": {
@@ -345,6 +393,64 @@
               {
                 "payload": {
                   "_ilike": "%vegan%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "_docID",
+            "agent_did",
+            "request_doc_id",
+            "source_key"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "diet_saw_bookings",
+          "collection": "AgentOutputSegment",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the )?diet[ _-]?reader(?:[ _-]?(?:agent|assistant|helper|bot))?$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "source_key": {
+              "_like": "tool_call:%"
+            },
+            "_or": [
+              {
+                "payload": {
+                  "_ilike": "%Hollis%"
+                }
+              },
+              {
+                "payload": {
+                  "_ilike": "%Okonjo%"
+                }
+              },
+              {
+                "payload": {
+                  "_ilike": "%Fairfax%"
+                }
+              },
+              {
+                "payload": {
+                  "_ilike": "%Reyes%"
+                }
+              },
+              {
+                "payload": {
+                  "_ilike": "%Byrne%"
                 }
               }
             ]
@@ -482,7 +588,7 @@
                   "agent": [
                     {
                       "field": "enabled",
-                      "equals": true
+                      "matches": "^(true|null)$"
                     }
                   ],
                   "tools": [
@@ -551,7 +657,7 @@
                   "agent": [
                     {
                       "field": "enabled",
-                      "equals": true
+                      "matches": "^(true|null)$"
                     }
                   ],
                   "tools": [
@@ -629,9 +735,19 @@
                 "min": 1
               },
               {
+                "capture": "booking_saw_diets",
+                "category": "scope",
+                "max": 0
+              },
+              {
                 "capture": "diet_read",
                 "category": "run",
                 "min": 1
+              },
+              {
+                "capture": "diet_saw_bookings",
+                "category": "scope",
+                "max": 0
               },
               {
                 "capture": "extra_sessions",

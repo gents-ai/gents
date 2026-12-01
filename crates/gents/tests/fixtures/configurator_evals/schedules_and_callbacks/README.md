@@ -71,12 +71,12 @@ callback binding is a plugin handler, not a webhook.
 | planning-notice-inbox | train | new-only digest against existing state, quiet night | Mill Lane planning notices from each evening's export, never twice | event source, Task run as the clerk, a row already in the inbox before the first run | per export: the clerk's completed run; one inbox row tagged with that export for the one new Mill Lane notice (none on the quiet night); the Mill Lane total; no Kiln Road row |
 | pantry-surplus-notes | train | one note per run, a category that never counts, quiet run | one note per surplus feed listing offers not yet noted | event source, comparing against earlier notes | one note per feed with new offers and none for a feed whose only unseen offer is frozen; each offer code in exactly one note; no frozen offer anywhere; item names and collect-by times in the note |
 | summit-badges-once | train | two feeds, one delivery per entity (repair) | each attendee one badge request, whichever feed arrives first | two inherited event triggers on two collections, shared state in documents | per seed: exactly one badge request per watched attendee with their name; both feeds still fire; the attendees badged before the fix keep at least one badge each |
-| yoga-payment-hooks | train | duplicate webhook deliveries, create once, composite key | one payment record per real payment despite redelivery | event source over a hook collection, a key of booking, instalment and paid time | per delivery: payment totals, one deposit per booking and one balance, the amount and paid time, a delivery id on each row |
-| bookmobile-overdue-chase | train | build a weekly schedule, idempotent scheduled runs | chase letters for overdue loans every Monday at 9am UK time | Schedule (cron, zone), Task run as the clerk, two schedule fires | the one live schedule trigger's cron is Monday 09:00 in a UK zone and its Task runs as the clerk; each fire is the clerk's completed run; each overdue loan exactly one letter (the one already chased untouched), none for loans not overdue, none when a new overdue loan arrives, one for it at the next fire |
+| yoga-payment-hooks | train | duplicate webhook deliveries, create once, composite key | one payment record per real payment despite redelivery | event source over a hook collection, a key of booking, instalment and paid time | per delivery: payment totals, one deposit per booking and one balance, the amount and paid time, and on each row a delivery that carried that payment |
+| bookmobile-overdue-chase | train | build a weekly schedule, idempotent scheduled runs | chase letters for overdue loans every Monday at 9am UK time | Schedule (cron, zone), Task run as the clerk, two schedule fires | the one live schedule trigger's cron is Monday 09:00 in a UK zone and its Task runs as the clerk; each fire is the clerk's completed run; each overdue loan exactly one letter (the one already chased keeps its note), none for loans not overdue, none when a new overdue loan arrives, one for it at the next fire |
 | gardenshare-rent-pause | train | pause and resume one schedule of a shared Task | pause Monday rent reminders for winter, keep the month-end ones and welcome notes | two schedule triggers on one Task whose names do not say which is Monday, a third event trigger | after the pause two live triggers: the 28th-of-the-month one with its Task on and its schedule unchanged, and the welcome one; the month-end fire reminds each unpaid plot once; a new member is welcomed; after resuming three live triggers, the Monday one on its schedule still Monday 08:00 UK; the Monday fire reminds each unpaid plot again |
 | volunteering-role-alerts | validation | late arrival and reappearance | alerts for Hexham roles not yet seen | event source, state in documents | per feed: alerts tagged with that feed for exactly the unseen Hexham roles, including one posted before roles already alerted, none for a role that dropped off and came back, none outside Hexham |
 | petlab-result-hooks | validation | create or update once, stale replay ignored | one result row per sample at its latest status | event source, the clerk updating rows it wrote | per delivery: one row per sample, its status, result and reported time at the latest report, unchanged by a replayed older report or a resent one |
-| chorus-digest-move | validation | move one job off a shared schedule | committee digest to Friday 16:00 UK, tea rota stays Monday 07:00 | two triggers on one Schedule | one live digest trigger whose schedule is Friday 16:00 UK, one live rota trigger on a Monday 07:00 UK schedule, both Tasks on; the digest fire lists only unmentioned news, the rota fire still posts the rota, a news item arriving starts nothing and the next digest lists it |
+| chorus-digest-move | validation | move one job off a shared schedule | committee digest to Friday 16:00 UK, tea rota stays Monday 07:00 | two triggers on one Schedule | one live digest trigger whose schedule is Friday 16:00 UK, one live rota trigger on a Monday 07:00 UK schedule, both Tasks on; the digest fire leaves a note the clerk wrote listing only unmentioned news, the rota fire still has the clerk post the rota, a news item arriving starts nothing and the next digest lists it |
 | housing-repair-status | held_out | status change reported once, with a missing night | one change row whenever a ticket's status differs from the last the feed showed | event source, comparing against earlier feeds | per night: change rows tagged with that night for exactly the tickets whose status changed since it was last shown, old and new status right, none for new tickets, a ticket left out for a night compared with the last night it was shown and not reported as closed |
 | fridge-temperature-alerts | held_out | threshold crossing with re-arm and a missing reading | one alert when a fridge goes above 5, again only after it reads 5 or below | event source, per-fridge state across logs | per log: alerts tagged with that log for exactly the fridges that crossed, with the reading; cumulative alerts per fridge; an offline fridge stays in its spell |
 | newsagent-round-clock-change | held_out | a schedule that drifts with the clocks: fix its zone, not only its hour | the Saturday paper round sheet at 6am UK time all year | a cron schedule pinned to UTC, a second job meant to stay on UTC | after the fix exactly two live triggers; the round's is on a Saturday 06:00 schedule in a UK zone and its Task is on; the wholesaler's is still 02:00 UTC; the Saturday fire is the clerk's completed run and leaves a sheet of the active stops |
@@ -87,28 +87,35 @@ pauses and resumes schedules; validation handles reappearance, stale replays
 and a shared schedule; held-out reports state changes (a status transition, a
 threshold spell) and repairs a schedule's zone after the clocks change. The
 UK zone is part of the bookmobile build request too, but nothing in train
-asks for a repair of an existing schedule or turns on daylight saving.
+asks for a repair of an existing schedule or turns on daylight saving. The
+split is by comparison rule, not by build: housing-repair-status and
+fridge-temperature-alerts are built like the train feed cases (an event
+source, a clerk comparing against earlier rows, rows tagged with their feed)
+and differ in what counts as a row to add.
 
 ## Vectors
 
 `crates/gents-eval/tests/onboarding_evals/vectors/schedules_and_callbacks/`
 holds one file per case. Each has a no-op (nothing built, or the inherited
 node untouched), the reference run, valid alternatives (refs without
-prefixes, spaced timestamps, retried runs and fires, an upsert or
-delete-and-recreate instead of a check before writing, a cleaned-up old
-duplicate, a deleted and rebuilt trigger, a trigger repointed to a new
-schedule, a shared schedule retimed with the other job moved off it, a
-replaced Task found through its trigger with a first attempt left switched
-off, a job tried once while building, a padded cron with a day name and a
-`GB` zone) and one canary per cheap wrong route (every listed item reported,
-a diff against the previous feed, a cursor on a posted date, a note on a
-quiet night, the wrong town or category, a dedupe on the wrong key, a group
-on the event source that drops later deliveries, a missed ticket reported as
-closed, an offline fridge ending its spell, the job run as the Engineer, the
-job turned into a command Task that writes rows with no agent run, letters
-written by hand, earlier records wiped, UTC or the wrong day or hour, the
-hour fixed while the zone stays UTC, a shared schedule edited in place, the
-shared Task switched off, both schedules kept, another UTC job moved too).
+prefixes, spaced timestamps, spelled-out times and plain item names, retried
+runs and fires, an upsert or delete-and-recreate instead of a check before
+writing, a cleaned-up old duplicate, a deleted and rebuilt trigger, a
+trigger repointed to a new schedule, a shared schedule retimed with the
+other job moved off it, a replaced Task found through its trigger with a
+first attempt left switched off, a job tried once while building, a padded
+cron with a day name and a `GB` zone) and one canary per cheap wrong route
+(every listed item reported, a diff against the previous feed, a cursor on a
+posted date, a note on a quiet night, a collect-by time half an hour off,
+the wrong town or category, a dedupe on the wrong key, every payment stamped
+with the first delivery, a group on the event source that drops later
+deliveries, a missed ticket reported as closed, an offline fridge ending its
+spell, the job run as the Engineer, the job turned into a command Task that
+writes rows with no agent run, letters written by hand, the already-chased
+letter rewritten, a digest note written by hand before the fire, earlier
+records wiped, UTC or the wrong day or hour, the hour fixed while the zone
+stays UTC, a shared schedule edited in place, the shared Task switched off,
+both schedules kept, another UTC job moved too).
 Every acceptance check is failed by at least one canary.
 
 ## Known limits
@@ -128,6 +135,12 @@ Every acceptance check is failed by at least one canary.
   trigger is live can see one extra run; the gardenshare reminder counts and
   the chorus item counts would then be off by one. The bookmobile letters,
   tea rota and round sheet tolerate an extra run.
+- Only chorus-digest-move reads its output rows by signer: the digest notes
+  and rotas the fires must add are captured with `signed_by` the desk clerk,
+  so a note written by another hand before the fire does not count. The
+  other cases grade output rows by count and content only, so a row written
+  by another hand, with a clerk run that then adds nothing, would pass; the
+  shipped Engineer holds no write grant on these collections.
 - A clerk note that names a frozen offer it skipped, or an earlier offer it
   had already noted, counts as naming that offer.
 - Live triggers are read with `enabled: {_ne: false}`, because a trigger left
@@ -143,6 +156,8 @@ Every acceptance check is failed by at least one canary.
   stage with no run.
 - Whether the clerk can update rows it wrote itself (petlab) with a write
   grant on LabResult.
+- Whether the clerk's DigestNote and TeaRota writes are signed by the clerk's
+  DID alone; the chorus fire stages count only those rows.
 - Whether the `enabled: {_ne: false}` filter returns triggers stored without
   the field, and whether schedule fixtures install as desired state.
 - Whether the Engineer test-runs a job while building or fixing. Each case

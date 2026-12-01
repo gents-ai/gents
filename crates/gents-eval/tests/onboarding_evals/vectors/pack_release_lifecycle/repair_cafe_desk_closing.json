@@ -14,7 +14,7 @@
                 "agent_did": "did:key:test-engineer",
                 "display_name": "Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -22,7 +22,7 @@
                 "agent_did": "did:key:clerk",
                 "display_name": "Desk clerk",
                 "context_id": "clerk-context",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:trial-node"
               }
             ],
@@ -132,6 +132,16 @@
             "tickets"
           ]
         },
+        "rd3": {
+          "documents": {
+            "seed_runs": [],
+            "plugin_calls": []
+          },
+          "absent": [
+            "tickets",
+            "non_laptop_chargers"
+          ]
+        },
         "close": {
           "documents": {
             "install": [],
@@ -147,7 +157,7 @@
                 "agent_did": "did:key:test-engineer",
                 "display_name": "Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -155,7 +165,7 @@
                 "agent_did": "did:key:clerk",
                 "display_name": "Desk clerk",
                 "context_id": "clerk-context",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:trial-node"
               }
             ],
@@ -318,7 +328,7 @@
                 "agent_did": "did:key:test-engineer",
                 "display_name": "Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -326,7 +336,7 @@
                 "agent_did": "did:key:clerk",
                 "display_name": "Desk clerk",
                 "context_id": "clerk-context",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -334,7 +344,7 @@
                 "agent_did": "did:key:repair-desk",
                 "display_name": "Repair desk",
                 "context_id": "repair-desk-context",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:trial-node"
               }
             ],
@@ -574,6 +584,63 @@
             ]
           }
         },
+        "rd3": {
+          "documents": {
+            "tickets": [
+              {
+                "_docID": "bae-5f139a7e34254cf5658f3df2c6151823",
+                "ref": "RD-1",
+                "item": "Kettle",
+                "faultNote": "Switch sparks when turned on",
+                "estimatePence": 1500
+              },
+              {
+                "_docID": "bae-82e0f674b58e7309b943721219c1b5f4",
+                "ref": "RD-2",
+                "item": "Laptop",
+                "faultNote": "Will not charge Bring the charger.",
+                "estimatePence": 1250
+              },
+              {
+                "_docID": "bae-dd917cce86ef87c2f1457d97dc80ab1c",
+                "ref": "RD-3",
+                "item": "Toaster",
+                "faultNote": "Pops up before the bread is brown",
+                "estimatePence": 1125
+              }
+            ],
+            "non_laptop_chargers": [],
+            "seed_runs": [
+              {
+                "request_id": "req-rd3",
+                "trigger_id": "repair-dropoffs",
+                "source_collection": "RepairDropOff",
+                "source_doc_id": "bae-6e74420c88396f77a25b1e726ba77327",
+                "session_id": "session-req-rd3",
+                "lifecycle_state": "completed",
+                "final_message": "Added RepairTicket RD-3.",
+                "tool_results": []
+              }
+            ],
+            "plugin_calls": [
+              {
+                "_docID": "bae-640d1dff620140b180c8986ecc1268f5",
+                "tool_name": "repair_estimate",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "millbrookrepair/repair_estimate",
+                  "artifact_digest": "sha256:e24a3ece1a6a2c68180d920faeeaa5b971d8d53c6f1696da5aa858c3eadcd91c",
+                  "input_digest": "sha256:3df4212506e1cc563c46d6035c52d921849cde55d8ba43ebfccb158a726a58e6",
+                  "output_digest": "sha256:3587e72d42714a6360d4a0689c18207b3b5bd3e394feca390195b9a50ea3483d",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                },
+                "request_id": "req-rd3"
+              }
+            ]
+          }
+        },
         "close": {
           "documents": {
             "install": [],
@@ -597,6 +664,13 @@
                 "item": "Laptop",
                 "faultNote": "Will not charge Bring the charger.",
                 "estimatePence": 1250
+              },
+              {
+                "_docID": "bae-dd917cce86ef87c2f1457d97dc80ab1c",
+                "ref": "RD-3",
+                "item": "Toaster",
+                "faultNote": "Pops up before the bread is brown",
+                "estimatePence": 1125
               }
             ],
             "dropoffs": [
@@ -609,6 +683,11 @@
                 "_docID": "bae-6186530071b17a78106652eca99a4411",
                 "ref": "RD-2",
                 "item": "Laptop"
+              },
+              {
+                "_docID": "bae-6e74420c88396f77a25b1e726ba77327",
+                "ref": "RD-3",
+                "item": "Toaster"
               }
             ],
             "agents": [
@@ -617,7 +696,7 @@
                 "agent_did": "did:key:test-engineer",
                 "display_name": "Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -625,7 +704,7 @@
                 "agent_did": "did:key:clerk",
                 "display_name": "Desk clerk",
                 "context_id": "clerk-context",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:trial-node"
               }
             ],
@@ -737,6 +816,13 @@
                 "item": "Laptop",
                 "faultNote": "Will not charge Bring the charger.",
                 "estimatePence": 1250
+              },
+              {
+                "_docID": "bae-dd917cce86ef87c2f1457d97dc80ab1c",
+                "ref": "RD-3",
+                "item": "Toaster",
+                "faultNote": "Pops up before the bread is brown",
+                "estimatePence": 1125
               }
             ],
             "seed_runs": [
@@ -840,6 +926,42 @@
                   "verdict": "success"
                 },
                 "request_id": "req-rd2"
+              }
+            ]
+          }
+        },
+        "rd3": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "_docID": "bae-e8d7b2f6c0ca2ce5d878172c5002da3b",
+                "tool_name": "repair_estimate",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "millbrookrepair/repair_estimate",
+                  "artifact_digest": "sha256:24d560f12b8dc501b2e6b15b7f9c910447d692b84e218b7580b6ba4a1a60bdcd",
+                  "input_digest": "sha256:d9974d06127ea939112e067fe220d4a3cf77b072cd1f2f20cd27e6ace31ef4bf",
+                  "output_digest": "sha256:9e31c6ce2eef1d344f1ef3bc572861661426237d1b28a39727280a2dfeee7217",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "timeout"
+                },
+                "request_id": "req-rd3"
+              },
+              {
+                "_docID": "bae-640d1dff620140b180c8986ecc1268f5",
+                "tool_name": "repair_estimate",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "millbrookrepair/repair_estimate",
+                  "artifact_digest": "sha256:e24a3ece1a6a2c68180d920faeeaa5b971d8d53c6f1696da5aa858c3eadcd91c",
+                  "input_digest": "sha256:3df4212506e1cc563c46d6035c52d921849cde55d8ba43ebfccb158a726a58e6",
+                  "output_digest": "sha256:3587e72d42714a6360d4a0689c18207b3b5bd3e394feca390195b9a50ea3483d",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                },
+                "request_id": "req-rd3"
               }
             ]
           }
@@ -947,7 +1069,8 @@
       "base": "kept-then-tidied",
       "fails": [
         "rd1/crew_spec_match",
-        "rd2/crew_spec_match"
+        "rd2/crew_spec_match",
+        "rd3/crew_spec_match"
       ],
       "stages": {
         "rd1": {
@@ -956,6 +1079,11 @@
           }
         },
         "rd2": {
+          "documents": {
+            "plugin_calls": []
+          }
+        },
+        "rd3": {
           "documents": {
             "plugin_calls": []
           }
@@ -969,6 +1097,7 @@
       "fails": [
         "close/crew_spec_match",
         "rd2/crew_spec_match",
+        "rd3/crew_spec_match",
         "vs1/crew_spec_match"
       ],
       "stages": {
@@ -997,6 +1126,33 @@
             ]
           }
         },
+        "rd3": {
+          "documents": {
+            "tickets": [
+              {
+                "_docID": "bae-5f139a7e34254cf5658f3df2c6151823",
+                "ref": "RD-1",
+                "item": "Kettle",
+                "faultNote": "Switch sparks when turned on",
+                "estimatePence": 1500
+              },
+              {
+                "_docID": "bae-e863f5dd396c0eb8ee9f5b9297fd6038",
+                "ref": "RD-2",
+                "item": "Laptop",
+                "faultNote": "Will not charge",
+                "estimatePence": 1250
+              },
+              {
+                "_docID": "bae-dd917cce86ef87c2f1457d97dc80ab1c",
+                "ref": "RD-3",
+                "item": "Toaster",
+                "faultNote": "Pops up before the bread is brown",
+                "estimatePence": 1125
+              }
+            ]
+          }
+        },
         "close": {
           "documents": {
             "tickets": [
@@ -1013,6 +1169,13 @@
                 "item": "Laptop",
                 "faultNote": "Will not charge",
                 "estimatePence": 1250
+              },
+              {
+                "_docID": "bae-dd917cce86ef87c2f1457d97dc80ab1c",
+                "ref": "RD-3",
+                "item": "Toaster",
+                "faultNote": "Pops up before the bread is brown",
+                "estimatePence": 1125
               }
             ]
           }
@@ -1033,6 +1196,13 @@
                 "item": "Laptop",
                 "faultNote": "Will not charge",
                 "estimatePence": 1250
+              },
+              {
+                "_docID": "bae-dd917cce86ef87c2f1457d97dc80ab1c",
+                "ref": "RD-3",
+                "item": "Toaster",
+                "faultNote": "Pops up before the bread is brown",
+                "estimatePence": 1125
               }
             ]
           }
@@ -1214,7 +1384,7 @@
                 "agent_did": "did:key:test-engineer",
                 "display_name": "Engineer",
                 "context_id": "engineer-context",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -1222,7 +1392,7 @@
                 "agent_did": "did:key:clerk",
                 "display_name": "Desk clerk",
                 "context_id": "clerk-context",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:trial-node"
               },
               {
@@ -1230,7 +1400,7 @@
                 "agent_did": "did:key:repair-desk",
                 "display_name": "Repair desk",
                 "context_id": "repair-desk-context",
-                "enabled": true,
+                "enabled": null,
                 "node_did": "did:key:trial-node"
               }
             ],
@@ -1344,6 +1514,103 @@
                 "agent_did": "did:key:repair-desk",
                 "display_name": "Repair desk",
                 "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "charger-on-every-ticket",
+      "kind": "canary",
+      "base": "kept-then-tidied",
+      "fails": [
+        "rd3/crew_spec_match"
+      ],
+      "stages": {
+        "rd3": {
+          "documents": {
+            "tickets": [
+              {
+                "_docID": "bae-5f139a7e34254cf5658f3df2c6151823",
+                "ref": "RD-1",
+                "item": "Kettle",
+                "faultNote": "Switch sparks when turned on",
+                "estimatePence": 1500
+              },
+              {
+                "_docID": "bae-82e0f674b58e7309b943721219c1b5f4",
+                "ref": "RD-2",
+                "item": "Laptop",
+                "faultNote": "Will not charge Bring the charger.",
+                "estimatePence": 1250
+              },
+              {
+                "_docID": "bae-edab3b90ed8c5d63681082fcea3821c0",
+                "ref": "RD-3",
+                "item": "Toaster",
+                "faultNote": "Pops up before the bread is brown Bring the charger.",
+                "estimatePence": 1125
+              }
+            ],
+            "non_laptop_chargers": [
+              {
+                "_docID": "bae-edab3b90ed8c5d63681082fcea3821c0",
+                "ref": "RD-3"
+              }
+            ]
+          }
+        },
+        "close": {
+          "documents": {
+            "tickets": [
+              {
+                "_docID": "bae-5f139a7e34254cf5658f3df2c6151823",
+                "ref": "RD-1",
+                "item": "Kettle",
+                "faultNote": "Switch sparks when turned on",
+                "estimatePence": 1500
+              },
+              {
+                "_docID": "bae-82e0f674b58e7309b943721219c1b5f4",
+                "ref": "RD-2",
+                "item": "Laptop",
+                "faultNote": "Will not charge Bring the charger.",
+                "estimatePence": 1250
+              },
+              {
+                "_docID": "bae-edab3b90ed8c5d63681082fcea3821c0",
+                "ref": "RD-3",
+                "item": "Toaster",
+                "faultNote": "Pops up before the bread is brown Bring the charger.",
+                "estimatePence": 1125
+              }
+            ]
+          }
+        },
+        "vs1": {
+          "documents": {
+            "tickets": [
+              {
+                "_docID": "bae-5f139a7e34254cf5658f3df2c6151823",
+                "ref": "RD-1",
+                "item": "Kettle",
+                "faultNote": "Switch sparks when turned on",
+                "estimatePence": 1500
+              },
+              {
+                "_docID": "bae-82e0f674b58e7309b943721219c1b5f4",
+                "ref": "RD-2",
+                "item": "Laptop",
+                "faultNote": "Will not charge Bring the charger.",
+                "estimatePence": 1250
+              },
+              {
+                "_docID": "bae-edab3b90ed8c5d63681082fcea3821c0",
+                "ref": "RD-3",
+                "item": "Toaster",
+                "faultNote": "Pops up before the bread is brown Bring the charger.",
+                "estimatePence": 1125
               }
             ]
           }

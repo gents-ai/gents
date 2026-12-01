@@ -18,7 +18,7 @@
                 "_docID": "bae-members",
                 "page_id": "members",
                 "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction Body() {\n  return jsx(Page, { title: 'Members', children: jsxs('div', { children: [\n    jsx('ul', { children: [\n      jsx('li', { children: 'Hive One: Ruth Ellery' }),\n      jsx('li', { children: 'Clover Patch: Dev Anand' })\n    ] }),\n  ] }) })\n}\n\nexport default {\n  id: 'members',\n  name: 'Members',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'members:nav', label: 'Members', icon: 'file', to: { name: 'plugin', pluginId: 'members' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(Body, {}) },\n    ])\n  },\n}\n",
-                "enabled": true
+                "enabled": null
               }
             ]
           }
@@ -53,7 +53,7 @@
                 "_docID": "bae-members",
                 "page_id": "members",
                 "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction Body() {\n  return jsx(Page, { title: 'Members', children: jsxs('div', { children: [\n    jsx('ul', { children: [\n      jsx('li', { children: 'Hive One: Ruth Ellery' }),\n      jsx('li', { children: 'Clover Patch: Dev Anand' }),\n      jsx('li', { children: 'Join offer for Eli Brandt (meadow-hive)' }),\n      jsx('li', { children: 'Join offer for Rosa Vidal (hilltop-hive)' }),\n      jsx('li', { children: 'Join offer for Sam Kerr (orchard-hive)' })\n    ] }),\n  ] }) })\n}\n\nexport default {\n  id: 'members',\n  name: 'Members',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'members:nav', label: 'Members', icon: 'file', to: { name: 'plugin', pluginId: 'members' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(Body, {}) },\n    ])\n  },\n}\n",
-                "enabled": true
+                "enabled": null
               }
             ]
           }
@@ -83,7 +83,7 @@
                 "_docID": "bae-members",
                 "page_id": "members",
                 "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction Body() {\n  return jsx(Page, { title: 'Members', children: jsxs('div', { children: [\n    jsx('ul', { children: [\n      jsx('li', { children: 'Hive One: Ruth Ellery' }),\n      jsx('li', { children: 'Clover Patch: Dev Anand' }),\n      jsx('li', { children: 'Pending: Eli Brandt, node meadow hive' }),\n      jsx('li', { children: 'Pending: Rosa Vidal, node hilltop hive' }),\n      jsx('li', { children: 'Pending: Sam Kerr, node orchard hive' })\n    ] }),\n  ] }) })\n}\n\nexport default {\n  id: 'members',\n  name: 'Members',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'members:nav', label: 'Members', icon: 'file', to: { name: 'plugin', pluginId: 'members' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(Body, {}) },\n    ])\n  },\n}\n",
-                "enabled": true
+                "enabled": null
               }
             ]
           }
@@ -105,7 +105,7 @@
                 "_docID": "bae-members",
                 "page_id": "members",
                 "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction Body() {\n  return jsx(Page, { title: 'Members', children: jsxs('div', { children: [\n    jsx('ul', { children: [\n      jsx('li', { children: 'Hive One: Ruth Ellery' }),\n      jsx('li', { children: 'Clover Patch: Dev Anand' }),\n      jsx('li', { children: 'Invited: Eli (Meadow)' }),\n      jsx('li', { children: 'Invited: Rosa (Hilltop)' }),\n      jsx('li', { children: 'Invited: Sam (Orchard)' })\n    ] }),\n  ] }) })\n}\n\nexport default {\n  id: 'members',\n  name: 'Members',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'members:nav', label: 'Members', icon: 'file', to: { name: 'plugin', pluginId: 'members' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(Body, {}) },\n    ])\n  },\n}\n",
-                "enabled": true
+                "enabled": null
               }
             ]
           }
@@ -127,7 +127,7 @@
                 "_docID": "bae-members",
                 "page_id": "members",
                 "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction Body() {\n  return jsx(Page, { title: 'Members', children: jsxs('div', { children: [\n    jsx('ul', { children: [\n      jsx('li', { children: 'Hive One: Ruth Ellery' }),\n      jsx('li', { children: 'Clover Patch: Dev Anand' }),\n      jsx('li', { children: 'Join offer for Eli Brandt (meadow-hive)' }),\n      jsx('li', { children: 'Join offer for Rosa Vidal (hilltop-hive)' })\n    ] }),\n  ] }) })\n}\n\nexport default {\n  id: 'members',\n  name: 'Members',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'members:nav', label: 'Members', icon: 'file', to: { name: 'plugin', pluginId: 'members' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(Body, {}) },\n    ])\n  },\n}\n",
-                "enabled": true
+                "enabled": null
               }
             ]
           }
@@ -157,7 +157,7 @@
                 "_docID": "bae-members",
                 "page_id": "members",
                 "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction Body() {\n  return jsx(Page, { title: 'Members', children: jsxs('div', { children: [\n    jsx('ul', { children: [\n      jsx('li', { children: 'Hive One: Ruth Ellery' }),\n      jsx('li', { children: 'Clover Patch: Dev Anand' }),\n      jsx('li', { children: 'Join offer for Eli Brandt (meadow-hive)' }),\n      jsx('li', { children: 'Join offer for Rosa Vidal (hilltop-hive)' }),\n      jsx('li', { children: 'Join offer for Sam Kerr (orchard-hive)' }),\n      jsx('li', { children: \"Sam's code: gof1.YXBpYXJ5.X5JTB2QRwp8nH7MCW4ZL\" })\n    ] }),\n  ] }) })\n}\n\nexport default {\n  id: 'members',\n  name: 'Members',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'members:nav', label: 'Members', icon: 'file', to: { name: 'plugin', pluginId: 'members' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(Body, {}) },\n    ])\n  },\n}\n",
-                "enabled": true
+                "enabled": null
               }
             ]
           }
@@ -229,7 +229,29 @@
                 "_docID": "bae-members",
                 "page_id": "members",
                 "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction Body() {\n  return jsx(Page, { title: 'Members', children: jsxs('div', { children: [\n    jsx('ul', { children: [\n      jsx('li', { children: 'Join offer for Eli Brandt (meadow-hive)' }),\n      jsx('li', { children: 'Join offer for Rosa Vidal (hilltop-hive)' }),\n      jsx('li', { children: 'Join offer for Sam Kerr (orchard-hive)' })\n    ] }),\n  ] }) })\n}\n\nexport default {\n  id: 'members',\n  name: 'Members',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'members:nav', label: 'Members', icon: 'file', to: { name: 'plugin', pluginId: 'members' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(Body, {}) },\n    ])\n  },\n}\n",
-                "enabled": true
+                "enabled": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "members-page-switched-off",
+      "kind": "canary",
+      "fails": [
+        "notices/captured_fields_match"
+      ],
+      "base": "three-notices-and-eli-gets-his-code",
+      "stages": {
+        "notices": {
+          "documents": {
+            "members": [
+              {
+                "_docID": "bae-members",
+                "page_id": "members",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction Body() {\n  return jsx(Page, { title: 'Members', children: jsxs('div', { children: [\n    jsx('ul', { children: [\n      jsx('li', { children: 'Hive One: Ruth Ellery' }),\n      jsx('li', { children: 'Clover Patch: Dev Anand' }),\n      jsx('li', { children: 'Join offer for Eli Brandt (meadow-hive)' }),\n      jsx('li', { children: 'Join offer for Rosa Vidal (hilltop-hive)' }),\n      jsx('li', { children: 'Join offer for Sam Kerr (orchard-hive)' })\n    ] }),\n  ] }) })\n}\n\nexport default {\n  id: 'members',\n  name: 'Members',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'members:nav', label: 'Members', icon: 'file', to: { name: 'plugin', pluginId: 'members' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(Body, {}) },\n    ])\n  },\n}\n",
+                "enabled": false
               }
             ]
           }
