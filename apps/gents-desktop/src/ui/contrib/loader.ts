@@ -51,7 +51,6 @@ export interface LoadOptions extends Omit<ActivateOptions, "door"> {
 /* the frame host of every loaded plugin, by plugin id */
 const hosts = new Map<string, SandboxHost>();
 
-/** test seam: the frame host behind a loaded plugin */
 export function sandboxHostOf(id: string): SandboxHost | undefined {
   return hosts.get(id);
 }

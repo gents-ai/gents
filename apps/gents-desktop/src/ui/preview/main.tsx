@@ -6,7 +6,7 @@
 import ReactDOM from "react-dom/client";
 
 import { installUxHost, type UxDataCallResult, type UxHost } from "@/contrib/plugin";
-import { loadRuntimeUxPlugin, probeId } from "@/contrib/loader";
+import { loadRuntimeUxPlugin, probeId, sandboxHostOf } from "@/contrib/loader";
 import {
   setUxPluginEnabled,
   uxPluginRecords,
@@ -134,9 +134,18 @@ void pluginId.then(
 
 declare global {
   interface Window {
-    __UX_PREVIEW__: { settled: () => Promise<Record<string, unknown>> };
+    __UX_PREVIEW__: {
+      settled: () => Promise<Record<string, unknown>>;
+      audit: () => Promise<unknown>;
+    };
   }
 }
+
+const pagesOf = (id: string) =>
+  registry
+    .getArea(PLUGIN_PAGE_AREA)
+    .filter((page) => page.source === `plugin:${id}` && page.render)
+    .map((page) => page.id);
 
 /* resolves with the page's state once its data calls have gone quiet */
 async function settled(): Promise<Record<string, unknown>> {
@@ -158,10 +167,7 @@ async function settled(): Promise<Record<string, unknown>> {
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
   const record = uxPluginRecords()[id];
-  const pages = registry
-    .getArea(PLUGIN_PAGE_AREA)
-    .filter((c) => c.render)
-    .map((c) => c.id);
+  const pages = pagesOf(id);
   return {
     loaded: record?.status === "loaded",
     plugin_id: id,
@@ -172,4 +178,13 @@ async function settled(): Promise<Record<string, unknown>> {
   };
 }
 
-window.__UX_PREVIEW__ = { settled };
+async function audit(): Promise<unknown> {
+  const id = await pluginId;
+  const frame = sandboxHostOf(id);
+  if (!frame) throw new Error("the preview page has no sandbox frame");
+  const [page] = pagesOf(id);
+  if (!page) throw new Error("the plugin has no preview page");
+  return frame.captureAudit(page);
+}
+
+window.__UX_PREVIEW__ = { settled, audit };

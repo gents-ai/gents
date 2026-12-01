@@ -136,6 +136,8 @@ function createIframeTransport(key: string): FrameTransport {
 
 let transportFactory: TransportFactory = createIframeTransport;
 
+const FRAME_AUDIT_TIMEOUT_MS = 8_000;
+
 /** test seam: build frames in-process */
 export function setSandboxTransportFactory(factory: TransportFactory | null): void {
   transportFactory = factory ?? createIframeTransport;
@@ -243,6 +245,12 @@ export class SandboxHost {
   >();
   private loadedMeta: LoadedPlugin | null = null;
   private kinds: UxNotificationKind[] = [];
+  private nextAuditId = 0;
+  private pendingAudit?: {
+    id: number;
+    resolve: (value: unknown) => void;
+    reject: (error: Error) => void;
+  };
   private waiting: {
     loaded?: { resolve: (p: LoadedPlugin) => void; reject: (e: Error) => void };
     registered?: { resolve: () => void; reject: (e: Error) => void };
@@ -382,6 +390,34 @@ export class SandboxHost {
     this.post({ t: "hide", surface });
   }
 
+  async captureAudit(surface: string): Promise<unknown> {
+    if (!this.transport) throw new Error("the plugin's frame is not loaded");
+    if (this.pendingAudit)
+      throw new Error("the plugin's frame is already being audited");
+    const id = ++this.nextAuditId;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await new Promise((resolve, reject) => {
+        this.pendingAudit = { id, resolve, reject };
+        timer = setTimeout(
+          () => reject(new Error("the plugin's frame did not return its audit")),
+          FRAME_AUDIT_TIMEOUT_MS,
+        );
+        this.post({ t: "audit", id, surface });
+      });
+    } finally {
+      clearTimeout(timer);
+      this.takeAudit(id);
+    }
+  }
+
+  private takeAudit(id: number) {
+    const audit = this.pendingAudit;
+    if (audit?.id !== id) return;
+    this.pendingAudit = undefined;
+    return audit;
+  }
+
   /** where the frame draws: the viewport element showing `surface`, or none */
   attach(surface: string, anchor: HTMLElement | null): void {
     if (anchor) this.anchors.set(surface, anchor);
@@ -415,6 +451,9 @@ export class SandboxHost {
     this.waiting = {};
     waiting.loaded?.reject(new Error("the plugin was unloaded"));
     waiting.registered?.reject(new Error("the plugin was unloaded"));
+    const audit = this.pendingAudit;
+    this.pendingAudit = undefined;
+    audit?.reject(new Error("the plugin was unloaded"));
   }
 
   get meta(): LoadedPlugin | null {
@@ -447,6 +486,13 @@ export class SandboxHost {
         this.waiting.registered = undefined;
         if (message.ok) waiter?.resolve();
         else waiter?.reject(new Error(message.error));
+        return;
+      }
+      case "audit-result": {
+        const waiter = this.takeAudit(message.id);
+        if (!waiter) return;
+        if (message.ok) waiter.resolve(message.value);
+        else waiter.reject(new Error(message.error));
         return;
       }
       case "register":

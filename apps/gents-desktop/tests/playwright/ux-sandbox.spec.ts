@@ -28,6 +28,81 @@ async function loadProbe(page: Page) {
 const frameOf = (page: Page): FrameLocator =>
   page.frameLocator('iframe[data-ux-frame="harness/probe"]');
 
+test("the preview reports text rendered from its scoped data door", async ({
+  page,
+}) => {
+  await page.route("**/__preview/target", (route) =>
+    route.fulfill({
+      json: {
+        value: {
+          source: `
+            import { jsx } from "react/jsx-runtime";
+            export default {
+              id: "preview_probe",
+              async register(ctx) {
+                const { output } = await ctx.data.call("probe", "list", { limit: 1 });
+                ctx.register({
+                  id: "page",
+                  area: "plugin.pages",
+                  render: () => jsx("p", { children: output.results[0].title }),
+                });
+              },
+            };
+          `,
+          css: null,
+          file: "preview-probe.js",
+          nodeDid: "did:key:preview-probe",
+          pluginId: "preview_probe",
+          listing: "acme/kit/preview_probe",
+          declared: { areas: ["plugin.pages"], directives: [] },
+        },
+      },
+    }),
+  );
+  const data: unknown[] = [];
+  await page.route("**/__preview/data/call", (route) => {
+    data.push(route.request().postDataJSON());
+    return route.fulfill({
+      json: {
+        value: {
+          kind: "query",
+          output: { results: [{ title: "Preview frame marker" }] },
+        },
+      },
+    });
+  });
+
+  await page.goto("/ux-preview.html?theme=dark");
+  await page.waitForFunction(() => Boolean(window.__UX_PREVIEW__));
+  const status = await page.evaluate(() => window.__UX_PREVIEW__.settled());
+  expect(status).toMatchObject({
+    loaded: true,
+    page: "preview_probe:page",
+    settled: true,
+  });
+  expect(data).toEqual([
+    {
+      ux: "acme/kit/preview_probe",
+      nodeDid: "did:key:preview-probe",
+      surface: "probe",
+      tool: "list",
+      args: { limit: 1 },
+    },
+  ]);
+  await expect(page.locator("iframe[data-ux-frame]")).toHaveAttribute(
+    "sandbox",
+    "allow-scripts",
+  );
+
+  const audit = await page.evaluate(() => window.__UX_PREVIEW__.audit());
+  expect(audit).toMatchObject({
+    settled: true,
+    text: expect.arrayContaining([
+      expect.objectContaining({ text: "Preview frame marker" }),
+    ]),
+  });
+});
+
 test.describe("the plugin frame", () => {
   test.beforeEach(async ({ page }) => {
     await gotoSandboxHarness(page);

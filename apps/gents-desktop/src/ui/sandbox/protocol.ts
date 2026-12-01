@@ -53,6 +53,7 @@ export type HostToFrame =
   | { t: "activate" }
   | { t: "show"; surface: string; props: Record<string, unknown> }
   | { t: "hide"; surface: string }
+  | { t: "audit"; id: number; surface: string }
   | { t: "event"; type: string; payload: unknown }
   | { t: "data-watch"; id: string; value: unknown }
   | { t: "data-watch-closed"; id: string }
@@ -69,6 +70,8 @@ export type FrameToHost =
   | { t: "unregister"; handles: string[] }
   | { t: "registered"; ok: true }
   | { t: "registered"; ok: false; error: string }
+  | { t: "audit-result"; id: number; ok: true; value: unknown }
+  | { t: "audit-result"; id: number; ok: false; error: string }
   | { t: "call"; id: number; verb: string; args: unknown[] }
   | { t: "render-error"; surface: string; error: string }
   | { t: "log"; level: "error" | "warn"; message: string };

@@ -31,7 +31,6 @@ use gents_fs_runner::beneath::{Intent, Located};
 use gents_pack::plugin::ux::{self, UxDoor, UxListing, UxModule};
 use gents_store::config_client::ConfigAccess;
 
-const AUDIT_JS: &str = include_str!("ux_preview/audit.js");
 const PAGE_ORIGIN: &str = "https://ux-preview.gents.invalid";
 const PAGE_ENTRY: &str = "ux-preview.html";
 const DOOR_PREFIX: &str = "/__preview/";
@@ -368,7 +367,6 @@ impl Door {
 struct Capture {
     console: Vec<ConsoleEntry>,
     console_omitted: u64,
-    frame_session: Option<String>,
 }
 
 /// A frame's scripts load from per-load blob URLs; without the random id a
@@ -504,9 +502,6 @@ fn pump(
                 "Target.attachedToTarget" => {
                     let session = params["sessionId"].as_str().unwrap_or_default().to_owned();
                     let frame = params["targetInfo"]["type"] == "iframe";
-                    if frame {
-                        lock(&capture).frame_session = Some(session.clone());
-                    }
                     let cdp = cdp.clone();
                     tokio::spawn(async move {
                         if frame {
@@ -598,21 +593,16 @@ async fn render_theme(
     }
     let status: PageStatus = serde_json::from_value(evaluate(cdp, root, WAIT_SETTLED_JS).await?)
         .context("reading the page state")?;
-    let frame = lock(capture).frame_session.clone();
-    let (audit, audit_error) = match frame {
-        Some(frame) if status.loaded && status.page.is_some() => {
-            match evaluate(cdp, &frame, AUDIT_JS).await.and_then(|value| {
-                serde_json::from_value::<Audit>(value).context("reading the audit")
-            }) {
-                Ok(audit) => (Some(audit), None),
-                Err(error) => (None, Some(format!("{error:#}"))),
-            }
+    let (audit, audit_error) = if status.loaded && status.page.is_some() {
+        match evaluate(cdp, root, "window.__UX_PREVIEW__.audit()")
+            .await
+            .and_then(|value| serde_json::from_value::<Audit>(value).context("reading the audit"))
+        {
+            Ok(audit) => (Some(audit), None),
+            Err(error) => (None, Some(format!("{error:#}"))),
         }
-        None if status.loaded && status.page.is_some() => (
-            None,
-            Some("the browser did not attach the sandbox frame".to_owned()),
-        ),
-        _ => (None, None),
+    } else {
+        (None, None)
     };
     let shot = cdp
         .send(
