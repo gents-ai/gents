@@ -90,14 +90,11 @@ fn default_hidden_tools_conform_to_lean() {
 #[tokio::test]
 async fn hiding_keeps_the_tool_callable_and_script_description_is_cache_invariant() {
     let expected_script_desc = format!("contract\n{}", script_hint());
-    let shown = present_tools(surface(&["script", "query", "config", "p2p"]), &[]);
+    let shown = present_tools(surface(&["script", "db", "config"]), &[]);
     let desc_empty = shown[0].definition(String::new()).await.description;
     assert_eq!(desc_empty, expected_script_desc);
 
-    let tools = present_tools(
-        surface(&["script", "query", "read_file"]),
-        &["query".into()],
-    );
+    let tools = present_tools(surface(&["script", "db", "read"]), &["db".into()]);
     assert!(!tools[0].hidden());
     assert!(tools[1].hidden());
     assert!(!tools[2].hidden());
@@ -116,8 +113,8 @@ async fn hiding_keeps_the_tool_callable_and_script_description_is_cache_invarian
     );
 
     let many_hidden = present_tools(
-        surface(&["script", "schema", "config", "p2p", "read_file"]),
-        &["schema".into(), "config".into(), "p2p".into()],
+        surface(&["script", "db", "config", "sessions", "read"]),
+        &["db".into(), "config".into(), "sessions".into()],
     );
     let desc_many = many_hidden[0].definition(String::new()).await.description;
     assert_eq!(desc_many, desc_empty);

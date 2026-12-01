@@ -19,14 +19,13 @@ pub const PROCESS_TOOL_NAME: &str = "process";
 pub const PROCESS_TOOL_NAMES: [&str; 1] = [PROCESS_TOOL_NAME];
 
 pub const LIST_FILES_TOOL_NAME: &str = "list_files";
-pub const READ_FILE_TOOL_NAME: &str = "read_file";
+pub const READ_FILE_TOOL_NAME: &str = "read";
 pub const GLOB_TOOL_NAME: &str = "glob";
 pub const GREP_TOOL_NAME: &str = "grep";
-pub const WRITE_FILE_TOOL_NAME: &str = "write_file";
-pub const EDIT_FILE_TOOL_NAME: &str = "edit_file";
+pub const WRITE_FILE_TOOL_NAME: &str = "write";
+pub const EDIT_FILE_TOOL_NAME: &str = "edit";
 pub const BASH_TOOL_NAME: &str = "bash";
-pub const BASH_UNRESTRICTED_TOOL_NAME: &str = "bash_unrestricted";
-pub const NATIVE_TOOL_NAMES: [&str; 8] = [
+pub const NATIVE_TOOL_NAMES: [&str; 7] = [
     LIST_FILES_TOOL_NAME,
     READ_FILE_TOOL_NAME,
     GLOB_TOOL_NAME,
@@ -34,7 +33,6 @@ pub const NATIVE_TOOL_NAMES: [&str; 8] = [
     WRITE_FILE_TOOL_NAME,
     EDIT_FILE_TOOL_NAME,
     BASH_TOOL_NAME,
-    BASH_UNRESTRICTED_TOOL_NAME,
 ];
 
 /// Lean `ToolPolicy.CommandVerbs.isHelpArgv`.

@@ -101,8 +101,8 @@ describeLive("Tauri app live bridge runner chat", () => {
         item.kind === "toolGroup" ? item.tools.map((tool) => tool.toolName) : [],
       );
       expect(
-        toolNames.some((name) => /read_file/i.test(name)),
-        `expected at least one read_file call across turns 1+2; saw tool names=${JSON.stringify(toolNames)}`,
+        toolNames.some((name) => /^read$/i.test(name)),
+        `expected at least one read call across turns 1+2; saw tool names=${JSON.stringify(toolNames)}`,
       ).toBe(true);
 
       const userMessages = finalSession.timelineItems.filter(

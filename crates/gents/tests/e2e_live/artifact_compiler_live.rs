@@ -266,7 +266,7 @@ async fn live_compiler_keeps_sealed_sources_unchanged() {
                 .and_then(|payload| payload.result.as_deref())
                 .and_then(|text| serde_json::from_str::<Value>(text).ok())
                 .unwrap_or(Value::Null);
-            call["tool_name"] == "bash_unrestricted"
+            call["tool_name"] == "bash"
                 && call["request_doc_id"] == row["_docID"]
                 && call["lifecycle_state"] == "completed"
                 && arguments["command"] == "cargo"

@@ -430,12 +430,12 @@ fn is_native_structured_output_tool(tool_name: &str) -> bool {
 fn is_native_filesystem_tool(tool_name: &str) -> bool {
     matches!(
         tool_name,
-        "read_file" | "list_files" | "glob" | "grep" | "write_file" | "edit_file"
+        "read" | "list_files" | "glob" | "grep" | "write" | "edit"
     )
 }
 
 fn is_native_command_tool(tool_name: &str) -> bool {
-    matches!(tool_name, "bash" | "bash_unrestricted")
+    matches!(tool_name, "bash")
 }
 
 fn usize_field(object: &serde_json::Map<String, Value>, field: &str) -> Option<usize> {

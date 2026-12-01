@@ -205,7 +205,7 @@ impl ToolEffectDispatcher for CapturedEffects {
     fn definitions<'a>(&'a self) -> BoxFuture<'a, Vec<ToolDefinition>> {
         Box::pin(async {
             vec![ToolDefinition {
-                name: "read_file".into(),
+                name: "read".into(),
                 description: String::new(),
                 parameters: json!({"type": "object"}),
             }]
@@ -241,7 +241,7 @@ impl ToolEffectDispatcher for FileReadEffects {
         arguments: &'a str,
     ) -> BoxFuture<'a, Result<ToolOutcome, ToolEffectError>> {
         Box::pin(async move {
-            assert_eq!(name, "read_file");
+            assert_eq!(name, "read");
             assert_eq!(ordinal, self.1.fetch_add(1, Ordering::SeqCst) + 1);
             let args: Value = serde_json::from_str(arguments).unwrap();
             assert_eq!(args["raw_json"], true);

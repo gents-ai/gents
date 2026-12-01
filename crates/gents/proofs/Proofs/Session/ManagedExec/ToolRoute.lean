@@ -16,7 +16,7 @@ inductive WorkClass
 
 def route : String → Option WorkClass
   | "list_files" | "glob" | "grep" => some .filesystemTraversal
-  | "bash" | "bash_unrestricted" => some .shellCommand
+  | "bash" => some .shellCommand
   | _ => none
 
 theorem filesystem_tools_never_run_a_shell (tool : String)

@@ -58,7 +58,7 @@ async fn live_tool_turn_captures_are_attributed_and_reconstructable() {
         &actors.fixture,
         SESSION,
         REQUEST,
-        "Call read_file with path capture.txt, then acknowledge that you read it. Do not guess the file contents.",
+        "Call read with path capture.txt, then acknowledge that you read it. Do not guess the file contents.",
         Default::default(),
     )
     .await;
@@ -68,7 +68,7 @@ async fn live_tool_turn_captures_are_attributed_and_reconstructable() {
     );
     let query = format!(
         r#"{{
-            AgentToolCall(filter: {{ request_id: {{ _eq: "{request}" }}, tool_name: {{ _eq: "read_file" }}, lifecycle_state: {{ _eq: "completed" }} }}) {{ _docID }}
+            AgentToolCall(filter: {{ request_id: {{ _eq: "{request}" }}, tool_name: {{ _eq: "read" }}, lifecycle_state: {{ _eq: "completed" }} }}) {{ _docID }}
             RenderedRequest(filter: {{ request_id: {{ _eq: "{request}" }} }}) {{
                 request_doc_id request_commit_cid request_id session_id node_did requester_did agent_did
                 capture_version request_json provenance_json

@@ -1076,7 +1076,7 @@ async fn a_multiturn_tool_calling_stage_exports_reasoning_for_every_assistant_tu
                 vec![
                     StreamChunk::reasoning(TURN_1_REASONING),
                     StreamChunk::text(TURN_1_TEXT),
-                    StreamChunk::tool_call("call-read-2", "read_file", r#"{"path":"notes.txt"}"#),
+                    StreamChunk::tool_call("call-read-2", "read", r#"{"path":"notes.txt"}"#),
                 ],
             ),
             StreamResponse::streams(

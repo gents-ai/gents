@@ -832,15 +832,12 @@ struct ToolCallInfo {
 pub fn is_read_tool(name: &str) -> bool {
     matches!(
         name,
-        "read_file" | "list_files" | "glob" | "grep" | "read" | "cat" | "search" | "find"
+        "list_files" | "glob" | "grep" | "read" | "cat" | "search" | "find"
     )
 }
 
 pub fn is_write_tool(name: &str) -> bool {
-    matches!(
-        name,
-        "write_file" | "edit_file" | "write" | "edit" | "replace" | "apply_patch"
-    )
+    matches!(name, "write" | "edit" | "replace" | "apply_patch")
 }
 
 impl From<&ToolCall> for ToolCallInfo {

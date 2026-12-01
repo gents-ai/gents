@@ -110,11 +110,11 @@ async fn request_interrupt_waits_until_running_request_is_terminal() -> Result<(
         let status = tokio::process::Command::new("mkfifo").arg(&fifo).status().await?;
         ensure!(status.success(), "could not create held-read FIFO");
         let arguments = serde_json::json!({"command":"cat","args":[path_text(&fifo)?]});
-        let prompt = format!("Call bash_unrestricted directly with exactly these arguments: {arguments}. Do not call process or any other tool. Wait for its result, then acknowledge briefly.");
+        let prompt = format!("Call bash directly with exactly these arguments: {arguments}. Do not call process or any other tool. Wait for its result, then acknowledge briefly.");
         let submitted = live.json(&["utils", "debug", "request", "submit", "--graphql", &live.graphql,
             "--node-did", &live.node, "--content", &prompt, "--no-wait"]).await?;
         let request = submitted["request_id"].as_str().context("request id")?;
-        let query = format!(r#"{{AgentToolCall(filter: {{request_id: {{_eq: "{}"}}, tool_name: {{_eq: "bash_unrestricted"}}}}) {{lifecycle_state}}}}"#, crate::support::escape_graphql_string(request));
+        let query = format!(r#"{{AgentToolCall(filter: {{request_id: {{_eq: "{}"}}, tool_name: {{_eq: "bash"}}}}) {{lifecycle_state}}}}"#, crate::support::escape_graphql_string(request));
         gents_store::test_support::rows_when(&live.access, "AgentToolCall", &query,|data| {
             data["AgentToolCall"].as_array().is_some_and(|rows| rows.iter().any(|row| row["lifecycle_state"] == "running"))
         }).await;

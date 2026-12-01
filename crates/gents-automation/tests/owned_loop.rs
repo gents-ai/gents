@@ -638,12 +638,12 @@ async fn parallel_native_reads_publish_distinct_bound_unchanged_receipts() {
         vec![
             RawStreamingChoice::ToolCall(RawStreamingToolCall::new(
                 "read-a".into(),
-                "read_file".into(),
+                "read".into(),
                 serde_json::json!({"path":"a.txt"}),
             )),
             RawStreamingChoice::ToolCall(RawStreamingToolCall::new(
                 "read-b".into(),
-                "read_file".into(),
+                "read".into(),
                 serde_json::json!({"path":"b.txt"}),
             )),
             RawStreamingChoice::FinalResponse(()),
@@ -675,7 +675,7 @@ async fn parallel_native_reads_publish_distinct_bound_unchanged_receipts() {
         .as_array()
         .unwrap()
         .iter()
-        .filter(|row| row["tool_name"] == "read_file")
+        .filter(|row| row["tool_name"] == "read")
         .collect();
     let receipts = rows["data"]["ToolFileInventory"].as_array().unwrap();
     assert_eq!(calls.len(), 2);

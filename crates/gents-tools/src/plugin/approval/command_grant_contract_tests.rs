@@ -75,7 +75,7 @@ fn workspace_command_grants_answers_match_lean() {
         wire["command_grant"] = input.supported.into();
         if kind != policy::ApprovalKind::Command {
             wire["binding"]["action"] = serde_json::json!({
-                "kind": "fileMutation", "tool": "write_file", "inputDigest": "fixture",
+                "kind": "fileMutation", "tool": "write", "inputDigest": "fixture",
                 "path": root.join("document.txt"), "root": root, "existed": false,
             });
         }
@@ -527,7 +527,7 @@ async fn guarded_command_launch_rejects_unsupported_isolation_before_asking() {
     let error = crate::native::run_command_for_test(
         &call,
         &tools,
-        "bash_unrestricted",
+        "bash",
         crate::native::CommandRequest {
             command_name: "/bin/sh",
             args: &args,

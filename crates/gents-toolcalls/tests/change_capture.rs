@@ -52,7 +52,7 @@ async fn readonly_receipts_commit_without_images_and_survive_terminal_retry() {
     let admission = published_admission(PublishedAdmissionOptions {
         name: "readonly-capture-terminal".into(),
         real_identity: true,
-        tool_name: Some("read_file".into()),
+        tool_name: Some("read".into()),
         paired_client: true,
         composition: gents_session::test_support::no_lifecycle_plugins(),
         ..Default::default()
@@ -135,7 +135,7 @@ async fn maximum_images_survive_the_terminal_transaction_and_scoped_read() {
     let admission = published_admission(PublishedAdmissionOptions {
         name: "file-change-maximum-images".into(),
         real_identity: true,
-        tool_name: Some("write_file".into()),
+        tool_name: Some("write".into()),
         paired_client: true,
         composition: gents_session::test_support::no_lifecycle_plugins(),
         ..Default::default()
@@ -207,7 +207,7 @@ async fn failed_tool_retains_partial_effects_and_rejects_foreign_images() {
     let admission = published_admission(PublishedAdmissionOptions {
         name: "file-change-failed-terminal".into(),
         real_identity: true,
-        tool_name: Some("write_file".into()),
+        tool_name: Some("write".into()),
         composition: gents_session::test_support::no_lifecycle_plugins(),
         ..Default::default()
     })

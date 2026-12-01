@@ -437,7 +437,7 @@ async fn generated_projection_cases_use_native_owners_and_scopes() {
                     );
                 }
                 if let Some(issued) = issued {
-                    gents_toolcalls::call::lifecycle::admission_fixture::publish_accepted_on_claimed_request(node.clone(), &mut request_owner, &scope.node_did, gents_toolcalls::call::lifecycle::admission_fixture::AcceptedFixtureCall { turn: 1, tool_name: "write_file", tool_call_id: "later-inventory-tool", arguments: json!({"path": "later.rs"}), await_mode: gents_protocol::tool_call::AwaitMode::Foreground, start_running: true }).await.unwrap();
+                    gents_toolcalls::call::lifecycle::admission_fixture::publish_accepted_on_claimed_request(node.clone(), &mut request_owner, &scope.node_did, gents_toolcalls::call::lifecycle::admission_fixture::AcceptedFixtureCall { turn: 1, tool_name: "write", tool_call_id: "later-inventory-tool", arguments: json!({"path": "later.rs"}), await_mode: gents_protocol::tool_call::AwaitMode::Foreground, start_running: true }).await.unwrap();
                     let changed = FileInventorySnapshot::load(&node, &admission)
                         .await
                         .unwrap();
@@ -668,7 +668,7 @@ async fn generated_fork_inventory_retains_only_selected_native_origins() {
             &did,
             AcceptedFixtureCall {
                 turn: 0,
-                tool_name: "write_file",
+                tool_name: "write",
                 tool_call_id: "later-parent-tool",
                 arguments: serde_json::json!({"path": "selected.rs"}),
                 await_mode: gents_protocol::tool_call::AwaitMode::Foreground,
@@ -1009,7 +1009,7 @@ async fn check_real_inventory_chronology(
                 parent_session_id: first.session_id(),
                 parent_request_id: &request.request().request_id,
                 tool_call_doc_id: first.doc_id().unwrap(),
-                tool_name: "write_file",
+                tool_name: "write",
                 status: "completed",
                 result: "first retained output",
                 reason: None,
@@ -1026,7 +1026,7 @@ async fn check_real_inventory_chronology(
         &fixture.node_did,
         AcceptedFixtureCall {
             turn: 1,
-            tool_name: "write_file",
+            tool_name: "write",
             tool_call_id: "second-chronology-tool",
             arguments: serde_json::json!({"path":"repeated.rs"}),
             await_mode: gents_protocol::tool_call::AwaitMode::Foreground,

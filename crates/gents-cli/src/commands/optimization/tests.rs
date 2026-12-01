@@ -139,7 +139,7 @@ async fn a_proposer_behavior_with_tools_is_refused_before_anything_runs() {
             && message.ends_with("]; a proposer must be tool-less"),
         "{error:#}"
     );
-    assert!(message.contains("\"read_file\""), "{message}");
+    assert!(message.contains("\"read\""), "{message}");
 }
 
 #[test]

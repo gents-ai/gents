@@ -41,7 +41,7 @@ function tool(
 
 const edit = tool({
   kind: "fileEdit",
-  operation: "edit_file",
+  operation: "edit",
   path: "src/lib.rs",
   created: false,
   replacementsApplied: 1,
@@ -531,7 +531,7 @@ describe("stop", () => {
 describe("foreground command control", () => {
   const command = {
     ...tool({ kind: "generic", summary: null, input: null, output: null }, "running"),
-    toolName: "bash_unrestricted",
+    toolName: "bash",
     toolCallId: "command-1",
     requestId: "request-1",
     awaitMode: "foreground",
@@ -579,7 +579,7 @@ describe("foreground command control", () => {
       <BackgroundToolButton
         tool={{
           ...edit,
-          toolName: "bash_unrestricted",
+          toolName: "bash",
           toolCallId: "command-1",
           requestId: "request-1",
           awaitMode: "foreground",

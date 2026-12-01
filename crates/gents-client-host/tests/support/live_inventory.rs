@@ -49,7 +49,7 @@ impl Inventory {
         let repeated = COUNT + 1;
         let intermediate = format!("Intermediate recorded version {repeated}\r\n");
         let repeat_prompt = format!(
-            "Perform these native file operations in order. First read_file {}. Then edit_file {}. Then edit_file {}. Finally write_file {} to the same final bytes. Do not change any other file. After they succeed, reply briefly.",
+            "Perform these native file operations in order. First read {}. Then edit {}. Then edit {}. Finally write {} to the same final bytes. Do not change any other file. After they succeed, reply briefly.",
             json!({"path":file(repeated),"raw_json":true}),
             json!({"path":file(repeated),"old_text":before(repeated),"new_text":intermediate,"raw_json":true}),
             json!({"path":file(repeated),"old_text":intermediate,"new_text":after(repeated),"raw_json":true}),
@@ -61,7 +61,7 @@ impl Inventory {
             "Call bash with these arguments: {command}. Do not read or change files. Then reply briefly."
         );
         let partial_prompt = format!(
-            "First call bash with these arguments: {command}. Then call edit_file with these arguments: {}. Do not change other files. After both calls finish, reply briefly.",
+            "First call bash with these arguments: {command}. Then call edit with these arguments: {}. Do not change other files. After both calls finish, reply briefly.",
             edit_arguments(COUNT + 2),
         );
         tokio::fs::write(
@@ -262,7 +262,7 @@ fn edit_arguments(index: usize) -> Value {
 
 fn edit_prompt(indices: &[usize]) -> String {
     format!(
-        "Call edit_file for every argument object in this list: {}. Preserve all other bytes and files. After all these edits succeed, give a short acknowledgement.",
+        "Call edit for every argument object in this list: {}. Preserve all other bytes and files. After all these edits succeed, give a short acknowledgement.",
         json!(indices.iter().map(|index| edit_arguments(*index)).collect::<Vec<_>>()),
     )
 }

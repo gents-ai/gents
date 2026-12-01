@@ -293,7 +293,7 @@ fn dynamic_output_obligation_requires_a_model_provided_required_field() {
 fn validate_rejects_write_tool_name_colliding_with_builtin() {
     let decls = vec![WriteToolDecl {
         notification: None,
-        tool_name: "read_file".to_string(),
+        tool_name: "read".to_string(),
         collection: "AuditLog".to_string(),
         description: String::new(),
         fields: vec![WriteToolField {
@@ -311,7 +311,7 @@ fn validate_rejects_write_tool_name_colliding_with_builtin() {
     );
     let err = format!("{}", result.unwrap_err());
     assert!(
-        err.contains("read_file") && err.contains("built-in"),
+        err.contains("read") && err.contains("built-in"),
         "error must name the colliding tool and the reason: {err}"
     );
 }

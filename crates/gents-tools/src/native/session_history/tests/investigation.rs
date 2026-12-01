@@ -27,7 +27,7 @@ async fn sessions_get_reports_timeline_tools_usage_and_compactions() {
     assert_eq!(parsed.session_id, "session-a");
     assert_eq!(parsed.requests.len(), 2);
     assert_eq!(parsed.tool_calls.total, 1);
-    assert_eq!(parsed.tool_calls.by_tool.get("read_file"), Some(&1));
+    assert_eq!(parsed.tool_calls.by_tool.get("read"), Some(&1));
     assert_eq!(parsed.token_usage.model_calls, 1);
     assert_eq!(parsed.token_usage.input_tokens, Some(100));
     assert_eq!(parsed.token_usage.cached_input_tokens, Some(40));

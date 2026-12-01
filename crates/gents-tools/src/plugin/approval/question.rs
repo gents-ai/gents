@@ -157,7 +157,7 @@ impl Request {
             self.binding().map(|binding| &binding.action)
         {
             let verb = match tool.as_str() {
-                "edit_file" => "Edit",
+                "edit" => "Edit",
                 "lsp_edit" => "Apply language-server changes to",
                 _ => "Write",
             };

@@ -449,7 +449,7 @@ async fn integration_compaction_persists_entry_and_prompt_builder_uses_it() {
     let prompt_builder = LayeredPromptBuilder::for_agent(
         "Be helpful.",
         "general",
-        &["list_files", "read_file", "bash"],
+        &["list_files", "read", "bash"],
         true,
         &[],
     );

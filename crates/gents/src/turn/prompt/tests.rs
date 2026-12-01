@@ -5,7 +5,7 @@ fn test_builder(system_prompt: &str, agent_did: &str) -> LayeredPromptBuilder {
     LayeredPromptBuilder::for_agent(
         system_prompt,
         agent_did,
-        &["list_files", "read_file", "bash"],
+        &["list_files", "read", "bash"],
         true,
         &[],
     )

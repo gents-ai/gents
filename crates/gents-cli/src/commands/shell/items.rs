@@ -168,7 +168,7 @@ pub(super) struct Transcript {
 }
 
 /// The native file tools, the only ones whose file versions the runtime records.
-const FILE_TOOLS: [&str; 2] = ["write_file", "edit_file"];
+const FILE_TOOLS: [&str; 2] = ["write", "edit"];
 
 /// Each file edit of the page that has finished, as `(tool call, request)`: its recorded
 /// changes can be read.
@@ -471,11 +471,7 @@ fn tool_result(message: &Message, call: &str) -> String {
 /// Commands, and the read-only file tools, which the shell shows as commands.
 fn is_command(name: &str, tool: Option<&AgentToolCallRow>) -> bool {
     let background = tool.and_then(|tool| tool.await_mode.as_deref()) == Some("background");
-    background
-        || matches!(
-            name,
-            "bash" | "bash_unrestricted" | "read_file" | "list_files" | "glob" | "grep"
-        )
+    background || matches!(name, "bash" | "read" | "list_files" | "glob" | "grep")
 }
 
 fn tool_lines(
@@ -1459,14 +1455,8 @@ mod tests {
     #[test]
     fn a_file_edit_shows_its_recorded_changes_or_its_path_until_read() {
         let mut page = Page::default();
-        page.tool(0, "t1", "edit_file", json!({ "path": "a.rs" }), "completed");
-        page.tool(
-            1,
-            "t2",
-            "write_file",
-            json!({ "path": "new.rs" }),
-            "running",
-        );
+        page.tool(0, "t1", "edit", json!({ "path": "a.rs" }), "completed");
+        page.tool(1, "t2", "write", json!({ "path": "new.rs" }), "running");
         let changed = vec![
             Change::new(
                 "r1".into(),

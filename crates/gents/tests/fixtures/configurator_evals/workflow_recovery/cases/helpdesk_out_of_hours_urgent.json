@@ -293,12 +293,11 @@
             },
             "tool_name": {
               "_in": [
-                "read_file",
+                "read",
                 "grep",
                 "glob",
                 "list_files",
-                "bash",
-                "bash_unrestricted"
+                "bash"
               ]
             },
             "lifecycle_state": {

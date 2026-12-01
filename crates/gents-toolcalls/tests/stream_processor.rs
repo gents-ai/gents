@@ -476,7 +476,7 @@ async fn streamed_wait_call_precedes_concurrent_notification_and_tool_result() {
         .unwrap();
     processor
         .process_item(tool_call_item_with_ids(
-            "read_file",
+            "read",
             r#"{"path":"/work/entry.c"}"#,
             "result-1",
             "internal-1",
@@ -497,7 +497,7 @@ async fn streamed_wait_call_precedes_concurrent_notification_and_tool_result() {
 
     assert!(matches!(
         hook.on_tool_call(
-            "read_file",
+            "read",
             Some("call-1".to_string()),
             "internal-1",
             r#"{"path":"/work/entry.c"}"#,
@@ -569,7 +569,7 @@ async fn streamed_wait_call_precedes_concurrent_notification_and_tool_result() {
 
     assert!(matches!(
         hook.on_tool_result(
-            "read_file",
+            "read",
             Some("call-1".to_string()),
             "internal-1",
             r#"{"path":"/work/entry.c"}"#,
@@ -690,7 +690,7 @@ async fn multiple_streamed_tool_results_share_one_accumulated_assistant_turn() {
         let args = format!(r#"{{"path":"/work/file-{index}.c"}}"#);
         processor
             .process_item(tool_call_item_with_ids(
-                "read_file",
+                "read",
                 &args,
                 &result_id,
                 &internal_id,
@@ -714,7 +714,7 @@ async fn multiple_streamed_tool_results_share_one_accumulated_assistant_turn() {
         let args = format!(r#"{{"path":"/work/file-{index}.c"}}"#);
         assert!(matches!(
             hook.on_tool_call(
-                "read_file",
+                "read",
                 Some(call_id.clone()),
                 &internal_id,
                 &args,
@@ -725,7 +725,7 @@ async fn multiple_streamed_tool_results_share_one_accumulated_assistant_turn() {
         ));
         assert!(matches!(
             hook.on_tool_result(
-                "read_file",
+                "read",
                 Some(call_id),
                 &internal_id,
                 &args,
@@ -953,7 +953,7 @@ async fn turn_retraction_retains_old_bytes_but_publishes_only_the_retry() {
     processor.process_item(text_item("Hel")).await.unwrap();
     processor
         .process_item(tool_call_item_with_ids(
-            "read_file",
+            "read",
             r#"{"path":"abandoned.rs"}"#,
             "abandoned-result",
             "abandoned-internal",

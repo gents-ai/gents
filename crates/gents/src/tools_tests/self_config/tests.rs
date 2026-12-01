@@ -9,16 +9,16 @@ use gents_tools::builtin::self_config::test_support::{
     agent_inspect, agent_request, backend_request, protect_working_agent, tools_request,
 };
 
-fn offers_read_file(request: &rig::completion::CompletionRequest) -> bool {
-    request.tools.iter().any(|tool| tool.name == "read_file")
+fn offers_read(request: &rig::completion::CompletionRequest) -> bool {
+    request.tools.iter().any(|tool| tool.name == "read")
 }
 
-/// Reads `path` on its first turn offered `read_file`, then finishes; a
-/// request offered no `read_file` (the workspace-root check) gets text.
+/// Reads `path` on its first turn offered `read`, then finishes; a
+/// request offered no `read` (the workspace-root check) gets text.
 fn root_read_model(path: String) -> ScriptedProvider {
     let read = Arc::new(std::sync::atomic::AtomicBool::new(false));
     ScriptedProvider::responding(move |dispatch| {
-        if !offers_read_file(&dispatch.request) {
+        if !offers_read(&dispatch.request) {
             return Reply::text("workspace-root-check");
         }
         if read.swap(true, std::sync::atomic::Ordering::SeqCst) {
@@ -28,7 +28,7 @@ fn root_read_model(path: String) -> ScriptedProvider {
             rig::streaming::RawStreamingChoice::ToolCall(
                 rig::streaming::RawStreamingToolCall::new(
                     "root-read".into(),
-                    "read_file".into(),
+                    "read".into(),
                     json!({"path": path}),
                 ),
             ),
@@ -38,12 +38,12 @@ fn root_read_model(path: String) -> ScriptedProvider {
     .capturing_openai("scripted")
 }
 
-/// The chat histories of the turns offered `read_file`.
-fn read_file_inputs(model: &ScriptedProvider) -> Vec<String> {
+/// The chat histories of the turns offered `read`.
+fn read_inputs(model: &ScriptedProvider) -> Vec<String> {
     model
         .requests()
         .iter()
-        .filter(|request| offers_read_file(request))
+        .filter(|request| offers_read(request))
         .map(|request| {
             serde_json::to_string(&request.chat_history).expect("serialize provider input")
         })
@@ -655,11 +655,11 @@ async fn descendant_root_preview_apply_reconcile_reaches_fresh_request_file_tool
             .await;
         let data = &observed.expect("owned-loop observations")["data"];
         assert!(
-            read_file_inputs(&model).len() >= 2,
+            read_inputs(&model).len() >= 2,
             "{label}: provider did not receive the tool-result turn; request: {}",
             data["AgentRequest"][0]
         );
-        let provider_inputs = read_file_inputs(&model);
+        let provider_inputs = read_inputs(&model);
         assert!(
             provider_inputs
                 .iter()

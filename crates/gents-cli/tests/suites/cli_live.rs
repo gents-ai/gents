@@ -169,7 +169,7 @@ async fn standard_onboarding_live_demo_runs_real_conversation_with_filesystem_to
     let system_prompt = tempdir.path().join("standard_onboarding_system_prompt.txt");
     fs::write(
         &system_prompt,
-        "This is a live onboarding smoke test. When the user asks about files, use list_files and read_file before answering. Do not infer file contents from names. Keep final answers short and include the exact requested file tokens.",
+        "This is a live onboarding smoke test. When the user asks about files, use list_files and read before answering. Do not infer file contents from names. Keep final answers short and include the exact requested file tokens.",
     ).await?;
 
     let port = allocate_port().await?;
@@ -359,7 +359,7 @@ async fn standard_onboarding_live_demo_runs_real_conversation_with_filesystem_to
     );
 
     wait_for_completed_tool_calls(&graphql, &session_id, "list_files", 1).await?;
-    let read_calls = wait_for_completed_tool_calls(&graphql, &session_id, "read_file", 1).await?;
+    let read_calls = wait_for_completed_tool_calls(&graphql, &session_id, "read", 1).await?;
     let mut read_results = Vec::new();
     for call in &read_calls {
         read_results.push(canonical_tool_result_text(&graphql, call).await?);
@@ -367,7 +367,7 @@ async fn standard_onboarding_live_demo_runs_real_conversation_with_filesystem_to
     let read_results = read_results.join("\n");
     assert!(
         read_results.contains(&alpha_token) && read_results.contains(&beta_token),
-        "expected persisted read_file tool results to contain {alpha_token} and {beta_token}: {read_results}"
+        "expected persisted read tool results to contain {alpha_token} and {beta_token}: {read_results}"
     );
 
     Ok(())
@@ -390,7 +390,7 @@ async fn trace_project_exports_live_inference_turn_as_adapter_artifacts() -> Res
     let system_prompt = tempdir.path().join("projection_system_prompt.txt");
     fs::write(
         &system_prompt,
-        "When the user asks about local files, use read_file before answering. Keep final answers to the requested file contents only.",
+        "When the user asks about local files, use read before answering. Keep final answers to the requested file contents only.",
     ).await?;
 
     let port = allocate_port().await?;
@@ -449,7 +449,7 @@ async fn trace_project_exports_live_inference_turn_as_adapter_artifacts() -> Res
 
     let session_id = format!("live-projection-session-{}", Uuid::new_v4().simple());
     let prompt = format!(
-        "Use read_file to read `{relative_fixture}`, then reply with exactly the file contents and no extra words."
+        "Use read to read `{relative_fixture}`, then reply with exactly the file contents and no extra words."
     );
     let result = run_cli_json(
         &home_dir,
@@ -494,7 +494,7 @@ async fn trace_project_exports_live_inference_turn_as_adapter_artifacts() -> Res
         response.contains(&token),
         "expected live response to contain {token}, got {response:?}; full output={result}"
     );
-    let read_calls = wait_for_completed_tool_calls(&graphql, &session_id, "read_file", 1).await?;
+    let read_calls = wait_for_completed_tool_calls(&graphql, &session_id, "read", 1).await?;
     let mut tool_results = Vec::new();
     for call in &read_calls {
         tool_results.push(canonical_tool_result_text(&graphql, call).await?);
@@ -502,7 +502,7 @@ async fn trace_project_exports_live_inference_turn_as_adapter_artifacts() -> Res
     let tool_results = tool_results.join("\n");
     assert!(
         tool_results.contains(&token),
-        "expected persisted read_file result to contain {token}: {tool_results}"
+        "expected persisted read result to contain {token}: {tool_results}"
     );
 
     let openai = trace_project_json(
@@ -553,18 +553,16 @@ async fn trace_project_exports_live_inference_turn_as_adapter_artifacts() -> Res
         }),
         "live openai-codex projection missing completed root request item: {openai:#}"
     );
-    let read_file_call_id = items
+    let read_call_id = items
         .iter()
         .find(|item| {
             item.get("type").and_then(Value::as_str) == Some("tool_call")
-                && item.get("name").and_then(Value::as_str) == Some("read_file")
+                && item.get("name").and_then(Value::as_str) == Some("read")
                 && item.get("status").and_then(Value::as_str) == Some("completed")
         })
         .and_then(|item| item.get("id").and_then(Value::as_str))
         .ok_or_else(|| {
-            anyhow!(
-                "live openai-codex projection missing completed read_file tool item: {openai:#}"
-            )
+            anyhow!("live openai-codex projection missing completed read tool item: {openai:#}")
         })?
         .to_string();
     let request_row = graphql_query(
@@ -605,7 +603,7 @@ async fn trace_project_exports_live_inference_turn_as_adapter_artifacts() -> Res
             }}"#,
             escape_graphql_string(message_doc_id),
             escape_graphql_string(&request_id),
-            escape_graphql_string(&read_file_call_id),
+            escape_graphql_string(&read_call_id),
         ),
     )
     .await?;
@@ -623,13 +621,13 @@ async fn trace_project_exports_live_inference_turn_as_adapter_artifacts() -> Res
         .get("sequence")
         .and_then(Value::as_i64)
         .ok_or_else(|| anyhow!("terminal message lacks a sequence: {terminal_message}"))?;
-    let read_file_sequence = first_graphql_row(&rows, "AgentToolCall")?
+    let read_sequence = first_graphql_row(&rows, "AgentToolCall")?
         .get("message_sequence")
         .and_then(Value::as_i64)
-        .ok_or_else(|| anyhow!("read_file call lacks its message sequence: {rows}"))?;
+        .ok_or_else(|| anyhow!("read call lacks its message sequence: {rows}"))?;
     assert!(
-        terminal_sequence > read_file_sequence,
-        "terminal message {terminal_sequence} must follow the read_file call {read_file_sequence}"
+        terminal_sequence > read_sequence,
+        "terminal message {terminal_sequence} must follow the read call {read_sequence}"
     );
     let terminal_item_id = format!("{session_id}:message:{terminal_sequence}");
     assert!(
@@ -678,9 +676,9 @@ async fn trace_project_exports_live_inference_turn_as_adapter_artifacts() -> Res
                     .get("value")
                     .and_then(|value| value.get("name"))
                     .and_then(Value::as_str)
-                    == Some("read_file")
+                    == Some("read")
         }),
-        "live openai-codex JSONL missing read_file record: {openai_jsonl:#?}"
+        "live openai-codex JSONL missing read record: {openai_jsonl:#?}"
     );
 
     let openai_eval_jsonl = trace_project_jsonl_lines(
@@ -701,9 +699,9 @@ async fn trace_project_exports_live_inference_turn_as_adapter_artifacts() -> Res
     assert!(
         openai_eval_jsonl.iter().any(|record| {
             record.get("sample_kind").and_then(Value::as_str) == Some("tool_call")
-                && record.get("tool_name").and_then(Value::as_str) == Some("read_file")
+                && record.get("tool_name").and_then(Value::as_str) == Some("read")
         }),
-        "live openai-codex eval JSONL missing read_file sample: {openai_eval_jsonl:#?}"
+        "live openai-codex eval JSONL missing read sample: {openai_eval_jsonl:#?}"
     );
 
     let langgraph_eval_jsonl = trace_project_jsonl_lines(
@@ -724,9 +722,9 @@ async fn trace_project_exports_live_inference_turn_as_adapter_artifacts() -> Res
     assert!(
         langgraph_eval_jsonl.iter().any(|record| {
             record.get("sample_kind").and_then(Value::as_str) == Some("task")
-                && record.get("tool_name").and_then(Value::as_str) == Some("read_file")
+                && record.get("tool_name").and_then(Value::as_str) == Some("read")
         }),
-        "live LangGraph eval JSONL missing read_file task: {langgraph_eval_jsonl:#?}"
+        "live LangGraph eval JSONL missing read task: {langgraph_eval_jsonl:#?}"
     );
 
     let multi_agent_eval_jsonl = trace_project_jsonl_lines(
@@ -758,9 +756,9 @@ async fn trace_project_exports_live_inference_turn_as_adapter_artifacts() -> Res
     assert!(
         multi_agent_eval_jsonl.iter().any(|record| {
             record.get("sample_kind").and_then(Value::as_str) == Some("tool_call")
-                && record.get("tool_name").and_then(Value::as_str) == Some("read_file")
+                && record.get("tool_name").and_then(Value::as_str) == Some("read")
         }),
-        "live multi-agent eval JSONL missing read_file tool sample: {multi_agent_eval_jsonl:#?}"
+        "live multi-agent eval JSONL missing read tool sample: {multi_agent_eval_jsonl:#?}"
     );
 
     Ok(())
@@ -798,7 +796,7 @@ async fn cli_flow_runs_real_tool_loop_against_live_endpoint() -> Result<()> {
             tokens.push(token);
         }
         let prompt = format!(
-            "This is live concurrency request {request_index}. First call list_files for live-smoke-files. Then call read_file separately for each of these files, in this exact order: {}. Reply with only the file tokens in that same order, separated by spaces. Do not guess or reuse contents from another request.",
+            "This is live concurrency request {request_index}. First call list_files for live-smoke-files. Then call read separately for each of these files, in this exact order: {}. Reply with only the file tokens in that same order, separated by spaces. Do not guess or reuse contents from another request.",
             paths.join(", ")
         );
         request_specs.push(LiveRequestSpec {
@@ -811,7 +809,7 @@ async fn cli_flow_runs_real_tool_loop_against_live_endpoint() -> Result<()> {
     let system_prompt = tempdir.path().join("system_prompt.txt");
     fs::write(
         &system_prompt,
-        "When the user asks about local files, use the available file tools instead of guessing. For multi-file requests, call read_file separately for every requested path before answering. Keep final answers to the requested file tokens only.",
+        "When the user asks about local files, use the available file tools instead of guessing. For multi-file requests, call read separately for every requested path before answering. Keep final answers to the requested file tokens only.",
     ).await?;
 
     let port = allocate_port().await?;
@@ -1005,8 +1003,7 @@ async fn cli_flow_runs_real_tool_loop_against_live_endpoint() -> Result<()> {
             .get("session_id")
             .and_then(Value::as_str)
             .ok_or_else(|| anyhow!("live request result missing session_id: {result}"))?;
-        let tool_calls =
-            wait_for_completed_tool_calls(&graphql, session_id, "read_file", 1).await?;
+        let tool_calls = wait_for_completed_tool_calls(&graphql, session_id, "read", 1).await?;
         let mut tool_results = Vec::new();
         for call in &tool_calls {
             tool_results.push(canonical_tool_result_text(&graphql, call).await?);
@@ -1015,7 +1012,7 @@ async fn cli_flow_runs_real_tool_loop_against_live_endpoint() -> Result<()> {
         for token in &spec.tokens {
             assert!(
                 tool_results.contains(token),
-                "expected persisted read_file tool calls for {} to include token {token}: {tool_results}",
+                "expected persisted read tool calls for {} to include token {token}: {tool_results}",
                 spec.agent_did
             );
         }
@@ -1145,7 +1142,7 @@ async fn live_cli_steering_edits_reorders_and_removes_pending_messages() -> Resu
     fs::write(
         &system_prompt,
         format!(
-            "You are an agent in a live integration test. When the user asks you to start, call bash_unrestricted exactly once with exactly these arguments: {hold_args}. Wait for its result. After it returns, read every later user message and give one short final answer that contains every token those messages ask for. Never call any tool after bash_unrestricted returns."
+            "You are an agent in a live integration test. When the user asks you to start, call bash exactly once with exactly these arguments: {hold_args}. Wait for its result. After it returns, read every later user message and give one short final answer that contains every token those messages ask for. Never call any tool after bash returns."
         ),
     ).await?;
 
@@ -1326,12 +1323,12 @@ async fn live_cli_steering_edits_reorders_and_removes_pending_messages() -> Resu
         }
     };
     let mut first = ChildGuard(Some(spawn(submit(
-        "Start now: call bash_unrestricted as instructed and wait for its result before answering.",
+        "Start now: call bash as instructed and wait for its result before answering.",
         true,
         false,
     ))?));
     let query = format!(
-        r#"{{ AgentToolCall(filter: {{session_id: {{_eq: "{}"}}, tool_name: {{_eq: "bash_unrestricted"}}}}) {{lifecycle_state}} }}"#,
+        r#"{{ AgentToolCall(filter: {{session_id: {{_eq: "{}"}}, tool_name: {{_eq: "bash"}}}}) {{lifecycle_state}} }}"#,
         escape_graphql_string(&session),
     );
     gents_store::test_support::rows_when(&access, "AgentToolCall", &query, |rows| {

@@ -75,7 +75,7 @@ async fn canonical_manage_document_saves_refresh_store() -> Result<()> {
         "skill_id": "amy-skill",
         "name": "Amy Skill",
         "instructions": "Inspect the queue.",
-        "tool_refs": ["read_file"],
+        "tool_refs": ["read"],
         "tags": ["managed"]
     }))?;
     core.save_skill(&skill).await?;
@@ -148,7 +148,7 @@ async fn canonical_manage_document_saves_refresh_store() -> Result<()> {
         .iter()
         .any(|row| { row.node_did == node_did && row.tools_id == "tools-amy" }));
     assert!(snapshot.skills.iter().any(|row| {
-        row.node_did == node_did && row.skill_id == "amy-skill" && row.tool_refs == ["read_file"]
+        row.node_did == node_did && row.skill_id == "amy-skill" && row.tool_refs == ["read"]
     }));
     assert!(snapshot.agents.iter().any(|row| {
         row.node_did == node_did

@@ -45,7 +45,7 @@ pub fn reply(request: &Value) -> Option<StreamResponse> {
                 let script = format!("{begin}i=0; while [ \"$i\" -lt 8 ]; do printf 'ACTIVITY-{index}:%s:%s\\n' \"$i\" '{payload}'; sleep 0.1; i=$((i+1)); done{end}");
                 return Some(StreamResponse::tool_call(
                     call,
-                    "bash_unrestricted",
+                    "bash",
                     json!({"command":"/bin/sh", "args":["-c", script], "timeout_secs":60})
                         .to_string(),
                 ));
@@ -116,7 +116,7 @@ pub async fn verify(
             "command profile reused or lost an invocation"
         );
         ensure!(
-            call["tool_name"] == "bash_unrestricted" && call["lifecycle_state"] == "completed",
+            call["tool_name"] == "bash" && call["lifecycle_state"] == "completed",
             "command profile failed to retain completed output: {call}"
         );
         let physical = call["_docID"].as_str().context("physical activity call")?;

@@ -739,10 +739,7 @@ mod tests {
                         raw_arguments: None,
                         id: id.into(),
                         call_id: Some(format!("{id}-provider-call")),
-                        function: ToolFunction::new(
-                            "bash_unrestricted".into(),
-                            serde_json::json!({}),
-                        ),
+                        function: ToolFunction::new("bash".into(), serde_json::json!({})),
                         signature: None,
                         additional_params: None,
                     })
@@ -1033,7 +1030,7 @@ mod tests {
                 raw_arguments: None,
                 id: "custom-native-tool".into(),
                 call_id: Some("custom-provider-call".into()),
-                function: ToolFunction::new("bash_unrestricted".into(), serde_json::json!({})),
+                function: ToolFunction::new("bash".into(), serde_json::json!({})),
                 signature: None,
                 additional_params: None,
             })],
@@ -1045,7 +1042,7 @@ mod tests {
         let accepted = published
             .accepted_tools
             .pop()
-            .expect("canonical publication accepted bash_unrestricted");
+            .expect("canonical publication accepted bash");
         let deadline = request
             .claimed_deadline_at()
             .expect("claimed request deadline");

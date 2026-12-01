@@ -9,7 +9,7 @@ import type { FileToolMode } from "./FileToolMode.js";
  */
 export type FileTools = { mode?: FileToolMode | null,
 /**
- * UTF-8 bytes of content `read_file` returns (cut on a character
+ * UTF-8 bytes of content `read` returns (cut on a character
  * boundary) when a call omits `max_chars`, and the most a call can
  * request. Unset uses 32,000. Must be between 1 and 1,000,000.
  */

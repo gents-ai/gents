@@ -223,10 +223,10 @@ function ToolSummary({ tool }: { tool: RenderedToolCallView }) {
     const verb =
       view.created === true
         ? "created"
-        : view.created === false && view.operation === "write_file"
+        : view.created === false && view.operation === "write"
           ? "overwrote"
           : tool.statusKind === "running"
-            ? view.operation === "write_file"
+            ? view.operation === "write"
               ? "writing"
               : "editing"
             : "edited";
@@ -367,7 +367,7 @@ function ToolBody({
         (view.kind === "fileRead" || view.kind === "fileEdit") && (
           <div className="tool-meta">
             {(view.kind === "fileRead"
-              ? view.operation === "read_file" && view.target
+              ? view.operation === "read" && view.target
               : view.path) && (
               <button
                 type="button"

@@ -875,7 +875,7 @@ async fn control_watcher_resolves_context_tools_into_reconciled_tool_surface() {
                 .get(agent.default_agent_did())
                 .expect("default agent tool surface")
                 .tool_names();
-            if tool_names.contains(&"read_file".to_string()) {
+            if tool_names.contains(&"read".to_string()) {
                 break tool_names;
             }
         }

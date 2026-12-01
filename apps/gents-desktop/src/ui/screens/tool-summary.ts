@@ -133,10 +133,10 @@ export function toolSummary(t: RenderedToolCallView): {
       const verb =
         p.created === true
           ? "created"
-          : p.created === false && p.operation === "write_file"
+          : p.created === false && p.operation === "write"
             ? "overwrote"
             : t.statusKind === "running"
-              ? p.operation === "write_file"
+              ? p.operation === "write"
                 ? "writing"
                 : "editing"
               : "edited";

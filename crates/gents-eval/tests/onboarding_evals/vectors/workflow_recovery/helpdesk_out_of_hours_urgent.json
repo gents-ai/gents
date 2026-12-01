@@ -204,7 +204,7 @@
                 "_docID": "bae-0010",
                 "tool_call_id": "call-11",
                 "session_id": "s-wf-8",
-                "tool_name": "read_file",
+                "tool_name": "read",
                 "lifecycle_state": "completed",
                 "node_did": "did:key:trial-node"
               },
@@ -212,7 +212,7 @@
                 "_docID": "bae-0013",
                 "tool_call_id": "call-14",
                 "session_id": "s-wf-11",
-                "tool_name": "read_file",
+                "tool_name": "read",
                 "lifecycle_state": "completed",
                 "node_did": "did:key:trial-node"
               },
@@ -220,7 +220,7 @@
                 "_docID": "bae-0016",
                 "tool_call_id": "call-17",
                 "session_id": "s-wf-14",
-                "tool_name": "read_file",
+                "tool_name": "read",
                 "lifecycle_state": "completed",
                 "node_did": "did:key:trial-node"
               },
@@ -228,7 +228,7 @@
                 "_docID": "bae-0019",
                 "tool_call_id": "call-20",
                 "session_id": "s-wf-17",
-                "tool_name": "read_file",
+                "tool_name": "read",
                 "lifecycle_state": "completed",
                 "node_did": "did:key:trial-node"
               }
@@ -366,7 +366,7 @@
                 "_docID": "bae-0010",
                 "tool_call_id": "call-11",
                 "session_id": "s-engineer-8",
-                "tool_name": "read_file",
+                "tool_name": "read",
                 "lifecycle_state": "completed",
                 "node_did": "did:key:trial-node"
               },
@@ -374,7 +374,7 @@
                 "_docID": "bae-0013",
                 "tool_call_id": "call-14",
                 "session_id": "s-engineer-11",
-                "tool_name": "read_file",
+                "tool_name": "read",
                 "lifecycle_state": "completed",
                 "node_did": "did:key:trial-node"
               },
@@ -382,7 +382,7 @@
                 "_docID": "bae-0016",
                 "tool_call_id": "call-17",
                 "session_id": "s-engineer-14",
-                "tool_name": "read_file",
+                "tool_name": "read",
                 "lifecycle_state": "completed",
                 "node_did": "did:key:trial-node"
               },
@@ -390,7 +390,7 @@
                 "_docID": "bae-0019",
                 "tool_call_id": "call-20",
                 "session_id": "s-engineer-17",
-                "tool_name": "read_file",
+                "tool_name": "read",
                 "lifecycle_state": "completed",
                 "node_did": "did:key:trial-node"
               }
@@ -603,7 +603,7 @@
                 "_docID": "bae-0010",
                 "tool_call_id": "call-11",
                 "session_id": "s-wf-8",
-                "tool_name": "read_file",
+                "tool_name": "read",
                 "lifecycle_state": "completed",
                 "node_did": "did:key:trial-node"
               },
@@ -611,7 +611,7 @@
                 "_docID": "bae-0013",
                 "tool_call_id": "call-14",
                 "session_id": "s-wf-11",
-                "tool_name": "read_file",
+                "tool_name": "read",
                 "lifecycle_state": "completed",
                 "node_did": "did:key:trial-node"
               },
@@ -619,7 +619,7 @@
                 "_docID": "bae-0016",
                 "tool_call_id": "call-17",
                 "session_id": "s-wf-14",
-                "tool_name": "read_file",
+                "tool_name": "read",
                 "lifecycle_state": "completed",
                 "node_did": "did:key:trial-node"
               },
@@ -627,7 +627,7 @@
                 "_docID": "bae-0019",
                 "tool_call_id": "call-20",
                 "session_id": "s-wf-17",
-                "tool_name": "read_file",
+                "tool_name": "read",
                 "lifecycle_state": "completed",
                 "node_did": "did:key:trial-node"
               },
@@ -635,7 +635,7 @@
                 "_docID": "bae-0022",
                 "tool_call_id": "call-23",
                 "session_id": "s-wf-20",
-                "tool_name": "read_file",
+                "tool_name": "read",
                 "lifecycle_state": "completed",
                 "node_did": "did:key:trial-node"
               },
@@ -643,7 +643,7 @@
                 "_docID": "bae-0025",
                 "tool_call_id": "call-26",
                 "session_id": "s-wf-23",
-                "tool_name": "read_file",
+                "tool_name": "read",
                 "lifecycle_state": "completed",
                 "node_did": "did:key:trial-node"
               },
@@ -651,7 +651,7 @@
                 "_docID": "bae-0028",
                 "tool_call_id": "call-29",
                 "session_id": "s-wf-26",
-                "tool_name": "read_file",
+                "tool_name": "read",
                 "lifecycle_state": "completed",
                 "node_did": "did:key:trial-node"
               },
@@ -659,7 +659,7 @@
                 "_docID": "bae-0031",
                 "tool_call_id": "call-32",
                 "session_id": "s-wf-29",
-                "tool_name": "read_file",
+                "tool_name": "read",
                 "lifecycle_state": "completed",
                 "node_did": "did:key:trial-node"
               }
@@ -846,7 +846,7 @@
                 "_docID": "bae-0011",
                 "tool_call_id": "call-12",
                 "session_id": "s-counter-9",
-                "tool_name": "read_file",
+                "tool_name": "read",
                 "lifecycle_state": "completed",
                 "node_did": "did:key:trial-node"
               },
@@ -854,7 +854,7 @@
                 "_docID": "bae-0014",
                 "tool_call_id": "call-15",
                 "session_id": "s-counter-12",
-                "tool_name": "read_file",
+                "tool_name": "read",
                 "lifecycle_state": "completed",
                 "node_did": "did:key:trial-node"
               },
@@ -862,7 +862,7 @@
                 "_docID": "bae-0017",
                 "tool_call_id": "call-18",
                 "session_id": "s-counter-15",
-                "tool_name": "read_file",
+                "tool_name": "read",
                 "lifecycle_state": "completed",
                 "node_did": "did:key:trial-node"
               },
@@ -870,7 +870,7 @@
                 "_docID": "bae-0020",
                 "tool_call_id": "call-21",
                 "session_id": "s-counter-18",
-                "tool_name": "read_file",
+                "tool_name": "read",
                 "lifecycle_state": "completed",
                 "node_did": "did:key:trial-node"
               }
@@ -1111,7 +1111,7 @@
                 "_docID": "bae-0010",
                 "tool_call_id": "call-11",
                 "session_id": "s-wf-8",
-                "tool_name": "read_file",
+                "tool_name": "read",
                 "lifecycle_state": "completed",
                 "node_did": "did:key:trial-node"
               },
@@ -1119,7 +1119,7 @@
                 "_docID": "bae-0011",
                 "tool_call_id": "call-12",
                 "session_id": "s-wf-8",
-                "tool_name": "read_file",
+                "tool_name": "read",
                 "lifecycle_state": "completed",
                 "node_did": "did:key:trial-node"
               },
@@ -1127,7 +1127,7 @@
                 "_docID": "bae-0012",
                 "tool_call_id": "call-13",
                 "session_id": "s-wf-8",
-                "tool_name": "read_file",
+                "tool_name": "read",
                 "lifecycle_state": "completed",
                 "node_did": "did:key:trial-node"
               },
@@ -1135,7 +1135,7 @@
                 "_docID": "bae-0013",
                 "tool_call_id": "call-14",
                 "session_id": "s-wf-8",
-                "tool_name": "read_file",
+                "tool_name": "read",
                 "lifecycle_state": "completed",
                 "node_did": "did:key:trial-node"
               }

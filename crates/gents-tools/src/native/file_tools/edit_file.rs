@@ -174,7 +174,7 @@ impl Tool for EditFileTool {
         // replace every invalid byte with U+FFFD.
         let raw_text = String::from_utf8(raw).map_err(|error| {
             anyhow!(
-                "{display} is not valid UTF-8 (first invalid byte at offset {}); edit_file only edits UTF-8 text files",
+                "{display} is not valid UTF-8 (first invalid byte at offset {}); edit only edits UTF-8 text files",
                 error.utf8_error().valid_up_to()
             )
         })?;
@@ -266,7 +266,7 @@ impl Tool for EditFileTool {
                     "edited"
                 };
                 let mut body = format!(
-                    "edit_file: {verb} {} ({} replacement{}, strategy {})\n{}",
+                    "edit: {verb} {} ({} replacement{}, strategy {})\n{}",
                     output.metadata.path,
                     replacements,
                     if replacements != 1 { "s" } else { "" },

@@ -36,7 +36,7 @@ function read(operation: string): ToolPresentationView {
 function edit(applied?: boolean | null): ToolPresentationView {
   return {
     kind: "fileEdit",
-    operation: "edit_file",
+    operation: "edit",
     path: "src/main.rs",
     applied,
     created: false,
@@ -62,7 +62,7 @@ const command: ToolPresentationView = {
 };
 
 it.each([
-  [read("read_file"), "read", "Read files"],
+  [read("read"), "read", "Read files"],
   [read("grep"), "search", "Searched files"],
   [read("glob"), "search", "Searched files"],
   [read("list_files"), "explore", "Explored files"],
@@ -74,7 +74,7 @@ it.each([
   [
     {
       kind: "generic",
-      summary: "read_file edited files",
+      summary: "read edited files",
       input: null,
       output: null,
     } satisfies ToolPresentationView,
@@ -95,7 +95,7 @@ it.each([
 it("prioritizes confirmed edits and orders mixed summaries consistently without changing the actions", () => {
   const tools = [
     tool(command, "command"),
-    tool(read("read_file"), "read"),
+    tool(read("read"), "read"),
     tool(edit(true), "edit"),
   ];
   const before = JSON.stringify(tools);
@@ -107,7 +107,7 @@ it("prioritizes confirmed edits and orders mixed summaries consistently without 
 
 it("does not claim successful file reads or edits from a failed action", () => {
   const tools = [
-    tool(read("read_file"), "read"),
+    tool(read("read"), "read"),
     tool(edit(false), "edit"),
   ].map((entry) => ({ ...entry, statusKind: "error" }));
   const html = renderToStaticMarkup(<CompactToolGroup tools={tools} />);
@@ -120,7 +120,7 @@ it("does not claim successful file reads or edits from a failed action", () => {
 it("keeps unavailable evidence generic even if its name and hidden payload describe an edit", () => {
   const entry = {
     ...tool(edit(true)),
-    toolName: "edit_file",
+    toolName: "edit",
     reconstruction: { state: "denied" as const },
   };
   const html = renderToStaticMarkup(<CompactToolGroup tools={[entry]} />);

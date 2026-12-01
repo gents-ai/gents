@@ -749,7 +749,7 @@ mod tests {
 
     #[test]
     fn one_script_waits_for_a_condition_then_applies_a_bulk_change() {
-        let (calls, host) = surface(&["query", "write_file"], |request, before| {
+        let (calls, host) = surface(&["query", "write"], |request, before| {
             let result = if request["tool_name"] == "query" {
                 json!({"ready": before > 1})
             } else {
@@ -760,7 +760,7 @@ mod tests {
         let answer = run(
             &json!({"tool_calls": true, "script": r#"
             while (!(await tools.query({})).ready) await sleep(1);
-            for (const path of ['a', 'b', 'c']) await tools.write_file({path, content: 'done'});
+            for (const path of ['a', 'b', 'c']) await tools.write({path, content: 'done'});
             return {changed: 3};
         "#}),
             host,
@@ -868,7 +868,7 @@ mod tests {
 
     #[test]
     fn the_surface_is_listed_and_described_without_spending_a_call() {
-        let (calls, host) = surface(&["query", "write_file"], |_, _| {
+        let (calls, host) = surface(&["query", "write"], |_, _| {
             panic!("introspection made a tool call")
         });
         let answer = run(
@@ -878,12 +878,12 @@ mod tests {
                 has: ['query' in tools, 'nope' in tools],
                 types: [typeof tools.query, typeof tools.nope],
                 same: tools.query === tools.query,
-                name: tools.write_file.name,
-                description: tools.write_file.description,
-                parameters: tools.write_file.parameters,
-                signature: tools.write_file.signature,
-                example: tools.write_file.example,
-                toolKeys: Object.keys(tools.write_file),
+                name: tools.write.name,
+                description: tools.write.description,
+                parameters: tools.write.parameters,
+                signature: tools.write.signature,
+                example: tools.write.example,
+                toolKeys: Object.keys(tools.write),
                 awaited: (await tools) === tools,
                 awaited_tool: (await tools.query) === tools.query,
             };
@@ -894,15 +894,15 @@ mod tests {
         assert_eq!(
             answer,
             json!({
-                "names": ["query", "write_file"],
+                "names": ["query", "write"],
                 "has": [true, false],
                 "types": ["function", "undefined"],
                 "same": true,
-                "name": "write_file",
-                "description": "describes write_file",
+                "name": "write",
+                "description": "describes write",
                 "parameters": {"type": "object"},
-                "signature": "write_file(args?: Record<string, unknown>)",
-                "example": "await tools.write_file({})",
+                "signature": "write(args?: Record<string, unknown>)",
+                "example": "await tools.write({})",
                 "toolKeys": ["name", "description", "parameters", "signature", "example"],
                 "awaited": true,
                 "awaited_tool": true,

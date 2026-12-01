@@ -141,7 +141,7 @@ async fn goal_task_waits_for_claim_and_emits_only_after_model_completion() -> Re
     let initial = Gate::new().await?;
     let continuation = Gate::new().await?;
     let objective = format!(
-        "This is a Goal continuation. Call bash_unrestricted once with exactly {}. After that tool returns, call goal {{\"argv\":[\"update\"],\"options\":{{\"status\":\"complete\",\"reason\":\"done\"}}}}. Then acknowledge briefly. Do not create another Goal.",
+        "This is a Goal continuation. Call bash once with exactly {}. After that tool returns, call goal {{\"argv\":[\"update\"],\"options\":{{\"status\":\"complete\",\"reason\":\"done\"}}}}. Then acknowledge briefly. Do not create another Goal.",
         continuation.arguments(),
     );
     support::fixtures::configure_agent_tools(
@@ -181,7 +181,7 @@ async fn goal_task_waits_for_claim_and_emits_only_after_model_completion() -> Re
         let deadline = tokio::time::Instant::now() + Duration::from_secs(1800);
         let mut changes = DeliveryChanges::new(&access).await;
         support::agent_requests::submit_user_request(&owner, &fixture, SESSION, INITIAL,
-            &format!("Call bash_unrestricted once with exactly {}. After the tool returns, acknowledge briefly. Do not call goal or any other tool.", initial.arguments()),
+            &format!("Call bash once with exactly {}. After the tool returns, acknowledge briefly. Do not call goal or any other tool.", initial.arguments()),
             gents_protocol::request_input::QueueDelivery::Queue,
         ).await;
         gents_automation::goal::seed_goal_from_access(&access, &owner, SESSION, Some(OLD_OBJECTIVE),

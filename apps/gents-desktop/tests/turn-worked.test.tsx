@@ -32,13 +32,13 @@ let seq = 0;
 const call = (startedAt: string | null, completedAt: string | null = startedAt) =>
   ({
     itemKey: `t${++seq}`,
-    toolName: "read_file",
+    toolName: "read",
     statusKind: "success",
     startedAt,
     completedAt,
     presentation: {
       kind: "fileRead",
-      operation: "read_file",
+      operation: "read",
       target: "src/a.rs",
       returnedCount: null,
       totalCount: null,

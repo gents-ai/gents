@@ -882,14 +882,14 @@ export function createDesktopUiHarness(
               tools: [
                 {
                   itemKey: "intro-edit-file",
-                  toolName: "edit_file",
+                  toolName: "edit",
                   statusKind: "success",
                   requestId: "request-intro",
                   toolCallDocId: HARNESS_EDIT_CALL,
                   reconstruction: HARNESS_READY_RECONSTRUCTION,
                   presentation: {
                     kind: "fileEdit" as const,
-                    operation: "edit_file",
+                    operation: "edit",
                     path: "src/parser.rs",
                     applied: true,
                     created: false,
@@ -917,14 +917,14 @@ export function createDesktopUiHarness(
                 },
                 {
                   itemKey: "intro-edit-lexer",
-                  toolName: "edit_file",
+                  toolName: "edit",
                   statusKind: "success",
                   requestId: "request-intro",
                   toolCallDocId: HARNESS_LEXER_CALL,
                   reconstruction: HARNESS_READY_RECONSTRUCTION,
                   presentation: {
                     kind: "fileEdit" as const,
-                    operation: "edit_file",
+                    operation: "edit",
                     path: "src/lexer.rs",
                     applied: true,
                     created: false,

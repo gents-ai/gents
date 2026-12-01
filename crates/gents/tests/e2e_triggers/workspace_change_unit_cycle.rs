@@ -1059,7 +1059,7 @@ async fn create_work_unit(
             "base_sha": base_sha,
             "branch": branch,
             "title": "Workspace change cycle",
-            "instructions": "Read src/lib.rs, then call write_file to replace its content with exactly `pub fn cycle_result() -> u8 { 7 }\n`. Run bash with command git, args [diff, --check], cwd . and raw_json true. Then write_change_unit_implementation with status ready, changed_files set to a string encoding the single-element JSON array containing src/lib.rs, and truthful tests_run and summary. Finish after the implementation is durable.",
+            "instructions": "Read src/lib.rs, then call write to replace its content with exactly `pub fn cycle_result() -> u8 { 7 }\n`. Run bash with command git, args [diff, --check], cwd . and raw_json true. Then write_change_unit_implementation with status ready, changed_files set to a string encoding the single-element JSON array containing src/lib.rs, and truthful tests_run and summary. Finish after the implementation is durable.",
             "owned_files": "[\"src/lib.rs\"]",
             "status": "ready",
             "caused_by_correlation": work_unit_id,

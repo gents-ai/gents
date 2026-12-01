@@ -46,7 +46,7 @@ async fn yolo_run_reuses_engineer_and_bypasses_approvals_and_sandbox_only_for_th
                         normal_marker,
                         vec![StreamChunk::tool_call(
                             "normal-bash",
-                            "bash_unrestricted",
+                            "bash",
                             bash_args.clone(),
                         )],
                     ),
@@ -58,11 +58,7 @@ async fn yolo_run_reuses_engineer_and_bypasses_approvals_and_sandbox_only_for_th
                 vec![
                     StreamResponse::streams(
                         yolo_marker,
-                        vec![StreamChunk::tool_call(
-                            "yolo-bash",
-                            "bash_unrestricted",
-                            bash_args,
-                        )],
+                        vec![StreamChunk::tool_call("yolo-bash", "bash", bash_args)],
                     ),
                     StreamResponse::completes(yolo_marker, ["yolo finished"]),
                 ],

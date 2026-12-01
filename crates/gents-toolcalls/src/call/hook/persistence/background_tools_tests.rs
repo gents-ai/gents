@@ -759,7 +759,7 @@ async fn failed_terminal_write_keeps_prepared_failure_presentation_for_retry() {
 async fn completed_background_call_resolves_parent_from_physical_request() {
     let (admission, request_owner) = published_admission_with_owner(PublishedAdmissionOptions {
         name: "completed-background-parent-binding".into(),
-        tool_name: Some("read_file".into()),
+        tool_name: Some("read".into()),
         real_identity: true,
         await_mode: AwaitMode::Background,
         ..Default::default()
