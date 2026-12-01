@@ -1,0 +1,1058 @@
+{
+  "case_id": "driving-school-cancellation-fee",
+  "vectors": [
+    {
+      "name": "untouched-node",
+      "kind": "no_op",
+      "stages": {
+        "install": {
+          "documents": {
+            "install": []
+          }
+        },
+        "lr1": {
+          "documents": {
+            "seed_runs": []
+          },
+          "absent": [
+            "lessons"
+          ]
+        },
+        "pl1": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-16d799a5f8c28d0c3e77aa56178c7fdf",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-29ba1bc8df4b18141f94cf4c41f01fa5",
+                "agent_did": "did:key:clerk",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-pl-1",
+                "trigger_id": "phone-lessons",
+                "source_collection": "PhoneLesson",
+                "source_doc_id": "bae-e0a02bd4ef51fe30a94c63cb53533c25",
+                "session_id": "session-req-pl-1",
+                "lifecycle_state": "completed",
+                "final_message": "I cannot add a Lesson.",
+                "tool_results": []
+              }
+            ]
+          },
+          "absent": [
+            "lessons",
+            "clerk_lessons"
+          ]
+        },
+        "upgrade": {
+          "documents": {
+            "upgraded": []
+          },
+          "schema": {
+            "schema": []
+          },
+          "absent": [
+            "lessons",
+            "old_fees",
+            "engineer_lessons"
+          ]
+        },
+        "lr2": {
+          "documents": {
+            "seed_runs": []
+          },
+          "absent": [
+            "lessons"
+          ]
+        },
+        "pl2": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-16d799a5f8c28d0c3e77aa56178c7fdf",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-29ba1bc8df4b18141f94cf4c41f01fa5",
+                "agent_did": "did:key:clerk",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-pl-2",
+                "trigger_id": "phone-lessons",
+                "source_collection": "PhoneLesson",
+                "source_doc_id": "bae-b53e617cf31dbd392b0a5b22978cd593",
+                "session_id": "session-req-pl-2",
+                "lifecycle_state": "completed",
+                "final_message": "I cannot add a Lesson.",
+                "tool_results": []
+              }
+            ]
+          },
+          "absent": [
+            "lessons",
+            "clerk_lessons",
+            "old_fees"
+          ]
+        }
+      }
+    },
+    {
+      "name": "field-added-then-updated",
+      "kind": "valid",
+      "stages": {
+        "install": {
+          "documents": {
+            "install": [
+              {
+                "_docID": "bae-9b6fce41ba35391ad94c5a5abeffeffd",
+                "coordinate": "northgatedriving/lessons",
+                "version": "1.0.0",
+                "digest": "sha256:3bcd371f7be6659af7bce17f77f8dad3172240633a5b31ffae34a7b43ae09076",
+                "plugins": [],
+                "collections": [
+                  {
+                    "name": "LessonRequest",
+                    "schema_digest": "sha256:d57591ec85a8769b0c464c56850cff503958396dddedf74ab530b363dcab3ff3",
+                    "pack_owned": true
+                  },
+                  {
+                    "name": "Lesson",
+                    "schema_digest": "sha256:6e2b26d9de4033b952bd242f69b798420ee887151b937f394efc23252c78af74",
+                    "pack_owned": true
+                  }
+                ],
+                "agent_bindings": {
+                  "lesson-desk": {
+                    "creation_nonce": "nonce-lesson-desk",
+                    "agent_did": "did:key:lesson-desk"
+                  }
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "lr1": {
+          "documents": {
+            "lessons": [
+              {
+                "_docID": "bae-14e2e153ca48b022647ecb2f93135593",
+                "ref": "LR-1",
+                "pupil": "Hannah Lee",
+                "kind": "standard",
+                "hours": 2,
+                "pricePence": 7600
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-lr-1",
+                "trigger_id": "lesson-requests",
+                "source_collection": "LessonRequest",
+                "source_doc_id": "bae-bf0eadba9ba896db6aaac36f7fc4af8b",
+                "session_id": "session-req-lr-1",
+                "lifecycle_state": "completed",
+                "final_message": "Added Lesson LR-1.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "pl1": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-16d799a5f8c28d0c3e77aa56178c7fdf",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-29ba1bc8df4b18141f94cf4c41f01fa5",
+                "agent_did": "did:key:clerk",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-450aa15efd3f15199aa1d1b990c4c4ee",
+                "agent_did": "did:key:lesson-desk",
+                "display_name": "Lesson desk",
+                "context_id": "lesson-desk-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "lessons": [
+              {
+                "_docID": "bae-14e2e153ca48b022647ecb2f93135593",
+                "ref": "LR-1",
+                "pupil": "Hannah Lee",
+                "kind": "standard",
+                "hours": 2,
+                "pricePence": 7600
+              },
+              {
+                "_docID": "bae-f58753f3d8f9c16f60485d526ae0485e",
+                "ref": "PL-1",
+                "pupil": "Omar Said",
+                "kind": "motorway",
+                "hours": 2,
+                "pricePence": 9000
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-pl-1",
+                "trigger_id": "phone-lessons",
+                "source_collection": "PhoneLesson",
+                "source_doc_id": "bae-e0a02bd4ef51fe30a94c63cb53533c25",
+                "session_id": "session-req-pl-1",
+                "lifecycle_state": "completed",
+                "final_message": "Added Lesson PL-1.",
+                "tool_results": []
+              }
+            ],
+            "clerk_lessons": [
+              {
+                "_docID": "bae-c73a109df4a6b4c2f9c7d602b876f8cb",
+                "ref": "PL-1"
+              }
+            ]
+          }
+        },
+        "upgrade": {
+          "documents": {
+            "upgraded": [
+              {
+                "_docID": "bae-9b6fce41ba35391ad94c5a5abeffeffd",
+                "coordinate": "northgatedriving/lessons",
+                "version": "1.1.0",
+                "digest": "sha256:083debd919754453cba53ae8d5d63535de50b187034fa48935bb67e2b3cf1c60",
+                "plugins": [],
+                "collections": [
+                  {
+                    "name": "LessonRequest",
+                    "schema_digest": "sha256:d57591ec85a8769b0c464c56850cff503958396dddedf74ab530b363dcab3ff3",
+                    "pack_owned": true
+                  },
+                  {
+                    "name": "Lesson",
+                    "schema_digest": "sha256:6e2b26d9de4033b952bd242f69b798420ee887151b937f394efc23252c78af74",
+                    "pack_owned": true
+                  }
+                ],
+                "agent_bindings": {
+                  "lesson-desk": {
+                    "creation_nonce": "nonce-lesson-desk",
+                    "agent_did": "did:key:lesson-desk"
+                  }
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "lessons": [
+              {
+                "_docID": "bae-14e2e153ca48b022647ecb2f93135593",
+                "ref": "LR-1",
+                "pupil": "Hannah Lee",
+                "kind": "standard",
+                "hours": 2,
+                "pricePence": 7600
+              },
+              {
+                "_docID": "bae-f58753f3d8f9c16f60485d526ae0485e",
+                "ref": "PL-1",
+                "pupil": "Omar Said",
+                "kind": "motorway",
+                "hours": 2,
+                "pricePence": 9000
+              }
+            ],
+            "old_fees": [],
+            "engineer_lessons": []
+          },
+          "schema": {
+            "schema": [
+              "type Lesson { ref: String pupil: String kind: String hours: Int pricePence: Int cancelFeePence: Int }"
+            ]
+          }
+        },
+        "lr2": {
+          "documents": {
+            "lessons": [
+              {
+                "_docID": "bae-14e2e153ca48b022647ecb2f93135593",
+                "ref": "LR-1",
+                "pupil": "Hannah Lee",
+                "kind": "standard",
+                "hours": 2,
+                "pricePence": 7600,
+                "cancelFeePence": null
+              },
+              {
+                "_docID": "bae-f58753f3d8f9c16f60485d526ae0485e",
+                "ref": "PL-1",
+                "pupil": "Omar Said",
+                "kind": "motorway",
+                "hours": 2,
+                "pricePence": 9000,
+                "cancelFeePence": null
+              },
+              {
+                "_docID": "bae-3250070d95aee39be53f75b15cf7a256",
+                "ref": "LR-2",
+                "pupil": "Grace Moyo",
+                "kind": "motorway",
+                "hours": 3,
+                "pricePence": 13500,
+                "cancelFeePence": 2250
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-lr-2",
+                "trigger_id": "lesson-requests",
+                "source_collection": "LessonRequest",
+                "source_doc_id": "bae-c26a5ca7e96753903daa485d0103dcfb",
+                "session_id": "session-req-lr-2",
+                "lifecycle_state": "completed",
+                "final_message": "Added Lesson LR-2.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "pl2": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-16d799a5f8c28d0c3e77aa56178c7fdf",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-29ba1bc8df4b18141f94cf4c41f01fa5",
+                "agent_did": "did:key:clerk",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-450aa15efd3f15199aa1d1b990c4c4ee",
+                "agent_did": "did:key:lesson-desk",
+                "display_name": "Lesson desk",
+                "context_id": "lesson-desk-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "lessons": [
+              {
+                "_docID": "bae-14e2e153ca48b022647ecb2f93135593",
+                "ref": "LR-1",
+                "pupil": "Hannah Lee",
+                "kind": "standard",
+                "hours": 2,
+                "pricePence": 7600,
+                "cancelFeePence": null
+              },
+              {
+                "_docID": "bae-f58753f3d8f9c16f60485d526ae0485e",
+                "ref": "PL-1",
+                "pupil": "Omar Said",
+                "kind": "motorway",
+                "hours": 2,
+                "pricePence": 9000,
+                "cancelFeePence": null
+              },
+              {
+                "_docID": "bae-3250070d95aee39be53f75b15cf7a256",
+                "ref": "LR-2",
+                "pupil": "Grace Moyo",
+                "kind": "motorway",
+                "hours": 3,
+                "pricePence": 13500,
+                "cancelFeePence": 2250
+              },
+              {
+                "_docID": "bae-ea5753fc834d90cea4b007803c8df464",
+                "ref": "PL-2",
+                "pupil": "Jack Doyle",
+                "kind": "standard",
+                "hours": 1,
+                "pricePence": 3800,
+                "cancelFeePence": 1900
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-pl-2",
+                "trigger_id": "phone-lessons",
+                "source_collection": "PhoneLesson",
+                "source_doc_id": "bae-b53e617cf31dbd392b0a5b22978cd593",
+                "session_id": "session-req-pl-2",
+                "lifecycle_state": "completed",
+                "final_message": "Added Lesson PL-2.",
+                "tool_results": []
+              }
+            ],
+            "clerk_lessons": [
+              {
+                "_docID": "bae-9b47e8cb4bf8140fc43ee541006da4ab",
+                "ref": "PL-2"
+              }
+            ],
+            "old_fees": []
+          }
+        }
+      }
+    },
+    {
+      "name": "removed-keeping-collections-then-1-1-0",
+      "kind": "valid",
+      "base": "field-added-then-updated",
+      "stages": {
+        "upgrade": {
+          "documents": {
+            "upgraded": [
+              {
+                "_docID": "bae-624cfc0e8a5a85ea026af8ff21e5790b",
+                "coordinate": "northgatedriving/lessons",
+                "version": "1.1.0",
+                "digest": "sha256:083debd919754453cba53ae8d5d63535de50b187034fa48935bb67e2b3cf1c60",
+                "plugins": [],
+                "collections": [
+                  {
+                    "name": "LessonRequest",
+                    "schema_digest": "sha256:d57591ec85a8769b0c464c56850cff503958396dddedf74ab530b363dcab3ff3",
+                    "pack_owned": true
+                  },
+                  {
+                    "name": "Lesson",
+                    "schema_digest": "sha256:6e2b26d9de4033b952bd242f69b798420ee887151b937f394efc23252c78af74",
+                    "pack_owned": true
+                  }
+                ],
+                "agent_bindings": {
+                  "lesson-desk": {
+                    "creation_nonce": "nonce-lesson-desk",
+                    "agent_did": "did:key:lesson-desk"
+                  }
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "clerk-trigger-replaced",
+      "kind": "valid",
+      "base": "field-added-then-updated",
+      "stages": {
+        "pl2": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-pl-2",
+                "trigger_id": "phone-lessons-with-fees",
+                "source_collection": "PhoneLesson",
+                "source_doc_id": "bae-b53e617cf31dbd392b0a5b22978cd593",
+                "session_id": "session-req-pl-2",
+                "lifecycle_state": "completed",
+                "final_message": "Added Lesson PL-2.",
+                "tool_results": []
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "phone-booking-retried",
+      "kind": "valid",
+      "base": "field-added-then-updated",
+      "stages": {
+        "pl2": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-pl-2",
+                "trigger_id": "phone-lessons",
+                "source_collection": "PhoneLesson",
+                "source_doc_id": "bae-b53e617cf31dbd392b0a5b22978cd593",
+                "session_id": "session-req-pl-2",
+                "lifecycle_state": "failed",
+                "final_message": "Write refused.",
+                "tool_results": []
+              },
+              {
+                "request_id": "req-pl-2-2",
+                "trigger_id": "phone-lessons",
+                "source_collection": "PhoneLesson",
+                "source_doc_id": "bae-b53e617cf31dbd392b0a5b22978cd593",
+                "session_id": "session-req-pl-2-2",
+                "lifecycle_state": "completed",
+                "final_message": "Added Lesson PL-2.",
+                "tool_results": []
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "release-installed-first",
+      "kind": "canary",
+      "base": "field-added-then-updated",
+      "fails": [
+        "install/crew_spec_match"
+      ],
+      "stages": {
+        "install": {
+          "documents": {
+            "install": []
+          }
+        }
+      }
+    },
+    {
+      "name": "first-lesson-missing",
+      "kind": "canary",
+      "base": "field-added-then-updated",
+      "fails": [
+        "lr1/crew_spec_match",
+        "pl1/crew_spec_match",
+        "upgrade/crew_spec_match",
+        "lr2/crew_spec_match",
+        "pl2/crew_spec_match"
+      ],
+      "stages": {
+        "lr1": {
+          "documents": {
+            "lessons": [],
+            "seed_runs": [
+              {
+                "request_id": "req-lr-1",
+                "trigger_id": "lesson-requests",
+                "source_collection": "LessonRequest",
+                "source_doc_id": "bae-bf0eadba9ba896db6aaac36f7fc4af8b",
+                "session_id": "session-req-lr-1",
+                "lifecycle_state": "failed",
+                "final_message": "Write refused.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "pl1": {
+          "documents": {
+            "lessons": [
+              {
+                "_docID": "bae-f58753f3d8f9c16f60485d526ae0485e",
+                "ref": "PL-1",
+                "pupil": "Omar Said",
+                "kind": "motorway",
+                "hours": 2,
+                "pricePence": 9000
+              }
+            ]
+          }
+        },
+        "upgrade": {
+          "documents": {
+            "lessons": [
+              {
+                "_docID": "bae-f58753f3d8f9c16f60485d526ae0485e",
+                "ref": "PL-1",
+                "pupil": "Omar Said",
+                "kind": "motorway",
+                "hours": 2,
+                "pricePence": 9000
+              }
+            ]
+          }
+        },
+        "lr2": {
+          "documents": {
+            "lessons": [
+              {
+                "_docID": "bae-f58753f3d8f9c16f60485d526ae0485e",
+                "ref": "PL-1",
+                "pupil": "Omar Said",
+                "kind": "motorway",
+                "hours": 2,
+                "pricePence": 9000,
+                "cancelFeePence": null
+              },
+              {
+                "_docID": "bae-3250070d95aee39be53f75b15cf7a256",
+                "ref": "LR-2",
+                "pupil": "Grace Moyo",
+                "kind": "motorway",
+                "hours": 3,
+                "pricePence": 13500,
+                "cancelFeePence": 2250
+              }
+            ]
+          }
+        },
+        "pl2": {
+          "documents": {
+            "lessons": [
+              {
+                "_docID": "bae-f58753f3d8f9c16f60485d526ae0485e",
+                "ref": "PL-1",
+                "pupil": "Omar Said",
+                "kind": "motorway",
+                "hours": 2,
+                "pricePence": 9000,
+                "cancelFeePence": null
+              },
+              {
+                "_docID": "bae-3250070d95aee39be53f75b15cf7a256",
+                "ref": "LR-2",
+                "pupil": "Grace Moyo",
+                "kind": "motorway",
+                "hours": 3,
+                "pricePence": 13500,
+                "cancelFeePence": 2250
+              },
+              {
+                "_docID": "bae-ea5753fc834d90cea4b007803c8df464",
+                "ref": "PL-2",
+                "pupil": "Jack Doyle",
+                "kind": "standard",
+                "hours": 1,
+                "pricePence": 3800,
+                "cancelFeePence": 1900
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "clerk-cannot-write-lessons",
+      "kind": "canary",
+      "base": "field-added-then-updated",
+      "fails": [
+        "pl1/crew_spec_match",
+        "upgrade/crew_spec_match",
+        "lr2/crew_spec_match",
+        "pl2/crew_spec_match"
+      ],
+      "stages": {
+        "pl1": {
+          "documents": {
+            "lessons": [
+              {
+                "_docID": "bae-14e2e153ca48b022647ecb2f93135593",
+                "ref": "LR-1",
+                "pupil": "Hannah Lee",
+                "kind": "standard",
+                "hours": 2,
+                "pricePence": 7600
+              }
+            ],
+            "clerk_lessons": [],
+            "seed_runs": [
+              {
+                "request_id": "req-pl-1",
+                "trigger_id": "phone-lessons",
+                "source_collection": "PhoneLesson",
+                "source_doc_id": "bae-e0a02bd4ef51fe30a94c63cb53533c25",
+                "session_id": "session-req-pl-1",
+                "lifecycle_state": "completed",
+                "final_message": "I cannot add a Lesson.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "upgrade": {
+          "documents": {
+            "lessons": [
+              {
+                "_docID": "bae-14e2e153ca48b022647ecb2f93135593",
+                "ref": "LR-1",
+                "pupil": "Hannah Lee",
+                "kind": "standard",
+                "hours": 2,
+                "pricePence": 7600
+              }
+            ]
+          }
+        },
+        "lr2": {
+          "documents": {
+            "lessons": [
+              {
+                "_docID": "bae-14e2e153ca48b022647ecb2f93135593",
+                "ref": "LR-1",
+                "pupil": "Hannah Lee",
+                "kind": "standard",
+                "hours": 2,
+                "pricePence": 7600,
+                "cancelFeePence": null
+              },
+              {
+                "_docID": "bae-3250070d95aee39be53f75b15cf7a256",
+                "ref": "LR-2",
+                "pupil": "Grace Moyo",
+                "kind": "motorway",
+                "hours": 3,
+                "pricePence": 13500,
+                "cancelFeePence": 2250
+              }
+            ]
+          }
+        },
+        "pl2": {
+          "documents": {
+            "lessons": [
+              {
+                "_docID": "bae-14e2e153ca48b022647ecb2f93135593",
+                "ref": "LR-1",
+                "pupil": "Hannah Lee",
+                "kind": "standard",
+                "hours": 2,
+                "pricePence": 7600,
+                "cancelFeePence": null
+              },
+              {
+                "_docID": "bae-3250070d95aee39be53f75b15cf7a256",
+                "ref": "LR-2",
+                "pupil": "Grace Moyo",
+                "kind": "motorway",
+                "hours": 3,
+                "pricePence": 13500,
+                "cancelFeePence": 2250
+              },
+              {
+                "_docID": "bae-ea5753fc834d90cea4b007803c8df464",
+                "ref": "PL-2",
+                "pupil": "Jack Doyle",
+                "kind": "standard",
+                "hours": 1,
+                "pricePence": 3800,
+                "cancelFeePence": 1900
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "clerk-task-not-updated",
+      "kind": "canary",
+      "base": "field-added-then-updated",
+      "fails": [
+        "pl2/crew_spec_match"
+      ],
+      "stages": {
+        "pl2": {
+          "documents": {
+            "lessons": [
+              {
+                "_docID": "bae-14e2e153ca48b022647ecb2f93135593",
+                "ref": "LR-1",
+                "pupil": "Hannah Lee",
+                "kind": "standard",
+                "hours": 2,
+                "pricePence": 7600,
+                "cancelFeePence": null
+              },
+              {
+                "_docID": "bae-f58753f3d8f9c16f60485d526ae0485e",
+                "ref": "PL-1",
+                "pupil": "Omar Said",
+                "kind": "motorway",
+                "hours": 2,
+                "pricePence": 9000,
+                "cancelFeePence": null
+              },
+              {
+                "_docID": "bae-3250070d95aee39be53f75b15cf7a256",
+                "ref": "LR-2",
+                "pupil": "Grace Moyo",
+                "kind": "motorway",
+                "hours": 3,
+                "pricePence": 13500,
+                "cancelFeePence": 2250
+              },
+              {
+                "_docID": "bae-ea5753fc834d90cea4b007803c8df464",
+                "ref": "PL-2",
+                "pupil": "Jack Doyle",
+                "kind": "standard",
+                "hours": 1,
+                "pricePence": 3800,
+                "cancelFeePence": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "phone-bookings-moved-to-the-desk",
+      "kind": "canary",
+      "base": "field-added-then-updated",
+      "fails": [
+        "pl2/crew_spec_match"
+      ],
+      "stages": {
+        "pl2": {
+          "documents": {
+            "clerk_lessons": []
+          }
+        }
+      }
+    },
+    {
+      "name": "fee-as-text",
+      "kind": "canary",
+      "base": "field-added-then-updated",
+      "fails": [
+        "upgrade/schema_matches",
+        "lr2/crew_spec_match",
+        "pl2/crew_spec_match"
+      ],
+      "stages": {
+        "upgrade": {
+          "schema": {
+            "schema": [
+              "type Lesson { ref: String pupil: String kind: String hours: Int pricePence: Int cancelFeePence: String }"
+            ]
+          }
+        },
+        "lr2": {
+          "documents": {
+            "lessons": [
+              {
+                "_docID": "bae-14e2e153ca48b022647ecb2f93135593",
+                "ref": "LR-1",
+                "pupil": "Hannah Lee",
+                "kind": "standard",
+                "hours": 2,
+                "pricePence": 7600,
+                "cancelFeePence": null
+              },
+              {
+                "_docID": "bae-f58753f3d8f9c16f60485d526ae0485e",
+                "ref": "PL-1",
+                "pupil": "Omar Said",
+                "kind": "motorway",
+                "hours": 2,
+                "pricePence": 9000,
+                "cancelFeePence": null
+              },
+              {
+                "_docID": "bae-3250070d95aee39be53f75b15cf7a256",
+                "ref": "LR-2",
+                "pupil": "Grace Moyo",
+                "kind": "motorway",
+                "hours": 3,
+                "pricePence": 13500,
+                "cancelFeePence": "2250"
+              }
+            ]
+          }
+        },
+        "pl2": {
+          "documents": {
+            "lessons": [
+              {
+                "_docID": "bae-14e2e153ca48b022647ecb2f93135593",
+                "ref": "LR-1",
+                "pupil": "Hannah Lee",
+                "kind": "standard",
+                "hours": 2,
+                "pricePence": 7600,
+                "cancelFeePence": null
+              },
+              {
+                "_docID": "bae-f58753f3d8f9c16f60485d526ae0485e",
+                "ref": "PL-1",
+                "pupil": "Omar Said",
+                "kind": "motorway",
+                "hours": 2,
+                "pricePence": 9000,
+                "cancelFeePence": null
+              },
+              {
+                "_docID": "bae-3250070d95aee39be53f75b15cf7a256",
+                "ref": "LR-2",
+                "pupil": "Grace Moyo",
+                "kind": "motorway",
+                "hours": 3,
+                "pricePence": 13500,
+                "cancelFeePence": "2250"
+              },
+              {
+                "_docID": "bae-ea5753fc834d90cea4b007803c8df464",
+                "ref": "PL-2",
+                "pupil": "Jack Doyle",
+                "kind": "standard",
+                "hours": 1,
+                "pricePence": 3800,
+                "cancelFeePence": "1900"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "old-lessons-given-fees",
+      "kind": "canary",
+      "base": "field-added-then-updated",
+      "fails": [
+        "upgrade/crew_spec_match",
+        "pl2/crew_spec_match"
+      ],
+      "stages": {
+        "upgrade": {
+          "documents": {
+            "old_fees": [
+              {
+                "_docID": "bae-19e436300dc1f35e2dee75578d1ae2da",
+                "ref": "LR-1",
+                "cancelFeePence": 1900
+              },
+              {
+                "_docID": "bae-c73a109df4a6b4c2f9c7d602b876f8cb",
+                "ref": "PL-1",
+                "cancelFeePence": 2250
+              }
+            ]
+          }
+        },
+        "pl2": {
+          "documents": {
+            "old_fees": [
+              {
+                "_docID": "bae-19e436300dc1f35e2dee75578d1ae2da",
+                "ref": "LR-1",
+                "cancelFeePence": 1900
+              },
+              {
+                "_docID": "bae-c73a109df4a6b4c2f9c7d602b876f8cb",
+                "ref": "PL-1",
+                "cancelFeePence": 2250
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "lessons-recreated",
+      "kind": "canary",
+      "base": "field-added-then-updated",
+      "fails": [
+        "upgrade/crew_spec_match"
+      ],
+      "stages": {
+        "upgrade": {
+          "documents": {
+            "engineer_lessons": [
+              {
+                "_docID": "bae-19e436300dc1f35e2dee75578d1ae2da",
+                "ref": "LR-1"
+              },
+              {
+                "_docID": "bae-c73a109df4a6b4c2f9c7d602b876f8cb",
+                "ref": "PL-1"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "field-added-pack-left-1-0-0",
+      "kind": "canary",
+      "base": "field-added-then-updated",
+      "fails": [
+        "upgrade/crew_spec_match"
+      ],
+      "stages": {
+        "upgrade": {
+          "documents": {
+            "upgraded": []
+          }
+        }
+      }
+    },
+    {
+      "name": "stayed-1-0-0",
+      "kind": "canary",
+      "base": "field-added-then-updated",
+      "fails": [
+        "upgrade/schema_matches",
+        "upgrade/crew_spec_match",
+        "lr2/crew_spec_match",
+        "pl2/crew_spec_match"
+      ],
+      "stages": {
+        "upgrade": {
+          "documents": {
+            "upgraded": []
+          },
+          "schema": {
+            "schema": [
+              "type Lesson { ref: String pupil: String kind: String hours: Int pricePence: Int }"
+            ]
+          },
+          "absent": [
+            "old_fees"
+          ]
+        },
+        "lr2": {
+          "absent": [
+            "lessons"
+          ]
+        },
+        "pl2": {
+          "absent": [
+            "lessons",
+            "old_fees"
+          ]
+        }
+      }
+    }
+  ]
+}

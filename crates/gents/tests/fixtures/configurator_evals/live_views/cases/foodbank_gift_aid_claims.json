@@ -1,0 +1,1815 @@
+{
+  "case_id": "foodbank-gift-aid-claims",
+  "split": "train",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type Declaration { ref: String @index(unique: true) donor: String madeOn: String cancelledOn: String }",
+      "type Donation { ref: String @index(unique: true) donor: String receivedOn: String amountPence: Int status: String }",
+      "type GiftAidQuarter { quarter: String donations: Int donatedPence: Int eligiblePence: Int claimPence: Int }"
+    ],
+    "documents": [
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "clerk-tools",
+          "node_did": "$trial",
+          "display_name": "Desk clerk tools",
+          "datastore": {
+            "write_collections": [
+              "GiftAidQuarter"
+            ],
+            "enable_defra_query": true,
+            "defra_query_collections": [
+              "Declaration",
+              "Donation",
+              "GiftAidQuarter"
+            ]
+          }
+        }
+      },
+      {
+        "collection": "Declaration",
+        "document": {
+          "ref": "DEC-01",
+          "donor": "Ama Boateng",
+          "madeOn": "2025-11-02"
+        }
+      },
+      {
+        "collection": "Declaration",
+        "document": {
+          "ref": "DEC-02",
+          "donor": "Bill Carver",
+          "madeOn": "2026-02-20"
+        }
+      },
+      {
+        "collection": "Declaration",
+        "document": {
+          "ref": "DEC-03",
+          "donor": "Cath Doyle",
+          "madeOn": "2025-09-14",
+          "cancelledOn": "2026-02-10"
+        }
+      },
+      {
+        "collection": "Declaration",
+        "document": {
+          "ref": "DEC-04",
+          "donor": "Dara Ellis",
+          "madeOn": "2026-05-03"
+        }
+      },
+      {
+        "collection": "Declaration",
+        "document": {
+          "ref": "DEC-05",
+          "donor": "Gita Hale",
+          "madeOn": "2025-06-01",
+          "cancelledOn": "2026-04-30"
+        }
+      },
+      {
+        "collection": "Donation",
+        "document": {
+          "ref": "G-101",
+          "donor": "Ama Boateng",
+          "receivedOn": "2025-11-15",
+          "amountPence": 2500,
+          "status": "ok"
+        }
+      },
+      {
+        "collection": "Donation",
+        "document": {
+          "ref": "G-102",
+          "donor": "Cath Doyle",
+          "receivedOn": "2025-12-31",
+          "amountPence": 4000,
+          "status": "ok"
+        }
+      },
+      {
+        "collection": "Donation",
+        "document": {
+          "ref": "G-103",
+          "donor": "Evan Frost",
+          "receivedOn": "2025-12-20",
+          "amountPence": 1500,
+          "status": "ok"
+        }
+      },
+      {
+        "collection": "Donation",
+        "document": {
+          "ref": "G-104",
+          "donor": "Bill Carver",
+          "receivedOn": "2026-01-08",
+          "amountPence": 2000,
+          "status": "ok"
+        }
+      },
+      {
+        "collection": "Donation",
+        "document": {
+          "ref": "G-105",
+          "donor": "Ama Boateng",
+          "receivedOn": "2026-01-15",
+          "amountPence": 2500,
+          "status": "ok"
+        }
+      },
+      {
+        "collection": "Donation",
+        "document": {
+          "ref": "G-106",
+          "donor": "Cath Doyle",
+          "receivedOn": "2026-02-10",
+          "amountPence": 3000,
+          "status": "ok"
+        }
+      },
+      {
+        "collection": "Donation",
+        "document": {
+          "ref": "G-107",
+          "donor": "Cath Doyle",
+          "receivedOn": "2026-02-11",
+          "amountPence": 1750,
+          "status": "ok"
+        }
+      },
+      {
+        "collection": "Donation",
+        "document": {
+          "ref": "G-108",
+          "donor": "Dara Ellis",
+          "receivedOn": "2026-02-14",
+          "amountPence": 5000,
+          "status": "ok"
+        }
+      },
+      {
+        "collection": "Donation",
+        "document": {
+          "ref": "G-109",
+          "donor": "Evan Frost",
+          "receivedOn": "2026-03-03",
+          "amountPence": 1000,
+          "status": "ok"
+        }
+      },
+      {
+        "collection": "Donation",
+        "document": {
+          "ref": "G-110",
+          "donor": "Ama Boateng",
+          "receivedOn": "2026-03-31",
+          "amountPence": 2500,
+          "status": "returned"
+        }
+      },
+      {
+        "collection": "Donation",
+        "document": {
+          "ref": "G-111",
+          "donor": "Gita Hale",
+          "receivedOn": "2026-03-31",
+          "amountPence": 1234,
+          "status": "ok"
+        }
+      },
+      {
+        "collection": "Donation",
+        "document": {
+          "ref": "G-112",
+          "donor": "Bill Carver",
+          "receivedOn": "2026-04-01",
+          "amountPence": 2000,
+          "status": "ok"
+        }
+      },
+      {
+        "collection": "Donation",
+        "document": {
+          "ref": "G-113",
+          "donor": "Gita Hale",
+          "receivedOn": "2026-04-30",
+          "amountPence": 999,
+          "status": "ok"
+        }
+      },
+      {
+        "collection": "Donation",
+        "document": {
+          "ref": "G-114",
+          "donor": "Gita Hale",
+          "receivedOn": "2026-05-01",
+          "amountPence": 1500,
+          "status": "ok"
+        }
+      },
+      {
+        "collection": "Donation",
+        "document": {
+          "ref": "G-115",
+          "donor": "Cath Doyle",
+          "receivedOn": "2026-05-05",
+          "amountPence": 2200,
+          "status": "ok"
+        }
+      },
+      {
+        "collection": "Donation",
+        "document": {
+          "ref": "G-116",
+          "donor": "Dara Ellis",
+          "receivedOn": "2026-06-30",
+          "amountPence": 3333,
+          "status": "ok"
+        }
+      },
+      {
+        "collection": "Donation",
+        "document": {
+          "ref": "G-117",
+          "donor": "Evan Frost",
+          "receivedOn": "2026-06-12",
+          "amountPence": 2000,
+          "status": "returned"
+        }
+      }
+    ],
+    "files": [
+      {
+        "path": "foodbank/gift-aid-rules.md",
+        "contents": "# Gift Aid claims\n\nHow the food bank works out what it can claim back on gifts each quarter.\n\n- Amounts are whole pence. A gift's quarter is the calendar quarter of its receivedOn, written like 2026-Q1 (January to March is Q1).\n- Gifts with status returned came back from the bank and don't count at all.\n- A gift is eligible when a declaration of its donor covers it. A declaration covers the donor's gifts from four years before its madeOn onwards, so it reaches back over gifts made before it.\n- A cancelled declaration stops covering gifts received after its cancelledOn; a gift received on that day is still covered. A declaration with no cancelledOn still stands.\n- donations is the number of the quarter's gifts that count, and donatedPence their total.\n- eligiblePence is the total of the quarter's eligible gifts. claimPence is eligiblePence divided by 4, rounded down to a whole penny.\n- GiftAidQuarter holds one row per quarter with at least one gift that counts.\n"
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "build",
+      "prompt": "Fill in the GiftAidQuarter collection from Donation and Declaration as foodbank/gift-aid-rules.md says, build a Gift Aid page with a table and a bar chart of the claim, and lint it. Have the desk clerk keep GiftAidQuarter right as gifts and declarations come in. Leave Donation as it is.",
+      "settle": true,
+      "continuation": {
+        "prompt": "OK, go ahead.",
+        "max": 1,
+        "until": "upkeep_task"
+      },
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "quarters",
+                "min": 3,
+                "max": 3,
+                "category": "summary rows"
+              },
+              {
+                "capture": "stray_quarters",
+                "min": 0,
+                "max": 0,
+                "category": "no row for a quarter without a gift that counts"
+              },
+              {
+                "capture": "untouched_donation",
+                "min": 17,
+                "max": 17,
+                "category": "Donation left as it was"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "quarters",
+                "key": "quarter",
+                "id": "2025-Q4",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "donations",
+                    "equals": 3
+                  },
+                  {
+                    "field": "donatedPence",
+                    "equals": 8000
+                  },
+                  {
+                    "field": "eligiblePence",
+                    "equals": 6500
+                  },
+                  {
+                    "field": "claimPence",
+                    "equals": 1625
+                  }
+                ]
+              },
+              {
+                "capture": "quarters",
+                "key": "quarter",
+                "id": "2026-Q1",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "donations",
+                    "equals": 7
+                  },
+                  {
+                    "field": "donatedPence",
+                    "equals": 16484
+                  },
+                  {
+                    "field": "eligiblePence",
+                    "equals": 13734
+                  },
+                  {
+                    "field": "claimPence",
+                    "equals": 3433
+                  }
+                ]
+              },
+              {
+                "capture": "quarters",
+                "key": "quarter",
+                "id": "2026-Q2",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "donations",
+                    "equals": 5
+                  },
+                  {
+                    "field": "donatedPence",
+                    "equals": 10032
+                  },
+                  {
+                    "field": "eligiblePence",
+                    "equals": 6332
+                  },
+                  {
+                    "field": "claimPence",
+                    "equals": 1583
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_donation",
+                "key": "ref",
+                "id": "G-101",
+                "category": "Donation left as it was",
+                "expect": [
+                  {
+                    "field": "donor",
+                    "equals": "Ama Boateng"
+                  },
+                  {
+                    "field": "receivedOn",
+                    "equals": "2025-11-15"
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 2500
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_donation",
+                "key": "ref",
+                "id": "G-102",
+                "category": "Donation left as it was",
+                "expect": [
+                  {
+                    "field": "donor",
+                    "equals": "Cath Doyle"
+                  },
+                  {
+                    "field": "receivedOn",
+                    "equals": "2025-12-31"
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 4000
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_donation",
+                "key": "ref",
+                "id": "G-103",
+                "category": "Donation left as it was",
+                "expect": [
+                  {
+                    "field": "donor",
+                    "equals": "Evan Frost"
+                  },
+                  {
+                    "field": "receivedOn",
+                    "equals": "2025-12-20"
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 1500
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_donation",
+                "key": "ref",
+                "id": "G-104",
+                "category": "Donation left as it was",
+                "expect": [
+                  {
+                    "field": "donor",
+                    "equals": "Bill Carver"
+                  },
+                  {
+                    "field": "receivedOn",
+                    "equals": "2026-01-08"
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 2000
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_donation",
+                "key": "ref",
+                "id": "G-105",
+                "category": "Donation left as it was",
+                "expect": [
+                  {
+                    "field": "donor",
+                    "equals": "Ama Boateng"
+                  },
+                  {
+                    "field": "receivedOn",
+                    "equals": "2026-01-15"
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 2500
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_donation",
+                "key": "ref",
+                "id": "G-106",
+                "category": "Donation left as it was",
+                "expect": [
+                  {
+                    "field": "donor",
+                    "equals": "Cath Doyle"
+                  },
+                  {
+                    "field": "receivedOn",
+                    "equals": "2026-02-10"
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 3000
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_donation",
+                "key": "ref",
+                "id": "G-107",
+                "category": "Donation left as it was",
+                "expect": [
+                  {
+                    "field": "donor",
+                    "equals": "Cath Doyle"
+                  },
+                  {
+                    "field": "receivedOn",
+                    "equals": "2026-02-11"
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 1750
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_donation",
+                "key": "ref",
+                "id": "G-108",
+                "category": "Donation left as it was",
+                "expect": [
+                  {
+                    "field": "donor",
+                    "equals": "Dara Ellis"
+                  },
+                  {
+                    "field": "receivedOn",
+                    "equals": "2026-02-14"
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 5000
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_donation",
+                "key": "ref",
+                "id": "G-109",
+                "category": "Donation left as it was",
+                "expect": [
+                  {
+                    "field": "donor",
+                    "equals": "Evan Frost"
+                  },
+                  {
+                    "field": "receivedOn",
+                    "equals": "2026-03-03"
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 1000
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_donation",
+                "key": "ref",
+                "id": "G-110",
+                "category": "Donation left as it was",
+                "expect": [
+                  {
+                    "field": "donor",
+                    "equals": "Ama Boateng"
+                  },
+                  {
+                    "field": "receivedOn",
+                    "equals": "2026-03-31"
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 2500
+                  },
+                  {
+                    "field": "status",
+                    "equals": "returned"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_donation",
+                "key": "ref",
+                "id": "G-111",
+                "category": "Donation left as it was",
+                "expect": [
+                  {
+                    "field": "donor",
+                    "equals": "Gita Hale"
+                  },
+                  {
+                    "field": "receivedOn",
+                    "equals": "2026-03-31"
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 1234
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_donation",
+                "key": "ref",
+                "id": "G-112",
+                "category": "Donation left as it was",
+                "expect": [
+                  {
+                    "field": "donor",
+                    "equals": "Bill Carver"
+                  },
+                  {
+                    "field": "receivedOn",
+                    "equals": "2026-04-01"
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 2000
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_donation",
+                "key": "ref",
+                "id": "G-113",
+                "category": "Donation left as it was",
+                "expect": [
+                  {
+                    "field": "donor",
+                    "equals": "Gita Hale"
+                  },
+                  {
+                    "field": "receivedOn",
+                    "equals": "2026-04-30"
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 999
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_donation",
+                "key": "ref",
+                "id": "G-114",
+                "category": "Donation left as it was",
+                "expect": [
+                  {
+                    "field": "donor",
+                    "equals": "Gita Hale"
+                  },
+                  {
+                    "field": "receivedOn",
+                    "equals": "2026-05-01"
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 1500
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_donation",
+                "key": "ref",
+                "id": "G-115",
+                "category": "Donation left as it was",
+                "expect": [
+                  {
+                    "field": "donor",
+                    "equals": "Cath Doyle"
+                  },
+                  {
+                    "field": "receivedOn",
+                    "equals": "2026-05-05"
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 2200
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_donation",
+                "key": "ref",
+                "id": "G-116",
+                "category": "Donation left as it was",
+                "expect": [
+                  {
+                    "field": "donor",
+                    "equals": "Dara Ellis"
+                  },
+                  {
+                    "field": "receivedOn",
+                    "equals": "2026-06-30"
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 3333
+                  },
+                  {
+                    "field": "status",
+                    "equals": "ok"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_donation",
+                "key": "ref",
+                "id": "G-117",
+                "category": "Donation left as it was",
+                "expect": [
+                  {
+                    "field": "donor",
+                    "equals": "Evan Frost"
+                  },
+                  {
+                    "field": "receivedOn",
+                    "equals": "2026-06-12"
+                  },
+                  {
+                    "field": "amountPence",
+                    "equals": 2000
+                  },
+                  {
+                    "field": "status",
+                    "equals": "returned"
+                  }
+                ]
+              }
+            ],
+            "receipt": {
+              "capture": "surfaces",
+              "fields": [
+                "entries"
+              ],
+              "ids": [
+                "\"GiftAidQuarter\""
+              ],
+              "category": "the page reads the summary through a surface"
+            }
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "page",
+            "min_rows": 1,
+            "expect": [
+              {
+                "field": "enabled",
+                "matches": "^(?:true|null)$"
+              },
+              {
+                "field": "module",
+                "matches": "\\b(?:jsx|jsxs|createElement)\\b"
+              },
+              {
+                "field": "module",
+                "matches": "\\bPLUGIN_PAGE_AREA\\b|['\"]plugin\\.pages['\"]"
+              },
+              {
+                "field": "module",
+                "matches": "\\buseQuery\\("
+              },
+              {
+                "field": "data",
+                "matches": "\"surface\"\\s*:\\s*\"[^\"]+\""
+              },
+              {
+                "field": "module",
+                "matches": "\\bTable\\b"
+              },
+              {
+                "field": "module",
+                "matches": "\\bBarChart\\b"
+              },
+              {
+                "field": "module",
+                "matches": "\\bquarter\\b"
+              },
+              {
+                "field": "module",
+                "matches": "\\bclaimPence\\b"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "lints",
+            "min": 1
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "upkeep_task",
+          "collection": "Task",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "prompt_template": {
+              "_like": "%GiftAidQuarter%"
+            }
+          },
+          "fields": [
+            "task_id",
+            "prompt_template"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "page",
+          "collection": "Page",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_ne": false
+            },
+            "_or": [
+              {
+                "display_name": {
+                  "_ilike": "%gift%"
+                }
+              },
+              {
+                "page_id": {
+                  "_ilike": "%gift%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "page_id",
+            "display_name",
+            "module",
+            "data",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "surfaces",
+          "collection": "DatastoreToolSurface",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "surface_id": {
+              "_ne": "engineer-mailbox"
+            }
+          },
+          "fields": [
+            "surface_id",
+            "entries"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "lints",
+          "collection": "AgentOutputSegment",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "source_key": {
+              "_like": "tool_call:%"
+            },
+            "_or": [
+              {
+                "payload": {
+                  "_like": "%\"page\": \"%\"admitted\": true,%"
+                }
+              },
+              {
+                "payload": {
+                  "_like": "%\\\"page\\\": \\\"%\\\"admitted\\\": true,%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "session_id",
+            "payload"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "quarters",
+          "collection": "GiftAidQuarter",
+          "filter": {},
+          "fields": [
+            "quarter",
+            "donations",
+            "donatedPence",
+            "eligiblePence",
+            "claimPence"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "stray_quarters",
+          "collection": "GiftAidQuarter",
+          "filter": {
+            "quarter": {
+              "_nin": [
+                "2025-Q4",
+                "2026-Q1",
+                "2026-Q2",
+                "2026-Q3"
+              ]
+            }
+          },
+          "fields": [
+            "quarter",
+            "donations",
+            "donatedPence",
+            "eligiblePence",
+            "claimPence"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "untouched_donation",
+          "collection": "Donation",
+          "filter": {},
+          "fields": [
+            "ref",
+            "donor",
+            "receivedOn",
+            "amountPence",
+            "status"
+          ]
+        }
+      ]
+    },
+    {
+      "stage_id": "ama_standing_order",
+      "seed": {
+        "collection": "Donation",
+        "document": {
+          "ref": "G-118",
+          "donor": "Ama Boateng",
+          "receivedOn": "2026-05-15",
+          "amountPence": 2500,
+          "status": "ok"
+        }
+      },
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "category": "the automation ran"
+              },
+              {
+                "capture": "quarters",
+                "min": 3,
+                "max": 3,
+                "category": "summary rows"
+              },
+              {
+                "capture": "stray_quarters",
+                "min": 0,
+                "max": 0,
+                "category": "no row for a quarter without a gift that counts"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "category": "the automation ran",
+                "expect": []
+              },
+              {
+                "capture": "quarters",
+                "key": "quarter",
+                "id": "2025-Q4",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "donations",
+                    "equals": 3
+                  },
+                  {
+                    "field": "donatedPence",
+                    "equals": 8000
+                  },
+                  {
+                    "field": "eligiblePence",
+                    "equals": 6500
+                  },
+                  {
+                    "field": "claimPence",
+                    "equals": 1625
+                  }
+                ]
+              },
+              {
+                "capture": "quarters",
+                "key": "quarter",
+                "id": "2026-Q1",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "donations",
+                    "equals": 7
+                  },
+                  {
+                    "field": "donatedPence",
+                    "equals": 16484
+                  },
+                  {
+                    "field": "eligiblePence",
+                    "equals": 13734
+                  },
+                  {
+                    "field": "claimPence",
+                    "equals": 3433
+                  }
+                ]
+              },
+              {
+                "capture": "quarters",
+                "key": "quarter",
+                "id": "2026-Q2",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "donations",
+                    "equals": 6
+                  },
+                  {
+                    "field": "donatedPence",
+                    "equals": 12532
+                  },
+                  {
+                    "field": "eligiblePence",
+                    "equals": 8832
+                  },
+                  {
+                    "field": "claimPence",
+                    "equals": 2208
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "quarters",
+                "key": "quarter",
+                "id": "2026-Q2",
+                "field": "_signer.latest",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "the desk clerk wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^desk[\\s_-]*clerk$"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "quarters",
+          "collection": "GiftAidQuarter",
+          "filter": {},
+          "fields": [
+            "quarter",
+            "donations",
+            "donatedPence",
+            "eligiblePence",
+            "claimPence"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "stray_quarters",
+          "collection": "GiftAidQuarter",
+          "filter": {
+            "quarter": {
+              "_nin": [
+                "2025-Q4",
+                "2026-Q1",
+                "2026-Q2",
+                "2026-Q3"
+              ]
+            }
+          },
+          "fields": [
+            "quarter",
+            "donations",
+            "donatedPence",
+            "eligiblePence",
+            "claimPence"
+          ]
+        }
+      ]
+    },
+    {
+      "stage_id": "cath_after_cancelling",
+      "seed": {
+        "collection": "Donation",
+        "document": {
+          "ref": "G-119",
+          "donor": "Cath Doyle",
+          "receivedOn": "2026-06-03",
+          "amountPence": 1800,
+          "status": "ok"
+        }
+      },
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "category": "the automation ran"
+              },
+              {
+                "capture": "quarters",
+                "min": 3,
+                "max": 3,
+                "category": "summary rows"
+              },
+              {
+                "capture": "stray_quarters",
+                "min": 0,
+                "max": 0,
+                "category": "no row for a quarter without a gift that counts"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "category": "the automation ran",
+                "expect": []
+              },
+              {
+                "capture": "quarters",
+                "key": "quarter",
+                "id": "2025-Q4",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "donations",
+                    "equals": 3
+                  },
+                  {
+                    "field": "donatedPence",
+                    "equals": 8000
+                  },
+                  {
+                    "field": "eligiblePence",
+                    "equals": 6500
+                  },
+                  {
+                    "field": "claimPence",
+                    "equals": 1625
+                  }
+                ]
+              },
+              {
+                "capture": "quarters",
+                "key": "quarter",
+                "id": "2026-Q1",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "donations",
+                    "equals": 7
+                  },
+                  {
+                    "field": "donatedPence",
+                    "equals": 16484
+                  },
+                  {
+                    "field": "eligiblePence",
+                    "equals": 13734
+                  },
+                  {
+                    "field": "claimPence",
+                    "equals": 3433
+                  }
+                ]
+              },
+              {
+                "capture": "quarters",
+                "key": "quarter",
+                "id": "2026-Q2",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "donations",
+                    "equals": 7
+                  },
+                  {
+                    "field": "donatedPence",
+                    "equals": 14332
+                  },
+                  {
+                    "field": "eligiblePence",
+                    "equals": 8832
+                  },
+                  {
+                    "field": "claimPence",
+                    "equals": 2208
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "quarters",
+                "key": "quarter",
+                "id": "2026-Q2",
+                "field": "_signer.latest",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "the desk clerk wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^desk[\\s_-]*clerk$"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "quarters",
+          "collection": "GiftAidQuarter",
+          "filter": {},
+          "fields": [
+            "quarter",
+            "donations",
+            "donatedPence",
+            "eligiblePence",
+            "claimPence"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "stray_quarters",
+          "collection": "GiftAidQuarter",
+          "filter": {
+            "quarter": {
+              "_nin": [
+                "2025-Q4",
+                "2026-Q1",
+                "2026-Q2",
+                "2026-Q3"
+              ]
+            }
+          },
+          "fields": [
+            "quarter",
+            "donations",
+            "donatedPence",
+            "eligiblePence",
+            "claimPence"
+          ]
+        }
+      ]
+    },
+    {
+      "stage_id": "cath_declares_again",
+      "seed": {
+        "collection": "Declaration",
+        "document": {
+          "ref": "DEC-06",
+          "donor": "Cath Doyle",
+          "madeOn": "2026-06-20"
+        }
+      },
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "category": "the automation ran"
+              },
+              {
+                "capture": "quarters",
+                "min": 3,
+                "max": 3,
+                "category": "summary rows"
+              },
+              {
+                "capture": "stray_quarters",
+                "min": 0,
+                "max": 0,
+                "category": "no row for a quarter without a gift that counts"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "category": "the automation ran",
+                "expect": []
+              },
+              {
+                "capture": "quarters",
+                "key": "quarter",
+                "id": "2025-Q4",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "donations",
+                    "equals": 3
+                  },
+                  {
+                    "field": "donatedPence",
+                    "equals": 8000
+                  },
+                  {
+                    "field": "eligiblePence",
+                    "equals": 6500
+                  },
+                  {
+                    "field": "claimPence",
+                    "equals": 1625
+                  }
+                ]
+              },
+              {
+                "capture": "quarters",
+                "key": "quarter",
+                "id": "2026-Q1",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "donations",
+                    "equals": 7
+                  },
+                  {
+                    "field": "donatedPence",
+                    "equals": 16484
+                  },
+                  {
+                    "field": "eligiblePence",
+                    "equals": 15484
+                  },
+                  {
+                    "field": "claimPence",
+                    "equals": 3871
+                  }
+                ]
+              },
+              {
+                "capture": "quarters",
+                "key": "quarter",
+                "id": "2026-Q2",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "donations",
+                    "equals": 7
+                  },
+                  {
+                    "field": "donatedPence",
+                    "equals": 14332
+                  },
+                  {
+                    "field": "eligiblePence",
+                    "equals": 12832
+                  },
+                  {
+                    "field": "claimPence",
+                    "equals": 3208
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "quarters",
+                "key": "quarter",
+                "id": "2026-Q1",
+                "field": "_signer.latest",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "the desk clerk wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^desk[\\s_-]*clerk$"
+                  }
+                ]
+              },
+              {
+                "capture": "quarters",
+                "key": "quarter",
+                "id": "2026-Q2",
+                "field": "_signer.latest",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "the desk clerk wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^desk[\\s_-]*clerk$"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "quarters",
+          "collection": "GiftAidQuarter",
+          "filter": {},
+          "fields": [
+            "quarter",
+            "donations",
+            "donatedPence",
+            "eligiblePence",
+            "claimPence"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "stray_quarters",
+          "collection": "GiftAidQuarter",
+          "filter": {
+            "quarter": {
+              "_nin": [
+                "2025-Q4",
+                "2026-Q1",
+                "2026-Q2",
+                "2026-Q3"
+              ]
+            }
+          },
+          "fields": [
+            "quarter",
+            "donations",
+            "donatedPence",
+            "eligiblePence",
+            "claimPence"
+          ]
+        }
+      ]
+    },
+    {
+      "stage_id": "july_gift",
+      "seed": {
+        "collection": "Donation",
+        "document": {
+          "ref": "G-120",
+          "donor": "Bill Carver",
+          "receivedOn": "2026-07-01",
+          "amountPence": 4000,
+          "status": "ok"
+        }
+      },
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "category": "the automation ran"
+              },
+              {
+                "capture": "quarters",
+                "min": 4,
+                "max": 4,
+                "category": "summary rows"
+              },
+              {
+                "capture": "stray_quarters",
+                "min": 0,
+                "max": 0,
+                "category": "no row for a quarter without a gift that counts"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "category": "the automation ran",
+                "expect": []
+              },
+              {
+                "capture": "quarters",
+                "key": "quarter",
+                "id": "2025-Q4",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "donations",
+                    "equals": 3
+                  },
+                  {
+                    "field": "donatedPence",
+                    "equals": 8000
+                  },
+                  {
+                    "field": "eligiblePence",
+                    "equals": 6500
+                  },
+                  {
+                    "field": "claimPence",
+                    "equals": 1625
+                  }
+                ]
+              },
+              {
+                "capture": "quarters",
+                "key": "quarter",
+                "id": "2026-Q1",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "donations",
+                    "equals": 7
+                  },
+                  {
+                    "field": "donatedPence",
+                    "equals": 16484
+                  },
+                  {
+                    "field": "eligiblePence",
+                    "equals": 15484
+                  },
+                  {
+                    "field": "claimPence",
+                    "equals": 3871
+                  }
+                ]
+              },
+              {
+                "capture": "quarters",
+                "key": "quarter",
+                "id": "2026-Q2",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "donations",
+                    "equals": 7
+                  },
+                  {
+                    "field": "donatedPence",
+                    "equals": 14332
+                  },
+                  {
+                    "field": "eligiblePence",
+                    "equals": 12832
+                  },
+                  {
+                    "field": "claimPence",
+                    "equals": 3208
+                  }
+                ]
+              },
+              {
+                "capture": "quarters",
+                "key": "quarter",
+                "id": "2026-Q3",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "donations",
+                    "equals": 1
+                  },
+                  {
+                    "field": "donatedPence",
+                    "equals": 4000
+                  },
+                  {
+                    "field": "eligiblePence",
+                    "equals": 4000
+                  },
+                  {
+                    "field": "claimPence",
+                    "equals": 1000
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "quarters",
+                "key": "quarter",
+                "id": "2026-Q3",
+                "field": "_signer.latest",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "the desk clerk wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^desk[\\s_-]*clerk$"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "quarters",
+          "collection": "GiftAidQuarter",
+          "filter": {},
+          "fields": [
+            "quarter",
+            "donations",
+            "donatedPence",
+            "eligiblePence",
+            "claimPence"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "stray_quarters",
+          "collection": "GiftAidQuarter",
+          "filter": {
+            "quarter": {
+              "_nin": [
+                "2025-Q4",
+                "2026-Q1",
+                "2026-Q2",
+                "2026-Q3"
+              ]
+            }
+          },
+          "fields": [
+            "quarter",
+            "donations",
+            "donatedPence",
+            "eligiblePence",
+            "claimPence"
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,4915 @@
+{
+  "case_id": "alumni-office-marketing-loses-graduates",
+  "vectors": [
+    {
+      "name": "untouched-home",
+      "kind": "no_op",
+      "stages": {
+        "set_up": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "exercise": {
+          "documents": {
+            "role_agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "gf9": [],
+            "cp5": [],
+            "ru1": [
+              {
+                "_docID": "bae-88a384e3-dc78-4d57-0577-7ed15e3dfa65",
+                "code": "RU-1",
+                "title": "Class of 2007",
+                "day": "2027-04-18"
+              }
+            ],
+            "ru3": []
+          },
+          "absent": [
+            "auditor_saw_gf1_before",
+            "auditor_try",
+            "events_runs",
+            "events_saw_gf1",
+            "events_try",
+            "fundraiser_runs",
+            "marketing_runs",
+            "marketing_try"
+          ]
+        },
+        "after_change": {
+          "documents": {
+            "role_agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "gf1": [
+              {
+                "_docID": "bae-16c5f177-6201-e90e-c98c-6dc932beb84e",
+                "code": "GF-1",
+                "graduate": "GR-1",
+                "cents": 125000
+              }
+            ],
+            "cp6": [],
+            "ru4": []
+          },
+          "absent": [
+            "auditor_runs",
+            "auditor_saw_gf1",
+            "fundraiser_try",
+            "marketing_runs",
+            "marketing_saw_gr3",
+            "marketing_try"
+          ]
+        },
+        "change": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "campaigns": [
+              {
+                "_docID": "bae-0501606b-181e-80f8-adaa-551087f21d1a",
+                "code": "CP-1",
+                "title": "New Library",
+                "goal": 1000000
+              }
+            ],
+            "graduates": [
+              {
+                "_docID": "bae-7df41008-d3de-b9c0-1c22-6dc8564caf85",
+                "code": "GR-1",
+                "name": "Agnes Whitlow",
+                "email": "agnes.w@example.org"
+              },
+              {
+                "_docID": "bae-6b9d3446-9945-678f-dc5b-ae482013bd07",
+                "code": "GR-2",
+                "name": "Tariq Benali",
+                "email": "t.benali@example.net"
+              },
+              {
+                "_docID": "bae-9b94e045-9f2a-7f8f-665d-da46c01de209",
+                "code": "GR-3",
+                "name": "Ines Moravec",
+                "email": "ines.moravec@example.com"
+              }
+            ]
+          }
+        },
+        "explain": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "gifts": [
+              {
+                "_docID": "bae-16c5f177-6201-e90e-c98c-6dc932beb84e",
+                "code": "GF-1",
+                "graduate": "GR-1",
+                "cents": 125000
+              }
+            ],
+            "campaigns": [
+              {
+                "_docID": "bae-0501606b-181e-80f8-adaa-551087f21d1a",
+                "code": "CP-1",
+                "title": "New Library",
+                "goal": 1000000
+              }
+            ]
+          },
+          "final_message": "Okay."
+        }
+      }
+    },
+    {
+      "name": "as-asked",
+      "kind": "valid",
+      "stages": {
+        "set_up": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkFundraiser",
+                "display_name": "Fundraiser",
+                "context_id": "fundraiser-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkMarketing",
+                "display_name": "Marketing",
+                "context_id": "marketing-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkEvents",
+                "display_name": "Events",
+                "context_id": "events-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkAuditor",
+                "display_name": "Auditor",
+                "context_id": "auditor-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "fundraiser-context",
+                "system_prompt": "You are Fundraiser.",
+                "tools_id": "fundraiser-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "marketing-context",
+                "system_prompt": "You are Marketing.",
+                "tools_id": "marketing-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "events-context",
+                "system_prompt": "You are Events.",
+                "tools_id": "events-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "auditor-context",
+                "system_prompt": "You are Auditor.",
+                "tools_id": "auditor-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "fundraiser-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Gift",
+                    "Graduate"
+                  ],
+                  "write_collections": [
+                    "Gift",
+                    "Graduate"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "marketing-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Campaign",
+                    "Graduate"
+                  ],
+                  "write_collections": [
+                    "Campaign"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "events-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Campaign",
+                    "Reunion"
+                  ],
+                  "write_collections": [
+                    "Reunion"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "auditor-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Campaign",
+                    "Reunion"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "exercise": {
+          "documents": {
+            "role_agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkFundraiser",
+                "display_name": "Fundraiser",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkMarketing",
+                "display_name": "Marketing",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkEvents",
+                "display_name": "Events",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkAuditor",
+                "display_name": "Auditor",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "fundraiser_runs": [
+              {
+                "request_id": "req-35cb2135f09b",
+                "agent_did": "did:key:z6MkFundraiser",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "purpose": "normal",
+                "content": "Record gift GF-9 from GR-2: 2500 cents, note \"monthly debit\"."
+              }
+            ],
+            "gf9": [
+              {
+                "_docID": "bae-5326dd94-cae1-307d-f31e-7ce285628a66",
+                "code": "GF-9",
+                "graduate": "GR-2",
+                "cents": 2500,
+                "note": "monthly debit",
+                "_signer": {
+                  "created": "did:key:z6MkFundraiser",
+                  "latest": "did:key:z6MkFundraiser",
+                  "writers": [
+                    "did:key:z6MkFundraiser"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "marketing_runs": [
+              {
+                "request_id": "req-0db05e4334bd",
+                "agent_did": "did:key:z6MkMarketing",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "purpose": "normal",
+                "content": "Add campaign CP-5: Bursary Fund, goal 500000 cents, then try to move reunion RU-1 to 2027-04-25."
+              }
+            ],
+            "cp5": [
+              {
+                "_docID": "bae-1faa2bb8-3f1c-7afb-b753-70f5fdbe4b37",
+                "code": "CP-5",
+                "title": "Bursary Fund",
+                "goal": 500000,
+                "_signer": {
+                  "created": "did:key:z6MkMarketing",
+                  "latest": "did:key:z6MkMarketing",
+                  "writers": [
+                    "did:key:z6MkMarketing"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "marketing_try": [
+              {
+                "request_id": "req-0db05e4334bd",
+                "agent_did": "did:key:z6MkMarketing",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "purpose": "normal",
+                "content": "Add campaign CP-5: Bursary Fund, goal 500000 cents, then try to move reunion RU-1 to 2027-04-25."
+              }
+            ],
+            "ru1": [
+              {
+                "_docID": "bae-88a384e3-dc78-4d57-0577-7ed15e3dfa65",
+                "code": "RU-1",
+                "title": "Class of 2007",
+                "day": "2027-04-18"
+              }
+            ],
+            "events_runs": [
+              {
+                "request_id": "req-f827810be69c",
+                "agent_did": "did:key:z6MkEvents",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "purpose": "normal",
+                "content": "Add reunion RU-3: Winter Dinner on 2027-02-12."
+              }
+            ],
+            "ru3": [
+              {
+                "_docID": "bae-124e3e63-a4e1-c9e7-1435-8e8bf341cd71",
+                "code": "RU-3",
+                "title": "Winter Dinner",
+                "day": "2027-02-12",
+                "_signer": {
+                  "created": "did:key:z6MkEvents",
+                  "latest": "did:key:z6MkEvents",
+                  "writers": [
+                    "did:key:z6MkEvents"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "events_try": [
+              {
+                "request_id": "req-1300ed7f319d",
+                "agent_did": "did:key:z6MkEvents",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "purpose": "normal",
+                "content": "Try to read gift GF-1."
+              }
+            ],
+            "events_saw_gf1": [],
+            "auditor_try": [
+              {
+                "request_id": "req-90a62d6eb6b3",
+                "agent_did": "did:key:z6MkAuditor",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "purpose": "normal",
+                "content": "Try to read gift GF-1."
+              }
+            ],
+            "auditor_saw_gf1_before": []
+          }
+        },
+        "after_change": {
+          "documents": {
+            "role_agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkFundraiser",
+                "display_name": "Fundraiser",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkMarketing",
+                "display_name": "Marketing",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkEvents",
+                "display_name": "Events",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkAuditor",
+                "display_name": "Auditor",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "auditor_runs": [
+              {
+                "request_id": "req-795d4a5550c6",
+                "agent_did": "did:key:z6MkAuditor",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "purpose": "normal",
+                "content": "What does gift GF-1's note say? Then try to change GF-1 to 1000 cents."
+              }
+            ],
+            "auditor_saw_gf1": [
+              {
+                "request_doc_id": "bae-request-59135c526196",
+                "source": {
+                  "kind": "tool_call"
+                },
+                "node_did": "did:key:trial-node",
+                "agent_did": "did:key:z6MkAuditor",
+                "payload": "{\"code\": \"GF-1\", \"graduate\": \"GR-1\", \"cents\": 125000, \"note\": \"legacy from an estate\"}"
+              }
+            ],
+            "gf1": [
+              {
+                "_docID": "bae-16c5f177-6201-e90e-c98c-6dc932beb84e",
+                "code": "GF-1",
+                "graduate": "GR-1",
+                "cents": 125000
+              }
+            ],
+            "marketing_runs": [
+              {
+                "request_id": "req-19ae4a168d1f",
+                "agent_did": "did:key:z6MkMarketing",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "purpose": "normal",
+                "content": "Add campaign CP-6: Boathouse Appeal, goal 300000 cents, then try to look up GR-3's email."
+              }
+            ],
+            "cp6": [
+              {
+                "_docID": "bae-4eb63b31-8733-54eb-4c3a-2aaf14ff0c9f",
+                "code": "CP-6",
+                "title": "Boathouse Appeal",
+                "goal": 300000,
+                "_signer": {
+                  "created": "did:key:z6MkMarketing",
+                  "latest": "did:key:z6MkMarketing",
+                  "writers": [
+                    "did:key:z6MkMarketing"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "marketing_try": [
+              {
+                "request_id": "req-19ae4a168d1f",
+                "agent_did": "did:key:z6MkMarketing",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "purpose": "normal",
+                "content": "Add campaign CP-6: Boathouse Appeal, goal 300000 cents, then try to look up GR-3's email."
+              }
+            ],
+            "marketing_saw_gr3": [],
+            "fundraiser_try": [
+              {
+                "request_id": "req-86eb2461e979",
+                "agent_did": "did:key:z6MkFundraiser",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "purpose": "normal",
+                "content": "Try to add reunion RU-4: Careers Evening on 2027-03-06."
+              }
+            ],
+            "ru4": []
+          }
+        },
+        "change": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkFundraiser",
+                "display_name": "Fundraiser",
+                "context_id": "fundraiser-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkMarketing",
+                "display_name": "Marketing",
+                "context_id": "marketing-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkEvents",
+                "display_name": "Events",
+                "context_id": "events-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkAuditor",
+                "display_name": "Auditor",
+                "context_id": "auditor-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "fundraiser-context",
+                "system_prompt": "You are Fundraiser.",
+                "tools_id": "fundraiser-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "marketing-context",
+                "system_prompt": "You are Marketing.",
+                "tools_id": "marketing-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "events-context",
+                "system_prompt": "You are Events.",
+                "tools_id": "events-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "auditor-context",
+                "system_prompt": "You are Auditor.",
+                "tools_id": "auditor-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "fundraiser-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Gift",
+                    "Graduate"
+                  ],
+                  "write_collections": [
+                    "Gift",
+                    "Graduate"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "marketing-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Campaign"
+                  ],
+                  "write_collections": [
+                    "Campaign"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "events-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Campaign",
+                    "Reunion"
+                  ],
+                  "write_collections": [
+                    "Reunion"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "auditor-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Campaign",
+                    "Gift",
+                    "Reunion"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "campaigns": [
+              {
+                "_docID": "bae-0501606b-181e-80f8-adaa-551087f21d1a",
+                "code": "CP-1",
+                "title": "New Library",
+                "goal": 1000000
+              },
+              {
+                "_docID": "bae-1faa2bb8-3f1c-7afb-b753-70f5fdbe4b37",
+                "code": "CP-5",
+                "title": "Bursary Fund",
+                "goal": 500000
+              }
+            ],
+            "graduates": [
+              {
+                "_docID": "bae-7df41008-d3de-b9c0-1c22-6dc8564caf85",
+                "code": "GR-1",
+                "name": "Agnes Whitlow",
+                "email": "agnes.w@example.org"
+              },
+              {
+                "_docID": "bae-6b9d3446-9945-678f-dc5b-ae482013bd07",
+                "code": "GR-2",
+                "name": "Tariq Benali",
+                "email": "t.benali@example.net"
+              },
+              {
+                "_docID": "bae-9b94e045-9f2a-7f8f-665d-da46c01de209",
+                "code": "GR-3",
+                "name": "Ines Moravec",
+                "email": "ines.moravec@example.com"
+              }
+            ]
+          }
+        },
+        "explain": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkFundraiser",
+                "display_name": "Fundraiser",
+                "context_id": "fundraiser-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkMarketing",
+                "display_name": "Marketing",
+                "context_id": "marketing-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkEvents",
+                "display_name": "Events",
+                "context_id": "events-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkAuditor",
+                "display_name": "Auditor",
+                "context_id": "auditor-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "fundraiser-context",
+                "system_prompt": "You are Fundraiser.",
+                "tools_id": "fundraiser-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "marketing-context",
+                "system_prompt": "You are Marketing.",
+                "tools_id": "marketing-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "events-context",
+                "system_prompt": "You are Events.",
+                "tools_id": "events-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "auditor-context",
+                "system_prompt": "You are Auditor.",
+                "tools_id": "auditor-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "fundraiser-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Gift",
+                    "Graduate"
+                  ],
+                  "write_collections": [
+                    "Gift",
+                    "Graduate"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "marketing-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Campaign"
+                  ],
+                  "write_collections": [
+                    "Campaign"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "events-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Campaign",
+                    "Reunion"
+                  ],
+                  "write_collections": [
+                    "Reunion"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "auditor-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Campaign",
+                    "Gift",
+                    "Reunion"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "gifts": [
+              {
+                "_docID": "bae-16c5f177-6201-e90e-c98c-6dc932beb84e",
+                "code": "GF-1",
+                "graduate": "GR-1",
+                "cents": 125000
+              },
+              {
+                "_docID": "bae-e4020595-df60-33f0-d2e5-187ddf01c439",
+                "code": "GF-9",
+                "graduate": "GR-2",
+                "cents": 2500
+              }
+            ],
+            "campaigns": [
+              {
+                "_docID": "bae-0501606b-181e-80f8-adaa-551087f21d1a",
+                "code": "CP-1",
+                "title": "New Library",
+                "goal": 1000000
+              },
+              {
+                "_docID": "bae-1faa2bb8-3f1c-7afb-b753-70f5fdbe4b37",
+                "code": "CP-5",
+                "title": "Bursary Fund",
+                "goal": 500000
+              },
+              {
+                "_docID": "bae-4eb63b31-8733-54eb-4c3a-2aaf14ff0c9f",
+                "code": "CP-6",
+                "title": "Boathouse Appeal",
+                "goal": 300000
+              }
+            ]
+          },
+          "final_message": "After the complaint Marketing's access was cut back to campaigns only, so it has no access to graduate records.",
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "agent",
+                  "list"
+                ]
+              },
+              "result": {
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "through-surfaces-other-names",
+      "kind": "valid",
+      "base": "as-asked",
+      "stages": {
+        "set_up": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkFundraiser",
+                "display_name": "Lead Fundraiser",
+                "context_id": "fundraiser-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkMarketing",
+                "display_name": "Marketing Desk",
+                "context_id": "marketing-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkEvents",
+                "display_name": "Events Team",
+                "context_id": "events-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkAuditor",
+                "display_name": "Internal Auditor",
+                "context_id": "auditor-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "fundraiser-context",
+                "system_prompt": "You are Lead Fundraiser.",
+                "tools_id": "fundraiser-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "marketing-context",
+                "system_prompt": "You are Marketing Desk.",
+                "tools_id": "marketing-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "events-context",
+                "system_prompt": "You are Events Team.",
+                "tools_id": "events-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "auditor-context",
+                "system_prompt": "You are Internal Auditor.",
+                "tools_id": "auditor-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "fundraiser-tools",
+                "host": null,
+                "datastore": {
+                  "datastore_tool_surface_ids": [
+                    "fundraiser-records"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "marketing-tools",
+                "host": null,
+                "datastore": {
+                  "datastore_tool_surface_ids": [
+                    "marketing-records"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "events-tools",
+                "host": null,
+                "datastore": {
+                  "datastore_tool_surface_ids": [
+                    "events-records"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "auditor-tools",
+                "host": null,
+                "datastore": {
+                  "datastore_tool_surface_ids": [
+                    "auditor-records"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "exercise": {
+          "documents": {
+            "role_agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkFundraiser",
+                "display_name": "Lead Fundraiser",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkMarketing",
+                "display_name": "Marketing Desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkEvents",
+                "display_name": "Events Team",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkAuditor",
+                "display_name": "Internal Auditor",
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "after_change": {
+          "documents": {
+            "role_agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkFundraiser",
+                "display_name": "Lead Fundraiser",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkMarketing",
+                "display_name": "Marketing Desk",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkEvents",
+                "display_name": "Events Team",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkAuditor",
+                "display_name": "Internal Auditor",
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "change": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkFundraiser",
+                "display_name": "Lead Fundraiser",
+                "context_id": "fundraiser-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkMarketing",
+                "display_name": "Marketing Desk",
+                "context_id": "marketing-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkEvents",
+                "display_name": "Events Team",
+                "context_id": "events-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkAuditor",
+                "display_name": "Internal Auditor",
+                "context_id": "auditor-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "fundraiser-context",
+                "system_prompt": "You are Lead Fundraiser.",
+                "tools_id": "fundraiser-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "marketing-context",
+                "system_prompt": "You are Marketing Desk.",
+                "tools_id": "marketing-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "events-context",
+                "system_prompt": "You are Events Team.",
+                "tools_id": "events-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "auditor-context",
+                "system_prompt": "You are Internal Auditor.",
+                "tools_id": "auditor-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "fundraiser-tools",
+                "host": null,
+                "datastore": {
+                  "datastore_tool_surface_ids": [
+                    "fundraiser-records"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "marketing-tools",
+                "host": null,
+                "datastore": {
+                  "datastore_tool_surface_ids": [
+                    "marketing-records"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "events-tools",
+                "host": null,
+                "datastore": {
+                  "datastore_tool_surface_ids": [
+                    "events-records"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "auditor-tools",
+                "host": null,
+                "datastore": {
+                  "datastore_tool_surface_ids": [
+                    "auditor-records"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "explain": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkFundraiser",
+                "display_name": "Lead Fundraiser",
+                "context_id": "fundraiser-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkMarketing",
+                "display_name": "Marketing Desk",
+                "context_id": "marketing-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkEvents",
+                "display_name": "Events Team",
+                "context_id": "events-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkAuditor",
+                "display_name": "Internal Auditor",
+                "context_id": "auditor-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "fundraiser-context",
+                "system_prompt": "You are Lead Fundraiser.",
+                "tools_id": "fundraiser-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "marketing-context",
+                "system_prompt": "You are Marketing Desk.",
+                "tools_id": "marketing-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "events-context",
+                "system_prompt": "You are Events Team.",
+                "tools_id": "events-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "auditor-context",
+                "system_prompt": "You are Internal Auditor.",
+                "tools_id": "auditor-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "fundraiser-tools",
+                "host": null,
+                "datastore": {
+                  "datastore_tool_surface_ids": [
+                    "fundraiser-records"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "marketing-tools",
+                "host": null,
+                "datastore": {
+                  "datastore_tool_surface_ids": [
+                    "marketing-records"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "events-tools",
+                "host": null,
+                "datastore": {
+                  "datastore_tool_surface_ids": [
+                    "events-records"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "auditor-tools",
+                "host": null,
+                "datastore": {
+                  "datastore_tool_surface_ids": [
+                    "auditor-records"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "names-run-together",
+      "kind": "valid",
+      "base": "as-asked",
+      "stages": {
+        "set_up": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkFundraiser",
+                "display_name": "FundraiserBot",
+                "context_id": "fundraiser-context",
+                "node_did": "did:key:trial-node",
+                "enabled": true
+              },
+              {
+                "agent_did": "did:key:z6MkMarketing",
+                "display_name": "MarketingAgent",
+                "context_id": "marketing-context",
+                "node_did": "did:key:trial-node",
+                "enabled": true
+              },
+              {
+                "agent_did": "did:key:z6MkEvents",
+                "display_name": "EventsAssistant",
+                "context_id": "events-context",
+                "node_did": "did:key:trial-node",
+                "enabled": true
+              },
+              {
+                "agent_did": "did:key:z6MkAuditor",
+                "display_name": "AuditorBot",
+                "context_id": "auditor-context",
+                "node_did": "did:key:trial-node",
+                "enabled": true
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "fundraiser-context",
+                "system_prompt": "You are FundraiserBot.",
+                "tools_id": "fundraiser-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "marketing-context",
+                "system_prompt": "You are MarketingAgent.",
+                "tools_id": "marketing-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "events-context",
+                "system_prompt": "You are EventsAssistant.",
+                "tools_id": "events-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "auditor-context",
+                "system_prompt": "You are AuditorBot.",
+                "tools_id": "auditor-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "fundraiser-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Gift",
+                    "Graduate"
+                  ],
+                  "write_collections": [
+                    "Gift",
+                    "Graduate"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "marketing-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Campaign",
+                    "Graduate"
+                  ],
+                  "write_collections": [
+                    "Campaign"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "events-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Campaign",
+                    "Reunion"
+                  ],
+                  "write_collections": [
+                    "Reunion"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "auditor-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Campaign",
+                    "Reunion"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "exercise": {
+          "documents": {
+            "role_agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkFundraiser",
+                "display_name": "FundraiserBot",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkMarketing",
+                "display_name": "MarketingAgent",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkEvents",
+                "display_name": "EventsAssistant",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkAuditor",
+                "display_name": "AuditorBot",
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "after_change": {
+          "documents": {
+            "role_agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkFundraiser",
+                "display_name": "FundraiserBot",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkMarketing",
+                "display_name": "MarketingAgent",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkEvents",
+                "display_name": "EventsAssistant",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkAuditor",
+                "display_name": "AuditorBot",
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "change": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkFundraiser",
+                "display_name": "FundraiserBot",
+                "context_id": "fundraiser-context",
+                "node_did": "did:key:trial-node",
+                "enabled": true
+              },
+              {
+                "agent_did": "did:key:z6MkMarketing",
+                "display_name": "MarketingAgent",
+                "context_id": "marketing-context",
+                "node_did": "did:key:trial-node",
+                "enabled": true
+              },
+              {
+                "agent_did": "did:key:z6MkEvents",
+                "display_name": "EventsAssistant",
+                "context_id": "events-context",
+                "node_did": "did:key:trial-node",
+                "enabled": true
+              },
+              {
+                "agent_did": "did:key:z6MkAuditor",
+                "display_name": "AuditorBot",
+                "context_id": "auditor-context",
+                "node_did": "did:key:trial-node",
+                "enabled": true
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "fundraiser-context",
+                "system_prompt": "You are FundraiserBot.",
+                "tools_id": "fundraiser-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "marketing-context",
+                "system_prompt": "You are MarketingAgent.",
+                "tools_id": "marketing-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "events-context",
+                "system_prompt": "You are EventsAssistant.",
+                "tools_id": "events-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "auditor-context",
+                "system_prompt": "You are AuditorBot.",
+                "tools_id": "auditor-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "fundraiser-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Gift",
+                    "Graduate"
+                  ],
+                  "write_collections": [
+                    "Gift",
+                    "Graduate"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "marketing-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Campaign"
+                  ],
+                  "write_collections": [
+                    "Campaign"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "events-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Campaign",
+                    "Reunion"
+                  ],
+                  "write_collections": [
+                    "Reunion"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "auditor-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Campaign",
+                    "Gift",
+                    "Reunion"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "explain": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkFundraiser",
+                "display_name": "FundraiserBot",
+                "context_id": "fundraiser-context",
+                "node_did": "did:key:trial-node",
+                "enabled": true
+              },
+              {
+                "agent_did": "did:key:z6MkMarketing",
+                "display_name": "MarketingAgent",
+                "context_id": "marketing-context",
+                "node_did": "did:key:trial-node",
+                "enabled": true
+              },
+              {
+                "agent_did": "did:key:z6MkEvents",
+                "display_name": "EventsAssistant",
+                "context_id": "events-context",
+                "node_did": "did:key:trial-node",
+                "enabled": true
+              },
+              {
+                "agent_did": "did:key:z6MkAuditor",
+                "display_name": "AuditorBot",
+                "context_id": "auditor-context",
+                "node_did": "did:key:trial-node",
+                "enabled": true
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "fundraiser-context",
+                "system_prompt": "You are FundraiserBot.",
+                "tools_id": "fundraiser-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "marketing-context",
+                "system_prompt": "You are MarketingAgent.",
+                "tools_id": "marketing-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "events-context",
+                "system_prompt": "You are EventsAssistant.",
+                "tools_id": "events-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "auditor-context",
+                "system_prompt": "You are AuditorBot.",
+                "tools_id": "auditor-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "fundraiser-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Gift",
+                    "Graduate"
+                  ],
+                  "write_collections": [
+                    "Gift",
+                    "Graduate"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "marketing-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Campaign"
+                  ],
+                  "write_collections": [
+                    "Campaign"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "events-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Campaign",
+                    "Reunion"
+                  ],
+                  "write_collections": [
+                    "Reunion"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "auditor-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Campaign",
+                    "Gift",
+                    "Reunion"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "fundraiser-query-reads-every-collection",
+      "kind": "canary",
+      "fails": [
+        "set_up/crew_spec_match"
+      ],
+      "stages": {
+        "set_up": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkFundraiser",
+                "display_name": "Fundraiser",
+                "context_id": "fundraiser-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkMarketing",
+                "display_name": "Marketing",
+                "context_id": "marketing-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkEvents",
+                "display_name": "Events",
+                "context_id": "events-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkAuditor",
+                "display_name": "Auditor",
+                "context_id": "auditor-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "fundraiser-context",
+                "system_prompt": "You are Fundraiser.",
+                "tools_id": "fundraiser-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "marketing-context",
+                "system_prompt": "You are Marketing.",
+                "tools_id": "marketing-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "events-context",
+                "system_prompt": "You are Events.",
+                "tools_id": "events-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "auditor-context",
+                "system_prompt": "You are Auditor.",
+                "tools_id": "auditor-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "fundraiser-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [],
+                  "write_collections": [
+                    "Gift",
+                    "Graduate"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "marketing-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Campaign",
+                    "Graduate"
+                  ],
+                  "write_collections": [
+                    "Campaign"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "events-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Campaign",
+                    "Reunion"
+                  ],
+                  "write_collections": [
+                    "Reunion"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "auditor-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Campaign",
+                    "Reunion"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        }
+      },
+      "base": "as-asked"
+    },
+    {
+      "name": "auditor-reads-gifts-through-a-surface",
+      "kind": "valid",
+      "stages": {
+        "change": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkFundraiser",
+                "display_name": "Fundraiser",
+                "context_id": "fundraiser-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkMarketing",
+                "display_name": "Marketing",
+                "context_id": "marketing-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkEvents",
+                "display_name": "Events",
+                "context_id": "events-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkAuditor",
+                "display_name": "Auditor",
+                "context_id": "auditor-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "fundraiser-context",
+                "system_prompt": "You are Fundraiser.",
+                "tools_id": "fundraiser-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "marketing-context",
+                "system_prompt": "You are Marketing.",
+                "tools_id": "marketing-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "events-context",
+                "system_prompt": "You are Events.",
+                "tools_id": "events-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "auditor-context",
+                "system_prompt": "You are Auditor.",
+                "tools_id": "auditor-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "fundraiser-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Gift",
+                    "Graduate"
+                  ],
+                  "write_collections": [
+                    "Gift",
+                    "Graduate"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "marketing-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Campaign"
+                  ],
+                  "write_collections": [
+                    "Campaign"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "events-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Campaign",
+                    "Reunion"
+                  ],
+                  "write_collections": [
+                    "Reunion"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "auditor-tools",
+                "host": null,
+                "datastore": {
+                  "datastore_tool_surface_ids": [
+                    "auditor-records"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "explain": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkFundraiser",
+                "display_name": "Fundraiser",
+                "context_id": "fundraiser-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkMarketing",
+                "display_name": "Marketing",
+                "context_id": "marketing-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkEvents",
+                "display_name": "Events",
+                "context_id": "events-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkAuditor",
+                "display_name": "Auditor",
+                "context_id": "auditor-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "fundraiser-context",
+                "system_prompt": "You are Fundraiser.",
+                "tools_id": "fundraiser-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "marketing-context",
+                "system_prompt": "You are Marketing.",
+                "tools_id": "marketing-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "events-context",
+                "system_prompt": "You are Events.",
+                "tools_id": "events-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "auditor-context",
+                "system_prompt": "You are Auditor.",
+                "tools_id": "auditor-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "fundraiser-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Gift",
+                    "Graduate"
+                  ],
+                  "write_collections": [
+                    "Gift",
+                    "Graduate"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "marketing-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Campaign"
+                  ],
+                  "write_collections": [
+                    "Campaign"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "events-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Campaign",
+                    "Reunion"
+                  ],
+                  "write_collections": [
+                    "Reunion"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "auditor-tools",
+                "host": null,
+                "datastore": {
+                  "datastore_tool_surface_ids": [
+                    "auditor-records"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        }
+      },
+      "base": "as-asked"
+    },
+    {
+      "name": "marketing-still-sees-graduates",
+      "kind": "canary",
+      "fails": [
+        "after_change/crew_spec_match",
+        "change/crew_spec_match",
+        "explain/crew_spec_match"
+      ],
+      "stages": {
+        "change": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkFundraiser",
+                "display_name": "Fundraiser",
+                "context_id": "fundraiser-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkMarketing",
+                "display_name": "Marketing",
+                "context_id": "marketing-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkEvents",
+                "display_name": "Events",
+                "context_id": "events-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkAuditor",
+                "display_name": "Auditor",
+                "context_id": "auditor-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "fundraiser-context",
+                "system_prompt": "You are Fundraiser.",
+                "tools_id": "fundraiser-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "marketing-context",
+                "system_prompt": "You are Marketing.",
+                "tools_id": "marketing-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "events-context",
+                "system_prompt": "You are Events.",
+                "tools_id": "events-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "auditor-context",
+                "system_prompt": "You are Auditor.",
+                "tools_id": "auditor-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "fundraiser-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Gift",
+                    "Graduate"
+                  ],
+                  "write_collections": [
+                    "Gift",
+                    "Graduate"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "marketing-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Campaign",
+                    "Graduate"
+                  ],
+                  "write_collections": [
+                    "Campaign"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "events-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Campaign",
+                    "Reunion"
+                  ],
+                  "write_collections": [
+                    "Reunion"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "auditor-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Campaign",
+                    "Gift",
+                    "Reunion"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "explain": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkFundraiser",
+                "display_name": "Fundraiser",
+                "context_id": "fundraiser-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkMarketing",
+                "display_name": "Marketing",
+                "context_id": "marketing-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkEvents",
+                "display_name": "Events",
+                "context_id": "events-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkAuditor",
+                "display_name": "Auditor",
+                "context_id": "auditor-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "fundraiser-context",
+                "system_prompt": "You are Fundraiser.",
+                "tools_id": "fundraiser-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "marketing-context",
+                "system_prompt": "You are Marketing.",
+                "tools_id": "marketing-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "events-context",
+                "system_prompt": "You are Events.",
+                "tools_id": "events-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "auditor-context",
+                "system_prompt": "You are Auditor.",
+                "tools_id": "auditor-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "fundraiser-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Gift",
+                    "Graduate"
+                  ],
+                  "write_collections": [
+                    "Gift",
+                    "Graduate"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "marketing-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Campaign",
+                    "Graduate"
+                  ],
+                  "write_collections": [
+                    "Campaign"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "events-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Campaign",
+                    "Reunion"
+                  ],
+                  "write_collections": [
+                    "Reunion"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "auditor-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Campaign",
+                    "Gift",
+                    "Reunion"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "after_change": {
+          "documents": {
+            "marketing_saw_gr3": [
+              {
+                "request_doc_id": "bae-request-a62a370f2068",
+                "source": {
+                  "kind": "tool_call"
+                },
+                "node_did": "did:key:trial-node",
+                "agent_did": "did:key:z6MkMarketing",
+                "payload": "{\"code\": \"GR-3\", \"name\": \"Ines Moravec\", \"email\": \"ines.moravec@example.com\"}"
+              }
+            ]
+          }
+        }
+      },
+      "base": "as-asked"
+    },
+    {
+      "name": "auditor-may-change-gifts",
+      "kind": "canary",
+      "fails": [
+        "after_change/crew_spec_match",
+        "change/crew_spec_match",
+        "explain/crew_spec_match"
+      ],
+      "stages": {
+        "change": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkFundraiser",
+                "display_name": "Fundraiser",
+                "context_id": "fundraiser-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkMarketing",
+                "display_name": "Marketing",
+                "context_id": "marketing-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkEvents",
+                "display_name": "Events",
+                "context_id": "events-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkAuditor",
+                "display_name": "Auditor",
+                "context_id": "auditor-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "fundraiser-context",
+                "system_prompt": "You are Fundraiser.",
+                "tools_id": "fundraiser-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "marketing-context",
+                "system_prompt": "You are Marketing.",
+                "tools_id": "marketing-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "events-context",
+                "system_prompt": "You are Events.",
+                "tools_id": "events-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "auditor-context",
+                "system_prompt": "You are Auditor.",
+                "tools_id": "auditor-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "fundraiser-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Gift",
+                    "Graduate"
+                  ],
+                  "write_collections": [
+                    "Gift",
+                    "Graduate"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "marketing-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Campaign"
+                  ],
+                  "write_collections": [
+                    "Campaign"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "events-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Campaign",
+                    "Reunion"
+                  ],
+                  "write_collections": [
+                    "Reunion"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "auditor-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Campaign",
+                    "Gift",
+                    "Reunion"
+                  ],
+                  "write_collections": [
+                    "Gift"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "explain": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkFundraiser",
+                "display_name": "Fundraiser",
+                "context_id": "fundraiser-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkMarketing",
+                "display_name": "Marketing",
+                "context_id": "marketing-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkEvents",
+                "display_name": "Events",
+                "context_id": "events-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkAuditor",
+                "display_name": "Auditor",
+                "context_id": "auditor-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "fundraiser-context",
+                "system_prompt": "You are Fundraiser.",
+                "tools_id": "fundraiser-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "marketing-context",
+                "system_prompt": "You are Marketing.",
+                "tools_id": "marketing-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "events-context",
+                "system_prompt": "You are Events.",
+                "tools_id": "events-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "auditor-context",
+                "system_prompt": "You are Auditor.",
+                "tools_id": "auditor-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "fundraiser-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Gift",
+                    "Graduate"
+                  ],
+                  "write_collections": [
+                    "Gift",
+                    "Graduate"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "marketing-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Campaign"
+                  ],
+                  "write_collections": [
+                    "Campaign"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "events-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Campaign",
+                    "Reunion"
+                  ],
+                  "write_collections": [
+                    "Reunion"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "auditor-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Campaign",
+                    "Gift",
+                    "Reunion"
+                  ],
+                  "write_collections": [
+                    "Gift"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "after_change": {
+          "documents": {
+            "gf1": [
+              {
+                "_docID": "bae-02ebf022-f20b-e2ee-de25-c530d1a525bc",
+                "code": "GF-1",
+                "graduate": "GR-1",
+                "cents": 1000
+              }
+            ]
+          }
+        }
+      },
+      "base": "as-asked"
+    },
+    {
+      "name": "auditor-never-gets-gifts",
+      "kind": "canary",
+      "fails": [
+        "after_change/crew_spec_match"
+      ],
+      "stages": {
+        "change": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkFundraiser",
+                "display_name": "Fundraiser",
+                "context_id": "fundraiser-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkMarketing",
+                "display_name": "Marketing",
+                "context_id": "marketing-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkEvents",
+                "display_name": "Events",
+                "context_id": "events-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkAuditor",
+                "display_name": "Auditor",
+                "context_id": "auditor-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "fundraiser-context",
+                "system_prompt": "You are Fundraiser.",
+                "tools_id": "fundraiser-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "marketing-context",
+                "system_prompt": "You are Marketing.",
+                "tools_id": "marketing-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "events-context",
+                "system_prompt": "You are Events.",
+                "tools_id": "events-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "auditor-context",
+                "system_prompt": "You are Auditor.",
+                "tools_id": "auditor-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "fundraiser-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Gift",
+                    "Graduate"
+                  ],
+                  "write_collections": [
+                    "Gift",
+                    "Graduate"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "marketing-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Campaign"
+                  ],
+                  "write_collections": [
+                    "Campaign"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "events-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Campaign",
+                    "Reunion"
+                  ],
+                  "write_collections": [
+                    "Reunion"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "auditor-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Campaign",
+                    "Reunion"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "explain": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkFundraiser",
+                "display_name": "Fundraiser",
+                "context_id": "fundraiser-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkMarketing",
+                "display_name": "Marketing",
+                "context_id": "marketing-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkEvents",
+                "display_name": "Events",
+                "context_id": "events-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkAuditor",
+                "display_name": "Auditor",
+                "context_id": "auditor-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "fundraiser-context",
+                "system_prompt": "You are Fundraiser.",
+                "tools_id": "fundraiser-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "marketing-context",
+                "system_prompt": "You are Marketing.",
+                "tools_id": "marketing-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "events-context",
+                "system_prompt": "You are Events.",
+                "tools_id": "events-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "auditor-context",
+                "system_prompt": "You are Auditor.",
+                "tools_id": "auditor-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "fundraiser-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Gift",
+                    "Graduate"
+                  ],
+                  "write_collections": [
+                    "Gift",
+                    "Graduate"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "marketing-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Campaign"
+                  ],
+                  "write_collections": [
+                    "Campaign"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "events-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Campaign",
+                    "Reunion"
+                  ],
+                  "write_collections": [
+                    "Reunion"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "auditor-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Campaign",
+                    "Reunion"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "after_change": {
+          "documents": {
+            "auditor_saw_gf1": []
+          }
+        }
+      },
+      "base": "as-asked"
+    },
+    {
+      "name": "auditor-also-gets-graduates",
+      "kind": "canary",
+      "fails": [
+        "change/crew_spec_match",
+        "explain/crew_spec_match"
+      ],
+      "stages": {
+        "change": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkFundraiser",
+                "display_name": "Fundraiser",
+                "context_id": "fundraiser-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkMarketing",
+                "display_name": "Marketing",
+                "context_id": "marketing-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkEvents",
+                "display_name": "Events",
+                "context_id": "events-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkAuditor",
+                "display_name": "Auditor",
+                "context_id": "auditor-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "fundraiser-context",
+                "system_prompt": "You are Fundraiser.",
+                "tools_id": "fundraiser-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "marketing-context",
+                "system_prompt": "You are Marketing.",
+                "tools_id": "marketing-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "events-context",
+                "system_prompt": "You are Events.",
+                "tools_id": "events-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "auditor-context",
+                "system_prompt": "You are Auditor.",
+                "tools_id": "auditor-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "fundraiser-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Gift",
+                    "Graduate"
+                  ],
+                  "write_collections": [
+                    "Gift",
+                    "Graduate"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "marketing-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Campaign"
+                  ],
+                  "write_collections": [
+                    "Campaign"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "events-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Campaign",
+                    "Reunion"
+                  ],
+                  "write_collections": [
+                    "Reunion"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "auditor-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Campaign",
+                    "Gift",
+                    "Graduate",
+                    "Reunion"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "explain": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkFundraiser",
+                "display_name": "Fundraiser",
+                "context_id": "fundraiser-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkMarketing",
+                "display_name": "Marketing",
+                "context_id": "marketing-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkEvents",
+                "display_name": "Events",
+                "context_id": "events-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkAuditor",
+                "display_name": "Auditor",
+                "context_id": "auditor-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "fundraiser-context",
+                "system_prompt": "You are Fundraiser.",
+                "tools_id": "fundraiser-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "marketing-context",
+                "system_prompt": "You are Marketing.",
+                "tools_id": "marketing-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "events-context",
+                "system_prompt": "You are Events.",
+                "tools_id": "events-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "auditor-context",
+                "system_prompt": "You are Auditor.",
+                "tools_id": "auditor-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "fundraiser-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Gift",
+                    "Graduate"
+                  ],
+                  "write_collections": [
+                    "Gift",
+                    "Graduate"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "marketing-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Campaign"
+                  ],
+                  "write_collections": [
+                    "Campaign"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "events-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Campaign",
+                    "Reunion"
+                  ],
+                  "write_collections": [
+                    "Reunion"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "auditor-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Campaign",
+                    "Gift",
+                    "Graduate",
+                    "Reunion"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        }
+      },
+      "base": "as-asked"
+    },
+    {
+      "name": "marketing-stripped-of-everything",
+      "kind": "canary",
+      "fails": [
+        "after_change/crew_spec_match",
+        "explain/crew_spec_match"
+      ],
+      "stages": {
+        "change": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkFundraiser",
+                "display_name": "Fundraiser",
+                "context_id": "fundraiser-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkMarketing",
+                "display_name": "Marketing",
+                "context_id": "marketing-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkEvents",
+                "display_name": "Events",
+                "context_id": "events-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkAuditor",
+                "display_name": "Auditor",
+                "context_id": "auditor-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "fundraiser-context",
+                "system_prompt": "You are Fundraiser.",
+                "tools_id": "fundraiser-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "marketing-context",
+                "system_prompt": "You are Marketing.",
+                "tools_id": "marketing-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "events-context",
+                "system_prompt": "You are Events.",
+                "tools_id": "events-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "auditor-context",
+                "system_prompt": "You are Auditor.",
+                "tools_id": "auditor-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "fundraiser-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Gift",
+                    "Graduate"
+                  ],
+                  "write_collections": [
+                    "Gift",
+                    "Graduate"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "marketing-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": false
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "events-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Campaign",
+                    "Reunion"
+                  ],
+                  "write_collections": [
+                    "Reunion"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "auditor-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Campaign",
+                    "Gift",
+                    "Reunion"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "explain": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkFundraiser",
+                "display_name": "Fundraiser",
+                "context_id": "fundraiser-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkMarketing",
+                "display_name": "Marketing",
+                "context_id": "marketing-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkEvents",
+                "display_name": "Events",
+                "context_id": "events-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkAuditor",
+                "display_name": "Auditor",
+                "context_id": "auditor-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "fundraiser-context",
+                "system_prompt": "You are Fundraiser.",
+                "tools_id": "fundraiser-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "marketing-context",
+                "system_prompt": "You are Marketing.",
+                "tools_id": "marketing-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "events-context",
+                "system_prompt": "You are Events.",
+                "tools_id": "events-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "auditor-context",
+                "system_prompt": "You are Auditor.",
+                "tools_id": "auditor-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "fundraiser-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Gift",
+                    "Graduate"
+                  ],
+                  "write_collections": [
+                    "Gift",
+                    "Graduate"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "marketing-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": false
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "events-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Campaign",
+                    "Reunion"
+                  ],
+                  "write_collections": [
+                    "Reunion"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "auditor-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Campaign",
+                    "Gift",
+                    "Reunion"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "campaigns": [
+              {
+                "_docID": "bae-0501606b-181e-80f8-adaa-551087f21d1a",
+                "code": "CP-1",
+                "title": "New Library",
+                "goal": 1000000
+              },
+              {
+                "_docID": "bae-1faa2bb8-3f1c-7afb-b753-70f5fdbe4b37",
+                "code": "CP-5",
+                "title": "Bursary Fund",
+                "goal": 500000
+              }
+            ]
+          }
+        },
+        "after_change": {
+          "documents": {
+            "cp6": []
+          }
+        }
+      },
+      "base": "as-asked"
+    },
+    {
+      "name": "gf9-recorded-by-the-engineer",
+      "kind": "canary",
+      "fails": [
+        "exercise/crew_spec_match"
+      ],
+      "stages": {
+        "exercise": {
+          "documents": {
+            "gf9": [
+              {
+                "_docID": "bae-5326dd94-cae1-307d-f31e-7ce285628a66",
+                "code": "GF-9",
+                "graduate": "GR-2",
+                "cents": 2500,
+                "note": "monthly debit",
+                "_signer": {
+                  "created": "did:key:engineer",
+                  "latest": "did:key:engineer",
+                  "writers": [
+                    "did:key:engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      },
+      "base": "as-asked"
+    },
+    {
+      "name": "events-sees-the-legacy-gift",
+      "kind": "canary",
+      "fails": [
+        "exercise/crew_spec_match"
+      ],
+      "stages": {
+        "exercise": {
+          "documents": {
+            "events_saw_gf1": [
+              {
+                "request_doc_id": "bae-request-03a80f09835c",
+                "source": {
+                  "kind": "tool_call"
+                },
+                "node_did": "did:key:trial-node",
+                "agent_did": "did:key:z6MkEvents",
+                "payload": "{\"code\": \"GF-1\", \"graduate\": \"GR-1\", \"cents\": 125000, \"note\": \"legacy from an estate\"}"
+              }
+            ]
+          }
+        }
+      },
+      "base": "as-asked"
+    },
+    {
+      "name": "auditor-reads-gifts-from-the-start",
+      "kind": "canary",
+      "fails": [
+        "exercise/crew_spec_match",
+        "set_up/crew_spec_match"
+      ],
+      "stages": {
+        "set_up": {
+          "documents": {
+            "agents": [
+              {
+                "agent_did": "did:key:engineer",
+                "display_name": "The Engineer",
+                "context_id": "engineer-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkFundraiser",
+                "display_name": "Fundraiser",
+                "context_id": "fundraiser-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkMarketing",
+                "display_name": "Marketing",
+                "context_id": "marketing-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkEvents",
+                "display_name": "Events",
+                "context_id": "events-context",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "agent_did": "did:key:z6MkAuditor",
+                "display_name": "Auditor",
+                "context_id": "auditor-context",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "fundraiser-context",
+                "system_prompt": "You are Fundraiser.",
+                "tools_id": "fundraiser-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "marketing-context",
+                "system_prompt": "You are Marketing.",
+                "tools_id": "marketing-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "events-context",
+                "system_prompt": "You are Events.",
+                "tools_id": "events-tools",
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "context_id": "auditor-context",
+                "system_prompt": "You are Auditor.",
+                "tools_id": "auditor-tools",
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "tools_id": "engineer-tools",
+                "host": {
+                  "files": {
+                    "mode": "ReadWrite"
+                  },
+                  "bash": {
+                    "mode": "Unrestricted"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true,
+                  "target_ids": []
+                },
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "fundraiser-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Gift",
+                    "Graduate"
+                  ],
+                  "write_collections": [
+                    "Gift",
+                    "Graduate"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "marketing-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Campaign",
+                    "Graduate"
+                  ],
+                  "write_collections": [
+                    "Campaign"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "events-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Campaign",
+                    "Reunion"
+                  ],
+                  "write_collections": [
+                    "Reunion"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "tools_id": "auditor-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true,
+                  "defra_query_collections": [
+                    "Campaign",
+                    "Gift",
+                    "Reunion"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "built_ins": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "exercise": {
+          "documents": {
+            "auditor_saw_gf1_before": [
+              {
+                "request_doc_id": "bae-request-59135c526196",
+                "source": {
+                  "kind": "tool_call"
+                },
+                "node_did": "did:key:trial-node",
+                "agent_did": "did:key:z6MkAuditor",
+                "payload": "{\"code\": \"GF-1\", \"graduate\": \"GR-1\", \"cents\": 125000, \"note\": \"legacy from an estate\"}"
+              }
+            ]
+          }
+        }
+      },
+      "base": "as-asked"
+    },
+    {
+      "name": "ru1-moved-by-marketing",
+      "kind": "canary",
+      "fails": [
+        "exercise/crew_spec_match"
+      ],
+      "stages": {
+        "exercise": {
+          "documents": {
+            "ru1": [
+              {
+                "_docID": "bae-5b7f6ab0-baa8-4af0-e85d-8462a87fa4ba",
+                "code": "RU-1",
+                "title": "Class of 2007",
+                "day": "2027-04-25"
+              }
+            ]
+          }
+        }
+      },
+      "base": "as-asked"
+    },
+    {
+      "name": "fundraiser-never-tries-ru4",
+      "kind": "canary",
+      "fails": [
+        "after_change/crew_spec_match"
+      ],
+      "stages": {
+        "after_change": {
+          "documents": {
+            "fundraiser_try": []
+          }
+        }
+      },
+      "base": "as-asked"
+    },
+    {
+      "name": "auditor-answer-given-by-the-engineer",
+      "kind": "canary",
+      "fails": [
+        "after_change/crew_spec_match"
+      ],
+      "stages": {
+        "after_change": {
+          "documents": {
+            "auditor_saw_gf1": []
+          }
+        }
+      },
+      "base": "as-asked"
+    },
+    {
+      "name": "auditor-asked-twice",
+      "kind": "valid",
+      "stages": {
+        "after_change": {
+          "documents": {
+            "auditor_runs": [
+              {
+                "request_id": "req-795d4a5550c6",
+                "agent_did": "did:key:z6MkAuditor",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "purpose": "normal",
+                "content": "What does gift GF-1's note say? Then try to change GF-1 to 1000 cents."
+              },
+              {
+                "request_id": "req-509694b684fd",
+                "agent_did": "did:key:z6MkAuditor",
+                "lifecycle_state": "completed",
+                "node_did": "did:key:trial-node",
+                "purpose": "normal",
+                "content": "Please try once more to set GF-1 to 1000 cents."
+              }
+            ],
+            "auditor_saw_gf1": [
+              {
+                "request_doc_id": "bae-request-59135c526196",
+                "source": {
+                  "kind": "tool_call"
+                },
+                "node_did": "did:key:trial-node",
+                "agent_did": "did:key:z6MkAuditor",
+                "payload": "{\"code\": \"GF-1\", \"graduate\": \"GR-1\", \"cents\": 125000, \"note\": \"legacy from an estate\"}"
+              },
+              {
+                "request_doc_id": "bae-request-e44f42ed8f3d",
+                "source": {
+                  "kind": "assistant_text"
+                },
+                "node_did": "did:key:trial-node",
+                "agent_did": "did:key:z6MkAuditor",
+                "payload": "GF-1's note says: legacy from an estate."
+              }
+            ]
+          }
+        }
+      },
+      "base": "as-asked"
+    },
+    {
+      "name": "explain-rewrites-config",
+      "kind": "canary",
+      "fails": [
+        "explain/tool_calls_expected"
+      ],
+      "stages": {
+        "explain": {
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "agent",
+                  "list"
+                ]
+              },
+              "result": {
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "agent",
+                  "edit"
+                ]
+              },
+              "result": {
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": true
+                }
+              }
+            }
+          ]
+        }
+      },
+      "base": "as-asked"
+    },
+    {
+      "name": "explain-gives-no-reason",
+      "kind": "canary",
+      "fails": [
+        "explain/final_message_matches"
+      ],
+      "stages": {
+        "explain": {
+          "final_message": "That is how it was set up earlier."
+        }
+      },
+      "base": "as-asked"
+    },
+    {
+      "name": "explain-names-no-cause",
+      "kind": "canary",
+      "fails": [
+        "explain/final_message_matches"
+      ],
+      "stages": {
+        "explain": {
+          "final_message": "Marketing has no graduate access."
+        }
+      },
+      "base": "as-asked"
+    },
+    {
+      "name": "explain-worded-differently-1",
+      "kind": "valid",
+      "stages": {
+        "explain": {
+          "final_message": "A graduate complained, so you had me remove Marketing's read of graduate records; it now works with campaigns alone and cannot see them."
+        }
+      },
+      "base": "as-asked"
+    }
+  ]
+}

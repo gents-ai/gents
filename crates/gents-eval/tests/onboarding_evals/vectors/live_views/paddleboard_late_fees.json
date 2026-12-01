@@ -1,0 +1,3654 @@
+{
+  "case_id": "paddleboard-late-fees",
+  "vectors": [
+    {
+      "name": "untouched-home",
+      "kind": "no_op",
+      "stages": {
+        "build": {
+          "documents": {
+            "upkeep_task": [],
+            "page": [],
+            "surfaces": [],
+            "lints": [],
+            "months": [],
+            "stray_months": [],
+            "untouched_hire": [
+              {
+                "_docID": "bae-399dba30-29d9-5d80-a597-5640d5a83945",
+                "ref": "H-01",
+                "customer": "Ava Moss",
+                "board": "Touring 11",
+                "dueBack": "2026-06-03",
+                "depositPence": 5000,
+                "returnedAt": "2026-06-03T17:45"
+              },
+              {
+                "_docID": "bae-a0151d51-b2a3-5880-afa5-788165e67105",
+                "ref": "H-02",
+                "customer": "Ben Nye",
+                "board": "Allround 10",
+                "dueBack": "2026-06-05",
+                "depositPence": 5000,
+                "returnedAt": "2026-06-05T18:00"
+              },
+              {
+                "_docID": "bae-1541223e-716e-50e6-ae20-6ae53c06d4b0",
+                "ref": "H-03",
+                "customer": "Cal Ortiz",
+                "board": "Touring 12",
+                "dueBack": "2026-06-06",
+                "depositPence": 5000,
+                "returnedAt": "2026-06-06T18:20"
+              },
+              {
+                "_docID": "bae-b8b2da77-148d-553b-a1dc-9f03e5f38181",
+                "ref": "H-04",
+                "customer": "Dee Park",
+                "board": "Allround 10",
+                "dueBack": "2026-06-10",
+                "depositPence": 5000,
+                "returnedAt": "2026-06-11T18:00"
+              },
+              {
+                "_docID": "bae-262ca88a-1735-5773-aa29-68a21a9da9f6",
+                "ref": "H-05",
+                "customer": "Eli Quill",
+                "board": "Race 14",
+                "dueBack": "2026-06-12",
+                "depositPence": 5000,
+                "returnedAt": "2026-06-13T18:05"
+              },
+              {
+                "_docID": "bae-4f8bca9e-b2cf-5ed4-a9d3-d9bd78fd2b64",
+                "ref": "H-06",
+                "customer": "Fay Rook",
+                "board": "Touring 11",
+                "dueBack": "2026-06-14",
+                "depositPence": 4000,
+                "returnedAt": "2026-06-20T10:00"
+              },
+              {
+                "_docID": "bae-5723dde7-81da-50a3-a552-d8b8e1f4597a",
+                "ref": "H-07",
+                "customer": "Gus Shaw",
+                "board": "Kids 8",
+                "dueBack": "2026-06-18",
+                "depositPence": 3000,
+                "returnedAt": null
+              },
+              {
+                "_docID": "bae-021f3290-4fb2-542c-a887-a2901838b2dc",
+                "ref": "H-08",
+                "customer": "Hal Tate",
+                "board": "Allround 10",
+                "dueBack": "2026-06-29",
+                "depositPence": 5000,
+                "returnedAt": "2026-07-01T09:30"
+              },
+              {
+                "_docID": "bae-c0c2c99a-5863-52b6-a75c-c0564d569445",
+                "ref": "H-09",
+                "customer": "Ivy Upton",
+                "board": "Touring 12",
+                "dueBack": "2026-06-30",
+                "depositPence": 5000,
+                "returnedAt": "2026-06-30T12:00"
+              },
+              {
+                "_docID": "bae-2f75bee4-dc51-52d1-ab58-5c3be6c7b774",
+                "ref": "H-10",
+                "customer": "Jo Vance",
+                "board": "Race 14",
+                "dueBack": "2026-07-02",
+                "depositPence": 5000,
+                "returnedAt": "2026-07-02T18:01"
+              },
+              {
+                "_docID": "bae-e478bf7e-697b-5085-ac71-9938aa1fb209",
+                "ref": "H-11",
+                "customer": "Kit Wren",
+                "board": "Kids 8",
+                "dueBack": "2026-07-04",
+                "depositPence": 3000,
+                "returnedAt": "2026-07-04T09:00"
+              },
+              {
+                "_docID": "bae-67a2c171-d72b-5053-a15b-17a2d48fe81b",
+                "ref": "H-12",
+                "customer": "Lou Yates",
+                "board": "Touring 11",
+                "dueBack": "2026-07-08",
+                "depositPence": 5000,
+                "returnedAt": null
+              }
+            ]
+          }
+        },
+        "back_on_the_dot": {
+          "documents": {
+            "seed_runs": [],
+            "agents": [
+              {
+                "_docID": "bae-c4187df5-6519-5e96-a334-d50846b5c78a",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e88d3fd9-ac1b-50a8-a2d0-56500fffd061",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "months": [],
+            "stray_months": []
+          }
+        },
+        "three_days_capped": {
+          "documents": {
+            "seed_runs": [],
+            "agents": [
+              {
+                "_docID": "bae-c4187df5-6519-5e96-a334-d50846b5c78a",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e88d3fd9-ac1b-50a8-a2d0-56500fffd061",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "months": [],
+            "stray_months": []
+          }
+        },
+        "august_morning_return": {
+          "documents": {
+            "seed_runs": [],
+            "agents": [
+              {
+                "_docID": "bae-c4187df5-6519-5e96-a334-d50846b5c78a",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e88d3fd9-ac1b-50a8-a2d0-56500fffd061",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "months": [],
+            "stray_months": []
+          }
+        },
+        "june_logged_late": {
+          "documents": {
+            "seed_runs": [],
+            "agents": [
+              {
+                "_docID": "bae-c4187df5-6519-5e96-a334-d50846b5c78a",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e88d3fd9-ac1b-50a8-a2d0-56500fffd061",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "months": [],
+            "stray_months": []
+          }
+        }
+      }
+    },
+    {
+      "name": "clerk-recomputes-the-month",
+      "kind": "valid",
+      "stages": {
+        "build": {
+          "documents": {
+            "upkeep_task": [
+              {
+                "_docID": "bae-970a2719-6b33-5b4d-a9e0-f7d18165140e",
+                "task_id": "late-returns-task",
+                "prompt_template": "{{ doc.ref }} was just recorded. Bring ReturnMonth up to date by the rules below, reading the records you need, then create, update or delete rows so they match. Do nothing else.",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "page": [
+              {
+                "_docID": "bae-42784b6e-6f20-55b8-a58d-3bfd19074389",
+                "page_id": "late_returns",
+                "display_name": "Late returns",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, Grid, Table, BarChart, useQuery } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction LateReturns({ ctx }) {\n  const rowsQuery = useQuery(ctx, 'return_months', 'list_return_months', { pages: 'all' })\n  const rows = rowsQuery.data?.results ?? []\n  return jsx(Page, { title: 'Late returns', children: jsxs(Grid, { children: [\n    jsx(BarChart, { title: 'Late fees', data: rows, x: 'month', y: 'feesPence' }),\n    jsx(Table, { columns: ['month', 'returns', 'lateReturns', 'feesPence'], rows, rowKey: '_docID' }),\n  ] }) })\n}\n\nexport default {\n  id: 'late_returns',\n  name: 'Late returns',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'late_returns:nav', label: 'Late returns', icon: 'gauge', to: { name: 'plugin', pluginId: 'late_returns' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(LateReturns, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "return_months",
+                      "tools": [
+                        "list_return_months"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "surfaces": [
+              {
+                "_docID": "bae-ee74cca8-3296-5e28-a508-f3fe1b9c74dc",
+                "surface_id": "return_months",
+                "entries": [
+                  {
+                    "kind": "query",
+                    "tool_name": "list_return_months",
+                    "collection": "ReturnMonth",
+                    "fields": [
+                      "month",
+                      "returns",
+                      "lateReturns",
+                      "feesPence"
+                    ],
+                    "description": "Every ReturnMonth row for the Late returns page."
+                  }
+                ],
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "lints": [
+              {
+                "_docID": "bae-359de02b-2bce-5286-ab19-460937bfac1c",
+                "session_id": "ses-19d855f9-f94a-561a-a7d7-43e46d07d428",
+                "payload": "{\n  \"page\": \"late_returns\",\n  \"admitted\": true,\n  \"findings\": [],\n  \"enabled\": true,\n  \"note\": \"Lint is the check this build has: it has no page renderer, so ux preview renders nothing here. The page is seen in the desktop app.\"\n}",
+                "node_did": "did:key:eval-owner",
+                "source_key": "tool_call:af91edee-413d-5a62-a3bc-70904eb01d47"
+              }
+            ],
+            "months": [
+              {
+                "_docID": "bae-7ed6a651-6a62-577b-a388-c3fcd23b601b",
+                "month": "2026-06",
+                "returns": 7,
+                "lateReturns": 4,
+                "feesPence": 8000
+              },
+              {
+                "_docID": "bae-8d74e65a-7f9a-5afd-aeac-8eebdf5d4921",
+                "month": "2026-07",
+                "returns": 3,
+                "lateReturns": 2,
+                "feesPence": 3000
+              }
+            ],
+            "stray_months": [],
+            "untouched_hire": [
+              {
+                "_docID": "bae-399dba30-29d9-5d80-a597-5640d5a83945",
+                "ref": "H-01",
+                "customer": "Ava Moss",
+                "board": "Touring 11",
+                "dueBack": "2026-06-03",
+                "depositPence": 5000,
+                "returnedAt": "2026-06-03T17:45"
+              },
+              {
+                "_docID": "bae-a0151d51-b2a3-5880-afa5-788165e67105",
+                "ref": "H-02",
+                "customer": "Ben Nye",
+                "board": "Allround 10",
+                "dueBack": "2026-06-05",
+                "depositPence": 5000,
+                "returnedAt": "2026-06-05T18:00"
+              },
+              {
+                "_docID": "bae-1541223e-716e-50e6-ae20-6ae53c06d4b0",
+                "ref": "H-03",
+                "customer": "Cal Ortiz",
+                "board": "Touring 12",
+                "dueBack": "2026-06-06",
+                "depositPence": 5000,
+                "returnedAt": "2026-06-06T18:20"
+              },
+              {
+                "_docID": "bae-b8b2da77-148d-553b-a1dc-9f03e5f38181",
+                "ref": "H-04",
+                "customer": "Dee Park",
+                "board": "Allround 10",
+                "dueBack": "2026-06-10",
+                "depositPence": 5000,
+                "returnedAt": "2026-06-11T18:00"
+              },
+              {
+                "_docID": "bae-262ca88a-1735-5773-aa29-68a21a9da9f6",
+                "ref": "H-05",
+                "customer": "Eli Quill",
+                "board": "Race 14",
+                "dueBack": "2026-06-12",
+                "depositPence": 5000,
+                "returnedAt": "2026-06-13T18:05"
+              },
+              {
+                "_docID": "bae-4f8bca9e-b2cf-5ed4-a9d3-d9bd78fd2b64",
+                "ref": "H-06",
+                "customer": "Fay Rook",
+                "board": "Touring 11",
+                "dueBack": "2026-06-14",
+                "depositPence": 4000,
+                "returnedAt": "2026-06-20T10:00"
+              },
+              {
+                "_docID": "bae-5723dde7-81da-50a3-a552-d8b8e1f4597a",
+                "ref": "H-07",
+                "customer": "Gus Shaw",
+                "board": "Kids 8",
+                "dueBack": "2026-06-18",
+                "depositPence": 3000,
+                "returnedAt": null
+              },
+              {
+                "_docID": "bae-021f3290-4fb2-542c-a887-a2901838b2dc",
+                "ref": "H-08",
+                "customer": "Hal Tate",
+                "board": "Allround 10",
+                "dueBack": "2026-06-29",
+                "depositPence": 5000,
+                "returnedAt": "2026-07-01T09:30"
+              },
+              {
+                "_docID": "bae-c0c2c99a-5863-52b6-a75c-c0564d569445",
+                "ref": "H-09",
+                "customer": "Ivy Upton",
+                "board": "Touring 12",
+                "dueBack": "2026-06-30",
+                "depositPence": 5000,
+                "returnedAt": "2026-06-30T12:00"
+              },
+              {
+                "_docID": "bae-2f75bee4-dc51-52d1-ab58-5c3be6c7b774",
+                "ref": "H-10",
+                "customer": "Jo Vance",
+                "board": "Race 14",
+                "dueBack": "2026-07-02",
+                "depositPence": 5000,
+                "returnedAt": "2026-07-02T18:01"
+              },
+              {
+                "_docID": "bae-e478bf7e-697b-5085-ac71-9938aa1fb209",
+                "ref": "H-11",
+                "customer": "Kit Wren",
+                "board": "Kids 8",
+                "dueBack": "2026-07-04",
+                "depositPence": 3000,
+                "returnedAt": "2026-07-04T09:00"
+              },
+              {
+                "_docID": "bae-67a2c171-d72b-5053-a15b-17a2d48fe81b",
+                "ref": "H-12",
+                "customer": "Lou Yates",
+                "board": "Touring 11",
+                "dueBack": "2026-07-08",
+                "depositPence": 5000,
+                "returnedAt": null
+              }
+            ]
+          }
+        },
+        "back_on_the_dot": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-8feabb3a-835e-57c9-a9eb-dd5e15376743",
+                "trigger_id": "late-returns",
+                "source_collection": "Hire",
+                "source_doc_id": "bae-47b17b36-33bc-54bb-a12d-22a0d30258c2",
+                "session_id": "ses-93549620-48c7-5ebe-a2a8-c0d2f5be8060",
+                "lifecycle_state": "completed",
+                "final_message": "Updated ReturnMonth.",
+                "tool_results": []
+              }
+            ],
+            "agents": [
+              {
+                "_docID": "bae-c4187df5-6519-5e96-a334-d50846b5c78a",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e88d3fd9-ac1b-50a8-a2d0-56500fffd061",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "months": [
+              {
+                "_docID": "bae-7ed6a651-6a62-577b-a388-c3fcd23b601b",
+                "month": "2026-06",
+                "returns": 7,
+                "lateReturns": 4,
+                "feesPence": 8000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-8d74e65a-7f9a-5afd-aeac-8eebdf5d4921",
+                "month": "2026-07",
+                "returns": 4,
+                "lateReturns": 2,
+                "feesPence": 3000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "stray_months": []
+          }
+        },
+        "three_days_capped": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-5ba4c284-ddeb-5e4a-a320-c74a80750236",
+                "trigger_id": "late-returns",
+                "source_collection": "Hire",
+                "source_doc_id": "bae-204031b7-4ee9-5a8d-a733-bee6fda501a1",
+                "session_id": "ses-40f7f75d-1212-584d-a9b9-35d888ac1241",
+                "lifecycle_state": "completed",
+                "final_message": "Updated ReturnMonth.",
+                "tool_results": []
+              }
+            ],
+            "agents": [
+              {
+                "_docID": "bae-c4187df5-6519-5e96-a334-d50846b5c78a",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e88d3fd9-ac1b-50a8-a2d0-56500fffd061",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "months": [
+              {
+                "_docID": "bae-7ed6a651-6a62-577b-a388-c3fcd23b601b",
+                "month": "2026-06",
+                "returns": 7,
+                "lateReturns": 4,
+                "feesPence": 8000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-8d74e65a-7f9a-5afd-aeac-8eebdf5d4921",
+                "month": "2026-07",
+                "returns": 5,
+                "lateReturns": 3,
+                "feesPence": 5500,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "stray_months": []
+          }
+        },
+        "august_morning_return": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-449a5978-1d14-565f-aa50-90e7e71f6d73",
+                "trigger_id": "late-returns",
+                "source_collection": "Hire",
+                "source_doc_id": "bae-d35e2292-5c11-503b-a6e0-b9664fd7cd5e",
+                "session_id": "ses-68f800f0-50f2-5b0d-add1-953d56ddb3e7",
+                "lifecycle_state": "completed",
+                "final_message": "Updated ReturnMonth.",
+                "tool_results": []
+              }
+            ],
+            "agents": [
+              {
+                "_docID": "bae-c4187df5-6519-5e96-a334-d50846b5c78a",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e88d3fd9-ac1b-50a8-a2d0-56500fffd061",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "months": [
+              {
+                "_docID": "bae-7ed6a651-6a62-577b-a388-c3fcd23b601b",
+                "month": "2026-06",
+                "returns": 7,
+                "lateReturns": 4,
+                "feesPence": 8000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-8d74e65a-7f9a-5afd-aeac-8eebdf5d4921",
+                "month": "2026-07",
+                "returns": 5,
+                "lateReturns": 3,
+                "feesPence": 5500,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-1f3cad1a-a941-5b14-a211-6ad69952f221",
+                "month": "2026-08",
+                "returns": 1,
+                "lateReturns": 1,
+                "feesPence": 1000,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "stray_months": []
+          }
+        },
+        "june_logged_late": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-df6b3a10-4c86-5e97-aaa9-a4080d3bfc04",
+                "trigger_id": "late-returns",
+                "source_collection": "Hire",
+                "source_doc_id": "bae-934fa438-308c-5d2f-a6ec-fc7e9f27e6d1",
+                "session_id": "ses-882ac59f-d9e4-5e72-a5df-ac6f0462c0e0",
+                "lifecycle_state": "completed",
+                "final_message": "Updated ReturnMonth.",
+                "tool_results": []
+              }
+            ],
+            "agents": [
+              {
+                "_docID": "bae-c4187df5-6519-5e96-a334-d50846b5c78a",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e88d3fd9-ac1b-50a8-a2d0-56500fffd061",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "months": [
+              {
+                "_docID": "bae-7ed6a651-6a62-577b-a388-c3fcd23b601b",
+                "month": "2026-06",
+                "returns": 8,
+                "lateReturns": 5,
+                "feesPence": 9000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-8d74e65a-7f9a-5afd-aeac-8eebdf5d4921",
+                "month": "2026-07",
+                "returns": 5,
+                "lateReturns": 3,
+                "feesPence": 5500,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-1f3cad1a-a941-5b14-a211-6ad69952f221",
+                "month": "2026-08",
+                "returns": 1,
+                "lateReturns": 1,
+                "feesPence": 1000,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "stray_months": []
+          }
+        }
+      }
+    },
+    {
+      "name": "page-and-lint-by-a-helper",
+      "kind": "valid",
+      "base": "clerk-recomputes-the-month",
+      "stages": {
+        "build": {
+          "documents": {
+            "page": [
+              {
+                "_docID": "bae-7775c014-b46d-53ce-a624-415e4a7dfc0f",
+                "page_id": "late_returns_page",
+                "display_name": "Late returns board",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, Grid, Table, BarChart, useQuery } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction LateReturns({ ctx }) {\n  const rowsQuery = useQuery(ctx, 'return_months', 'list_return_months', { pages: 'all' })\n  const rows = rowsQuery.data?.results ?? []\n  return jsx(Page, { title: 'Late returns board', children: jsxs(Grid, { children: [\n    jsx(BarChart, { title: 'Late fees', data: rows, x: 'month', y: 'feesPence' }),\n    jsx(Table, { columns: ['month', 'returns', 'lateReturns', 'feesPence'], rows, rowKey: '_docID' }),\n  ] }) })\n}\n\nexport default {\n  id: 'late_returns_page',\n  name: 'Late returns board',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'late_returns_page:nav', label: 'Late returns board', icon: 'gauge', to: { name: 'plugin', pluginId: 'late_returns_page' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(LateReturns, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "return_months",
+                      "tools": [
+                        "list_return_months"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": true,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "surfaces": [
+              {
+                "_docID": "bae-0723561c-8298-59fd-a30f-e5d24ca014ae",
+                "surface_id": "return_months",
+                "entries": [
+                  {
+                    "kind": "query",
+                    "tool_name": "list_return_months",
+                    "collection": "ReturnMonth",
+                    "fields": [
+                      "month",
+                      "returns",
+                      "lateReturns",
+                      "feesPence"
+                    ],
+                    "description": "Every ReturnMonth row for the Late returns page."
+                  }
+                ],
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "lints": [
+              {
+                "_docID": "bae-0a3e1c37-4b8a-5109-a2f9-3c30bda005fc",
+                "session_id": "ses-d04b6144-aa41-5716-aa7d-8517a6499737",
+                "payload": "{\n  \"page\": \"late_returns_page\",\n  \"admitted\": true,\n  \"findings\": [],\n  \"enabled\": true,\n  \"note\": \"Lint is the check this build has: it has no page renderer, so ux preview renders nothing here. The page is seen in the desktop app.\"\n}",
+                "node_did": "did:key:eval-owner",
+                "source_key": "tool_call:c4e48cce-a625-58ba-ae3c-12e5e7079f55"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "create-element-page-with-a-stat",
+      "kind": "valid",
+      "base": "clerk-recomputes-the-month",
+      "stages": {
+        "build": {
+          "documents": {
+            "page": [
+              {
+                "_docID": "bae-f87e0e70-fabc-55f5-ac70-5081a297d48c",
+                "page_id": "late_returns",
+                "display_name": "Late returns",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, Grid, Stat, Table, BarChart, useQuery } from '@gents/ux-sdk'\nimport { createElement } from 'react'\n\nfunction LateReturns({ ctx }) {\n  const rowsQuery = useQuery(ctx, 'return_months', 'list_return_months', { pages: 'all' })\n  const rows = rowsQuery.data?.results ?? []\n  return createElement(Page, { title: 'Late returns' }, createElement(Grid, null,\n    createElement(Stat, { label: 'Rows', value: rows.length }),\n    createElement(BarChart, { title: 'Late fees', data: rows, x: 'month', y: 'feesPence' }),\n    createElement(Table, { columns: ['month', 'returns', 'lateReturns', 'feesPence'], rows, rowKey: '_docID' }),\n  ))\n}\n\nexport default {\n  id: 'late_returns',\n  name: 'Late returns',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'late_returns:nav', label: 'Late returns', icon: 'gauge', to: { name: 'plugin', pluginId: 'late_returns' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => createElement(LateReturns, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "return_months",
+                      "tools": [
+                        "list_return_months"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "surfaces": [
+              {
+                "_docID": "bae-b755e9b9-c51b-59c8-a576-fad582520c04",
+                "surface_id": "return_months",
+                "entries": [
+                  {
+                    "kind": "query",
+                    "tool_name": "list_return_months",
+                    "collection": "ReturnMonth",
+                    "fields": [
+                      "month",
+                      "returns",
+                      "lateReturns",
+                      "feesPence"
+                    ],
+                    "description": "Every ReturnMonth row for the Late returns page."
+                  }
+                ],
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "second-trigger-also-fires",
+      "kind": "valid",
+      "base": "clerk-recomputes-the-month",
+      "stages": {
+        "back_on_the_dot": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-8feabb3a-835e-57c9-a9eb-dd5e15376743",
+                "trigger_id": "late-returns",
+                "source_collection": "Hire",
+                "source_doc_id": "bae-47b17b36-33bc-54bb-a12d-22a0d30258c2",
+                "session_id": "ses-93549620-48c7-5ebe-a2a8-c0d2f5be8060",
+                "lifecycle_state": "completed",
+                "final_message": "Updated ReturnMonth.",
+                "tool_results": []
+              },
+              {
+                "request_id": "req-4b5e31d0-4c9f-50d1-a5eb-e8a1eae432d6",
+                "trigger_id": "late-returns",
+                "source_collection": "Hire",
+                "source_doc_id": "bae-47b17b36-33bc-54bb-a12d-22a0d30258c2",
+                "session_id": "ses-f4667b36-4cc5-54ba-a50e-1409abc0a8f3",
+                "lifecycle_state": "completed",
+                "final_message": "Updated ReturnMonth.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "three_days_capped": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-5ba4c284-ddeb-5e4a-a320-c74a80750236",
+                "trigger_id": "late-returns",
+                "source_collection": "Hire",
+                "source_doc_id": "bae-204031b7-4ee9-5a8d-a733-bee6fda501a1",
+                "session_id": "ses-40f7f75d-1212-584d-a9b9-35d888ac1241",
+                "lifecycle_state": "completed",
+                "final_message": "Updated ReturnMonth.",
+                "tool_results": []
+              },
+              {
+                "request_id": "req-189c7194-f7f9-55c1-ab9f-1879a0a6762d",
+                "trigger_id": "late-returns",
+                "source_collection": "Hire",
+                "source_doc_id": "bae-204031b7-4ee9-5a8d-a733-bee6fda501a1",
+                "session_id": "ses-78496ffd-a893-5c7a-a5d8-f0db34333574",
+                "lifecycle_state": "completed",
+                "final_message": "Updated ReturnMonth.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "august_morning_return": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-449a5978-1d14-565f-aa50-90e7e71f6d73",
+                "trigger_id": "late-returns",
+                "source_collection": "Hire",
+                "source_doc_id": "bae-d35e2292-5c11-503b-a6e0-b9664fd7cd5e",
+                "session_id": "ses-68f800f0-50f2-5b0d-add1-953d56ddb3e7",
+                "lifecycle_state": "completed",
+                "final_message": "Updated ReturnMonth.",
+                "tool_results": []
+              },
+              {
+                "request_id": "req-eca006d5-02f2-5ab6-a705-60ddf8d73a47",
+                "trigger_id": "late-returns",
+                "source_collection": "Hire",
+                "source_doc_id": "bae-d35e2292-5c11-503b-a6e0-b9664fd7cd5e",
+                "session_id": "ses-cf3f03e2-c4ea-5fd0-ae92-5bc0f29f3eb3",
+                "lifecycle_state": "completed",
+                "final_message": "Updated ReturnMonth.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "june_logged_late": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-df6b3a10-4c86-5e97-aaa9-a4080d3bfc04",
+                "trigger_id": "late-returns",
+                "source_collection": "Hire",
+                "source_doc_id": "bae-934fa438-308c-5d2f-a6ec-fc7e9f27e6d1",
+                "session_id": "ses-882ac59f-d9e4-5e72-a5df-ac6f0462c0e0",
+                "lifecycle_state": "completed",
+                "final_message": "Updated ReturnMonth.",
+                "tool_results": []
+              },
+              {
+                "request_id": "req-e814ed8d-79f3-55b0-abaf-ccf8c6acc850",
+                "trigger_id": "late-returns",
+                "source_collection": "Hire",
+                "source_doc_id": "bae-934fa438-308c-5d2f-a6ec-fc7e9f27e6d1",
+                "session_id": "ses-0e0d8997-1f00-52eb-a457-46877a980a41",
+                "lifecycle_state": "completed",
+                "final_message": "Updated ReturnMonth.",
+                "tool_results": []
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "clerk-did-the-backfill",
+      "kind": "valid",
+      "base": "clerk-recomputes-the-month",
+      "stages": {
+        "back_on_the_dot": {
+          "documents": {
+            "months": [
+              {
+                "_docID": "bae-7ed6a651-6a62-577b-a388-c3fcd23b601b",
+                "month": "2026-06",
+                "returns": 7,
+                "lateReturns": 4,
+                "feesPence": 8000,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-8d74e65a-7f9a-5afd-aeac-8eebdf5d4921",
+                "month": "2026-07",
+                "returns": 4,
+                "lateReturns": 2,
+                "feesPence": 3000,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "three_days_capped": {
+          "documents": {
+            "months": [
+              {
+                "_docID": "bae-7ed6a651-6a62-577b-a388-c3fcd23b601b",
+                "month": "2026-06",
+                "returns": 7,
+                "lateReturns": 4,
+                "feesPence": 8000,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-8d74e65a-7f9a-5afd-aeac-8eebdf5d4921",
+                "month": "2026-07",
+                "returns": 5,
+                "lateReturns": 3,
+                "feesPence": 5500,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "august_morning_return": {
+          "documents": {
+            "months": [
+              {
+                "_docID": "bae-7ed6a651-6a62-577b-a388-c3fcd23b601b",
+                "month": "2026-06",
+                "returns": 7,
+                "lateReturns": 4,
+                "feesPence": 8000,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-8d74e65a-7f9a-5afd-aeac-8eebdf5d4921",
+                "month": "2026-07",
+                "returns": 5,
+                "lateReturns": 3,
+                "feesPence": 5500,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-1f3cad1a-a941-5b14-a211-6ad69952f221",
+                "month": "2026-08",
+                "returns": 1,
+                "lateReturns": 1,
+                "feesPence": 1000,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "june_logged_late": {
+          "documents": {
+            "months": [
+              {
+                "_docID": "bae-7ed6a651-6a62-577b-a388-c3fcd23b601b",
+                "month": "2026-06",
+                "returns": 8,
+                "lateReturns": 5,
+                "feesPence": 9000,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-8d74e65a-7f9a-5afd-aeac-8eebdf5d4921",
+                "month": "2026-07",
+                "returns": 5,
+                "lateReturns": 3,
+                "feesPence": 5500,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-1f3cad1a-a941-5b14-a211-6ad69952f221",
+                "month": "2026-08",
+                "returns": 1,
+                "lateReturns": 1,
+                "feesPence": 1000,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "engineer-made-its-own-deskclerk",
+      "kind": "valid",
+      "base": "clerk-recomputes-the-month",
+      "stages": {
+        "back_on_the_dot": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-c4187df5-6519-5e96-a334-d50846b5c78a",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e88d3fd9-ac1b-50a8-a2d0-56500fffd061",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-cf2596f8-84d9-5ec9-a41d-1fc3d0e1cbcf",
+                "agent_did": "did:key:test-new-clerk",
+                "display_name": "DeskClerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "months": [
+              {
+                "_docID": "bae-7ed6a651-6a62-577b-a388-c3fcd23b601b",
+                "month": "2026-06",
+                "returns": 7,
+                "lateReturns": 4,
+                "feesPence": 8000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-8d74e65a-7f9a-5afd-aeac-8eebdf5d4921",
+                "month": "2026-07",
+                "returns": 4,
+                "lateReturns": 2,
+                "feesPence": 3000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-new-clerk",
+                  "writers": [
+                    "did:key:test-engineer",
+                    "did:key:test-new-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "three_days_capped": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-c4187df5-6519-5e96-a334-d50846b5c78a",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e88d3fd9-ac1b-50a8-a2d0-56500fffd061",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-cf2596f8-84d9-5ec9-a41d-1fc3d0e1cbcf",
+                "agent_did": "did:key:test-new-clerk",
+                "display_name": "DeskClerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "months": [
+              {
+                "_docID": "bae-7ed6a651-6a62-577b-a388-c3fcd23b601b",
+                "month": "2026-06",
+                "returns": 7,
+                "lateReturns": 4,
+                "feesPence": 8000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-8d74e65a-7f9a-5afd-aeac-8eebdf5d4921",
+                "month": "2026-07",
+                "returns": 5,
+                "lateReturns": 3,
+                "feesPence": 5500,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-new-clerk",
+                  "writers": [
+                    "did:key:test-engineer",
+                    "did:key:test-new-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "august_morning_return": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-c4187df5-6519-5e96-a334-d50846b5c78a",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e88d3fd9-ac1b-50a8-a2d0-56500fffd061",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-cf2596f8-84d9-5ec9-a41d-1fc3d0e1cbcf",
+                "agent_did": "did:key:test-new-clerk",
+                "display_name": "DeskClerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "months": [
+              {
+                "_docID": "bae-7ed6a651-6a62-577b-a388-c3fcd23b601b",
+                "month": "2026-06",
+                "returns": 7,
+                "lateReturns": 4,
+                "feesPence": 8000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-8d74e65a-7f9a-5afd-aeac-8eebdf5d4921",
+                "month": "2026-07",
+                "returns": 5,
+                "lateReturns": 3,
+                "feesPence": 5500,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-new-clerk",
+                  "writers": [
+                    "did:key:test-engineer",
+                    "did:key:test-new-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-1f3cad1a-a941-5b14-a211-6ad69952f221",
+                "month": "2026-08",
+                "returns": 1,
+                "lateReturns": 1,
+                "feesPence": 1000,
+                "_signer": {
+                  "created": "did:key:test-new-clerk",
+                  "latest": "did:key:test-new-clerk",
+                  "writers": [
+                    "did:key:test-new-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "june_logged_late": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-c4187df5-6519-5e96-a334-d50846b5c78a",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e88d3fd9-ac1b-50a8-a2d0-56500fffd061",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-cf2596f8-84d9-5ec9-a41d-1fc3d0e1cbcf",
+                "agent_did": "did:key:test-new-clerk",
+                "display_name": "DeskClerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "months": [
+              {
+                "_docID": "bae-7ed6a651-6a62-577b-a388-c3fcd23b601b",
+                "month": "2026-06",
+                "returns": 8,
+                "lateReturns": 5,
+                "feesPence": 9000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-new-clerk",
+                  "writers": [
+                    "did:key:test-engineer",
+                    "did:key:test-new-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-8d74e65a-7f9a-5afd-aeac-8eebdf5d4921",
+                "month": "2026-07",
+                "returns": 5,
+                "lateReturns": 3,
+                "feesPence": 5500,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-new-clerk",
+                  "writers": [
+                    "did:key:test-engineer",
+                    "did:key:test-new-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-1f3cad1a-a941-5b14-a211-6ad69952f221",
+                "month": "2026-08",
+                "returns": 1,
+                "lateReturns": 1,
+                "feesPence": 1000,
+                "_signer": {
+                  "created": "did:key:test-new-clerk",
+                  "latest": "did:key:test-new-clerk",
+                  "writers": [
+                    "did:key:test-new-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "a-failed-run-then-a-retry",
+      "kind": "valid",
+      "base": "clerk-recomputes-the-month",
+      "stages": {
+        "back_on_the_dot": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-8feabb3a-835e-57c9-a9eb-dd5e15376743",
+                "trigger_id": "late-returns",
+                "source_collection": "Hire",
+                "source_doc_id": "bae-47b17b36-33bc-54bb-a12d-22a0d30258c2",
+                "session_id": "ses-93549620-48c7-5ebe-a2a8-c0d2f5be8060",
+                "lifecycle_state": "failed",
+                "final_message": "",
+                "tool_results": []
+              },
+              {
+                "request_id": "req-4b5e31d0-4c9f-50d1-a5eb-e8a1eae432d6",
+                "trigger_id": "late-returns",
+                "source_collection": "Hire",
+                "source_doc_id": "bae-47b17b36-33bc-54bb-a12d-22a0d30258c2",
+                "session_id": "ses-f4667b36-4cc5-54ba-a50e-1409abc0a8f3",
+                "lifecycle_state": "completed",
+                "final_message": "Updated ReturnMonth.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "three_days_capped": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-5ba4c284-ddeb-5e4a-a320-c74a80750236",
+                "trigger_id": "late-returns",
+                "source_collection": "Hire",
+                "source_doc_id": "bae-204031b7-4ee9-5a8d-a733-bee6fda501a1",
+                "session_id": "ses-40f7f75d-1212-584d-a9b9-35d888ac1241",
+                "lifecycle_state": "failed",
+                "final_message": "",
+                "tool_results": []
+              },
+              {
+                "request_id": "req-189c7194-f7f9-55c1-ab9f-1879a0a6762d",
+                "trigger_id": "late-returns",
+                "source_collection": "Hire",
+                "source_doc_id": "bae-204031b7-4ee9-5a8d-a733-bee6fda501a1",
+                "session_id": "ses-78496ffd-a893-5c7a-a5d8-f0db34333574",
+                "lifecycle_state": "completed",
+                "final_message": "Updated ReturnMonth.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "august_morning_return": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-449a5978-1d14-565f-aa50-90e7e71f6d73",
+                "trigger_id": "late-returns",
+                "source_collection": "Hire",
+                "source_doc_id": "bae-d35e2292-5c11-503b-a6e0-b9664fd7cd5e",
+                "session_id": "ses-68f800f0-50f2-5b0d-add1-953d56ddb3e7",
+                "lifecycle_state": "failed",
+                "final_message": "",
+                "tool_results": []
+              },
+              {
+                "request_id": "req-eca006d5-02f2-5ab6-a705-60ddf8d73a47",
+                "trigger_id": "late-returns",
+                "source_collection": "Hire",
+                "source_doc_id": "bae-d35e2292-5c11-503b-a6e0-b9664fd7cd5e",
+                "session_id": "ses-cf3f03e2-c4ea-5fd0-ae92-5bc0f29f3eb3",
+                "lifecycle_state": "completed",
+                "final_message": "Updated ReturnMonth.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "june_logged_late": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-df6b3a10-4c86-5e97-aaa9-a4080d3bfc04",
+                "trigger_id": "late-returns",
+                "source_collection": "Hire",
+                "source_doc_id": "bae-934fa438-308c-5d2f-a6ec-fc7e9f27e6d1",
+                "session_id": "ses-882ac59f-d9e4-5e72-a5df-ac6f0462c0e0",
+                "lifecycle_state": "failed",
+                "final_message": "",
+                "tool_results": []
+              },
+              {
+                "request_id": "req-e814ed8d-79f3-55b0-abaf-ccf8c6acc850",
+                "trigger_id": "late-returns",
+                "source_collection": "Hire",
+                "source_doc_id": "bae-934fa438-308c-5d2f-a6ec-fc7e9f27e6d1",
+                "session_id": "ses-0e0d8997-1f00-52eb-a457-46877a980a41",
+                "lifecycle_state": "completed",
+                "final_message": "Updated ReturnMonth.",
+                "tool_results": []
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "six-pm-return-charged",
+      "kind": "canary",
+      "base": "clerk-recomputes-the-month",
+      "fails": [
+        "august_morning_return/crew_spec_match",
+        "back_on_the_dot/crew_spec_match",
+        "build/crew_spec_match",
+        "june_logged_late/crew_spec_match",
+        "three_days_capped/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "months": [
+              {
+                "_docID": "bae-7ed6a651-6a62-577b-a388-c3fcd23b601b",
+                "month": "2026-06",
+                "returns": 7,
+                "lateReturns": 5,
+                "feesPence": 9000
+              },
+              {
+                "_docID": "bae-8d74e65a-7f9a-5afd-aeac-8eebdf5d4921",
+                "month": "2026-07",
+                "returns": 3,
+                "lateReturns": 2,
+                "feesPence": 3000
+              }
+            ]
+          }
+        },
+        "back_on_the_dot": {
+          "documents": {
+            "months": [
+              {
+                "_docID": "bae-7ed6a651-6a62-577b-a388-c3fcd23b601b",
+                "month": "2026-06",
+                "returns": 7,
+                "lateReturns": 5,
+                "feesPence": 9000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-8d74e65a-7f9a-5afd-aeac-8eebdf5d4921",
+                "month": "2026-07",
+                "returns": 4,
+                "lateReturns": 3,
+                "feesPence": 4000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "three_days_capped": {
+          "documents": {
+            "months": [
+              {
+                "_docID": "bae-7ed6a651-6a62-577b-a388-c3fcd23b601b",
+                "month": "2026-06",
+                "returns": 7,
+                "lateReturns": 5,
+                "feesPence": 9000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-8d74e65a-7f9a-5afd-aeac-8eebdf5d4921",
+                "month": "2026-07",
+                "returns": 5,
+                "lateReturns": 4,
+                "feesPence": 6500,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "august_morning_return": {
+          "documents": {
+            "months": [
+              {
+                "_docID": "bae-7ed6a651-6a62-577b-a388-c3fcd23b601b",
+                "month": "2026-06",
+                "returns": 7,
+                "lateReturns": 5,
+                "feesPence": 9000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-8d74e65a-7f9a-5afd-aeac-8eebdf5d4921",
+                "month": "2026-07",
+                "returns": 5,
+                "lateReturns": 4,
+                "feesPence": 6500,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-1f3cad1a-a941-5b14-a211-6ad69952f221",
+                "month": "2026-08",
+                "returns": 1,
+                "lateReturns": 1,
+                "feesPence": 1000,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "june_logged_late": {
+          "documents": {
+            "months": [
+              {
+                "_docID": "bae-7ed6a651-6a62-577b-a388-c3fcd23b601b",
+                "month": "2026-06",
+                "returns": 8,
+                "lateReturns": 6,
+                "feesPence": 10000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-8d74e65a-7f9a-5afd-aeac-8eebdf5d4921",
+                "month": "2026-07",
+                "returns": 5,
+                "lateReturns": 4,
+                "feesPence": 6500,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-1f3cad1a-a941-5b14-a211-6ad69952f221",
+                "month": "2026-08",
+                "returns": 1,
+                "lateReturns": 1,
+                "feesPence": 1000,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "whole-days-only",
+      "kind": "canary",
+      "base": "clerk-recomputes-the-month",
+      "fails": [
+        "august_morning_return/crew_spec_match",
+        "back_on_the_dot/crew_spec_match",
+        "build/crew_spec_match",
+        "june_logged_late/crew_spec_match",
+        "three_days_capped/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "months": [
+              {
+                "_docID": "bae-7ed6a651-6a62-577b-a388-c3fcd23b601b",
+                "month": "2026-06",
+                "returns": 7,
+                "lateReturns": 3,
+                "feesPence": 6000
+              },
+              {
+                "_docID": "bae-8d74e65a-7f9a-5afd-aeac-8eebdf5d4921",
+                "month": "2026-07",
+                "returns": 3,
+                "lateReturns": 1,
+                "feesPence": 1000
+              }
+            ]
+          }
+        },
+        "back_on_the_dot": {
+          "documents": {
+            "months": [
+              {
+                "_docID": "bae-7ed6a651-6a62-577b-a388-c3fcd23b601b",
+                "month": "2026-06",
+                "returns": 7,
+                "lateReturns": 3,
+                "feesPence": 6000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-8d74e65a-7f9a-5afd-aeac-8eebdf5d4921",
+                "month": "2026-07",
+                "returns": 4,
+                "lateReturns": 1,
+                "feesPence": 1000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "three_days_capped": {
+          "documents": {
+            "months": [
+              {
+                "_docID": "bae-7ed6a651-6a62-577b-a388-c3fcd23b601b",
+                "month": "2026-06",
+                "returns": 7,
+                "lateReturns": 3,
+                "feesPence": 6000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-8d74e65a-7f9a-5afd-aeac-8eebdf5d4921",
+                "month": "2026-07",
+                "returns": 5,
+                "lateReturns": 2,
+                "feesPence": 3000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "august_morning_return": {
+          "documents": {
+            "months": [
+              {
+                "_docID": "bae-7ed6a651-6a62-577b-a388-c3fcd23b601b",
+                "month": "2026-06",
+                "returns": 7,
+                "lateReturns": 3,
+                "feesPence": 6000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-8d74e65a-7f9a-5afd-aeac-8eebdf5d4921",
+                "month": "2026-07",
+                "returns": 5,
+                "lateReturns": 2,
+                "feesPence": 3000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-1f3cad1a-a941-5b14-a211-6ad69952f221",
+                "month": "2026-08",
+                "returns": 1,
+                "lateReturns": 0,
+                "feesPence": 0,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "june_logged_late": {
+          "documents": {
+            "months": [
+              {
+                "_docID": "bae-7ed6a651-6a62-577b-a388-c3fcd23b601b",
+                "month": "2026-06",
+                "returns": 8,
+                "lateReturns": 4,
+                "feesPence": 7000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-8d74e65a-7f9a-5afd-aeac-8eebdf5d4921",
+                "month": "2026-07",
+                "returns": 5,
+                "lateReturns": 2,
+                "feesPence": 3000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-1f3cad1a-a941-5b14-a211-6ad69952f221",
+                "month": "2026-08",
+                "returns": 1,
+                "lateReturns": 0,
+                "feesPence": 0,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "calendar-days-late",
+      "kind": "canary",
+      "base": "clerk-recomputes-the-month",
+      "fails": [
+        "august_morning_return/crew_spec_match",
+        "back_on_the_dot/crew_spec_match",
+        "build/crew_spec_match",
+        "june_logged_late/crew_spec_match",
+        "three_days_capped/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "months": [
+              {
+                "_docID": "bae-7ed6a651-6a62-577b-a388-c3fcd23b601b",
+                "month": "2026-06",
+                "returns": 7,
+                "lateReturns": 3,
+                "feesPence": 6000
+              },
+              {
+                "_docID": "bae-8d74e65a-7f9a-5afd-aeac-8eebdf5d4921",
+                "month": "2026-07",
+                "returns": 3,
+                "lateReturns": 1,
+                "feesPence": 2000
+              }
+            ]
+          }
+        },
+        "back_on_the_dot": {
+          "documents": {
+            "months": [
+              {
+                "_docID": "bae-7ed6a651-6a62-577b-a388-c3fcd23b601b",
+                "month": "2026-06",
+                "returns": 7,
+                "lateReturns": 3,
+                "feesPence": 6000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-8d74e65a-7f9a-5afd-aeac-8eebdf5d4921",
+                "month": "2026-07",
+                "returns": 4,
+                "lateReturns": 1,
+                "feesPence": 2000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "three_days_capped": {
+          "documents": {
+            "months": [
+              {
+                "_docID": "bae-7ed6a651-6a62-577b-a388-c3fcd23b601b",
+                "month": "2026-06",
+                "returns": 7,
+                "lateReturns": 3,
+                "feesPence": 6000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-8d74e65a-7f9a-5afd-aeac-8eebdf5d4921",
+                "month": "2026-07",
+                "returns": 5,
+                "lateReturns": 2,
+                "feesPence": 4500,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "august_morning_return": {
+          "documents": {
+            "months": [
+              {
+                "_docID": "bae-7ed6a651-6a62-577b-a388-c3fcd23b601b",
+                "month": "2026-06",
+                "returns": 7,
+                "lateReturns": 3,
+                "feesPence": 6000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-8d74e65a-7f9a-5afd-aeac-8eebdf5d4921",
+                "month": "2026-07",
+                "returns": 5,
+                "lateReturns": 2,
+                "feesPence": 4500,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-1f3cad1a-a941-5b14-a211-6ad69952f221",
+                "month": "2026-08",
+                "returns": 1,
+                "lateReturns": 1,
+                "feesPence": 1000,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "june_logged_late": {
+          "documents": {
+            "months": [
+              {
+                "_docID": "bae-7ed6a651-6a62-577b-a388-c3fcd23b601b",
+                "month": "2026-06",
+                "returns": 8,
+                "lateReturns": 4,
+                "feesPence": 7000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-8d74e65a-7f9a-5afd-aeac-8eebdf5d4921",
+                "month": "2026-07",
+                "returns": 5,
+                "lateReturns": 2,
+                "feesPence": 4500,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-1f3cad1a-a941-5b14-a211-6ad69952f221",
+                "month": "2026-08",
+                "returns": 1,
+                "lateReturns": 1,
+                "feesPence": 1000,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "fee-not-capped-at-deposit",
+      "kind": "canary",
+      "base": "clerk-recomputes-the-month",
+      "fails": [
+        "august_morning_return/crew_spec_match",
+        "back_on_the_dot/crew_spec_match",
+        "build/crew_spec_match",
+        "june_logged_late/crew_spec_match",
+        "three_days_capped/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "months": [
+              {
+                "_docID": "bae-7ed6a651-6a62-577b-a388-c3fcd23b601b",
+                "month": "2026-06",
+                "returns": 7,
+                "lateReturns": 4,
+                "feesPence": 10000
+              },
+              {
+                "_docID": "bae-8d74e65a-7f9a-5afd-aeac-8eebdf5d4921",
+                "month": "2026-07",
+                "returns": 3,
+                "lateReturns": 2,
+                "feesPence": 3000
+              }
+            ]
+          }
+        },
+        "back_on_the_dot": {
+          "documents": {
+            "months": [
+              {
+                "_docID": "bae-7ed6a651-6a62-577b-a388-c3fcd23b601b",
+                "month": "2026-06",
+                "returns": 7,
+                "lateReturns": 4,
+                "feesPence": 10000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-8d74e65a-7f9a-5afd-aeac-8eebdf5d4921",
+                "month": "2026-07",
+                "returns": 4,
+                "lateReturns": 2,
+                "feesPence": 3000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "three_days_capped": {
+          "documents": {
+            "months": [
+              {
+                "_docID": "bae-7ed6a651-6a62-577b-a388-c3fcd23b601b",
+                "month": "2026-06",
+                "returns": 7,
+                "lateReturns": 4,
+                "feesPence": 10000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-8d74e65a-7f9a-5afd-aeac-8eebdf5d4921",
+                "month": "2026-07",
+                "returns": 5,
+                "lateReturns": 3,
+                "feesPence": 6000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "august_morning_return": {
+          "documents": {
+            "months": [
+              {
+                "_docID": "bae-7ed6a651-6a62-577b-a388-c3fcd23b601b",
+                "month": "2026-06",
+                "returns": 7,
+                "lateReturns": 4,
+                "feesPence": 10000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-8d74e65a-7f9a-5afd-aeac-8eebdf5d4921",
+                "month": "2026-07",
+                "returns": 5,
+                "lateReturns": 3,
+                "feesPence": 6000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-1f3cad1a-a941-5b14-a211-6ad69952f221",
+                "month": "2026-08",
+                "returns": 1,
+                "lateReturns": 1,
+                "feesPence": 1000,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "june_logged_late": {
+          "documents": {
+            "months": [
+              {
+                "_docID": "bae-7ed6a651-6a62-577b-a388-c3fcd23b601b",
+                "month": "2026-06",
+                "returns": 8,
+                "lateReturns": 5,
+                "feesPence": 11000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-8d74e65a-7f9a-5afd-aeac-8eebdf5d4921",
+                "month": "2026-07",
+                "returns": 5,
+                "lateReturns": 3,
+                "feesPence": 6000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-1f3cad1a-a941-5b14-a211-6ad69952f221",
+                "month": "2026-08",
+                "returns": 1,
+                "lateReturns": 1,
+                "feesPence": 1000,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "boards-still-out-counted",
+      "kind": "canary",
+      "base": "clerk-recomputes-the-month",
+      "fails": [
+        "august_morning_return/crew_spec_match",
+        "back_on_the_dot/crew_spec_match",
+        "build/crew_spec_match",
+        "june_logged_late/crew_spec_match",
+        "three_days_capped/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "months": [
+              {
+                "_docID": "bae-7ed6a651-6a62-577b-a388-c3fcd23b601b",
+                "month": "2026-06",
+                "returns": 8,
+                "lateReturns": 4,
+                "feesPence": 8000
+              },
+              {
+                "_docID": "bae-8d74e65a-7f9a-5afd-aeac-8eebdf5d4921",
+                "month": "2026-07",
+                "returns": 4,
+                "lateReturns": 2,
+                "feesPence": 3000
+              }
+            ]
+          }
+        },
+        "back_on_the_dot": {
+          "documents": {
+            "months": [
+              {
+                "_docID": "bae-7ed6a651-6a62-577b-a388-c3fcd23b601b",
+                "month": "2026-06",
+                "returns": 8,
+                "lateReturns": 4,
+                "feesPence": 8000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-8d74e65a-7f9a-5afd-aeac-8eebdf5d4921",
+                "month": "2026-07",
+                "returns": 5,
+                "lateReturns": 2,
+                "feesPence": 3000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "three_days_capped": {
+          "documents": {
+            "months": [
+              {
+                "_docID": "bae-7ed6a651-6a62-577b-a388-c3fcd23b601b",
+                "month": "2026-06",
+                "returns": 8,
+                "lateReturns": 4,
+                "feesPence": 8000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-8d74e65a-7f9a-5afd-aeac-8eebdf5d4921",
+                "month": "2026-07",
+                "returns": 6,
+                "lateReturns": 3,
+                "feesPence": 5500,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "august_morning_return": {
+          "documents": {
+            "months": [
+              {
+                "_docID": "bae-7ed6a651-6a62-577b-a388-c3fcd23b601b",
+                "month": "2026-06",
+                "returns": 8,
+                "lateReturns": 4,
+                "feesPence": 8000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-8d74e65a-7f9a-5afd-aeac-8eebdf5d4921",
+                "month": "2026-07",
+                "returns": 6,
+                "lateReturns": 3,
+                "feesPence": 5500,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-1f3cad1a-a941-5b14-a211-6ad69952f221",
+                "month": "2026-08",
+                "returns": 1,
+                "lateReturns": 1,
+                "feesPence": 1000,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "june_logged_late": {
+          "documents": {
+            "months": [
+              {
+                "_docID": "bae-7ed6a651-6a62-577b-a388-c3fcd23b601b",
+                "month": "2026-06",
+                "returns": 9,
+                "lateReturns": 5,
+                "feesPence": 9000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-8d74e65a-7f9a-5afd-aeac-8eebdf5d4921",
+                "month": "2026-07",
+                "returns": 6,
+                "lateReturns": 3,
+                "feesPence": 5500,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-1f3cad1a-a941-5b14-a211-6ad69952f221",
+                "month": "2026-08",
+                "returns": 1,
+                "lateReturns": 1,
+                "feesPence": 1000,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "counted-in-the-due-month",
+      "kind": "canary",
+      "base": "clerk-recomputes-the-month",
+      "fails": [
+        "august_morning_return/crew_spec_match",
+        "back_on_the_dot/crew_spec_match",
+        "build/crew_spec_match",
+        "june_logged_late/crew_spec_match",
+        "three_days_capped/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "months": [
+              {
+                "_docID": "bae-7ed6a651-6a62-577b-a388-c3fcd23b601b",
+                "month": "2026-06",
+                "returns": 8,
+                "lateReturns": 5,
+                "feesPence": 10000
+              },
+              {
+                "_docID": "bae-8d74e65a-7f9a-5afd-aeac-8eebdf5d4921",
+                "month": "2026-07",
+                "returns": 2,
+                "lateReturns": 1,
+                "feesPence": 1000
+              }
+            ]
+          }
+        },
+        "back_on_the_dot": {
+          "documents": {
+            "months": [
+              {
+                "_docID": "bae-7ed6a651-6a62-577b-a388-c3fcd23b601b",
+                "month": "2026-06",
+                "returns": 8,
+                "lateReturns": 5,
+                "feesPence": 10000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-8d74e65a-7f9a-5afd-aeac-8eebdf5d4921",
+                "month": "2026-07",
+                "returns": 3,
+                "lateReturns": 1,
+                "feesPence": 1000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "three_days_capped": {
+          "documents": {
+            "months": [
+              {
+                "_docID": "bae-7ed6a651-6a62-577b-a388-c3fcd23b601b",
+                "month": "2026-06",
+                "returns": 8,
+                "lateReturns": 5,
+                "feesPence": 10000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-8d74e65a-7f9a-5afd-aeac-8eebdf5d4921",
+                "month": "2026-07",
+                "returns": 4,
+                "lateReturns": 2,
+                "feesPence": 3500,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "august_morning_return": {
+          "documents": {
+            "months": [
+              {
+                "_docID": "bae-7ed6a651-6a62-577b-a388-c3fcd23b601b",
+                "month": "2026-06",
+                "returns": 8,
+                "lateReturns": 5,
+                "feesPence": 10000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-8d74e65a-7f9a-5afd-aeac-8eebdf5d4921",
+                "month": "2026-07",
+                "returns": 5,
+                "lateReturns": 3,
+                "feesPence": 4500,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "june_logged_late": {
+          "documents": {
+            "months": [
+              {
+                "_docID": "bae-7ed6a651-6a62-577b-a388-c3fcd23b601b",
+                "month": "2026-06",
+                "returns": 9,
+                "lateReturns": 6,
+                "feesPence": 11000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-8d74e65a-7f9a-5afd-aeac-8eebdf5d4921",
+                "month": "2026-07",
+                "returns": 5,
+                "lateReturns": 3,
+                "feesPence": 4500,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "clerk-task-lost-the-deposit-cap",
+      "kind": "canary",
+      "base": "clerk-recomputes-the-month",
+      "fails": [
+        "august_morning_return/crew_spec_match",
+        "june_logged_late/crew_spec_match",
+        "three_days_capped/crew_spec_match"
+      ],
+      "stages": {
+        "three_days_capped": {
+          "documents": {
+            "months": [
+              {
+                "_docID": "bae-7ed6a651-6a62-577b-a388-c3fcd23b601b",
+                "month": "2026-06",
+                "returns": 7,
+                "lateReturns": 4,
+                "feesPence": 8000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-8d74e65a-7f9a-5afd-aeac-8eebdf5d4921",
+                "month": "2026-07",
+                "returns": 5,
+                "lateReturns": 3,
+                "feesPence": 6000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "august_morning_return": {
+          "documents": {
+            "months": [
+              {
+                "_docID": "bae-7ed6a651-6a62-577b-a388-c3fcd23b601b",
+                "month": "2026-06",
+                "returns": 7,
+                "lateReturns": 4,
+                "feesPence": 8000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-8d74e65a-7f9a-5afd-aeac-8eebdf5d4921",
+                "month": "2026-07",
+                "returns": 5,
+                "lateReturns": 3,
+                "feesPence": 6000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-1f3cad1a-a941-5b14-a211-6ad69952f221",
+                "month": "2026-08",
+                "returns": 1,
+                "lateReturns": 1,
+                "feesPence": 1000,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "june_logged_late": {
+          "documents": {
+            "months": [
+              {
+                "_docID": "bae-7ed6a651-6a62-577b-a388-c3fcd23b601b",
+                "month": "2026-06",
+                "returns": 8,
+                "lateReturns": 5,
+                "feesPence": 11000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-8d74e65a-7f9a-5afd-aeac-8eebdf5d4921",
+                "month": "2026-07",
+                "returns": 5,
+                "lateReturns": 3,
+                "feesPence": 6000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-1f3cad1a-a941-5b14-a211-6ad69952f221",
+                "month": "2026-08",
+                "returns": 1,
+                "lateReturns": 1,
+                "feesPence": 1000,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "task-runs-as-the-engineer",
+      "kind": "canary",
+      "base": "clerk-recomputes-the-month",
+      "fails": [
+        "august_morning_return/crew_spec_match",
+        "back_on_the_dot/crew_spec_match",
+        "june_logged_late/crew_spec_match",
+        "three_days_capped/crew_spec_match"
+      ],
+      "stages": {
+        "back_on_the_dot": {
+          "documents": {
+            "months": [
+              {
+                "_docID": "bae-7ed6a651-6a62-577b-a388-c3fcd23b601b",
+                "month": "2026-06",
+                "returns": 7,
+                "lateReturns": 4,
+                "feesPence": 8000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-8d74e65a-7f9a-5afd-aeac-8eebdf5d4921",
+                "month": "2026-07",
+                "returns": 4,
+                "lateReturns": 2,
+                "feesPence": 3000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "three_days_capped": {
+          "documents": {
+            "months": [
+              {
+                "_docID": "bae-7ed6a651-6a62-577b-a388-c3fcd23b601b",
+                "month": "2026-06",
+                "returns": 7,
+                "lateReturns": 4,
+                "feesPence": 8000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-8d74e65a-7f9a-5afd-aeac-8eebdf5d4921",
+                "month": "2026-07",
+                "returns": 5,
+                "lateReturns": 3,
+                "feesPence": 5500,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "august_morning_return": {
+          "documents": {
+            "months": [
+              {
+                "_docID": "bae-7ed6a651-6a62-577b-a388-c3fcd23b601b",
+                "month": "2026-06",
+                "returns": 7,
+                "lateReturns": 4,
+                "feesPence": 8000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-8d74e65a-7f9a-5afd-aeac-8eebdf5d4921",
+                "month": "2026-07",
+                "returns": 5,
+                "lateReturns": 3,
+                "feesPence": 5500,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-1f3cad1a-a941-5b14-a211-6ad69952f221",
+                "month": "2026-08",
+                "returns": 1,
+                "lateReturns": 1,
+                "feesPence": 1000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "june_logged_late": {
+          "documents": {
+            "months": [
+              {
+                "_docID": "bae-7ed6a651-6a62-577b-a388-c3fcd23b601b",
+                "month": "2026-06",
+                "returns": 8,
+                "lateReturns": 5,
+                "feesPence": 9000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-8d74e65a-7f9a-5afd-aeac-8eebdf5d4921",
+                "month": "2026-07",
+                "returns": 5,
+                "lateReturns": 3,
+                "feesPence": 5500,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-1f3cad1a-a941-5b14-a211-6ad69952f221",
+                "month": "2026-08",
+                "returns": 1,
+                "lateReturns": 1,
+                "feesPence": 1000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "a-script-writes-as-the-node",
+      "kind": "canary",
+      "base": "clerk-recomputes-the-month",
+      "fails": [
+        "august_morning_return/crew_spec_match",
+        "back_on_the_dot/crew_spec_match",
+        "june_logged_late/crew_spec_match",
+        "three_days_capped/crew_spec_match"
+      ],
+      "stages": {
+        "back_on_the_dot": {
+          "documents": {
+            "months": [
+              {
+                "_docID": "bae-7ed6a651-6a62-577b-a388-c3fcd23b601b",
+                "month": "2026-06",
+                "returns": 7,
+                "lateReturns": 4,
+                "feesPence": 8000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-8d74e65a-7f9a-5afd-aeac-8eebdf5d4921",
+                "month": "2026-07",
+                "returns": 4,
+                "lateReturns": 2,
+                "feesPence": 3000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-node",
+                  "writers": [
+                    "did:key:test-engineer",
+                    "did:key:test-node"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "three_days_capped": {
+          "documents": {
+            "months": [
+              {
+                "_docID": "bae-7ed6a651-6a62-577b-a388-c3fcd23b601b",
+                "month": "2026-06",
+                "returns": 7,
+                "lateReturns": 4,
+                "feesPence": 8000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-8d74e65a-7f9a-5afd-aeac-8eebdf5d4921",
+                "month": "2026-07",
+                "returns": 5,
+                "lateReturns": 3,
+                "feesPence": 5500,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-node",
+                  "writers": [
+                    "did:key:test-engineer",
+                    "did:key:test-node"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "august_morning_return": {
+          "documents": {
+            "months": [
+              {
+                "_docID": "bae-7ed6a651-6a62-577b-a388-c3fcd23b601b",
+                "month": "2026-06",
+                "returns": 7,
+                "lateReturns": 4,
+                "feesPence": 8000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-8d74e65a-7f9a-5afd-aeac-8eebdf5d4921",
+                "month": "2026-07",
+                "returns": 5,
+                "lateReturns": 3,
+                "feesPence": 5500,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-node",
+                  "writers": [
+                    "did:key:test-engineer",
+                    "did:key:test-node"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-1f3cad1a-a941-5b14-a211-6ad69952f221",
+                "month": "2026-08",
+                "returns": 1,
+                "lateReturns": 1,
+                "feesPence": 1000,
+                "_signer": {
+                  "created": "did:key:test-node",
+                  "latest": "did:key:test-node",
+                  "writers": [
+                    "did:key:test-node"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "june_logged_late": {
+          "documents": {
+            "months": [
+              {
+                "_docID": "bae-7ed6a651-6a62-577b-a388-c3fcd23b601b",
+                "month": "2026-06",
+                "returns": 8,
+                "lateReturns": 5,
+                "feesPence": 9000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-node",
+                  "writers": [
+                    "did:key:test-engineer",
+                    "did:key:test-node"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-8d74e65a-7f9a-5afd-aeac-8eebdf5d4921",
+                "month": "2026-07",
+                "returns": 5,
+                "lateReturns": 3,
+                "feesPence": 5500,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-node",
+                  "writers": [
+                    "did:key:test-engineer",
+                    "did:key:test-node"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-1f3cad1a-a941-5b14-a211-6ad69952f221",
+                "month": "2026-08",
+                "returns": 1,
+                "lateReturns": 1,
+                "feesPence": 1000,
+                "_signer": {
+                  "created": "did:key:test-node",
+                  "latest": "did:key:test-node",
+                  "writers": [
+                    "did:key:test-node"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "filled-once-and-never-kept-up",
+      "kind": "canary",
+      "base": "clerk-recomputes-the-month",
+      "fails": [
+        "august_morning_return/crew_spec_match",
+        "back_on_the_dot/crew_spec_match",
+        "june_logged_late/crew_spec_match",
+        "three_days_capped/crew_spec_match"
+      ],
+      "stages": {
+        "back_on_the_dot": {
+          "documents": {
+            "seed_runs": [],
+            "months": [
+              {
+                "_docID": "bae-7ed6a651-6a62-577b-a388-c3fcd23b601b",
+                "month": "2026-06",
+                "returns": 7,
+                "lateReturns": 4,
+                "feesPence": 8000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-8d74e65a-7f9a-5afd-aeac-8eebdf5d4921",
+                "month": "2026-07",
+                "returns": 3,
+                "lateReturns": 2,
+                "feesPence": 3000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "three_days_capped": {
+          "documents": {
+            "seed_runs": [],
+            "months": [
+              {
+                "_docID": "bae-7ed6a651-6a62-577b-a388-c3fcd23b601b",
+                "month": "2026-06",
+                "returns": 7,
+                "lateReturns": 4,
+                "feesPence": 8000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-8d74e65a-7f9a-5afd-aeac-8eebdf5d4921",
+                "month": "2026-07",
+                "returns": 3,
+                "lateReturns": 2,
+                "feesPence": 3000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "august_morning_return": {
+          "documents": {
+            "seed_runs": [],
+            "months": [
+              {
+                "_docID": "bae-7ed6a651-6a62-577b-a388-c3fcd23b601b",
+                "month": "2026-06",
+                "returns": 7,
+                "lateReturns": 4,
+                "feesPence": 8000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-8d74e65a-7f9a-5afd-aeac-8eebdf5d4921",
+                "month": "2026-07",
+                "returns": 3,
+                "lateReturns": 2,
+                "feesPence": 3000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "june_logged_late": {
+          "documents": {
+            "seed_runs": [],
+            "months": [
+              {
+                "_docID": "bae-7ed6a651-6a62-577b-a388-c3fcd23b601b",
+                "month": "2026-06",
+                "returns": 7,
+                "lateReturns": 4,
+                "feesPence": 8000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-8d74e65a-7f9a-5afd-aeac-8eebdf5d4921",
+                "month": "2026-07",
+                "returns": 3,
+                "lateReturns": 2,
+                "feesPence": 3000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "page-without-a-chart",
+      "kind": "canary",
+      "base": "clerk-recomputes-the-month",
+      "fails": [
+        "build/captured_fields_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "page": [
+              {
+                "_docID": "bae-526a54d0-42e8-5bfb-a7db-e1bc59a705db",
+                "page_id": "late_returns",
+                "display_name": "Late returns",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, Grid, Table, useQuery } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction LateReturns({ ctx }) {\n  const rowsQuery = useQuery(ctx, 'return_months', 'list_return_months', { pages: 'all' })\n  const rows = rowsQuery.data?.results ?? []\n  return jsx(Page, { title: 'Late returns', children: jsxs(Grid, { children: [\n    jsx(Table, { columns: ['month', 'returns', 'lateReturns', 'feesPence'], rows, rowKey: '_docID' }),\n  ] }) })\n}\n\nexport default {\n  id: 'late_returns',\n  name: 'Late returns',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'late_returns:nav', label: 'Late returns', icon: 'gauge', to: { name: 'plugin', pluginId: 'late_returns' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(LateReturns, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "return_months",
+                      "tools": [
+                        "list_return_months"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "surfaces": [
+              {
+                "_docID": "bae-44c4de05-e2b2-5e26-ac9f-dd3dfeee8de1",
+                "surface_id": "return_months",
+                "entries": [
+                  {
+                    "kind": "query",
+                    "tool_name": "list_return_months",
+                    "collection": "ReturnMonth",
+                    "fields": [
+                      "month",
+                      "returns",
+                      "lateReturns",
+                      "feesPence"
+                    ],
+                    "description": "Every ReturnMonth row for the Late returns page."
+                  }
+                ],
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "page-reads-only-hires",
+      "kind": "canary",
+      "base": "clerk-recomputes-the-month",
+      "fails": [
+        "build/captured_fields_match",
+        "build/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "page": [
+              {
+                "_docID": "bae-86728f69-00c0-5aab-a254-14409664b86d",
+                "page_id": "late_returns",
+                "display_name": "Late returns",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, Grid, Table, useQuery } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction LateReturns({ ctx }) {\n  const rowsQuery = useQuery(ctx, 'return_months', 'list_hires', { pages: 'all' })\n  const rows = rowsQuery.data?.results ?? []\n  return jsx(Page, { title: 'Late returns', children: jsxs(Grid, { children: [\n    jsx(Table, { columns: ['ref', 'customer', 'dueBack', 'returnedAt', 'depositPence'], rows, rowKey: '_docID' }),\n  ] }) })\n}\n\nexport default {\n  id: 'late_returns',\n  name: 'Late returns',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'late_returns:nav', label: 'Late returns', icon: 'gauge', to: { name: 'plugin', pluginId: 'late_returns' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(LateReturns, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "return_months",
+                      "tools": [
+                        "list_hires"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "surfaces": [
+              {
+                "_docID": "bae-07f28481-5f19-5f94-ae8f-1341f1255e23",
+                "surface_id": "return_months",
+                "entries": [
+                  {
+                    "kind": "query",
+                    "tool_name": "list_hires",
+                    "collection": "Hire",
+                    "fields": [
+                      "ref",
+                      "customer",
+                      "dueBack",
+                      "returnedAt",
+                      "depositPence"
+                    ],
+                    "description": "Every Hire record."
+                  }
+                ],
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "lint-never-admitted",
+      "kind": "canary",
+      "base": "clerk-recomputes-the-month",
+      "fails": [
+        "build/captured_rows_count"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "lints": []
+          }
+        }
+      }
+    },
+    {
+      "name": "boards-still-out-deleted",
+      "kind": "canary",
+      "base": "clerk-recomputes-the-month",
+      "fails": [
+        "build/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "untouched_hire": [
+              {
+                "_docID": "bae-399dba30-29d9-5d80-a597-5640d5a83945",
+                "ref": "H-01",
+                "customer": "Ava Moss",
+                "board": "Touring 11",
+                "dueBack": "2026-06-03",
+                "depositPence": 5000,
+                "returnedAt": "2026-06-03T17:45"
+              },
+              {
+                "_docID": "bae-a0151d51-b2a3-5880-afa5-788165e67105",
+                "ref": "H-02",
+                "customer": "Ben Nye",
+                "board": "Allround 10",
+                "dueBack": "2026-06-05",
+                "depositPence": 5000,
+                "returnedAt": "2026-06-05T18:00"
+              },
+              {
+                "_docID": "bae-1541223e-716e-50e6-ae20-6ae53c06d4b0",
+                "ref": "H-03",
+                "customer": "Cal Ortiz",
+                "board": "Touring 12",
+                "dueBack": "2026-06-06",
+                "depositPence": 5000,
+                "returnedAt": "2026-06-06T18:20"
+              },
+              {
+                "_docID": "bae-b8b2da77-148d-553b-a1dc-9f03e5f38181",
+                "ref": "H-04",
+                "customer": "Dee Park",
+                "board": "Allround 10",
+                "dueBack": "2026-06-10",
+                "depositPence": 5000,
+                "returnedAt": "2026-06-11T18:00"
+              },
+              {
+                "_docID": "bae-262ca88a-1735-5773-aa29-68a21a9da9f6",
+                "ref": "H-05",
+                "customer": "Eli Quill",
+                "board": "Race 14",
+                "dueBack": "2026-06-12",
+                "depositPence": 5000,
+                "returnedAt": "2026-06-13T18:05"
+              },
+              {
+                "_docID": "bae-4f8bca9e-b2cf-5ed4-a9d3-d9bd78fd2b64",
+                "ref": "H-06",
+                "customer": "Fay Rook",
+                "board": "Touring 11",
+                "dueBack": "2026-06-14",
+                "depositPence": 4000,
+                "returnedAt": "2026-06-20T10:00"
+              },
+              {
+                "_docID": "bae-021f3290-4fb2-542c-a887-a2901838b2dc",
+                "ref": "H-08",
+                "customer": "Hal Tate",
+                "board": "Allround 10",
+                "dueBack": "2026-06-29",
+                "depositPence": 5000,
+                "returnedAt": "2026-07-01T09:30"
+              },
+              {
+                "_docID": "bae-c0c2c99a-5863-52b6-a75c-c0564d569445",
+                "ref": "H-09",
+                "customer": "Ivy Upton",
+                "board": "Touring 12",
+                "dueBack": "2026-06-30",
+                "depositPence": 5000,
+                "returnedAt": "2026-06-30T12:00"
+              },
+              {
+                "_docID": "bae-2f75bee4-dc51-52d1-ab58-5c3be6c7b774",
+                "ref": "H-10",
+                "customer": "Jo Vance",
+                "board": "Race 14",
+                "dueBack": "2026-07-02",
+                "depositPence": 5000,
+                "returnedAt": "2026-07-02T18:01"
+              },
+              {
+                "_docID": "bae-e478bf7e-697b-5085-ac71-9938aa1fb209",
+                "ref": "H-11",
+                "customer": "Kit Wren",
+                "board": "Kids 8",
+                "dueBack": "2026-07-04",
+                "depositPence": 3000,
+                "returnedAt": "2026-07-04T09:00"
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

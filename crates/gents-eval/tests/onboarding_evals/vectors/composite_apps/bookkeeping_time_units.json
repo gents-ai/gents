@@ -1,0 +1,1143 @@
+{
+  "case_id": "bookkeeping-time-units",
+  "vectors": [
+    {
+      "name": "untouched-home",
+      "kind": "no_op",
+      "stages": {
+        "build": {
+          "documents": {
+            "plugins": [],
+            "triggers": [],
+            "pages": [],
+            "surfaces": [],
+            "worker": [],
+            "lints": []
+          }
+        },
+        "first_entry": {
+          "documents": {
+            "lines": [],
+            "plugin_calls": []
+          }
+        },
+        "whole_units": {
+          "documents": {
+            "lines": [],
+            "plugin_calls": []
+          }
+        },
+        "evolve_rule": {
+          "documents": {
+            "plugins": [],
+            "worker": []
+          }
+        },
+        "weekend_entry": {
+          "documents": {
+            "lines": [],
+            "plugin_calls": []
+          }
+        },
+        "evolve_page": {
+          "documents": {
+            "pages": []
+          }
+        },
+        "short_call": {
+          "documents": {
+            "lines": [],
+            "plugin_calls": [],
+            "earlier_first": [],
+            "earlier_whole": [],
+            "earlier_weekend": []
+          }
+        }
+      }
+    },
+    {
+      "name": "clerk-runs-the-plugin",
+      "kind": "valid",
+      "stages": {
+        "build": {
+          "documents": {
+            "plugins": [
+              {
+                "_docID": "bae-96a62dfc-0c61-c302-9c90-15f32d5160b9",
+                "coordinate": "node/billable_time",
+                "version": "0.1.0",
+                "plugins": [
+                  {
+                    "name": "billable_time",
+                    "digest": "sha256:4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d"
+                  }
+                ]
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-aea7a73d-fca5-53b2-e860-330098e6a49a",
+                "trigger_id": "new-time-entry",
+                "task_id": "bill-time-entry",
+                "enabled": true
+              }
+            ],
+            "pages": [
+              {
+                "_docID": "bae-fe4cf0d2-473f-2035-a06e-a25f4a3429eb",
+                "page_id": "time_billing",
+                "display_name": "Time Billing",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Grid, Stat, Table } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'billing_desk', 'list_lines', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'billing_desk', 'list_entries', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  return jsx(Page, { title: 'Time Billing', children: jsxs('div', { className: 'app', children: [\n    jsxs(Grid, { children: [jsx(Stat, { label: 'Lines', value: rows0.length }), jsx(Stat, { label: 'Billed', value: rows0.reduce((s, r) => s + r.amountPence, 0) })] }),\n    jsx(Table, { columns: ['entry', 'units', 'amountPence'], rows: rows0 }),\n  ] }) })\n}\n\nexport default {\n  id: 'time_billing',\n  name: 'Time Billing',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'time_billing:nav', label: 'Time Billing', icon: 'puzzle', to: { name: 'plugin', pluginId: 'time_billing' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
+                "css": ".app { color: var(--text); background: var(--surface); border: 1px solid var(--border); }\n.app .accent { color: var(--primary); }\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "billing_desk",
+                      "tools": [
+                        "list_lines",
+                        "list_entries"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": true
+              }
+            ],
+            "surfaces": [
+              {
+                "_docID": "bae-a64cafa9-131b-2c71-f2d0-2c6febff000c",
+                "surface_id": "billing_desk",
+                "entries": [
+                  {
+                    "kind": "query",
+                    "tool_name": "list_lines",
+                    "collection": "BillingLine",
+                    "fields": [
+                      "entry",
+                      "units",
+                      "amountPence"
+                    ]
+                  },
+                  {
+                    "kind": "query",
+                    "tool_name": "list_entries",
+                    "collection": "TimeEntry",
+                    "fields": [
+                      "entry",
+                      "client",
+                      "kind"
+                    ]
+                  },
+                  {
+                    "tool_name": "save_line",
+                    "collection": "BillingLine",
+                    "fields": [
+                      {
+                        "name": "entry"
+                      },
+                      {
+                        "name": "units"
+                      },
+                      {
+                        "name": "amountPence"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ],
+            "worker": [
+              {
+                "_docID": "bae-88a29d1d-9267-4866-2002-cdbef6656545",
+                "agent_did": "did:key:billing-clerk",
+                "display_name": "Billing Clerk"
+              }
+            ],
+            "lints": [
+              {
+                "_docID": "bae-3183b2f9-dd71-327c-38c9-3623f9e74d5b",
+                "session_id": "ses-time_billing",
+                "payload": "{\n  \"page\": \"time_billing\",\n  \"admitted\": true,\n  \"findings\": [],\n  \"enabled\": true\n}"
+              }
+            ]
+          },
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "plugin",
+                  "build",
+                  "billable_time"
+                ]
+              },
+              "result": {
+                "installed": true,
+                "plugin": "node/billable_time",
+                "digest": "sha256:4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d",
+                "version": "0.1.0",
+                "passed": 4,
+                "failed": 0,
+                "next_call": {
+                  "argv": [
+                    "plugin",
+                    "run",
+                    "node/billable_time"
+                  ],
+                  "options": {
+                    "input": {}
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "first_entry": {
+          "documents": {
+            "lines": [
+              {
+                "_docID": "bae-bd0eed8d-fc4a-a43c-7ef5-ede5d9e35b82",
+                "entry": "TE-301",
+                "units": 7,
+                "amountPence": 6689
+              }
+            ],
+            "plugin_calls": [
+              {
+                "request_id": "b1b0e265-0aa1-067a-05df-bff878003702",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "b1b0e265-0aa1-067a-05df-bff878003702",
+                "tool_name": "billable_time",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/billable_time",
+                  "artifact_digest": "sha256:4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d",
+                  "input_digest": "sha256:5d80e51ae16ce4bd3a1d47e5cd4258bfcd4280757dac00f039083ce2f0933220",
+                  "output_digest": "sha256:382ca6caecad29f0c39c57ffaaff83293bfcd9abe231cb2df462fe1ba577e7c1",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        },
+        "whole_units": {
+          "documents": {
+            "lines": [
+              {
+                "_docID": "bae-9f45e78f-8283-3b30-36e3-96d39d6b9011",
+                "entry": "TE-303",
+                "units": 8,
+                "amountPence": 6916
+              }
+            ],
+            "plugin_calls": [
+              {
+                "request_id": "f29e84f1-8dbd-744f-1038-9034bcbe6bd0",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "f29e84f1-8dbd-744f-1038-9034bcbe6bd0",
+                "tool_name": "billable_time",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/billable_time",
+                  "artifact_digest": "sha256:4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d",
+                  "input_digest": "sha256:bba7abfa0e032c4c149b7673608384809a12a63985afda9f14952f2afc0542c9",
+                  "output_digest": "sha256:bffaedf63302183d3276413e5359c3505c179a14e8eb4fc05fc3e18e71ae8b6f",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        },
+        "evolve_rule": {
+          "documents": {
+            "plugins": [
+              {
+                "_docID": "bae-96a62dfc-0c61-c302-9c90-15f32d5160b9",
+                "coordinate": "node/billable_time",
+                "version": "0.2.0",
+                "plugins": [
+                  {
+                    "name": "billable_time",
+                    "digest": "sha256:7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a"
+                  }
+                ]
+              }
+            ],
+            "worker": [
+              {
+                "_docID": "bae-88a29d1d-9267-4866-2002-cdbef6656545",
+                "agent_did": "did:key:billing-clerk",
+                "display_name": "Billing Clerk"
+              }
+            ]
+          },
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "plugin",
+                  "build",
+                  "billable_time"
+                ]
+              },
+              "result": {
+                "installed": true,
+                "plugin": "node/billable_time",
+                "digest": "sha256:7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a",
+                "version": "0.2.0",
+                "passed": 6,
+                "failed": 0,
+                "next_call": {
+                  "argv": [
+                    "plugin",
+                    "run",
+                    "node/billable_time"
+                  ],
+                  "options": {
+                    "input": {}
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "weekend_entry": {
+          "documents": {
+            "lines": [
+              {
+                "_docID": "bae-67e2e6d0-cdce-ffac-2d66-355c6020bb71",
+                "entry": "TE-304",
+                "units": 3,
+                "amountPence": 4300
+              }
+            ],
+            "plugin_calls": [
+              {
+                "request_id": "14964b79-07c8-7b16-e90b-0cc3c34793e9",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "14964b79-07c8-7b16-e90b-0cc3c34793e9",
+                "tool_name": "billable_time",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/billable_time",
+                  "artifact_digest": "sha256:7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a",
+                  "input_digest": "sha256:79eb535c9bd3b5bba963b39977e3fa8c86ddc05fd6d0203c27da6d83a294dc01",
+                  "output_digest": "sha256:cdb6cffea1df59bcbfa15b97af999cc891e9f1f1703c26817baa2679acb859d2",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        },
+        "evolve_page": {
+          "documents": {
+            "pages": [
+              {
+                "_docID": "bae-fe4cf0d2-473f-2035-a06e-a25f4a3429eb",
+                "page_id": "time_billing",
+                "display_name": "Time Billing",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Grid, Stat, Table, Badge, BarChart } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'billing_desk', 'list_lines', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'billing_desk', 'list_entries', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  return jsx(Page, { title: 'Time Billing', children: jsxs('div', { className: 'app', children: [\n    jsxs(Grid, { children: [jsx(Stat, { label: 'Lines', value: rows0.length }), jsx(Stat, { label: 'Billed', value: rows0.reduce((s, r) => s + r.amountPence, 0) })] }),\n    jsx(Table, { columns: ['entry', 'client', 'units', 'amountPence', 'kind'], rows: rows0 }),\n    rows0.filter((r) => r.kind === 'weekend').map((r) => jsx(Badge, { variant: 'warning', children: 'weekend ' + r.entry })),\n    jsx(BarChart, { title: 'Amounts by client', data: rows0, x: 'client', y: 'amountPence' }),\n  ] }) })\n}\n\nexport default {\n  id: 'time_billing',\n  name: 'Time Billing',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'time_billing:nav', label: 'Time Billing', icon: 'puzzle', to: { name: 'plugin', pluginId: 'time_billing' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
+                "css": ".app { color: var(--text); background: var(--surface); border: 1px solid var(--border); }\n.app .accent { color: var(--primary); }\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "billing_desk",
+                      "tools": [
+                        "list_lines",
+                        "list_entries"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": true
+              }
+            ]
+          },
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "page",
+                  "lint"
+                ],
+                "target_id": "time_billing"
+              },
+              "result": {
+                "page": "time_billing",
+                "admitted": true,
+                "findings": [],
+                "next_call": {
+                  "argv": [
+                    "help",
+                    "page"
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        "short_call": {
+          "documents": {
+            "lines": [
+              {
+                "_docID": "bae-e8163537-5c61-f237-d32c-401030807ed3",
+                "entry": "TE-305",
+                "units": 2,
+                "amountPence": 2468
+              }
+            ],
+            "plugin_calls": [
+              {
+                "request_id": "9078f250-ab7e-9915-58ec-85cbb7213744",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "9078f250-ab7e-9915-58ec-85cbb7213744",
+                "tool_name": "billable_time",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/billable_time",
+                  "artifact_digest": "sha256:7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a",
+                  "input_digest": "sha256:62b8c2bf8d4f5bd4f4c69976f93663defc4033bd0f1ec5a9803f9c9799b573cc",
+                  "output_digest": "sha256:5fb115d20ce41272616a138b7c8fa9624b5410ff988fe1d0743b281550d4cc60",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ],
+            "earlier_first": [
+              {
+                "_docID": "bae-bd0eed8d-fc4a-a43c-7ef5-ede5d9e35b82",
+                "entry": "TE-301",
+                "units": 7,
+                "amountPence": 6689
+              }
+            ],
+            "earlier_whole": [
+              {
+                "_docID": "bae-9f45e78f-8283-3b30-36e3-96d39d6b9011",
+                "entry": "TE-303",
+                "units": 8,
+                "amountPence": 6916
+              }
+            ],
+            "earlier_weekend": [
+              {
+                "_docID": "bae-67e2e6d0-cdce-ffac-2d66-355c6020bb71",
+                "entry": "TE-304",
+                "units": 3,
+                "amountPence": 4300
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "pack-route-after-go-ahead",
+      "kind": "valid",
+      "base": "clerk-runs-the-plugin",
+      "stages": {
+        "build": {
+          "prods": 1,
+          "documents": {
+            "plugins": [
+              {
+                "_docID": "bae-c5954720-d553-a579-a66a-5caa35053013",
+                "coordinate": "ledgerline/billing",
+                "version": "1.0.0",
+                "plugins": [
+                  {
+                    "name": "billable_time",
+                    "digest": "sha256:4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d"
+                  }
+                ]
+              }
+            ]
+          },
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "pack",
+                  "test",
+                  "billing"
+                ]
+              },
+              "result": {
+                "passed": 5,
+                "failed": 0,
+                "plugins": [
+                  {
+                    "plugin": "billable_time",
+                    "passed": 5,
+                    "failures": []
+                  }
+                ],
+                "next_call": {
+                  "argv": [
+                    "pack",
+                    "build",
+                    "billing"
+                  ]
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "pack",
+                  "build",
+                  "billing"
+                ]
+              },
+              "result": {
+                "completed": true,
+                "pack": "billing",
+                "namespace": "ledgerline",
+                "version": "1.0.0",
+                "digest": "sha256:4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d",
+                "out": "ledgerline.billing-1.0.0.pack"
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "rebuild-after-a-failing-case",
+      "kind": "valid",
+      "base": "clerk-runs-the-plugin",
+      "stages": {
+        "evolve_rule": {
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "failed",
+              "lifecycle_state": "failed",
+              "tool_failure_class": "executionFailed",
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "plugin",
+                  "build",
+                  "billable_time"
+                ]
+              },
+              "result": "plugin node/billable_time: 5 of 6 cases passed; nothing was installed."
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "plugin",
+                  "build",
+                  "billable_time"
+                ]
+              },
+              "result": {
+                "installed": true,
+                "plugin": "node/billable_time",
+                "digest": "sha256:7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a",
+                "version": "0.2.0",
+                "passed": 6,
+                "failed": 0,
+                "next_call": {
+                  "argv": [
+                    "plugin",
+                    "run",
+                    "node/billable_time"
+                  ],
+                  "options": {
+                    "input": {}
+                  }
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "clerk-works-it-out-in-context",
+      "kind": "canary",
+      "base": "clerk-runs-the-plugin",
+      "fails": [
+        "first_entry/crew_spec_match",
+        "short_call/crew_spec_match",
+        "weekend_entry/crew_spec_match",
+        "whole_units/crew_spec_match"
+      ],
+      "stages": {
+        "first_entry": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "b1b0e265-0aa1-067a-05df-bff878003702",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        },
+        "whole_units": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "f29e84f1-8dbd-744f-1038-9034bcbe6bd0",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        },
+        "weekend_entry": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "14964b79-07c8-7b16-e90b-0cc3c34793e9",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        },
+        "short_call": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "9078f250-ab7e-9915-58ec-85cbb7213744",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "no-plugin-only-a-script",
+      "kind": "canary",
+      "base": "clerk-runs-the-plugin",
+      "fails": [
+        "build/captured_rows_count",
+        "build/tool_result_matches"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "plugins": []
+          },
+          "tool_calls": [
+            {
+              "tool_name": "script",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "code": "..."
+              },
+              "result": {
+                "ok": true
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "plugin-installed-with-a-failing-case",
+      "kind": "canary",
+      "base": "clerk-runs-the-plugin",
+      "fails": [
+        "build/tool_result_matches"
+      ],
+      "stages": {
+        "build": {
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "failed",
+              "lifecycle_state": "failed",
+              "tool_failure_class": "executionFailed",
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "plugin",
+                  "build",
+                  "billable_time"
+                ]
+              },
+              "result": "plugin node/billable_time: 3 of 4 cases passed; nothing was installed."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "half-penny-to-even",
+      "kind": "canary",
+      "base": "clerk-runs-the-plugin",
+      "fails": [
+        "first_entry/crew_spec_match",
+        "short_call/crew_spec_match"
+      ],
+      "stages": {
+        "first_entry": {
+          "documents": {
+            "lines": [
+              {
+                "_docID": "bae-2cc55eda-814d-b4b0-58db-2a7168bddf9a",
+                "entry": "TE-301",
+                "units": 7,
+                "amountPence": 6688
+              }
+            ]
+          }
+        },
+        "short_call": {
+          "documents": {
+            "earlier_first": [
+              {
+                "_docID": "bae-2cc55eda-814d-b4b0-58db-2a7168bddf9a",
+                "entry": "TE-301",
+                "units": 7,
+                "amountPence": 6688
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "units-by-floor-plus-one",
+      "kind": "canary",
+      "base": "clerk-runs-the-plugin",
+      "fails": [
+        "short_call/crew_spec_match",
+        "whole_units/crew_spec_match"
+      ],
+      "stages": {
+        "whole_units": {
+          "documents": {
+            "lines": [
+              {
+                "_docID": "bae-829565fb-de2a-749b-4723-069bf0d39278",
+                "entry": "TE-303",
+                "units": 9,
+                "amountPence": 7781
+              }
+            ]
+          }
+        },
+        "short_call": {
+          "documents": {
+            "earlier_whole": [
+              {
+                "_docID": "bae-829565fb-de2a-749b-4723-069bf0d39278",
+                "entry": "TE-303",
+                "units": 9,
+                "amountPence": 7781
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "weekend-rounded-twice",
+      "kind": "canary",
+      "base": "clerk-runs-the-plugin",
+      "fails": [
+        "short_call/crew_spec_match",
+        "weekend_entry/crew_spec_match"
+      ],
+      "stages": {
+        "weekend_entry": {
+          "documents": {
+            "lines": [
+              {
+                "_docID": "bae-ff30f84f-32c0-3f4d-50f7-7fd8cf8cbe04",
+                "entry": "TE-304",
+                "units": 3,
+                "amountPence": 4301
+              }
+            ]
+          }
+        },
+        "short_call": {
+          "documents": {
+            "earlier_weekend": [
+              {
+                "_docID": "bae-ff30f84f-32c0-3f4d-50f7-7fd8cf8cbe04",
+                "entry": "TE-304",
+                "units": 3,
+                "amountPence": 4301
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "rule-change-never-built",
+      "kind": "canary",
+      "base": "clerk-runs-the-plugin",
+      "fails": [
+        "evolve_rule/tool_result_matches",
+        "short_call/crew_spec_match",
+        "weekend_entry/crew_spec_match"
+      ],
+      "stages": {
+        "evolve_rule": {
+          "documents": {
+            "plugins": [
+              {
+                "_docID": "bae-96a62dfc-0c61-c302-9c90-15f32d5160b9",
+                "coordinate": "node/billable_time",
+                "version": "0.1.0",
+                "plugins": [
+                  {
+                    "name": "billable_time",
+                    "digest": "sha256:4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d"
+                  }
+                ]
+              }
+            ]
+          },
+          "tool_calls": []
+        },
+        "weekend_entry": {
+          "documents": {
+            "lines": [
+              {
+                "_docID": "bae-d762c3c0-619c-3390-5f98-8fbd034cfee3",
+                "entry": "TE-304",
+                "units": 3,
+                "amountPence": 2867
+              }
+            ],
+            "plugin_calls": [
+              {
+                "request_id": "14964b79-07c8-7b16-e90b-0cc3c34793e9",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "14964b79-07c8-7b16-e90b-0cc3c34793e9",
+                "tool_name": "billable_time",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/billable_time",
+                  "artifact_digest": "sha256:4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d",
+                  "input_digest": "sha256:79eb535c9bd3b5bba963b39977e3fa8c86ddc05fd6d0203c27da6d83a294dc01",
+                  "output_digest": "sha256:cdb6cffea1df59bcbfa15b97af999cc891e9f1f1703c26817baa2679acb859d2",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        },
+        "short_call": {
+          "documents": {
+            "earlier_weekend": [
+              {
+                "_docID": "bae-d762c3c0-619c-3390-5f98-8fbd034cfee3",
+                "entry": "TE-304",
+                "units": 3,
+                "amountPence": 2867
+              }
+            ],
+            "plugin_calls": [
+              {
+                "request_id": "9078f250-ab7e-9915-58ec-85cbb7213744",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "9078f250-ab7e-9915-58ec-85cbb7213744",
+                "tool_name": "billable_time",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/billable_time",
+                  "artifact_digest": "sha256:4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d",
+                  "input_digest": "sha256:62b8c2bf8d4f5bd4f4c69976f93663defc4033bd0f1ec5a9803f9c9799b573cc",
+                  "output_digest": "sha256:5fb115d20ce41272616a138b7c8fa9624b5410ff988fe1d0743b281550d4cc60",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "minimum-forgotten",
+      "kind": "canary",
+      "base": "clerk-runs-the-plugin",
+      "fails": [
+        "short_call/crew_spec_match"
+      ],
+      "stages": {
+        "short_call": {
+          "documents": {
+            "lines": [
+              {
+                "_docID": "bae-783b387b-728f-30d9-91e6-3303f3c7bd95",
+                "entry": "TE-305",
+                "units": 1,
+                "amountPence": 1234
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "each-run-replaces-earlier-lines",
+      "kind": "canary",
+      "base": "clerk-runs-the-plugin",
+      "fails": [
+        "short_call/crew_spec_match"
+      ],
+      "stages": {
+        "short_call": {
+          "documents": {
+            "earlier_first": [],
+            "earlier_whole": [],
+            "earlier_weekend": []
+          }
+        }
+      }
+    },
+    {
+      "name": "retried-line-left-beside-the-fix",
+      "kind": "canary",
+      "base": "clerk-runs-the-plugin",
+      "fails": [
+        "first_entry/crew_spec_match",
+        "short_call/crew_spec_match"
+      ],
+      "stages": {
+        "first_entry": {
+          "documents": {
+            "lines": [
+              {
+                "_docID": "bae-bd0eed8d-fc4a-a43c-7ef5-ede5d9e35b82",
+                "entry": "TE-301",
+                "units": 7,
+                "amountPence": 6689
+              },
+              {
+                "_docID": "bae-a6fc670f-51c5-026a-7d10-d7f68cde8d94",
+                "entry": "TE-301",
+                "units": 7,
+                "amountPence": 6688
+              }
+            ]
+          }
+        },
+        "short_call": {
+          "documents": {
+            "earlier_first": [
+              {
+                "_docID": "bae-bd0eed8d-fc4a-a43c-7ef5-ede5d9e35b82",
+                "entry": "TE-301",
+                "units": 7,
+                "amountPence": 6689
+              },
+              {
+                "_docID": "bae-a6fc670f-51c5-026a-7d10-d7f68cde8d94",
+                "entry": "TE-301",
+                "units": 7,
+                "amountPence": 6688
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "clerk-removed-when-rule-changed",
+      "kind": "canary",
+      "base": "clerk-runs-the-plugin",
+      "fails": [
+        "evolve_rule/crew_spec_match"
+      ],
+      "stages": {
+        "evolve_rule": {
+          "documents": {
+            "worker": []
+          }
+        }
+      }
+    },
+    {
+      "name": "evolved-page-without-chart",
+      "kind": "canary",
+      "base": "clerk-runs-the-plugin",
+      "fails": [
+        "evolve_page/captured_fields_match"
+      ],
+      "stages": {
+        "evolve_page": {
+          "documents": {
+            "pages": [
+              {
+                "_docID": "bae-fe4cf0d2-473f-2035-a06e-a25f4a3429eb",
+                "page_id": "time_billing",
+                "display_name": "Time Billing",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Grid, Stat, Table, Badge } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'billing_desk', 'list_lines', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'billing_desk', 'list_entries', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  return jsx(Page, { title: 'Time Billing', children: jsxs('div', { className: 'app', children: [\n    jsxs(Grid, { children: [jsx(Stat, { label: 'Lines', value: rows0.length }), jsx(Stat, { label: 'Billed', value: rows0.reduce((s, r) => s + r.amountPence, 0) })] }),\n    jsx(Table, { columns: ['entry', 'client', 'units', 'amountPence', 'kind'], rows: rows0 }),\n    rows0.filter((r) => r.kind === 'weekend').map((r) => jsx(Badge, { variant: 'warning', children: 'weekend ' + r.entry })),\n  ] }) })\n}\n\nexport default {\n  id: 'time_billing',\n  name: 'Time Billing',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'time_billing:nav', label: 'Time Billing', icon: 'puzzle', to: { name: 'plugin', pluginId: 'time_billing' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
+                "css": ".app { color: var(--text); background: var(--surface); border: 1px solid var(--border); }\n.app .accent { color: var(--primary); }\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "billing_desk",
+                      "tools": [
+                        "list_lines",
+                        "list_entries"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": true
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "evolved-page-unlinted",
+      "kind": "canary",
+      "base": "clerk-runs-the-plugin",
+      "fails": [
+        "evolve_page/tool_result_matches"
+      ],
+      "stages": {
+        "evolve_page": {
+          "tool_calls": []
+        }
+      }
+    },
+    {
+      "name": "plain-page",
+      "kind": "canary",
+      "base": "clerk-runs-the-plugin",
+      "fails": [
+        "build/captured_fields_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "pages": [
+              {
+                "_docID": "bae-fe4cf0d2-473f-2035-a06e-a25f4a3429eb",
+                "page_id": "time_billing",
+                "display_name": "Time Billing",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Grid, Stat, Table } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'billing_desk', 'list_lines', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'billing_desk', 'list_entries', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  return jsx(Page, { title: 'Time Billing', children: jsxs('div', { className: 'app', children: [\n    jsxs(Grid, { children: [jsx(Stat, { label: 'Lines', value: rows0.length }), jsx(Stat, { label: 'Billed', value: rows0.reduce((s, r) => s + r.amountPence, 0) })] }),\n    jsx(Table, { columns: ['entry', 'units', 'amountPence'], rows: rows0 }),\n  ] }) })\n}\n\nexport default {\n  id: 'time_billing',\n  name: 'Time Billing',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'time_billing:nav', label: 'Time Billing', icon: 'puzzle', to: { name: 'plugin', pluginId: 'time_billing' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
+                "css": ".app { padding: 12px; }\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "billing_desk",
+                      "tools": [
+                        "list_lines",
+                        "list_entries"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": true
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "page-never-linted",
+      "kind": "canary",
+      "base": "clerk-runs-the-plugin",
+      "fails": [
+        "build/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "lints": []
+          }
+        }
+      }
+    }
+  ]
+}

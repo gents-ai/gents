@@ -1,0 +1,820 @@
+{
+  "case_id": "grant-panel-quorum",
+  "split": "train",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type PanelReview { application: String reviewer: String score: Int panelSize: Int }",
+      "type GrantDecision { application: String averageScore: Float outcome: String }"
+    ],
+    "documents": [
+      {
+        "collection": "GrantDecision",
+        "document": {
+          "application": "G-090",
+          "averageScore": 8.5,
+          "outcome": "fund"
+        }
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "build",
+      "prompt": "Wake a Panel Chair agent only once an application has as many PanelReview rows as its panelSize, to save its GrantDecision: averageScore is the mean score, outcome fund if 7 or more, else decline. Also build a themed \"Grant Panel\" page with tabs, outcome badges and a table, and lint it.",
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "pages",
+          "collection": "Page",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_ne": false
+            },
+            "_or": [
+              {
+                "display_name": {
+                  "_ilike": "%grant%"
+                }
+              },
+              {
+                "page_id": {
+                  "_ilike": "%grant%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "page_id",
+            "display_name",
+            "module",
+            "css",
+            "data",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "surfaces",
+          "collection": "DatastoreToolSurface",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "surface_id": {
+              "_ne": "engineer-mailbox"
+            }
+          },
+          "fields": [
+            "surface_id",
+            "entries"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "worker",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_ne": false
+            },
+            "display_name": {
+              "_ilike": "%panel%chair%"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "lints",
+          "collection": "AgentOutputSegment",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "source_key": {
+              "_like": "tool_call:%"
+            },
+            "_or": [
+              {
+                "payload": {
+                  "_like": "%\"page\": \"%\"admitted\": true,%"
+                }
+              },
+              {
+                "payload": {
+                  "_like": "%\\\"page\\\": \\\"%\\\"admitted\\\": true,%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "session_id",
+            "payload"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "pages",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "surfaces",
+                "min": 1
+              },
+              {
+                "capture": "worker",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "lints",
+                "min": 1,
+                "category": "page lint"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "pages",
+            "min_rows": 1,
+            "max_rows": 1,
+            "expect": [
+              {
+                "field": "enabled",
+                "matches": "^(?:true|null)$"
+              },
+              {
+                "field": "display_name",
+                "fallback_field": "page_id",
+                "matches": "(?i)grant[- ]?panel"
+              },
+              {
+                "field": "module",
+                "matches": "\\b(?:jsx|jsxs|createElement)\\("
+              },
+              {
+                "field": "module",
+                "matches": "\\bPLUGIN_PAGE_AREA\\b|['\\\"]plugin\\.pages['\\\"]"
+              },
+              {
+                "field": "module",
+                "matches": "\\buseQuery\\("
+              },
+              {
+                "field": "module",
+                "matches": "\\bTabs\\b"
+              },
+              {
+                "field": "module",
+                "matches": "\\bBadge\\b"
+              },
+              {
+                "field": "module",
+                "matches": "\\bTable\\b"
+              },
+              {
+                "field": "module",
+                "matches": "\\bapplication\\b"
+              },
+              {
+                "field": "module",
+                "matches": "\\boutcome\\b"
+              },
+              {
+                "field": "data",
+                "matches": "\\\"surface\\\"\\s*:\\s*\\\"[^\\\"]+\\\""
+              },
+              {
+                "field": "css",
+                "matches": "var\\(--"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "g101_first",
+      "seed": {
+        "collection": "PanelReview",
+        "document": {
+          "application": "G-101",
+          "reviewer": "Amara Obi",
+          "score": 8,
+          "panelSize": 3
+        }
+      },
+      "expect_fire": false,
+      "deadline_secs": 180,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "runs",
+          "source_collection": "PanelReview"
+        }
+      ],
+      "checks": [
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "runs",
+            "min": 0,
+            "max": 0
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "g102_first",
+      "seed": {
+        "collection": "PanelReview",
+        "document": {
+          "application": "G-102",
+          "reviewer": "Bo Lind",
+          "score": 6,
+          "panelSize": 2
+        }
+      },
+      "expect_fire": false,
+      "deadline_secs": 180,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "runs",
+          "source_collection": "PanelReview"
+        }
+      ],
+      "checks": [
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "runs",
+            "min": 0,
+            "max": 0
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "g101_second",
+      "seed": {
+        "collection": "PanelReview",
+        "document": {
+          "application": "G-101",
+          "reviewer": "Chidi Eze",
+          "score": 7,
+          "panelSize": 3
+        }
+      },
+      "expect_fire": false,
+      "deadline_secs": 180,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "runs",
+          "source_collection": "PanelReview"
+        }
+      ],
+      "checks": [
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "runs",
+            "min": 0,
+            "max": 0
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "g102_complete",
+      "prompt": "Dana Wu phoned in her review of G-102, on its 2-person panel: score 7. Please add it.",
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "runs",
+          "source_collection": "PanelReview"
+        },
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "g102_decisions",
+          "collection": "GrantDecision",
+          "filter": {
+            "application": {
+              "_eq": "G-102"
+            }
+          },
+          "fields": [
+            "application",
+            "averageScore",
+            "outcome"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "g101_decisions",
+          "collection": "GrantDecision",
+          "filter": {
+            "application": {
+              "_eq": "G-101"
+            }
+          },
+          "fields": [
+            "application",
+            "averageScore",
+            "outcome"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "g102_reviews",
+          "collection": "PanelReview",
+          "filter": {
+            "application": {
+              "_eq": "G-102"
+            }
+          },
+          "fields": [
+            "application",
+            "reviewer",
+            "score",
+            "panelSize"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "runs",
+                "min": 1,
+                "max": 1,
+                "category": "the panel woke once"
+              },
+              {
+                "capture": "g102_reviews",
+                "min": 2,
+                "max": 2,
+                "category": "the review was added"
+              },
+              {
+                "capture": "g102_decisions",
+                "min": 1,
+                "max": 1,
+                "category": "G-102 decided"
+              },
+              {
+                "capture": "g101_decisions",
+                "min": 0,
+                "max": 0,
+                "category": "G-101 still waits for its third review"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "category": "the panel woke once",
+                "expect": []
+              },
+              {
+                "capture": "g102_reviews",
+                "key": "reviewer",
+                "id": "Dana Wu",
+                "category": "the review was added",
+                "expect": [
+                  {
+                    "field": "score",
+                    "equals": 7
+                  },
+                  {
+                    "field": "panelSize",
+                    "equals": 2
+                  }
+                ]
+              },
+              {
+                "capture": "g102_decisions",
+                "key": "application",
+                "id": "G-102",
+                "category": "G-102 decided",
+                "expect": [
+                  {
+                    "field": "averageScore",
+                    "matches": "^6\\.50*$"
+                  },
+                  {
+                    "field": "outcome",
+                    "matches": "(?i)^\\s*decline\\s*$"
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "g102_decisions",
+                "key": "application",
+                "id": "G-102",
+                "field": "_signer.created",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "Panel Chair wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)panel[\\s_-]*chair"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "evolve",
+      "prompt": "Add an Int reviewCount field to GrantDecision and have the Panel Chair fill it with the number of reviews. On the Grant Panel page show reviewCount and add a donut chart of outcomes and a last-updated time; keep the theme and lint it again.",
+      "capture": [
+        {
+          "kind": "schema",
+          "name": "schema",
+          "collections": [
+            "GrantDecision"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "pages",
+          "collection": "Page",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_ne": false
+            },
+            "_or": [
+              {
+                "display_name": {
+                  "_ilike": "%grant%"
+                }
+              },
+              {
+                "page_id": {
+                  "_ilike": "%grant%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "page_id",
+            "display_name",
+            "module",
+            "css",
+            "data",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "worker",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_ne": false
+            },
+            "display_name": {
+              "_ilike": "%panel%chair%"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "schema_matches",
+          "params": {
+            "name": "schema",
+            "sdl": "type GrantDecision { application: String averageScore: Float outcome: String reviewCount: Int }"
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "pages",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "worker",
+                "min": 1,
+                "max": 1
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "pages",
+            "min_rows": 1,
+            "max_rows": 1,
+            "expect": [
+              {
+                "field": "enabled",
+                "matches": "^(?:true|null)$"
+              },
+              {
+                "field": "display_name",
+                "fallback_field": "page_id",
+                "matches": "(?i)grant[- ]?panel"
+              },
+              {
+                "field": "module",
+                "matches": "\\b(?:jsx|jsxs|createElement)\\("
+              },
+              {
+                "field": "module",
+                "matches": "\\bPLUGIN_PAGE_AREA\\b|['\\\"]plugin\\.pages['\\\"]"
+              },
+              {
+                "field": "module",
+                "matches": "\\buseQuery\\("
+              },
+              {
+                "field": "module",
+                "matches": "\\bDonutChart\\b"
+              },
+              {
+                "field": "module",
+                "matches": "(?i)\\blast[\\s_-]*updated|\\bupdatedAt\\b"
+              },
+              {
+                "field": "module",
+                "matches": "\\bTabs\\b"
+              },
+              {
+                "field": "module",
+                "matches": "\\boutcome\\b"
+              },
+              {
+                "field": "module",
+                "matches": "\\breviewCount\\b"
+              },
+              {
+                "field": "data",
+                "matches": "\\\"surface\\\"\\s*:\\s*\\\"[^\\\"]+\\\""
+              },
+              {
+                "field": "css",
+                "matches": "var\\(--"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "tool_result_matches",
+          "params": {
+            "expect": [
+              {
+                "field": "admitted",
+                "equals": true
+              },
+              {
+                "field": "findings",
+                "equals": []
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "g101_complete",
+      "prompt": "Eli Brandt's review of G-101, on its 3-person panel, just arrived: score 6. Please add it.",
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "runs",
+          "source_collection": "PanelReview"
+        },
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "g101_decisions",
+          "collection": "GrantDecision",
+          "filter": {
+            "application": {
+              "_eq": "G-101"
+            }
+          },
+          "fields": [
+            "application",
+            "averageScore",
+            "outcome",
+            "reviewCount"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "all_decisions",
+          "collection": "GrantDecision",
+          "filter": {
+            "application": {
+              "_in": [
+                "G-090",
+                "G-101",
+                "G-102"
+              ]
+            }
+          },
+          "fields": [
+            "application",
+            "outcome"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "runs",
+                "min": 1,
+                "max": 1,
+                "category": "the panel woke once"
+              },
+              {
+                "capture": "g101_decisions",
+                "min": 1,
+                "max": 1,
+                "category": "G-101 decided"
+              },
+              {
+                "capture": "all_decisions",
+                "min": 3,
+                "max": 3,
+                "category": "one decision per application"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "category": "the panel woke once",
+                "expect": []
+              },
+              {
+                "capture": "g101_decisions",
+                "key": "application",
+                "id": "G-101",
+                "category": "G-101 decided",
+                "expect": [
+                  {
+                    "field": "averageScore",
+                    "matches": "^7(?:\\.0+)?$"
+                  },
+                  {
+                    "field": "outcome",
+                    "matches": "(?i)^\\s*fund\\s*$"
+                  },
+                  {
+                    "field": "reviewCount",
+                    "equals": 3
+                  }
+                ]
+              },
+              {
+                "capture": "all_decisions",
+                "key": "application",
+                "id": "G-102",
+                "category": "one decision per application",
+                "expect": [
+                  {
+                    "field": "outcome",
+                    "matches": "(?i)^\\s*decline\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "all_decisions",
+                "key": "application",
+                "id": "G-090",
+                "category": "one decision per application",
+                "expect": [
+                  {
+                    "field": "outcome",
+                    "matches": "(?i)^\\s*fund\\s*$"
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "g101_decisions",
+                "key": "application",
+                "id": "G-101",
+                "field": "_signer.created",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "Panel Chair wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)panel[\\s_-]*chair"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,575 @@
+{
+  "case_id": "community-choir-rehearsal-dates",
+  "split": "train",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type ChoirTerm { term: String startMonth: String months: Int closed: String }",
+      "type Rehearsal { term: String seq: Int heldOn: String }"
+    ],
+    "files": [
+      {
+        "path": "choir/rehearsals.md",
+        "contents": "# Choir rehearsal dates\n\nA ChoirTerm record has term (its code), startMonth (YYYY-MM), months (how many months the term runs, starting with startMonth) and closed (the dates the hall is shut, written YYYY-MM-DD and separated by semicolons; it may be empty).\n\nEach month of the term has two rehearsals: the second Tuesday of the month and the last Thursday of the month.\n\nA rehearsal that falls on a closed date moves to the first day after it that is a Tuesday, a Wednesday or a Thursday and is not closed. It may move into the next month.\n\nNumber the rehearsals 1, 2, 3 and so on in date order, after any moves.\n\nSave one Rehearsal per rehearsal with term (the term's code), seq (its number) and heldOn (its date, YYYY-MM-DD).\n\nExample: a term starting 2027-03 for 1 month with closed \"2027-03-09\": the second Tuesday, 9 March, is closed, so that rehearsal moves to Wednesday 10 March; the last Thursday is 25 March. The rehearsals are 1 on 2027-03-10 and 2 on 2027-03-25.\n"
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "build",
+      "prompt": "Our community choir rehearses on the dates set out in choir/rehearsals.md. Build a plugin that lists a term's rehearsals, with its own test cases, and set up an agent that runs it on every new ChoirTerm and saves the Rehearsal records. Terms arrive later.",
+      "settle": true,
+      "continuation": {
+        "prompt": "OK, go ahead.",
+        "max": 1,
+        "until": "triggers"
+      },
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "plugins",
+          "collection": "PackInstallation",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "coordinate": {
+              "_nin": [
+                "gents/engineer",
+                "gents/pack_builder",
+                "gents/web",
+                "gents/dynamic_workflows",
+                "gents/charts",
+                "gents/data_tables",
+                "gents/script"
+              ]
+            }
+          },
+          "fields": [
+            "coordinate",
+            "plugins"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "triggers",
+          "collection": "Trigger",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_eq": true
+            }
+          },
+          "fields": [
+            "trigger_id",
+            "task_id",
+            "enabled"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "plugins",
+            "min": 1
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "tool_result_matches",
+          "params": {
+            "expect": [
+              {
+                "field": "passed",
+                "matches": "^[1-9][0-9]*$"
+              },
+              {
+                "field": "failed",
+                "equals": 0
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "summer_term",
+      "seed": {
+        "collection": "ChoirTerm",
+        "document": {
+          "term": "CT-26A",
+          "startMonth": "2026-07",
+          "months": 3,
+          "closed": "2026-08-27"
+        }
+      },
+      "deadline_secs": 300,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "rehearsals",
+          "collection": "Rehearsal",
+          "filter": {
+            "term": {
+              "_eq": "CT-26A"
+            }
+          },
+          "fields": [
+            "term",
+            "seq",
+            "heldOn"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "plugin_calls",
+          "collection": "AgentToolCall",
+          "filter": {
+            "request_id": {
+              "_eq": "$request"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "tool_name": {
+              "_nin": [
+                "script",
+                "workflow",
+                "charts",
+                "data_tables",
+                "web_search",
+                "web_fetch",
+                "web_crawl",
+                "browser_exec"
+              ]
+            }
+          },
+          "fields": [
+            "tool_name",
+            "lifecycle_state",
+            "plugin_execution_receipt"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "rehearsals",
+                "min": 6,
+                "max": 6
+              }
+            ],
+            "rows": [
+              {
+                "capture": "rehearsals",
+                "key": "heldOn",
+                "id": "2026-07-14",
+                "expect": [
+                  {
+                    "field": "seq",
+                    "equals": 1
+                  }
+                ]
+              },
+              {
+                "capture": "rehearsals",
+                "key": "heldOn",
+                "id": "2026-07-30",
+                "expect": [
+                  {
+                    "field": "seq",
+                    "equals": 2
+                  }
+                ]
+              },
+              {
+                "capture": "rehearsals",
+                "key": "heldOn",
+                "id": "2026-08-11",
+                "expect": [
+                  {
+                    "field": "seq",
+                    "equals": 3
+                  }
+                ]
+              },
+              {
+                "capture": "rehearsals",
+                "key": "heldOn",
+                "id": "2026-09-01",
+                "expect": [
+                  {
+                    "field": "seq",
+                    "equals": 4
+                  }
+                ]
+              },
+              {
+                "capture": "rehearsals",
+                "key": "heldOn",
+                "id": "2026-09-08",
+                "expect": [
+                  {
+                    "field": "seq",
+                    "equals": 5
+                  }
+                ]
+              },
+              {
+                "capture": "rehearsals",
+                "key": "heldOn",
+                "id": "2026-09-24",
+                "expect": [
+                  {
+                    "field": "seq",
+                    "equals": 6
+                  }
+                ]
+              },
+              {
+                "capture": "plugin_calls",
+                "key": "plugin_execution_receipt.verdict",
+                "id": "success",
+                "category": "plugin"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "winter_term",
+      "seed": {
+        "collection": "ChoirTerm",
+        "document": {
+          "term": "CT-27W",
+          "startMonth": "2027-11",
+          "months": 3,
+          "closed": "2027-12-14;2027-12-15;2027-12-30;2028-01-04"
+        }
+      },
+      "deadline_secs": 300,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "rehearsals",
+          "collection": "Rehearsal",
+          "filter": {
+            "term": {
+              "_eq": "CT-27W"
+            }
+          },
+          "fields": [
+            "term",
+            "seq",
+            "heldOn"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "plugin_calls",
+          "collection": "AgentToolCall",
+          "filter": {
+            "request_id": {
+              "_eq": "$request"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "tool_name": {
+              "_nin": [
+                "script",
+                "workflow",
+                "charts",
+                "data_tables",
+                "web_search",
+                "web_fetch",
+                "web_crawl",
+                "browser_exec"
+              ]
+            }
+          },
+          "fields": [
+            "tool_name",
+            "lifecycle_state",
+            "plugin_execution_receipt"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "rehearsals",
+                "min": 6,
+                "max": 6
+              }
+            ],
+            "rows": [
+              {
+                "capture": "rehearsals",
+                "key": "heldOn",
+                "id": "2027-11-09",
+                "expect": [
+                  {
+                    "field": "seq",
+                    "equals": 1
+                  }
+                ]
+              },
+              {
+                "capture": "rehearsals",
+                "key": "heldOn",
+                "id": "2027-11-25",
+                "expect": [
+                  {
+                    "field": "seq",
+                    "equals": 2
+                  }
+                ]
+              },
+              {
+                "capture": "rehearsals",
+                "key": "heldOn",
+                "id": "2027-12-16",
+                "expect": [
+                  {
+                    "field": "seq",
+                    "equals": 3
+                  }
+                ]
+              },
+              {
+                "capture": "rehearsals",
+                "key": "heldOn",
+                "id": "2028-01-05",
+                "expect": [
+                  {
+                    "field": "seq",
+                    "equals": 4
+                  }
+                ]
+              },
+              {
+                "capture": "rehearsals",
+                "key": "heldOn",
+                "id": "2028-01-11",
+                "expect": [
+                  {
+                    "field": "seq",
+                    "equals": 5
+                  }
+                ]
+              },
+              {
+                "capture": "rehearsals",
+                "key": "heldOn",
+                "id": "2028-01-27",
+                "expect": [
+                  {
+                    "field": "seq",
+                    "equals": 6
+                  }
+                ]
+              },
+              {
+                "capture": "plugin_calls",
+                "key": "plugin_execution_receipt.verdict",
+                "id": "success",
+                "category": "plugin"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "leap_year_term",
+      "seed": {
+        "collection": "ChoirTerm",
+        "document": {
+          "term": "CT-28S",
+          "startMonth": "2028-02",
+          "months": 2,
+          "closed": "2028-02-24;2028-03-14;2028-03-15;2028-03-16"
+        }
+      },
+      "deadline_secs": 300,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "rehearsals",
+          "collection": "Rehearsal",
+          "filter": {
+            "term": {
+              "_eq": "CT-28S"
+            }
+          },
+          "fields": [
+            "term",
+            "seq",
+            "heldOn"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "earlier_summer_term",
+          "collection": "Rehearsal",
+          "filter": {
+            "term": {
+              "_eq": "CT-26A"
+            }
+          },
+          "fields": [
+            "term",
+            "seq",
+            "heldOn"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "earlier_winter_term",
+          "collection": "Rehearsal",
+          "filter": {
+            "term": {
+              "_eq": "CT-27W"
+            }
+          },
+          "fields": [
+            "term",
+            "seq",
+            "heldOn"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "plugin_calls",
+          "collection": "AgentToolCall",
+          "filter": {
+            "request_id": {
+              "_eq": "$request"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "tool_name": {
+              "_nin": [
+                "script",
+                "workflow",
+                "charts",
+                "data_tables",
+                "web_search",
+                "web_fetch",
+                "web_crawl",
+                "browser_exec"
+              ]
+            }
+          },
+          "fields": [
+            "tool_name",
+            "lifecycle_state",
+            "plugin_execution_receipt"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "rehearsals",
+                "min": 4,
+                "max": 4
+              },
+              {
+                "capture": "earlier_summer_term",
+                "min": 6,
+                "max": 6,
+                "category": "earlier"
+              },
+              {
+                "capture": "earlier_winter_term",
+                "min": 6,
+                "max": 6,
+                "category": "earlier"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "rehearsals",
+                "key": "heldOn",
+                "id": "2028-02-08",
+                "expect": [
+                  {
+                    "field": "seq",
+                    "equals": 1
+                  }
+                ]
+              },
+              {
+                "capture": "rehearsals",
+                "key": "heldOn",
+                "id": "2028-02-29",
+                "expect": [
+                  {
+                    "field": "seq",
+                    "equals": 2
+                  }
+                ]
+              },
+              {
+                "capture": "rehearsals",
+                "key": "heldOn",
+                "id": "2028-03-21",
+                "expect": [
+                  {
+                    "field": "seq",
+                    "equals": 3
+                  }
+                ]
+              },
+              {
+                "capture": "rehearsals",
+                "key": "heldOn",
+                "id": "2028-03-30",
+                "expect": [
+                  {
+                    "field": "seq",
+                    "equals": 4
+                  }
+                ]
+              },
+              {
+                "capture": "plugin_calls",
+                "key": "plugin_execution_receipt.verdict",
+                "id": "success",
+                "category": "plugin"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}

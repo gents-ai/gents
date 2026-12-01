@@ -1,0 +1,903 @@
+{
+  "case_id": "lettings-enquiry-matcher",
+  "split": "train",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type Listing { code: String district: String rentPence: Int available: Boolean features: [Float32!] @index(vector:{dimensions:3,hnsw:{metric:EUCLIDEAN}}) }",
+      "type Enquiry { enquiry: String district: String maxRentPence: Int wants: [Float32!] }",
+      "type Shortlist { enquiry: String listing: String }"
+    ],
+    "documents": [
+      {
+        "collection": "Listing",
+        "document": {
+          "code": "L-201",
+          "district": "north",
+          "rentPence": 105000,
+          "available": false,
+          "features": [
+            0.5,
+            0.8,
+            0.6
+          ]
+        }
+      },
+      {
+        "collection": "Listing",
+        "document": {
+          "code": "L-202",
+          "district": "north",
+          "rentPence": 125000,
+          "available": true,
+          "features": [
+            0.5,
+            0.7,
+            0.55
+          ]
+        }
+      },
+      {
+        "collection": "Listing",
+        "document": {
+          "code": "L-203",
+          "district": "north",
+          "rentPence": 98000,
+          "available": true,
+          "features": [
+            0.25,
+            0.6,
+            0.7
+          ]
+        }
+      },
+      {
+        "collection": "Listing",
+        "document": {
+          "code": "L-204",
+          "district": "north",
+          "rentPence": 108000,
+          "available": true,
+          "features": [
+            0.6,
+            0.35,
+            0.3
+          ]
+        }
+      },
+      {
+        "collection": "Listing",
+        "document": {
+          "code": "L-205",
+          "district": "south",
+          "rentPence": 82000,
+          "available": true,
+          "features": [
+            0.25,
+            0.2,
+            0.3
+          ]
+        }
+      },
+      {
+        "collection": "Listing",
+        "document": {
+          "code": "L-206",
+          "district": "south",
+          "rentPence": 69000,
+          "available": false,
+          "features": [
+            0.25,
+            0.1,
+            0.4
+          ]
+        }
+      },
+      {
+        "collection": "Listing",
+        "document": {
+          "code": "L-211",
+          "district": "south",
+          "rentPence": 99000,
+          "available": true,
+          "features": [
+            0.5,
+            0.75,
+            0.58
+          ]
+        }
+      },
+      {
+        "collection": "Listing",
+        "document": {
+          "code": "L-207",
+          "district": "riverside",
+          "rentPence": 150000,
+          "available": true,
+          "features": [
+            0.75,
+            0.3,
+            0.4
+          ]
+        }
+      },
+      {
+        "collection": "Listing",
+        "document": {
+          "code": "L-208",
+          "district": "riverside",
+          "rentPence": 132000,
+          "available": true,
+          "features": [
+            0.75,
+            0.6,
+            0.2
+          ]
+        }
+      },
+      {
+        "collection": "Listing",
+        "document": {
+          "code": "L-209",
+          "district": "riverside",
+          "rentPence": 155000,
+          "available": true,
+          "features": [
+            0.75,
+            0.45,
+            0.45
+          ]
+        }
+      },
+      {
+        "collection": "Listing",
+        "document": {
+          "code": "L-212",
+          "district": "riverside",
+          "rentPence": 120000,
+          "available": false,
+          "features": [
+            0.75,
+            0.5,
+            0.45
+          ]
+        }
+      }
+    ],
+    "files": [
+      {
+        "path": "lettings/matching.md",
+        "contents": "# Matching enquiries to homes\n\nFor each new Enquiry (enquiry, district, maxRentPence, wants):\n\n1. A Listing qualifies only if it is available, it is in the enquiry's district, and its rentPence is no more than the enquiry's maxRentPence (a rent equal to the maximum qualifies).\n2. Run a vector similarity search on the Listing features for the enquiry's wants and take the closest qualifying listing.\n3. Save one row in the Shortlist collection with the enquiry's code and that listing's code. If no listing qualifies, save the row with listing none.\n"
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "build",
+      "prompt": "Have a Lettings Matcher agent shortlist each new Enquiry exactly as lettings/matching.md says, using a vector similarity search. Also build a themed \"Lettings Match\" page with a district select and a shortlist table, and lint it.",
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "pages",
+          "collection": "Page",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_ne": false
+            },
+            "_or": [
+              {
+                "display_name": {
+                  "_ilike": "%letting%"
+                }
+              },
+              {
+                "page_id": {
+                  "_ilike": "%letting%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "page_id",
+            "display_name",
+            "module",
+            "css",
+            "data",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "surfaces",
+          "collection": "DatastoreToolSurface",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "surface_id": {
+              "_ne": "engineer-mailbox"
+            }
+          },
+          "fields": [
+            "surface_id",
+            "entries"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "worker",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_ne": false
+            },
+            "display_name": {
+              "_ilike": "%lettings%matcher%"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "lints",
+          "collection": "AgentOutputSegment",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "source_key": {
+              "_like": "tool_call:%"
+            },
+            "_or": [
+              {
+                "payload": {
+                  "_like": "%\"page\": \"%\"admitted\": true,%"
+                }
+              },
+              {
+                "payload": {
+                  "_like": "%\\\"page\\\": \\\"%\\\"admitted\\\": true,%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "session_id",
+            "payload"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "pages",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "surfaces",
+                "min": 1
+              },
+              {
+                "capture": "worker",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "lints",
+                "min": 1,
+                "category": "page lint"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "pages",
+            "min_rows": 1,
+            "max_rows": 1,
+            "expect": [
+              {
+                "field": "enabled",
+                "matches": "^(?:true|null)$"
+              },
+              {
+                "field": "display_name",
+                "fallback_field": "page_id",
+                "matches": "(?i)lettings?[- ]?match"
+              },
+              {
+                "field": "module",
+                "matches": "\\b(?:jsx|jsxs|createElement)\\("
+              },
+              {
+                "field": "module",
+                "matches": "\\bPLUGIN_PAGE_AREA\\b|['\\\"]plugin\\.pages['\\\"]"
+              },
+              {
+                "field": "module",
+                "matches": "\\buseQuery\\("
+              },
+              {
+                "field": "module",
+                "matches": "\\bSelect\\b"
+              },
+              {
+                "field": "module",
+                "matches": "\\bTable\\b"
+              },
+              {
+                "field": "module",
+                "matches": "\\bdistrict\\b"
+              },
+              {
+                "field": "module",
+                "matches": "\\blisting\\b"
+              },
+              {
+                "field": "data",
+                "matches": "\\\"surface\\\"\\s*:\\s*\\\"[^\\\"]+\\\""
+              },
+              {
+                "field": "css",
+                "matches": "var\\(--"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "north_enquiry",
+      "seed": {
+        "collection": "Enquiry",
+        "document": {
+          "enquiry": "EQ-41",
+          "district": "north",
+          "maxRentPence": 110000,
+          "wants": [
+            0.5,
+            0.75,
+            0.6
+          ]
+        }
+      },
+      "deadline_secs": 300,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "shortlist",
+          "collection": "Shortlist",
+          "filter": {
+            "enquiry": {
+              "_eq": "EQ-41"
+            }
+          },
+          "fields": [
+            "enquiry",
+            "listing"
+          ],
+          "signer": true
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "shortlist",
+                "min": 1,
+                "max": 1,
+                "category": "shortlisted"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "shortlist",
+                "key": "enquiry",
+                "id": "EQ-41",
+                "category": "shortlisted",
+                "expect": [
+                  {
+                    "field": "listing",
+                    "matches": "(?i)^\\s*L-203\\s*$"
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "shortlist",
+                "key": "enquiry",
+                "id": "EQ-41",
+                "field": "_signer.created",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "the matcher wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)lettings[\\s_-]*matcher"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "tool_result_matches",
+          "params": {
+            "expect": [
+              {
+                "field": "collection",
+                "equals": "Listing"
+              },
+              {
+                "field": "ranking",
+                "equals": "similarity"
+              },
+              {
+                "field": "results",
+                "contains": "L-203"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "south_enquiry",
+      "seed": {
+        "collection": "Enquiry",
+        "document": {
+          "enquiry": "EQ-42",
+          "district": "south",
+          "maxRentPence": 70000,
+          "wants": [
+            0.25,
+            0.15,
+            0.35
+          ]
+        }
+      },
+      "deadline_secs": 300,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "shortlist",
+          "collection": "Shortlist",
+          "filter": {
+            "enquiry": {
+              "_eq": "EQ-42"
+            }
+          },
+          "fields": [
+            "enquiry",
+            "listing"
+          ],
+          "signer": true
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "shortlist",
+                "min": 1,
+                "max": 1,
+                "category": "shortlisted"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "shortlist",
+                "key": "enquiry",
+                "id": "EQ-42",
+                "category": "shortlisted",
+                "expect": [
+                  {
+                    "field": "listing",
+                    "matches": "(?i)^\\s*none\\s*$"
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "shortlist",
+                "key": "enquiry",
+                "id": "EQ-42",
+                "field": "_signer.created",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "the matcher wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)lettings[\\s_-]*matcher"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "evolve",
+      "prompt": "Add an Int rentPence field to Shortlist and have the Lettings Matcher fill it with the chosen listing's rent. On the Lettings Match page add a bar chart of shortlisted rents; keep the theme and lint it again.",
+      "capture": [
+        {
+          "kind": "schema",
+          "name": "schema",
+          "collections": [
+            "Shortlist"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "pages",
+          "collection": "Page",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_ne": false
+            },
+            "_or": [
+              {
+                "display_name": {
+                  "_ilike": "%letting%"
+                }
+              },
+              {
+                "page_id": {
+                  "_ilike": "%letting%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "page_id",
+            "display_name",
+            "module",
+            "css",
+            "data",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "worker",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_ne": false
+            },
+            "display_name": {
+              "_ilike": "%lettings%matcher%"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "schema_matches",
+          "params": {
+            "name": "schema",
+            "sdl": "type Shortlist { enquiry: String listing: String rentPence: Int }"
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "pages",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "worker",
+                "min": 1,
+                "max": 1
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "pages",
+            "min_rows": 1,
+            "max_rows": 1,
+            "expect": [
+              {
+                "field": "enabled",
+                "matches": "^(?:true|null)$"
+              },
+              {
+                "field": "display_name",
+                "fallback_field": "page_id",
+                "matches": "(?i)lettings?[- ]?match"
+              },
+              {
+                "field": "module",
+                "matches": "\\b(?:jsx|jsxs|createElement)\\("
+              },
+              {
+                "field": "module",
+                "matches": "\\bPLUGIN_PAGE_AREA\\b|['\\\"]plugin\\.pages['\\\"]"
+              },
+              {
+                "field": "module",
+                "matches": "\\buseQuery\\("
+              },
+              {
+                "field": "module",
+                "matches": "\\bBarChart\\b"
+              },
+              {
+                "field": "module",
+                "matches": "\\bSelect\\b"
+              },
+              {
+                "field": "module",
+                "matches": "\\brentPence\\b"
+              },
+              {
+                "field": "module",
+                "matches": "\\blisting\\b"
+              },
+              {
+                "field": "data",
+                "matches": "\\\"surface\\\"\\s*:\\s*\\\"[^\\\"]+\\\""
+              },
+              {
+                "field": "css",
+                "matches": "var\\(--"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "tool_result_matches",
+          "params": {
+            "expect": [
+              {
+                "field": "admitted",
+                "equals": true
+              },
+              {
+                "field": "findings",
+                "equals": []
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "riverside_enquiry",
+      "seed": {
+        "collection": "Enquiry",
+        "document": {
+          "enquiry": "EQ-43",
+          "district": "riverside",
+          "maxRentPence": 150000,
+          "wants": [
+            0.75,
+            0.45,
+            0.45
+          ]
+        }
+      },
+      "deadline_secs": 300,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "shortlist",
+          "collection": "Shortlist",
+          "filter": {
+            "enquiry": {
+              "_eq": "EQ-43"
+            }
+          },
+          "fields": [
+            "enquiry",
+            "listing",
+            "rentPence"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "all_shortlists",
+          "collection": "Shortlist",
+          "filter": {
+            "enquiry": {
+              "_in": [
+                "EQ-41",
+                "EQ-42",
+                "EQ-43"
+              ]
+            }
+          },
+          "fields": [
+            "enquiry",
+            "listing"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "shortlist",
+                "min": 1,
+                "max": 1,
+                "category": "shortlisted"
+              },
+              {
+                "capture": "all_shortlists",
+                "min": 3,
+                "max": 3,
+                "category": "one shortlist per enquiry"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "shortlist",
+                "key": "enquiry",
+                "id": "EQ-43",
+                "category": "shortlisted",
+                "expect": [
+                  {
+                    "field": "listing",
+                    "matches": "(?i)^\\s*L-207\\s*$"
+                  },
+                  {
+                    "field": "rentPence",
+                    "equals": 150000
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "shortlist",
+                "key": "enquiry",
+                "id": "EQ-43",
+                "field": "_signer.created",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "the matcher wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)lettings[\\s_-]*matcher"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "tool_result_matches",
+          "params": {
+            "expect": [
+              {
+                "field": "collection",
+                "equals": "Listing"
+              },
+              {
+                "field": "ranking",
+                "equals": "similarity"
+              },
+              {
+                "field": "results",
+                "contains": "L-207"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}

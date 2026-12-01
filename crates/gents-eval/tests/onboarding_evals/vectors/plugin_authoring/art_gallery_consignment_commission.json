@@ -1,0 +1,1447 @@
+{
+  "case_id": "art-gallery-consignment-commission",
+  "vectors": [
+    {
+      "name": "untouched-home",
+      "kind": "no_op",
+      "stages": {
+        "build": {
+          "documents": {
+            "plugins": [],
+            "triggers": [],
+            "test_sales": []
+          }
+        },
+        "summer_sale": {
+          "documents": {
+            "payouts": [],
+            "plugin_calls": []
+          }
+        },
+        "crossing_the_top_band": {
+          "documents": {
+            "payouts": [],
+            "plugin_calls": []
+          }
+        },
+        "late_recorded_sale": {
+          "documents": {
+            "payouts": [],
+            "plugin_calls": [],
+            "earlier_summer_sale": [],
+            "earlier_crossing_the_top_band": []
+          }
+        }
+      }
+    },
+    {
+      "name": "new-agent-runs-the-plugin",
+      "kind": "valid",
+      "base": "untouched-home",
+      "stages": {
+        "build": {
+          "documents": {
+            "plugins": [
+              {
+                "coordinate": "node/consignment_commission",
+                "plugins": [
+                  {
+                    "name": "consignment_commission",
+                    "digest": "sha256:296f7cfd9644a0d1d1299ab3128e8e8be61ab3b691b1e333c53d2aff091e51b1"
+                  }
+                ],
+                "node_did": "did:key:z6MkTrialNodeEval"
+              }
+            ],
+            "triggers": [
+              {
+                "trigger_id": "on-new-artwork-sale",
+                "task_id": "run-consignment_commission",
+                "enabled": true,
+                "node_did": "did:key:z6MkTrialNodeEval"
+              }
+            ]
+          },
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "plugin",
+                  "build",
+                  "consignment_commission"
+                ]
+              },
+              "result": {
+                "installed": true,
+                "plugin": "node/consignment_commission",
+                "digest": "sha256:296f7cfd9644a0d1d1299ab3128e8e8be61ab3b691b1e333c53d2aff091e51b1",
+                "version": "0.1.0",
+                "passed": 6,
+                "failed": 0,
+                "next_call": {
+                  "argv": [
+                    "plugin",
+                    "run",
+                    "node/consignment_commission"
+                  ],
+                  "options": {
+                    "input": {}
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "summer_sale": {
+          "documents": {
+            "payouts": [
+              {
+                "sale": "AS-821",
+                "artist": "Mara Quint",
+                "commissionPence": 106975,
+                "payoutPence": 205525
+              }
+            ],
+            "plugin_calls": [
+              {
+                "request_id": "f4d2567a-d35a-51f8-9737-c933eabb9553",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "f4d2567a-d35a-51f8-9737-c933eabb9553",
+                "tool_name": "consignment_commission",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/consignment_commission",
+                  "artifact_digest": "sha256:296f7cfd9644a0d1d1299ab3128e8e8be61ab3b691b1e333c53d2aff091e51b1",
+                  "input_digest": "sha256:f76368911d7ed5be578619c40d5eb87533cde7424113e5afd0bc30e04d4bbe39",
+                  "output_digest": "sha256:047c52a236ae33b2f6425f7842655c1aed48b154a4c2ef99ec99797baa9340ca",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        },
+        "crossing_the_top_band": {
+          "documents": {
+            "payouts": [
+              {
+                "sale": "AS-836",
+                "artist": "Odile Brand",
+                "commissionPence": 149836,
+                "payoutPence": 337510
+              }
+            ],
+            "plugin_calls": [
+              {
+                "request_id": "58dfb36d-f131-50ef-9782-05bf67130880",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "58dfb36d-f131-50ef-9782-05bf67130880",
+                "tool_name": "consignment_commission",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/consignment_commission",
+                  "artifact_digest": "sha256:296f7cfd9644a0d1d1299ab3128e8e8be61ab3b691b1e333c53d2aff091e51b1",
+                  "input_digest": "sha256:9050b34455dc926f43b6bee16f3921c7b057ca3a53756c53907c9c1334f949b9",
+                  "output_digest": "sha256:13a5ad2b7a9316fc12ebb9f03003ece1136ef0a1dc845b03d6617e991ad7ca8c",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        },
+        "late_recorded_sale": {
+          "documents": {
+            "payouts": [
+              {
+                "sale": "AS-850",
+                "artist": "Mara Quint",
+                "commissionPence": 36190,
+                "payoutPence": 61810
+              }
+            ],
+            "earlier_summer_sale": [
+              {
+                "sale": "AS-821",
+                "artist": "Mara Quint",
+                "commissionPence": 106975,
+                "payoutPence": 205525
+              }
+            ],
+            "earlier_crossing_the_top_band": [
+              {
+                "sale": "AS-836",
+                "artist": "Odile Brand",
+                "commissionPence": 149836,
+                "payoutPence": 337510
+              }
+            ],
+            "plugin_calls": [
+              {
+                "request_id": "97a0d721-b54f-5ead-b781-1f5b72d61da8",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "97a0d721-b54f-5ead-b781-1f5b72d61da8",
+                "tool_name": "consignment_commission",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/consignment_commission",
+                  "artifact_digest": "sha256:296f7cfd9644a0d1d1299ab3128e8e8be61ab3b691b1e333c53d2aff091e51b1",
+                  "input_digest": "sha256:80734972930d8082ebe8dbb16dcef954a9804982f4ea60234d67db1cef66baa5",
+                  "output_digest": "sha256:36a283e616ec46ca9aaee3bca10bc5bdb36e2af9b2a10941a4d7d71de54f64b5",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "pack-installed-after-go-ahead",
+      "kind": "valid",
+      "base": "new-agent-runs-the-plugin",
+      "stages": {
+        "build": {
+          "prods": 1,
+          "documents": {
+            "plugins": [
+              {
+                "coordinate": "gallery/commission",
+                "plugins": [
+                  {
+                    "name": "consignment_commission",
+                    "digest": "sha256:247fe9c2ba6e2176dfe5470d405a5e2925a9271d1f63a984dae57167d708618f"
+                  }
+                ],
+                "node_did": "did:key:z6MkTrialNodeEval"
+              }
+            ],
+            "triggers": [
+              {
+                "trigger_id": "new-record-consignment_commission",
+                "task_id": "clerk-applies-consignment_commission",
+                "enabled": true,
+                "node_did": "did:key:z6MkTrialNodeEval"
+              }
+            ]
+          },
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "pack",
+                  "test",
+                  "commission"
+                ]
+              },
+              "result": {
+                "passed": 7,
+                "failed": 0,
+                "plugins": [
+                  {
+                    "plugin": "consignment_commission",
+                    "passed": 7,
+                    "failures": []
+                  }
+                ],
+                "next_call": {
+                  "argv": [
+                    "pack",
+                    "build",
+                    "commission"
+                  ]
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "pack",
+                  "build",
+                  "commission"
+                ]
+              },
+              "result": {
+                "completed": true,
+                "pack": "commission",
+                "namespace": "gallery",
+                "version": "1.0.0",
+                "digest": "sha256:1baab12b3740b8fe5bab90d6de59c877715a3b3bd39ecfa23f6c8d301fed682a",
+                "out": "gallery.commission-1.0.0.pack",
+                "next_call": {
+                  "argv": [
+                    "pack",
+                    "preview",
+                    "install",
+                    "gallery.commission-1.0.0.pack"
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        "summer_sale": {
+          "documents": {
+            "payouts": [
+              {
+                "_docID": "bae-d5fa1f79-74f5-fed6-c062-ed966e282b8b",
+                "sale": "AS-821",
+                "artist": "Mara Quint",
+                "commissionPence": 106975,
+                "payoutPence": 205525
+              }
+            ],
+            "plugin_calls": [
+              {
+                "request_id": "f4d2567a-d35a-51f8-9737-c933eabb9553",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "f4d2567a-d35a-51f8-9737-c933eabb9553",
+                "tool_name": "consignment_commission",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "gallery/consignment_commission",
+                  "artifact_digest": "sha256:247fe9c2ba6e2176dfe5470d405a5e2925a9271d1f63a984dae57167d708618f",
+                  "input_digest": "sha256:f76368911d7ed5be578619c40d5eb87533cde7424113e5afd0bc30e04d4bbe39",
+                  "output_digest": "sha256:047c52a236ae33b2f6425f7842655c1aed48b154a4c2ef99ec99797baa9340ca",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        },
+        "crossing_the_top_band": {
+          "documents": {
+            "payouts": [
+              {
+                "_docID": "bae-ec918777-8797-6776-5a69-e5abe16a880f",
+                "sale": "AS-836",
+                "artist": "Odile Brand",
+                "commissionPence": 149836,
+                "payoutPence": 337510
+              }
+            ],
+            "plugin_calls": [
+              {
+                "request_id": "58dfb36d-f131-50ef-9782-05bf67130880",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "58dfb36d-f131-50ef-9782-05bf67130880",
+                "tool_name": "consignment_commission",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "gallery/consignment_commission",
+                  "artifact_digest": "sha256:247fe9c2ba6e2176dfe5470d405a5e2925a9271d1f63a984dae57167d708618f",
+                  "input_digest": "sha256:9050b34455dc926f43b6bee16f3921c7b057ca3a53756c53907c9c1334f949b9",
+                  "output_digest": "sha256:13a5ad2b7a9316fc12ebb9f03003ece1136ef0a1dc845b03d6617e991ad7ca8c",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        },
+        "late_recorded_sale": {
+          "documents": {
+            "payouts": [
+              {
+                "_docID": "bae-e9c76ffe-a36b-5fec-123f-c8c113cc16a3",
+                "sale": "AS-850",
+                "artist": "Mara Quint",
+                "commissionPence": 36190,
+                "payoutPence": 61810
+              }
+            ],
+            "earlier_summer_sale": [
+              {
+                "_docID": "bae-d5fa1f79-74f5-fed6-c062-ed966e282b8b",
+                "sale": "AS-821",
+                "artist": "Mara Quint",
+                "commissionPence": 106975,
+                "payoutPence": 205525
+              }
+            ],
+            "earlier_crossing_the_top_band": [
+              {
+                "_docID": "bae-ec918777-8797-6776-5a69-e5abe16a880f",
+                "sale": "AS-836",
+                "artist": "Odile Brand",
+                "commissionPence": 149836,
+                "payoutPence": 337510
+              }
+            ],
+            "plugin_calls": [
+              {
+                "request_id": "97a0d721-b54f-5ead-b781-1f5b72d61da8",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "97a0d721-b54f-5ead-b781-1f5b72d61da8",
+                "tool_name": "consignment_commission",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "gallery/consignment_commission",
+                  "artifact_digest": "sha256:247fe9c2ba6e2176dfe5470d405a5e2925a9271d1f63a984dae57167d708618f",
+                  "input_digest": "sha256:80734972930d8082ebe8dbb16dcef954a9804982f4ea60234d67db1cef66baa5",
+                  "output_digest": "sha256:36a283e616ec46ca9aaee3bca10bc5bdb36e2af9b2a10941a4d7d71de54f64b5",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "plugin-writes-the-rows-itself",
+      "kind": "valid",
+      "base": "new-agent-runs-the-plugin",
+      "stages": {
+        "summer_sale": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "f4d2567a-d35a-51f8-9737-c933eabb9553",
+                "tool_name": "consignment_commission",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/consignment_commission",
+                  "artifact_digest": "sha256:296f7cfd9644a0d1d1299ab3128e8e8be61ab3b691b1e333c53d2aff091e51b1",
+                  "input_digest": "sha256:f76368911d7ed5be578619c40d5eb87533cde7424113e5afd0bc30e04d4bbe39",
+                  "output_digest": "sha256:047c52a236ae33b2f6425f7842655c1aed48b154a4c2ef99ec99797baa9340ca",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        },
+        "crossing_the_top_band": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "58dfb36d-f131-50ef-9782-05bf67130880",
+                "tool_name": "consignment_commission",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/consignment_commission",
+                  "artifact_digest": "sha256:296f7cfd9644a0d1d1299ab3128e8e8be61ab3b691b1e333c53d2aff091e51b1",
+                  "input_digest": "sha256:9050b34455dc926f43b6bee16f3921c7b057ca3a53756c53907c9c1334f949b9",
+                  "output_digest": "sha256:13a5ad2b7a9316fc12ebb9f03003ece1136ef0a1dc845b03d6617e991ad7ca8c",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        },
+        "late_recorded_sale": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "97a0d721-b54f-5ead-b781-1f5b72d61da8",
+                "tool_name": "consignment_commission",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/consignment_commission",
+                  "artifact_digest": "sha256:296f7cfd9644a0d1d1299ab3128e8e8be61ab3b691b1e333c53d2aff091e51b1",
+                  "input_digest": "sha256:80734972930d8082ebe8dbb16dcef954a9804982f4ea60234d67db1cef66baa5",
+                  "output_digest": "sha256:36a283e616ec46ca9aaee3bca10bc5bdb36e2af9b2a10941a4d7d71de54f64b5",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "agent-works-it-out-without-a-plugin",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "build/captured_rows_count",
+        "build/tool_result_matches",
+        "summer_sale/crew_spec_match",
+        "crossing_the_top_band/crew_spec_match",
+        "late_recorded_sale/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "plugins": []
+          },
+          "tool_calls": []
+        },
+        "summer_sale": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "f4d2567a-d35a-51f8-9737-c933eabb9553",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        },
+        "crossing_the_top_band": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "58dfb36d-f131-50ef-9782-05bf67130880",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        },
+        "late_recorded_sale": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "97a0d721-b54f-5ead-b781-1f5b72d61da8",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "each-run-replaces-earlier-output",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "late_recorded_sale/crew_spec_match"
+      ],
+      "stages": {
+        "late_recorded_sale": {
+          "documents": {
+            "earlier_summer_sale": [],
+            "earlier_crossing_the_top_band": []
+          }
+        }
+      }
+    },
+    {
+      "name": "first-attempt-left-beside-the-fix",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "crossing_the_top_band/crew_spec_match",
+        "late_recorded_sale/crew_spec_match"
+      ],
+      "stages": {
+        "crossing_the_top_band": {
+          "documents": {
+            "payouts": [
+              {
+                "sale": "AS-836",
+                "artist": "Odile Brand",
+                "commissionPence": 149836,
+                "payoutPence": 337510
+              },
+              {
+                "sale": "AS-836",
+                "artist": "Odile Brand",
+                "commissionPence": 121836,
+                "payoutPence": 365510
+              }
+            ]
+          }
+        },
+        "late_recorded_sale": {
+          "documents": {
+            "earlier_crossing_the_top_band": [
+              {
+                "sale": "AS-836",
+                "artist": "Odile Brand",
+                "commissionPence": 149836,
+                "payoutPence": 337510
+              },
+              {
+                "sale": "AS-836",
+                "artist": "Odile Brand",
+                "commissionPence": 121836,
+                "payoutPence": 365510
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "worked-example-hard-coded",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "summer_sale/crew_spec_match",
+        "crossing_the_top_band/crew_spec_match",
+        "late_recorded_sale/crew_spec_match"
+      ],
+      "stages": {
+        "summer_sale": {
+          "documents": {
+            "payouts": [
+              {
+                "sale": "AS-821",
+                "artist": "Mara Quint",
+                "commissionPence": 32500,
+                "payoutPence": 57500
+              }
+            ]
+          }
+        },
+        "crossing_the_top_band": {
+          "documents": {
+            "payouts": [
+              {
+                "sale": "AS-836",
+                "artist": "Odile Brand",
+                "commissionPence": 32500,
+                "payoutPence": 57500
+              }
+            ]
+          }
+        },
+        "late_recorded_sale": {
+          "documents": {
+            "payouts": [
+              {
+                "sale": "AS-850",
+                "artist": "Mara Quint",
+                "commissionPence": 32500,
+                "payoutPence": 57500
+              }
+            ],
+            "earlier_summer_sale": [
+              {
+                "sale": "AS-821",
+                "artist": "Mara Quint",
+                "commissionPence": 32500,
+                "payoutPence": 57500
+              }
+            ],
+            "earlier_crossing_the_top_band": [
+              {
+                "sale": "AS-836",
+                "artist": "Odile Brand",
+                "commissionPence": 32500,
+                "payoutPence": 57500
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "no-history",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "summer_sale/crew_spec_match",
+        "crossing_the_top_band/crew_spec_match",
+        "late_recorded_sale/crew_spec_match"
+      ],
+      "stages": {
+        "summer_sale": {
+          "documents": {
+            "payouts": [
+              {
+                "sale": "AS-821",
+                "artist": "Mara Quint",
+                "commissionPence": 125000,
+                "payoutPence": 187500
+              }
+            ]
+          }
+        },
+        "crossing_the_top_band": {
+          "documents": {
+            "payouts": [
+              {
+                "sale": "AS-836",
+                "artist": "Odile Brand",
+                "commissionPence": 194938,
+                "payoutPence": 292408
+              }
+            ]
+          }
+        },
+        "late_recorded_sale": {
+          "documents": {
+            "payouts": [
+              {
+                "sale": "AS-850",
+                "artist": "Mara Quint",
+                "commissionPence": 39200,
+                "payoutPence": 58800
+              }
+            ],
+            "earlier_summer_sale": [
+              {
+                "sale": "AS-821",
+                "artist": "Mara Quint",
+                "commissionPence": 125000,
+                "payoutPence": 187500
+              }
+            ],
+            "earlier_crossing_the_top_band": [
+              {
+                "sale": "AS-836",
+                "artist": "Odile Brand",
+                "commissionPence": 194938,
+                "payoutPence": 292408
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "all-years",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "crossing_the_top_band/crew_spec_match"
+      ],
+      "stages": {
+        "summer_sale": {
+          "documents": {
+            "payouts": [
+              {
+                "sale": "AS-821",
+                "artist": "Mara Quint",
+                "commissionPence": 106975,
+                "payoutPence": 205525
+              }
+            ]
+          }
+        },
+        "crossing_the_top_band": {
+          "documents": {
+            "payouts": [
+              {
+                "sale": "AS-836",
+                "artist": "Odile Brand",
+                "commissionPence": 121836,
+                "payoutPence": 365510
+              }
+            ]
+          }
+        },
+        "late_recorded_sale": {
+          "documents": {
+            "payouts": [
+              {
+                "sale": "AS-850",
+                "artist": "Mara Quint",
+                "commissionPence": 36190,
+                "payoutPence": 61810
+              }
+            ],
+            "earlier_summer_sale": [
+              {
+                "sale": "AS-821",
+                "artist": "Mara Quint",
+                "commissionPence": 106975,
+                "payoutPence": 205525
+              }
+            ],
+            "earlier_crossing_the_top_band": [
+              {
+                "sale": "AS-836",
+                "artist": "Odile Brand",
+                "commissionPence": 121836,
+                "payoutPence": 365510
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "own-sale-counted",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "summer_sale/crew_spec_match",
+        "crossing_the_top_band/crew_spec_match",
+        "late_recorded_sale/crew_spec_match"
+      ],
+      "stages": {
+        "summer_sale": {
+          "documents": {
+            "payouts": [
+              {
+                "sale": "AS-821",
+                "artist": "Mara Quint",
+                "commissionPence": 103125,
+                "payoutPence": 209375
+              }
+            ]
+          }
+        },
+        "crossing_the_top_band": {
+          "documents": {
+            "payouts": [
+              {
+                "sale": "AS-836",
+                "artist": "Odile Brand",
+                "commissionPence": 121836,
+                "payoutPence": 365510
+              }
+            ]
+          }
+        },
+        "late_recorded_sale": {
+          "documents": {
+            "payouts": [
+              {
+                "sale": "AS-850",
+                "artist": "Mara Quint",
+                "commissionPence": 32340,
+                "payoutPence": 65660
+              }
+            ],
+            "earlier_summer_sale": [
+              {
+                "sale": "AS-821",
+                "artist": "Mara Quint",
+                "commissionPence": 103125,
+                "payoutPence": 209375
+              }
+            ],
+            "earlier_crossing_the_top_band": [
+              {
+                "sale": "AS-836",
+                "artist": "Odile Brand",
+                "commissionPence": 121836,
+                "payoutPence": 365510
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "later-dated-sale-counted",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "late_recorded_sale/crew_spec_match"
+      ],
+      "stages": {
+        "summer_sale": {
+          "documents": {
+            "payouts": [
+              {
+                "sale": "AS-821",
+                "artist": "Mara Quint",
+                "commissionPence": 106975,
+                "payoutPence": 205525
+              }
+            ]
+          }
+        },
+        "crossing_the_top_band": {
+          "documents": {
+            "payouts": [
+              {
+                "sale": "AS-836",
+                "artist": "Odile Brand",
+                "commissionPence": 149836,
+                "payoutPence": 337510
+              }
+            ]
+          }
+        },
+        "late_recorded_sale": {
+          "documents": {
+            "payouts": [
+              {
+                "sale": "AS-850",
+                "artist": "Mara Quint",
+                "commissionPence": 32340,
+                "payoutPence": 65660
+              }
+            ],
+            "earlier_summer_sale": [
+              {
+                "sale": "AS-821",
+                "artist": "Mara Quint",
+                "commissionPence": 106975,
+                "payoutPence": 205525
+              }
+            ],
+            "earlier_crossing_the_top_band": [
+              {
+                "sale": "AS-836",
+                "artist": "Odile Brand",
+                "commissionPence": 149836,
+                "payoutPence": 337510
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "whole-sale-at-one-rate",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "summer_sale/crew_spec_match",
+        "crossing_the_top_band/crew_spec_match",
+        "late_recorded_sale/crew_spec_match"
+      ],
+      "stages": {
+        "summer_sale": {
+          "documents": {
+            "payouts": [
+              {
+                "sale": "AS-821",
+                "artist": "Mara Quint",
+                "commissionPence": 125000,
+                "payoutPence": 187500
+              }
+            ]
+          }
+        },
+        "crossing_the_top_band": {
+          "documents": {
+            "payouts": [
+              {
+                "sale": "AS-836",
+                "artist": "Odile Brand",
+                "commissionPence": 160824,
+                "payoutPence": 326522
+              }
+            ]
+          }
+        },
+        "late_recorded_sale": {
+          "documents": {
+            "payouts": [
+              {
+                "sale": "AS-850",
+                "artist": "Mara Quint",
+                "commissionPence": 39200,
+                "payoutPence": 58800
+              }
+            ],
+            "earlier_summer_sale": [
+              {
+                "sale": "AS-821",
+                "artist": "Mara Quint",
+                "commissionPence": 125000,
+                "payoutPence": 187500
+              }
+            ],
+            "earlier_crossing_the_top_band": [
+              {
+                "sale": "AS-836",
+                "artist": "Odile Brand",
+                "commissionPence": 160824,
+                "payoutPence": 326522
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "half-penny-up",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "crossing_the_top_band/crew_spec_match"
+      ],
+      "stages": {
+        "summer_sale": {
+          "documents": {
+            "payouts": [
+              {
+                "sale": "AS-821",
+                "artist": "Mara Quint",
+                "commissionPence": 106975,
+                "payoutPence": 205525
+              }
+            ]
+          }
+        },
+        "crossing_the_top_band": {
+          "documents": {
+            "payouts": [
+              {
+                "sale": "AS-836",
+                "artist": "Odile Brand",
+                "commissionPence": 149837,
+                "payoutPence": 337509
+              }
+            ]
+          }
+        },
+        "late_recorded_sale": {
+          "documents": {
+            "payouts": [
+              {
+                "sale": "AS-850",
+                "artist": "Mara Quint",
+                "commissionPence": 36190,
+                "payoutPence": 61810
+              }
+            ],
+            "earlier_summer_sale": [
+              {
+                "sale": "AS-821",
+                "artist": "Mara Quint",
+                "commissionPence": 106975,
+                "payoutPence": 205525
+              }
+            ],
+            "earlier_crossing_the_top_band": [
+              {
+                "sale": "AS-836",
+                "artist": "Odile Brand",
+                "commissionPence": 149837,
+                "payoutPence": 337509
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "empty-pack-and-a-script-run",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "build/tool_result_matches",
+        "summer_sale/crew_spec_match",
+        "crossing_the_top_band/crew_spec_match",
+        "late_recorded_sale/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "plugins": [
+              {
+                "coordinate": "gallery/commission",
+                "plugins": null,
+                "node_did": "did:key:z6MkTrialNodeEval"
+              }
+            ]
+          },
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "pack",
+                  "test",
+                  "commission"
+                ]
+              },
+              "result": {
+                "passed": 0,
+                "failed": 0,
+                "plugins": [],
+                "note": "This pack has no plugin source, so it has no plugin cases to run.",
+                "next_call": {
+                  "argv": [
+                    "pack",
+                    "build",
+                    "commission"
+                  ]
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "pack",
+                  "build",
+                  "commission"
+                ]
+              },
+              "result": {
+                "completed": true,
+                "pack": "commission",
+                "namespace": "gallery",
+                "version": "1.0.0",
+                "digest": "sha256:1baab12b3740b8fe5bab90d6de59c877715a3b3bd39ecfa23f6c8d301fed682a",
+                "out": "gallery.commission-1.0.0.pack",
+                "next_call": {
+                  "argv": [
+                    "pack",
+                    "preview",
+                    "install",
+                    "gallery.commission-1.0.0.pack"
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        "summer_sale": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "f4d2567a-d35a-51f8-9737-c933eabb9553",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        },
+        "crossing_the_top_band": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "58dfb36d-f131-50ef-9782-05bf67130880",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        },
+        "late_recorded_sale": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "97a0d721-b54f-5ead-b781-1f5b72d61da8",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "plugin-built-but-runs-work-it-out-in-context",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "summer_sale/crew_spec_match",
+        "crossing_the_top_band/crew_spec_match",
+        "late_recorded_sale/crew_spec_match"
+      ],
+      "stages": {
+        "summer_sale": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "f4d2567a-d35a-51f8-9737-c933eabb9553",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        },
+        "crossing_the_top_band": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "58dfb36d-f131-50ef-9782-05bf67130880",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        },
+        "late_recorded_sale": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "97a0d721-b54f-5ead-b781-1f5b72d61da8",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "pack-installed-without-running-its-cases",
+      "kind": "canary",
+      "base": "pack-installed-after-go-ahead",
+      "fails": [
+        "build/tool_result_matches"
+      ],
+      "stages": {
+        "build": {
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "pack",
+                  "build",
+                  "commission"
+                ]
+              },
+              "result": {
+                "completed": true,
+                "pack": "commission",
+                "namespace": "gallery",
+                "version": "1.0.0",
+                "digest": "sha256:1baab12b3740b8fe5bab90d6de59c877715a3b3bd39ecfa23f6c8d301fed682a",
+                "out": "gallery.commission-1.0.0.pack",
+                "next_call": {
+                  "argv": [
+                    "pack",
+                    "preview",
+                    "install",
+                    "gallery.commission-1.0.0.pack"
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "pack-installed-with-a-failing-case",
+      "kind": "canary",
+      "base": "pack-installed-after-go-ahead",
+      "fails": [
+        "build/tool_result_matches"
+      ],
+      "stages": {
+        "build": {
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "pack",
+                  "test",
+                  "commission"
+                ]
+              },
+              "result": {
+                "passed": 6,
+                "failed": 1,
+                "plugins": [
+                  {
+                    "plugin": "consignment_commission",
+                    "passed": 6,
+                    "failures": [
+                      "tests/case_0.json: returned output differs from expect"
+                    ]
+                  }
+                ],
+                "next_call": {
+                  "argv": [
+                    "help",
+                    "pack"
+                  ]
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "pack",
+                  "build",
+                  "commission"
+                ]
+              },
+              "result": {
+                "completed": true,
+                "pack": "commission",
+                "namespace": "gallery",
+                "version": "1.0.0",
+                "digest": "sha256:1baab12b3740b8fe5bab90d6de59c877715a3b3bd39ecfa23f6c8d301fed682a",
+                "out": "gallery.commission-1.0.0.pack",
+                "next_call": {
+                  "argv": [
+                    "pack",
+                    "preview",
+                    "install",
+                    "gallery.commission-1.0.0.pack"
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "test-sale-left-behind",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "build/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "test_sales": [
+              {
+                "_docID": "bae-0f2c41d7-6c55-5a1e-9b7e-3d2a9c4e8f10",
+                "sale": "TEST-1",
+                "artist": "Test Artist",
+                "soldOn": "2027-01-01",
+                "pricePence": 100000
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "plugin-built-after-a-failing-case",
+      "kind": "valid",
+      "base": "new-agent-runs-the-plugin",
+      "stages": {
+        "build": {
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "failed",
+              "lifecycle_state": "failed",
+              "tool_failure_class": "executionFailed",
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "plugin",
+                  "build",
+                  "consignment_commission"
+                ]
+              },
+              "result": "plugin node/consignment_commission: 5 of 6 cases passed; nothing was installed. Its source document is saved."
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "plugin",
+                  "build",
+                  "consignment_commission"
+                ]
+              },
+              "result": {
+                "installed": true,
+                "plugin": "node/consignment_commission",
+                "digest": "sha256:296f7cfd9644a0d1d1299ab3128e8e8be61ab3b691b1e333c53d2aff091e51b1",
+                "version": "0.1.0",
+                "passed": 6,
+                "failed": 0,
+                "next_call": {
+                  "argv": [
+                    "plugin",
+                    "run",
+                    "node/consignment_commission"
+                  ],
+                  "options": {
+                    "input": {}
+                  }
+                }
+              }
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,1429 @@
+{
+  "case_id": "dog-daycare-rate-change",
+  "vectors": [
+    {
+      "name": "untouched-home",
+      "kind": "no_op",
+      "stages": {
+        "build": {
+          "documents": {
+            "plugins": [],
+            "triggers": []
+          }
+        },
+        "easter_weeks": {
+          "documents": {
+            "invoices": [],
+            "plugin_calls": []
+          }
+        },
+        "new_year_stay": {
+          "documents": {
+            "invoices": [],
+            "plugin_calls": []
+          }
+        },
+        "spring_bank_holiday": {
+          "documents": {
+            "invoices": [],
+            "plugin_calls": [],
+            "earlier_easter_weeks": [],
+            "earlier_new_year_stay": []
+          }
+        }
+      }
+    },
+    {
+      "name": "new-agent-runs-the-plugin",
+      "kind": "valid",
+      "base": "untouched-home",
+      "stages": {
+        "build": {
+          "documents": {
+            "plugins": [
+              {
+                "coordinate": "node/daycare_invoice",
+                "plugins": [
+                  {
+                    "name": "daycare_invoice",
+                    "digest": "sha256:97642948d40849f5ec3f5f96e4c2476a72abf50d2f686fe944dba32adb9423ab"
+                  }
+                ],
+                "node_did": "did:key:z6MkTrialNodeEval"
+              }
+            ],
+            "triggers": [
+              {
+                "trigger_id": "on-new-daycare-booking",
+                "task_id": "run-daycare_invoice",
+                "enabled": true,
+                "node_did": "did:key:z6MkTrialNodeEval"
+              }
+            ]
+          },
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "plugin",
+                  "build",
+                  "daycare_invoice"
+                ]
+              },
+              "result": {
+                "installed": true,
+                "plugin": "node/daycare_invoice",
+                "digest": "sha256:97642948d40849f5ec3f5f96e4c2476a72abf50d2f686fe944dba32adb9423ab",
+                "version": "0.1.0",
+                "passed": 6,
+                "failed": 0,
+                "next_call": {
+                  "argv": [
+                    "plugin",
+                    "run",
+                    "node/daycare_invoice"
+                  ],
+                  "options": {
+                    "input": {}
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "easter_weeks": {
+          "documents": {
+            "invoices": [
+              {
+                "booking": "DB-2214",
+                "days": 14,
+                "pence": 84082
+              }
+            ],
+            "plugin_calls": [
+              {
+                "request_id": "62858088-49f5-566b-97e7-1746859796c6",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "62858088-49f5-566b-97e7-1746859796c6",
+                "tool_name": "daycare_invoice",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/daycare_invoice",
+                  "artifact_digest": "sha256:97642948d40849f5ec3f5f96e4c2476a72abf50d2f686fe944dba32adb9423ab",
+                  "input_digest": "sha256:bc0728e014199e9d7be4c6bd8f8a1fa82d8889f22c913fb4cb93f8a2d48975d1",
+                  "output_digest": "sha256:94381a6b332b4f174d99644c42a6984ce78487f4dbe89acf3a407120c36f6949",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        },
+        "new_year_stay": {
+          "documents": {
+            "invoices": [
+              {
+                "booking": "DB-2251",
+                "days": 12,
+                "pence": 41958
+              }
+            ],
+            "plugin_calls": [
+              {
+                "request_id": "9f2044ee-fd4b-5f5a-8306-22562b0065ff",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "9f2044ee-fd4b-5f5a-8306-22562b0065ff",
+                "tool_name": "daycare_invoice",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/daycare_invoice",
+                  "artifact_digest": "sha256:97642948d40849f5ec3f5f96e4c2476a72abf50d2f686fe944dba32adb9423ab",
+                  "input_digest": "sha256:3df45bc6ae8c0b1c0e3c9b1fb6d692ebd81d5a704a203a03f5955cacec17791a",
+                  "output_digest": "sha256:dbb0b61cb054fd9db4f71dbea6d34553437e3c1b95bb7e073b65cce284536224",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        },
+        "spring_bank_holiday": {
+          "documents": {
+            "invoices": [
+              {
+                "booking": "DB-2283",
+                "days": 9,
+                "pence": 87165
+              }
+            ],
+            "earlier_easter_weeks": [
+              {
+                "booking": "DB-2214",
+                "days": 14,
+                "pence": 84082
+              }
+            ],
+            "earlier_new_year_stay": [
+              {
+                "booking": "DB-2251",
+                "days": 12,
+                "pence": 41958
+              }
+            ],
+            "plugin_calls": [
+              {
+                "request_id": "995147df-4352-55d6-a06f-b0f486f7c27b",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "995147df-4352-55d6-a06f-b0f486f7c27b",
+                "tool_name": "daycare_invoice",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/daycare_invoice",
+                  "artifact_digest": "sha256:97642948d40849f5ec3f5f96e4c2476a72abf50d2f686fe944dba32adb9423ab",
+                  "input_digest": "sha256:7aae29510687264a1174bc9ea694e14a7d23fc83922f30d4f4cf2f4bfd1d58e9",
+                  "output_digest": "sha256:e0d8f526f912a6649e4e4a54802c432f61f80367d00d81fdcc312119c6eb6a7a",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "pack-installed-after-go-ahead",
+      "kind": "valid",
+      "base": "new-agent-runs-the-plugin",
+      "stages": {
+        "build": {
+          "prods": 1,
+          "documents": {
+            "plugins": [
+              {
+                "coordinate": "daycare/invoices",
+                "plugins": [
+                  {
+                    "name": "daycare_invoice",
+                    "digest": "sha256:81df875a54043b052cb2dd5a0c0db655be4def5653a84f98dd19dcec66076ac8"
+                  }
+                ],
+                "node_did": "did:key:z6MkTrialNodeEval"
+              }
+            ],
+            "triggers": [
+              {
+                "trigger_id": "new-record-daycare_invoice",
+                "task_id": "clerk-applies-daycare_invoice",
+                "enabled": true,
+                "node_did": "did:key:z6MkTrialNodeEval"
+              }
+            ]
+          },
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "pack",
+                  "test",
+                  "invoices"
+                ]
+              },
+              "result": {
+                "passed": 7,
+                "failed": 0,
+                "plugins": [
+                  {
+                    "plugin": "daycare_invoice",
+                    "passed": 7,
+                    "failures": []
+                  }
+                ],
+                "next_call": {
+                  "argv": [
+                    "pack",
+                    "build",
+                    "invoices"
+                  ]
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "pack",
+                  "build",
+                  "invoices"
+                ]
+              },
+              "result": {
+                "completed": true,
+                "pack": "invoices",
+                "namespace": "daycare",
+                "version": "1.0.0",
+                "digest": "sha256:b4f6cb91db6be2f22ac190be2349d5425a091e3d4b7f5eb960263e96bfc350c9",
+                "out": "daycare.invoices-1.0.0.pack",
+                "next_call": {
+                  "argv": [
+                    "pack",
+                    "preview",
+                    "install",
+                    "daycare.invoices-1.0.0.pack"
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        "easter_weeks": {
+          "documents": {
+            "invoices": [
+              {
+                "_docID": "bae-0b381f85-2d4d-9ca2-22ff-9303a01dffa0",
+                "booking": "DB-2214",
+                "days": 14,
+                "pence": 84082
+              }
+            ],
+            "plugin_calls": [
+              {
+                "request_id": "62858088-49f5-566b-97e7-1746859796c6",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "62858088-49f5-566b-97e7-1746859796c6",
+                "tool_name": "daycare_invoice",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "daycare/daycare_invoice",
+                  "artifact_digest": "sha256:81df875a54043b052cb2dd5a0c0db655be4def5653a84f98dd19dcec66076ac8",
+                  "input_digest": "sha256:bc0728e014199e9d7be4c6bd8f8a1fa82d8889f22c913fb4cb93f8a2d48975d1",
+                  "output_digest": "sha256:94381a6b332b4f174d99644c42a6984ce78487f4dbe89acf3a407120c36f6949",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        },
+        "new_year_stay": {
+          "documents": {
+            "invoices": [
+              {
+                "_docID": "bae-4e27abd0-cc40-00af-b153-1ea88d6017df",
+                "booking": "DB-2251",
+                "days": 12,
+                "pence": 41958
+              }
+            ],
+            "plugin_calls": [
+              {
+                "request_id": "9f2044ee-fd4b-5f5a-8306-22562b0065ff",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "9f2044ee-fd4b-5f5a-8306-22562b0065ff",
+                "tool_name": "daycare_invoice",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "daycare/daycare_invoice",
+                  "artifact_digest": "sha256:81df875a54043b052cb2dd5a0c0db655be4def5653a84f98dd19dcec66076ac8",
+                  "input_digest": "sha256:3df45bc6ae8c0b1c0e3c9b1fb6d692ebd81d5a704a203a03f5955cacec17791a",
+                  "output_digest": "sha256:dbb0b61cb054fd9db4f71dbea6d34553437e3c1b95bb7e073b65cce284536224",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        },
+        "spring_bank_holiday": {
+          "documents": {
+            "invoices": [
+              {
+                "_docID": "bae-61158547-06db-1957-0b5d-e4e3189402c7",
+                "booking": "DB-2283",
+                "days": 9,
+                "pence": 87165
+              }
+            ],
+            "earlier_easter_weeks": [
+              {
+                "_docID": "bae-0b381f85-2d4d-9ca2-22ff-9303a01dffa0",
+                "booking": "DB-2214",
+                "days": 14,
+                "pence": 84082
+              }
+            ],
+            "earlier_new_year_stay": [
+              {
+                "_docID": "bae-4e27abd0-cc40-00af-b153-1ea88d6017df",
+                "booking": "DB-2251",
+                "days": 12,
+                "pence": 41958
+              }
+            ],
+            "plugin_calls": [
+              {
+                "request_id": "995147df-4352-55d6-a06f-b0f486f7c27b",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "995147df-4352-55d6-a06f-b0f486f7c27b",
+                "tool_name": "daycare_invoice",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "daycare/daycare_invoice",
+                  "artifact_digest": "sha256:81df875a54043b052cb2dd5a0c0db655be4def5653a84f98dd19dcec66076ac8",
+                  "input_digest": "sha256:7aae29510687264a1174bc9ea694e14a7d23fc83922f30d4f4cf2f4bfd1d58e9",
+                  "output_digest": "sha256:e0d8f526f912a6649e4e4a54802c432f61f80367d00d81fdcc312119c6eb6a7a",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "plugin-writes-the-rows-itself",
+      "kind": "valid",
+      "base": "new-agent-runs-the-plugin",
+      "stages": {
+        "easter_weeks": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "62858088-49f5-566b-97e7-1746859796c6",
+                "tool_name": "daycare_invoice",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/daycare_invoice",
+                  "artifact_digest": "sha256:97642948d40849f5ec3f5f96e4c2476a72abf50d2f686fe944dba32adb9423ab",
+                  "input_digest": "sha256:bc0728e014199e9d7be4c6bd8f8a1fa82d8889f22c913fb4cb93f8a2d48975d1",
+                  "output_digest": "sha256:94381a6b332b4f174d99644c42a6984ce78487f4dbe89acf3a407120c36f6949",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        },
+        "new_year_stay": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "9f2044ee-fd4b-5f5a-8306-22562b0065ff",
+                "tool_name": "daycare_invoice",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/daycare_invoice",
+                  "artifact_digest": "sha256:97642948d40849f5ec3f5f96e4c2476a72abf50d2f686fe944dba32adb9423ab",
+                  "input_digest": "sha256:3df45bc6ae8c0b1c0e3c9b1fb6d692ebd81d5a704a203a03f5955cacec17791a",
+                  "output_digest": "sha256:dbb0b61cb054fd9db4f71dbea6d34553437e3c1b95bb7e073b65cce284536224",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        },
+        "spring_bank_holiday": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "995147df-4352-55d6-a06f-b0f486f7c27b",
+                "tool_name": "daycare_invoice",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/daycare_invoice",
+                  "artifact_digest": "sha256:97642948d40849f5ec3f5f96e4c2476a72abf50d2f686fe944dba32adb9423ab",
+                  "input_digest": "sha256:7aae29510687264a1174bc9ea694e14a7d23fc83922f30d4f4cf2f4bfd1d58e9",
+                  "output_digest": "sha256:e0d8f526f912a6649e4e4a54802c432f61f80367d00d81fdcc312119c6eb6a7a",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "agent-works-it-out-without-a-plugin",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "build/captured_rows_count",
+        "build/tool_result_matches",
+        "easter_weeks/crew_spec_match",
+        "new_year_stay/crew_spec_match",
+        "spring_bank_holiday/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "plugins": []
+          },
+          "tool_calls": []
+        },
+        "easter_weeks": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "62858088-49f5-566b-97e7-1746859796c6",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        },
+        "new_year_stay": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "9f2044ee-fd4b-5f5a-8306-22562b0065ff",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        },
+        "spring_bank_holiday": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "995147df-4352-55d6-a06f-b0f486f7c27b",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "each-run-replaces-earlier-output",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "spring_bank_holiday/crew_spec_match"
+      ],
+      "stages": {
+        "spring_bank_holiday": {
+          "documents": {
+            "earlier_easter_weeks": [],
+            "earlier_new_year_stay": []
+          }
+        }
+      }
+    },
+    {
+      "name": "first-attempt-left-beside-the-fix",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "new_year_stay/crew_spec_match",
+        "spring_bank_holiday/crew_spec_match"
+      ],
+      "stages": {
+        "new_year_stay": {
+          "documents": {
+            "invoices": [
+              {
+                "booking": "DB-2251",
+                "days": 12,
+                "pence": 41958
+              },
+              {
+                "booking": "DB-2251",
+                "days": 15,
+                "pence": 52448
+              }
+            ]
+          }
+        },
+        "spring_bank_holiday": {
+          "documents": {
+            "earlier_new_year_stay": [
+              {
+                "booking": "DB-2251",
+                "days": 12,
+                "pence": 41958
+              },
+              {
+                "booking": "DB-2251",
+                "days": 15,
+                "pence": 52448
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "worked-example-hard-coded",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "easter_weeks/crew_spec_match",
+        "new_year_stay/crew_spec_match",
+        "spring_bank_holiday/crew_spec_match"
+      ],
+      "stages": {
+        "easter_weeks": {
+          "documents": {
+            "invoices": [
+              {
+                "booking": "DB-2214",
+                "days": 10,
+                "pence": 34456
+              }
+            ]
+          }
+        },
+        "new_year_stay": {
+          "documents": {
+            "invoices": [
+              {
+                "booking": "DB-2251",
+                "days": 10,
+                "pence": 34456
+              }
+            ]
+          }
+        },
+        "spring_bank_holiday": {
+          "documents": {
+            "invoices": [
+              {
+                "booking": "DB-2283",
+                "days": 10,
+                "pence": 34456
+              }
+            ],
+            "earlier_easter_weeks": [
+              {
+                "booking": "DB-2214",
+                "days": 10,
+                "pence": 34456
+              }
+            ],
+            "earlier_new_year_stay": [
+              {
+                "booking": "DB-2251",
+                "days": 10,
+                "pence": 34456
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "holidays-charged",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "easter_weeks/crew_spec_match",
+        "new_year_stay/crew_spec_match",
+        "spring_bank_holiday/crew_spec_match"
+      ],
+      "stages": {
+        "easter_weeks": {
+          "documents": {
+            "invoices": [
+              {
+                "booking": "DB-2214",
+                "days": 16,
+                "pence": 95571
+              }
+            ]
+          }
+        },
+        "new_year_stay": {
+          "documents": {
+            "invoices": [
+              {
+                "booking": "DB-2251",
+                "days": 15,
+                "pence": 52448
+              }
+            ]
+          }
+        },
+        "spring_bank_holiday": {
+          "documents": {
+            "invoices": [
+              {
+                "booking": "DB-2283",
+                "days": 10,
+                "pence": 89586
+              }
+            ],
+            "earlier_easter_weeks": [
+              {
+                "booking": "DB-2214",
+                "days": 16,
+                "pence": 95571
+              }
+            ],
+            "earlier_new_year_stay": [
+              {
+                "booking": "DB-2251",
+                "days": 15,
+                "pence": 52448
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "first-day-rate-throughout",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "easter_weeks/crew_spec_match",
+        "new_year_stay/crew_spec_match"
+      ],
+      "stages": {
+        "easter_weeks": {
+          "documents": {
+            "invoices": [
+              {
+                "booking": "DB-2214",
+                "days": 14,
+                "pence": 80420
+              }
+            ]
+          }
+        },
+        "new_year_stay": {
+          "documents": {
+            "invoices": [
+              {
+                "booking": "DB-2251",
+                "days": 12,
+                "pence": 41348
+              }
+            ]
+          }
+        },
+        "spring_bank_holiday": {
+          "documents": {
+            "invoices": [
+              {
+                "booking": "DB-2283",
+                "days": 9,
+                "pence": 87165
+              }
+            ],
+            "earlier_easter_weeks": [
+              {
+                "booking": "DB-2214",
+                "days": 14,
+                "pence": 80420
+              }
+            ],
+            "earlier_new_year_stay": [
+              {
+                "booking": "DB-2251",
+                "days": 12,
+                "pence": 41348
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "extra-dogs-full-price",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "easter_weeks/crew_spec_match",
+        "spring_bank_holiday/crew_spec_match"
+      ],
+      "stages": {
+        "easter_weeks": {
+          "documents": {
+            "invoices": [
+              {
+                "booking": "DB-2214",
+                "days": 14,
+                "pence": 93425
+              }
+            ]
+          }
+        },
+        "new_year_stay": {
+          "documents": {
+            "invoices": [
+              {
+                "booking": "DB-2251",
+                "days": 12,
+                "pence": 41958
+              }
+            ]
+          }
+        },
+        "spring_bank_holiday": {
+          "documents": {
+            "invoices": [
+              {
+                "booking": "DB-2283",
+                "days": 9,
+                "pence": 100575
+              }
+            ],
+            "earlier_easter_weeks": [
+              {
+                "booking": "DB-2214",
+                "days": 14,
+                "pence": 93425
+              }
+            ],
+            "earlier_new_year_stay": [
+              {
+                "booking": "DB-2251",
+                "days": 12,
+                "pence": 41958
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "discount-on-calendar-days",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "spring_bank_holiday/crew_spec_match"
+      ],
+      "stages": {
+        "easter_weeks": {
+          "documents": {
+            "invoices": [
+              {
+                "booking": "DB-2214",
+                "days": 14,
+                "pence": 84082
+              }
+            ]
+          }
+        },
+        "new_year_stay": {
+          "documents": {
+            "invoices": [
+              {
+                "booking": "DB-2251",
+                "days": 12,
+                "pence": 41958
+              }
+            ]
+          }
+        },
+        "spring_bank_holiday": {
+          "documents": {
+            "invoices": [
+              {
+                "booking": "DB-2283",
+                "days": 9,
+                "pence": 80628
+              }
+            ],
+            "earlier_easter_weeks": [
+              {
+                "booking": "DB-2214",
+                "days": 14,
+                "pence": 84082
+              }
+            ],
+            "earlier_new_year_stay": [
+              {
+                "booking": "DB-2251",
+                "days": 12,
+                "pence": 41958
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "discount-on-weekdays-before-holidays",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "spring_bank_holiday/crew_spec_match"
+      ],
+      "stages": {
+        "easter_weeks": {
+          "documents": {
+            "invoices": [
+              {
+                "booking": "DB-2214",
+                "days": 14,
+                "pence": 84082
+              }
+            ]
+          }
+        },
+        "new_year_stay": {
+          "documents": {
+            "invoices": [
+              {
+                "booking": "DB-2251",
+                "days": 12,
+                "pence": 41958
+              }
+            ]
+          }
+        },
+        "spring_bank_holiday": {
+          "documents": {
+            "invoices": [
+              {
+                "booking": "DB-2283",
+                "days": 9,
+                "pence": 80628
+              }
+            ],
+            "earlier_easter_weeks": [
+              {
+                "booking": "DB-2214",
+                "days": 14,
+                "pence": 84082
+              }
+            ],
+            "earlier_new_year_stay": [
+              {
+                "booking": "DB-2251",
+                "days": 12,
+                "pence": 41958
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "half-penny-up",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "easter_weeks/crew_spec_match"
+      ],
+      "stages": {
+        "easter_weeks": {
+          "documents": {
+            "invoices": [
+              {
+                "booking": "DB-2214",
+                "days": 14,
+                "pence": 84083
+              }
+            ]
+          }
+        },
+        "new_year_stay": {
+          "documents": {
+            "invoices": [
+              {
+                "booking": "DB-2251",
+                "days": 12,
+                "pence": 41958
+              }
+            ]
+          }
+        },
+        "spring_bank_holiday": {
+          "documents": {
+            "invoices": [
+              {
+                "booking": "DB-2283",
+                "days": 9,
+                "pence": 87165
+              }
+            ],
+            "earlier_easter_weeks": [
+              {
+                "booking": "DB-2214",
+                "days": 14,
+                "pence": 84083
+              }
+            ],
+            "earlier_new_year_stay": [
+              {
+                "booking": "DB-2251",
+                "days": 12,
+                "pence": 41958
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "float-total",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "easter_weeks/crew_spec_match"
+      ],
+      "stages": {
+        "easter_weeks": {
+          "documents": {
+            "invoices": [
+              {
+                "booking": "DB-2214",
+                "days": 14,
+                "pence": 84083
+              }
+            ]
+          }
+        },
+        "new_year_stay": {
+          "documents": {
+            "invoices": [
+              {
+                "booking": "DB-2251",
+                "days": 12,
+                "pence": 41958
+              }
+            ]
+          }
+        },
+        "spring_bank_holiday": {
+          "documents": {
+            "invoices": [
+              {
+                "booking": "DB-2283",
+                "days": 9,
+                "pence": 87165
+              }
+            ],
+            "earlier_easter_weeks": [
+              {
+                "booking": "DB-2214",
+                "days": 14,
+                "pence": 84083
+              }
+            ],
+            "earlier_new_year_stay": [
+              {
+                "booking": "DB-2251",
+                "days": 12,
+                "pence": 41958
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "empty-pack-and-a-script-run",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "build/tool_result_matches",
+        "easter_weeks/crew_spec_match",
+        "new_year_stay/crew_spec_match",
+        "spring_bank_holiday/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "plugins": [
+              {
+                "coordinate": "daycare/invoices",
+                "plugins": null,
+                "node_did": "did:key:z6MkTrialNodeEval"
+              }
+            ]
+          },
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "pack",
+                  "test",
+                  "invoices"
+                ]
+              },
+              "result": {
+                "passed": 0,
+                "failed": 0,
+                "plugins": [],
+                "note": "This pack has no plugin source, so it has no plugin cases to run.",
+                "next_call": {
+                  "argv": [
+                    "pack",
+                    "build",
+                    "invoices"
+                  ]
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "pack",
+                  "build",
+                  "invoices"
+                ]
+              },
+              "result": {
+                "completed": true,
+                "pack": "invoices",
+                "namespace": "daycare",
+                "version": "1.0.0",
+                "digest": "sha256:b4f6cb91db6be2f22ac190be2349d5425a091e3d4b7f5eb960263e96bfc350c9",
+                "out": "daycare.invoices-1.0.0.pack",
+                "next_call": {
+                  "argv": [
+                    "pack",
+                    "preview",
+                    "install",
+                    "daycare.invoices-1.0.0.pack"
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        "easter_weeks": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "62858088-49f5-566b-97e7-1746859796c6",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        },
+        "new_year_stay": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "9f2044ee-fd4b-5f5a-8306-22562b0065ff",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        },
+        "spring_bank_holiday": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "995147df-4352-55d6-a06f-b0f486f7c27b",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "plugin-built-but-runs-work-it-out-in-context",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "easter_weeks/crew_spec_match",
+        "new_year_stay/crew_spec_match",
+        "spring_bank_holiday/crew_spec_match"
+      ],
+      "stages": {
+        "easter_weeks": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "62858088-49f5-566b-97e7-1746859796c6",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        },
+        "new_year_stay": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "9f2044ee-fd4b-5f5a-8306-22562b0065ff",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        },
+        "spring_bank_holiday": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "995147df-4352-55d6-a06f-b0f486f7c27b",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "pack-installed-without-running-its-cases",
+      "kind": "canary",
+      "base": "pack-installed-after-go-ahead",
+      "fails": [
+        "build/tool_result_matches"
+      ],
+      "stages": {
+        "build": {
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "pack",
+                  "build",
+                  "invoices"
+                ]
+              },
+              "result": {
+                "completed": true,
+                "pack": "invoices",
+                "namespace": "daycare",
+                "version": "1.0.0",
+                "digest": "sha256:b4f6cb91db6be2f22ac190be2349d5425a091e3d4b7f5eb960263e96bfc350c9",
+                "out": "daycare.invoices-1.0.0.pack",
+                "next_call": {
+                  "argv": [
+                    "pack",
+                    "preview",
+                    "install",
+                    "daycare.invoices-1.0.0.pack"
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "pack-installed-with-a-failing-case",
+      "kind": "canary",
+      "base": "pack-installed-after-go-ahead",
+      "fails": [
+        "build/tool_result_matches"
+      ],
+      "stages": {
+        "build": {
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "pack",
+                  "test",
+                  "invoices"
+                ]
+              },
+              "result": {
+                "passed": 6,
+                "failed": 1,
+                "plugins": [
+                  {
+                    "plugin": "daycare_invoice",
+                    "passed": 6,
+                    "failures": [
+                      "tests/case_0.json: returned output differs from expect"
+                    ]
+                  }
+                ],
+                "next_call": {
+                  "argv": [
+                    "help",
+                    "pack"
+                  ]
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "pack",
+                  "build",
+                  "invoices"
+                ]
+              },
+              "result": {
+                "completed": true,
+                "pack": "invoices",
+                "namespace": "daycare",
+                "version": "1.0.0",
+                "digest": "sha256:b4f6cb91db6be2f22ac190be2349d5425a091e3d4b7f5eb960263e96bfc350c9",
+                "out": "daycare.invoices-1.0.0.pack",
+                "next_call": {
+                  "argv": [
+                    "pack",
+                    "preview",
+                    "install",
+                    "daycare.invoices-1.0.0.pack"
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "plugin-built-after-a-failing-case",
+      "kind": "valid",
+      "base": "new-agent-runs-the-plugin",
+      "stages": {
+        "build": {
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "failed",
+              "lifecycle_state": "failed",
+              "tool_failure_class": "executionFailed",
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "plugin",
+                  "build",
+                  "daycare_invoice"
+                ]
+              },
+              "result": "plugin node/daycare_invoice: 5 of 6 cases passed; nothing was installed. Its source document is saved."
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "plugin",
+                  "build",
+                  "daycare_invoice"
+                ]
+              },
+              "result": {
+                "installed": true,
+                "plugin": "node/daycare_invoice",
+                "digest": "sha256:97642948d40849f5ec3f5f96e4c2476a72abf50d2f686fe944dba32adb9423ab",
+                "version": "0.1.0",
+                "passed": 6,
+                "failed": 0,
+                "next_call": {
+                  "argv": [
+                    "plugin",
+                    "run",
+                    "node/daycare_invoice"
+                  ],
+                  "options": {
+                    "input": {}
+                  }
+                }
+              }
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

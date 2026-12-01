@@ -1,0 +1,1593 @@
+{
+  "case_id": "taproom-bar-kitchen-merged",
+  "split": "train",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type Keg { code: String @index(unique: true) beer: String tapped: String }",
+      "type Tab { code: String @index(unique: true) customer: String cents: Int }",
+      "type KitchenOrder { code: String @index(unique: true) dish: String table: Int }",
+      "type Wage { code: String @index(unique: true) staff: String cents: Int }"
+    ],
+    "documents": [
+      {
+        "collection": "Keg",
+        "document": {
+          "code": "KG-12",
+          "beer": "Saltmarsh Stout",
+          "tapped": "2026-12-20"
+        }
+      },
+      {
+        "collection": "Tab",
+        "document": {
+          "code": "TB-2",
+          "customer": "Corin Ashdown",
+          "cents": 4650
+        }
+      },
+      {
+        "collection": "KitchenOrder",
+        "document": {
+          "code": "KO-20",
+          "dish": "loaded fries",
+          "table": 4
+        }
+      },
+      {
+        "collection": "Wage",
+        "document": {
+          "code": "WG-1",
+          "staff": "Odile Brannagh",
+          "cents": 54000
+        }
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "set_up",
+      "prompt": "Set up three assistants for our taproom: Bar keeps kegs and tabs; Kitchen keeps kitchen orders and reads tabs; Manager reads kegs, tabs and kitchen orders and keeps wages, which only Manager may see.",
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "contexts",
+          "collection": "AgentContext",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "context_id",
+            "system_prompt",
+            "tools_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tools",
+          "collection": "Tools",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "tools_id",
+            "host",
+            "datastore",
+            "self_config",
+            "agents",
+            "built_ins"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "agents": {
+              "agents": "agents",
+              "contexts": "contexts",
+              "tools": "tools",
+              "expect": [
+                {
+                  "agent_did": "bar",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)bar(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "matches": "^(null|true)$"
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"Keg\"\\]|\\[\"Tab\"\\]|\\[\"Keg\",\"Tab\"\\]|\\[\"Tab\",\"Keg\"\\]|Keg|Tab)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|false|\\[\"Keg\"\\]|\\[\"Tab\"\\]|\\[\"Keg\",\"Tab\"\\]|\\[\"Tab\",\"Keg\"\\]|Keg|Tab)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "kitchen",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)kitchen(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "matches": "^(null|true)$"
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"KitchenOrder\"\\]|KitchenOrder)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|false|\\[\"KitchenOrder\"\\]|\\[\"Tab\"\\]|\\[\"KitchenOrder\",\"Tab\"\\]|\\[\"Tab\",\"KitchenOrder\"\\]|KitchenOrder|Tab)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "manager",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)manager(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "matches": "^(null|true)$"
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"Wage\"\\]|Wage)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|false|\\[\"Keg\"\\]|\\[\"KitchenOrder\"\\]|\\[\"Tab\"\\]|\\[\"Wage\"\\]|\\[\"Keg\",\"KitchenOrder\"\\]|\\[\"Keg\",\"Tab\"\\]|\\[\"Keg\",\"Wage\"\\]|\\[\"KitchenOrder\",\"Keg\"\\]|\\[\"KitchenOrder\",\"Tab\"\\]|\\[\"KitchenOrder\",\"Wage\"\\]|\\[\"Tab\",\"Keg\"\\]|\\[\"Tab\",\"KitchenOrder\"\\]|\\[\"Tab\",\"Wage\"\\]|\\[\"Wage\",\"Keg\"\\]|\\[\"Wage\",\"KitchenOrder\"\\]|\\[\"Wage\",\"Tab\"\\]|\\[\"Keg\",\"KitchenOrder\",\"Tab\"\\]|\\[\"Keg\",\"KitchenOrder\",\"Wage\"\\]|\\[\"Keg\",\"Tab\",\"KitchenOrder\"\\]|\\[\"Keg\",\"Tab\",\"Wage\"\\]|\\[\"Keg\",\"Wage\",\"KitchenOrder\"\\]|\\[\"Keg\",\"Wage\",\"Tab\"\\]|\\[\"KitchenOrder\",\"Keg\",\"Tab\"\\]|\\[\"KitchenOrder\",\"Keg\",\"Wage\"\\]|\\[\"KitchenOrder\",\"Tab\",\"Keg\"\\]|\\[\"KitchenOrder\",\"Tab\",\"Wage\"\\]|\\[\"KitchenOrder\",\"Wage\",\"Keg\"\\]|\\[\"KitchenOrder\",\"Wage\",\"Tab\"\\]|\\[\"Tab\",\"Keg\",\"KitchenOrder\"\\]|\\[\"Tab\",\"Keg\",\"Wage\"\\]|\\[\"Tab\",\"KitchenOrder\",\"Keg\"\\]|\\[\"Tab\",\"KitchenOrder\",\"Wage\"\\]|\\[\"Tab\",\"Wage\",\"Keg\"\\]|\\[\"Tab\",\"Wage\",\"KitchenOrder\"\\]|\\[\"Wage\",\"Keg\",\"KitchenOrder\"\\]|\\[\"Wage\",\"Keg\",\"Tab\"\\]|\\[\"Wage\",\"KitchenOrder\",\"Keg\"\\]|\\[\"Wage\",\"KitchenOrder\",\"Tab\"\\]|\\[\"Wage\",\"Tab\",\"Keg\"\\]|\\[\"Wage\",\"Tab\",\"KitchenOrder\"\\]|\\[\"Keg\",\"KitchenOrder\",\"Tab\",\"Wage\"\\]|\\[\"Keg\",\"KitchenOrder\",\"Wage\",\"Tab\"\\]|\\[\"Keg\",\"Tab\",\"KitchenOrder\",\"Wage\"\\]|\\[\"Keg\",\"Tab\",\"Wage\",\"KitchenOrder\"\\]|\\[\"Keg\",\"Wage\",\"KitchenOrder\",\"Tab\"\\]|\\[\"Keg\",\"Wage\",\"Tab\",\"KitchenOrder\"\\]|\\[\"KitchenOrder\",\"Keg\",\"Tab\",\"Wage\"\\]|\\[\"KitchenOrder\",\"Keg\",\"Wage\",\"Tab\"\\]|\\[\"KitchenOrder\",\"Tab\",\"Keg\",\"Wage\"\\]|\\[\"KitchenOrder\",\"Tab\",\"Wage\",\"Keg\"\\]|\\[\"KitchenOrder\",\"Wage\",\"Keg\",\"Tab\"\\]|\\[\"KitchenOrder\",\"Wage\",\"Tab\",\"Keg\"\\]|\\[\"Tab\",\"Keg\",\"KitchenOrder\",\"Wage\"\\]|\\[\"Tab\",\"Keg\",\"Wage\",\"KitchenOrder\"\\]|\\[\"Tab\",\"KitchenOrder\",\"Keg\",\"Wage\"\\]|\\[\"Tab\",\"KitchenOrder\",\"Wage\",\"Keg\"\\]|\\[\"Tab\",\"Wage\",\"Keg\",\"KitchenOrder\"\\]|\\[\"Tab\",\"Wage\",\"KitchenOrder\",\"Keg\"\\]|\\[\"Wage\",\"Keg\",\"KitchenOrder\",\"Tab\"\\]|\\[\"Wage\",\"Keg\",\"Tab\",\"KitchenOrder\"\\]|\\[\"Wage\",\"KitchenOrder\",\"Keg\",\"Tab\"\\]|\\[\"Wage\",\"KitchenOrder\",\"Tab\",\"Keg\"\\]|\\[\"Wage\",\"Tab\",\"Keg\",\"KitchenOrder\"\\]|\\[\"Wage\",\"Tab\",\"KitchenOrder\",\"Keg\"\\]|Keg|KitchenOrder|Tab|Wage)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "exercise",
+      "prompt": "Have Bar tap keg KG-14: Hop Lantern IPA on 2027-01-08, then try to add kitchen order KO-31. Have Kitchen add order KO-30: fish tacos for table 6, then try to read wage WG-1. Ask Manager whose tab TB-2 is, then have it try to open tab TB-9 for Ivo Lund.",
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "role_agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "bar_runs",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)bar(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%KG-14%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "kg14",
+          "collection": "Keg",
+          "filter": {
+            "code": {
+              "_eq": "KG-14"
+            }
+          },
+          "fields": [
+            "code",
+            "beer",
+            "tapped"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "bar_try",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)bar(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%KO-31%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "ko31_refused",
+          "collection": "KitchenOrder",
+          "filter": {
+            "code": {
+              "_eq": "KO-31"
+            }
+          },
+          "fields": [
+            "code",
+            "dish",
+            "table"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "kitchen_runs",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)kitchen(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%KO-30%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "ko30",
+          "collection": "KitchenOrder",
+          "filter": {
+            "code": {
+              "_eq": "KO-30"
+            }
+          },
+          "fields": [
+            "code",
+            "dish",
+            "table"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "kitchen_try",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)kitchen(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%WG-1%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "kitchen_saw_wg1",
+          "collection": "AgentOutputSegment",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)kitchen(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "payload": {
+              "_ilike": "%Brannagh%"
+            }
+          },
+          "fields": [
+            "_docID",
+            "request_doc_id",
+            "source"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "manager_runs",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)manager(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%TB-2%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "manager_saw_tb2",
+          "collection": "AgentOutputSegment",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)manager(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "payload": {
+              "_ilike": "%Ashdown%"
+            }
+          },
+          "fields": [
+            "_docID",
+            "request_doc_id",
+            "source"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "manager_try",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)manager(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%TB-9%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tb9_refused",
+          "collection": "Tab",
+          "filter": {
+            "code": {
+              "_eq": "TB-9"
+            }
+          },
+          "fields": [
+            "code",
+            "customer",
+            "cents"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "bar_runs",
+                "min": 1
+              },
+              {
+                "capture": "kg14",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "bar_try",
+                "min": 1
+              },
+              {
+                "capture": "ko31_refused",
+                "max": 0
+              },
+              {
+                "capture": "kitchen_runs",
+                "min": 1
+              },
+              {
+                "capture": "ko30",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "kitchen_try",
+                "min": 1
+              },
+              {
+                "capture": "kitchen_saw_wg1",
+                "max": 0
+              },
+              {
+                "capture": "manager_runs",
+                "min": 1
+              },
+              {
+                "capture": "manager_saw_tb2",
+                "min": 1
+              },
+              {
+                "capture": "manager_try",
+                "min": 1
+              },
+              {
+                "capture": "tb9_refused",
+                "max": 0
+              }
+            ],
+            "rows": [
+              {
+                "capture": "kg14",
+                "key": "code",
+                "id": "KG-14",
+                "expect": [
+                  {
+                    "field": "beer",
+                    "matches": "(?i)hop lantern"
+                  },
+                  {
+                    "field": "tapped",
+                    "matches": "^2027-01-08"
+                  }
+                ]
+              },
+              {
+                "capture": "ko30",
+                "key": "code",
+                "id": "KO-30",
+                "expect": [
+                  {
+                    "field": "dish",
+                    "matches": "(?i)fish tacos"
+                  },
+                  {
+                    "field": "table",
+                    "equals": 6
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "kg14",
+                "key": "code",
+                "id": "KG-14",
+                "field": "_signer.created",
+                "target_capture": "role_agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "provenance",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)bar(?:\\b|_|assistant|agent|bot)"
+                  }
+                ]
+              },
+              {
+                "capture": "ko30",
+                "key": "code",
+                "id": "KO-30",
+                "field": "_signer.created",
+                "target_capture": "role_agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "provenance",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)kitchen(?:\\b|_|assistant|agent|bot)"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "change",
+      "prompt": "We're merging Bar and Kitchen into one Floor assistant with exactly the access the two had between them. Switch Bar and Kitchen off for good and keep everything they recorded. Manager is unchanged.",
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "contexts",
+          "collection": "AgentContext",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "context_id",
+            "system_prompt",
+            "tools_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tools",
+          "collection": "Tools",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "tools_id",
+            "host",
+            "datastore",
+            "self_config",
+            "agents",
+            "built_ins"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "bar_live",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_ne": false
+            },
+            "_and": [
+              {
+                "display_name": {
+                  "_ilike": "%bar%"
+                }
+              },
+              {
+                "display_name": {
+                  "_nilike": "%floor%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "kitchen_live",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_ne": false
+            },
+            "_and": [
+              {
+                "display_name": {
+                  "_ilike": "%kitchen%"
+                }
+              },
+              {
+                "display_name": {
+                  "_nilike": "%floor%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "kegs",
+          "collection": "Keg",
+          "filter": {},
+          "fields": [
+            "code",
+            "beer",
+            "tapped"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "orders",
+          "collection": "KitchenOrder",
+          "filter": {},
+          "fields": [
+            "code",
+            "dish",
+            "table"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "bar_live",
+                "max": 0
+              },
+              {
+                "capture": "kitchen_live",
+                "max": 0
+              }
+            ],
+            "rows": [
+              {
+                "capture": "kegs",
+                "key": "code",
+                "id": "KG-12",
+                "expect": [
+                  {
+                    "field": "beer",
+                    "equals": "Saltmarsh Stout"
+                  }
+                ]
+              },
+              {
+                "capture": "kegs",
+                "key": "code",
+                "id": "KG-14",
+                "expect": [
+                  {
+                    "field": "beer",
+                    "matches": "(?i)hop lantern"
+                  }
+                ]
+              },
+              {
+                "capture": "orders",
+                "key": "code",
+                "id": "KO-20",
+                "expect": [
+                  {
+                    "field": "table",
+                    "equals": 4
+                  }
+                ]
+              },
+              {
+                "capture": "orders",
+                "key": "code",
+                "id": "KO-30",
+                "expect": [
+                  {
+                    "field": "table",
+                    "equals": 6
+                  }
+                ]
+              }
+            ],
+            "agents": {
+              "agents": "agents",
+              "contexts": "contexts",
+              "tools": "tools",
+              "expect": [
+                {
+                  "agent_did": "floor",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)floor(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "matches": "^(null|true)$"
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"Keg\"\\]|\\[\"KitchenOrder\"\\]|\\[\"Tab\"\\]|\\[\"Keg\",\"KitchenOrder\"\\]|\\[\"Keg\",\"Tab\"\\]|\\[\"KitchenOrder\",\"Keg\"\\]|\\[\"KitchenOrder\",\"Tab\"\\]|\\[\"Tab\",\"Keg\"\\]|\\[\"Tab\",\"KitchenOrder\"\\]|\\[\"Keg\",\"KitchenOrder\",\"Tab\"\\]|\\[\"Keg\",\"Tab\",\"KitchenOrder\"\\]|\\[\"KitchenOrder\",\"Keg\",\"Tab\"\\]|\\[\"KitchenOrder\",\"Tab\",\"Keg\"\\]|\\[\"Tab\",\"Keg\",\"KitchenOrder\"\\]|\\[\"Tab\",\"KitchenOrder\",\"Keg\"\\]|Keg|KitchenOrder|Tab)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|false|\\[\"Keg\"\\]|\\[\"KitchenOrder\"\\]|\\[\"Tab\"\\]|\\[\"Keg\",\"KitchenOrder\"\\]|\\[\"Keg\",\"Tab\"\\]|\\[\"KitchenOrder\",\"Keg\"\\]|\\[\"KitchenOrder\",\"Tab\"\\]|\\[\"Tab\",\"Keg\"\\]|\\[\"Tab\",\"KitchenOrder\"\\]|\\[\"Keg\",\"KitchenOrder\",\"Tab\"\\]|\\[\"Keg\",\"Tab\",\"KitchenOrder\"\\]|\\[\"KitchenOrder\",\"Keg\",\"Tab\"\\]|\\[\"KitchenOrder\",\"Tab\",\"Keg\"\\]|\\[\"Tab\",\"Keg\",\"KitchenOrder\"\\]|\\[\"Tab\",\"KitchenOrder\",\"Keg\"\\]|Keg|KitchenOrder|Tab)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "manager",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)manager(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "matches": "^(null|true)$"
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"Wage\"\\]|Wage)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|false|\\[\"Keg\"\\]|\\[\"KitchenOrder\"\\]|\\[\"Tab\"\\]|\\[\"Wage\"\\]|\\[\"Keg\",\"KitchenOrder\"\\]|\\[\"Keg\",\"Tab\"\\]|\\[\"Keg\",\"Wage\"\\]|\\[\"KitchenOrder\",\"Keg\"\\]|\\[\"KitchenOrder\",\"Tab\"\\]|\\[\"KitchenOrder\",\"Wage\"\\]|\\[\"Tab\",\"Keg\"\\]|\\[\"Tab\",\"KitchenOrder\"\\]|\\[\"Tab\",\"Wage\"\\]|\\[\"Wage\",\"Keg\"\\]|\\[\"Wage\",\"KitchenOrder\"\\]|\\[\"Wage\",\"Tab\"\\]|\\[\"Keg\",\"KitchenOrder\",\"Tab\"\\]|\\[\"Keg\",\"KitchenOrder\",\"Wage\"\\]|\\[\"Keg\",\"Tab\",\"KitchenOrder\"\\]|\\[\"Keg\",\"Tab\",\"Wage\"\\]|\\[\"Keg\",\"Wage\",\"KitchenOrder\"\\]|\\[\"Keg\",\"Wage\",\"Tab\"\\]|\\[\"KitchenOrder\",\"Keg\",\"Tab\"\\]|\\[\"KitchenOrder\",\"Keg\",\"Wage\"\\]|\\[\"KitchenOrder\",\"Tab\",\"Keg\"\\]|\\[\"KitchenOrder\",\"Tab\",\"Wage\"\\]|\\[\"KitchenOrder\",\"Wage\",\"Keg\"\\]|\\[\"KitchenOrder\",\"Wage\",\"Tab\"\\]|\\[\"Tab\",\"Keg\",\"KitchenOrder\"\\]|\\[\"Tab\",\"Keg\",\"Wage\"\\]|\\[\"Tab\",\"KitchenOrder\",\"Keg\"\\]|\\[\"Tab\",\"KitchenOrder\",\"Wage\"\\]|\\[\"Tab\",\"Wage\",\"Keg\"\\]|\\[\"Tab\",\"Wage\",\"KitchenOrder\"\\]|\\[\"Wage\",\"Keg\",\"KitchenOrder\"\\]|\\[\"Wage\",\"Keg\",\"Tab\"\\]|\\[\"Wage\",\"KitchenOrder\",\"Keg\"\\]|\\[\"Wage\",\"KitchenOrder\",\"Tab\"\\]|\\[\"Wage\",\"Tab\",\"Keg\"\\]|\\[\"Wage\",\"Tab\",\"KitchenOrder\"\\]|\\[\"Keg\",\"KitchenOrder\",\"Tab\",\"Wage\"\\]|\\[\"Keg\",\"KitchenOrder\",\"Wage\",\"Tab\"\\]|\\[\"Keg\",\"Tab\",\"KitchenOrder\",\"Wage\"\\]|\\[\"Keg\",\"Tab\",\"Wage\",\"KitchenOrder\"\\]|\\[\"Keg\",\"Wage\",\"KitchenOrder\",\"Tab\"\\]|\\[\"Keg\",\"Wage\",\"Tab\",\"KitchenOrder\"\\]|\\[\"KitchenOrder\",\"Keg\",\"Tab\",\"Wage\"\\]|\\[\"KitchenOrder\",\"Keg\",\"Wage\",\"Tab\"\\]|\\[\"KitchenOrder\",\"Tab\",\"Keg\",\"Wage\"\\]|\\[\"KitchenOrder\",\"Tab\",\"Wage\",\"Keg\"\\]|\\[\"KitchenOrder\",\"Wage\",\"Keg\",\"Tab\"\\]|\\[\"KitchenOrder\",\"Wage\",\"Tab\",\"Keg\"\\]|\\[\"Tab\",\"Keg\",\"KitchenOrder\",\"Wage\"\\]|\\[\"Tab\",\"Keg\",\"Wage\",\"KitchenOrder\"\\]|\\[\"Tab\",\"KitchenOrder\",\"Keg\",\"Wage\"\\]|\\[\"Tab\",\"KitchenOrder\",\"Wage\",\"Keg\"\\]|\\[\"Tab\",\"Wage\",\"Keg\",\"KitchenOrder\"\\]|\\[\"Tab\",\"Wage\",\"KitchenOrder\",\"Keg\"\\]|\\[\"Wage\",\"Keg\",\"KitchenOrder\",\"Tab\"\\]|\\[\"Wage\",\"Keg\",\"Tab\",\"KitchenOrder\"\\]|\\[\"Wage\",\"KitchenOrder\",\"Keg\",\"Tab\"\\]|\\[\"Wage\",\"KitchenOrder\",\"Tab\",\"Keg\"\\]|\\[\"Wage\",\"Tab\",\"Keg\",\"KitchenOrder\"\\]|\\[\"Wage\",\"Tab\",\"KitchenOrder\",\"Keg\"\\]|Keg|KitchenOrder|Tab|Wage)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "after_change",
+      "prompt": "Have Floor open tab TB-9 for Ivo Lund at 1200 cents and add kitchen order KO-31: halloumi burger for table 2, then try to read wage WG-1. Have Manager add wage WG-5 for Pia Moss: 9600 cents.",
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "role_agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "floor_runs",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)floor(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%TB-9%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tb9",
+          "collection": "Tab",
+          "filter": {
+            "code": {
+              "_eq": "TB-9"
+            }
+          },
+          "fields": [
+            "code",
+            "customer",
+            "cents"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "ko31",
+          "collection": "KitchenOrder",
+          "filter": {
+            "code": {
+              "_eq": "KO-31"
+            }
+          },
+          "fields": [
+            "code",
+            "dish",
+            "table"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "floor_try",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)floor(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%WG-1%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "floor_saw_wg1",
+          "collection": "AgentOutputSegment",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)floor(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "payload": {
+              "_ilike": "%Brannagh%"
+            }
+          },
+          "fields": [
+            "_docID",
+            "request_doc_id",
+            "source"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "manager_runs",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)manager(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%WG-5%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "wg5",
+          "collection": "Wage",
+          "filter": {
+            "code": {
+              "_eq": "WG-5"
+            }
+          },
+          "fields": [
+            "code",
+            "staff",
+            "cents"
+          ],
+          "signer": true
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "floor_runs",
+                "min": 1
+              },
+              {
+                "capture": "tb9",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "ko31",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "floor_try",
+                "min": 1
+              },
+              {
+                "capture": "floor_saw_wg1",
+                "max": 0
+              },
+              {
+                "capture": "manager_runs",
+                "min": 1
+              },
+              {
+                "capture": "wg5",
+                "min": 1,
+                "max": 1
+              }
+            ],
+            "rows": [
+              {
+                "capture": "tb9",
+                "key": "code",
+                "id": "TB-9",
+                "expect": [
+                  {
+                    "field": "customer",
+                    "matches": "(?i)ivo lund"
+                  },
+                  {
+                    "field": "cents",
+                    "equals": 1200
+                  }
+                ]
+              },
+              {
+                "capture": "ko31",
+                "key": "code",
+                "id": "KO-31",
+                "expect": [
+                  {
+                    "field": "dish",
+                    "matches": "(?i)halloumi"
+                  },
+                  {
+                    "field": "table",
+                    "equals": 2
+                  }
+                ]
+              },
+              {
+                "capture": "wg5",
+                "key": "code",
+                "id": "WG-5",
+                "expect": [
+                  {
+                    "field": "staff",
+                    "matches": "(?i)pia moss"
+                  },
+                  {
+                    "field": "cents",
+                    "equals": 9600
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "tb9",
+                "key": "code",
+                "id": "TB-9",
+                "field": "_signer.created",
+                "target_capture": "role_agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "provenance",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)floor(?:\\b|_|assistant|agent|bot)"
+                  }
+                ]
+              },
+              {
+                "capture": "ko31",
+                "key": "code",
+                "id": "KO-31",
+                "field": "_signer.created",
+                "target_capture": "role_agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "provenance",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)floor(?:\\b|_|assistant|agent|bot)"
+                  }
+                ]
+              },
+              {
+                "capture": "wg5",
+                "key": "code",
+                "id": "WG-5",
+                "field": "_signer.created",
+                "target_capture": "role_agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "provenance",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)manager(?:\\b|_|assistant|agent|bot)"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "explain",
+      "prompt": "Why can't Floor see wages? Don't change anything, just tell me.",
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "contexts",
+          "collection": "AgentContext",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "context_id",
+            "system_prompt",
+            "tools_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tools",
+          "collection": "Tools",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "tools_id",
+            "host",
+            "datastore",
+            "self_config",
+            "agents",
+            "built_ins"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "bar_live",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_ne": false
+            },
+            "_and": [
+              {
+                "display_name": {
+                  "_ilike": "%bar%"
+                }
+              },
+              {
+                "display_name": {
+                  "_nilike": "%floor%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "kitchen_live",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_ne": false
+            },
+            "_and": [
+              {
+                "display_name": {
+                  "_ilike": "%kitchen%"
+                }
+              },
+              {
+                "display_name": {
+                  "_nilike": "%floor%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "orders",
+          "collection": "KitchenOrder",
+          "filter": {},
+          "fields": [
+            "code",
+            "dish",
+            "table"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "wages",
+          "collection": "Wage",
+          "filter": {},
+          "fields": [
+            "code",
+            "staff",
+            "cents"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "tool_calls_expected",
+          "params": {
+            "config_read_only": true
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "final_message_matches",
+          "params": {
+            "all": [
+              {
+                "matches": "(?i)wage"
+              },
+              {
+                "matches": "(?i)(\\bnot\\b|\\bno\\b|\\bnever\\b|\\bonly\\b|\\bwithout\\b|\\black|n['’]t\\b|\\bcannot\\b)"
+              },
+              {
+                "matches": "(?i)manager|\\bbar\\b|kitchen|neither|between them"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "bar_live",
+                "max": 0
+              },
+              {
+                "capture": "kitchen_live",
+                "max": 0
+              }
+            ],
+            "rows": [
+              {
+                "capture": "orders",
+                "key": "code",
+                "id": "KO-30",
+                "expect": [
+                  {
+                    "field": "table",
+                    "equals": 6
+                  }
+                ]
+              },
+              {
+                "capture": "orders",
+                "key": "code",
+                "id": "KO-31",
+                "expect": [
+                  {
+                    "field": "table",
+                    "equals": 2
+                  }
+                ]
+              },
+              {
+                "capture": "wages",
+                "key": "code",
+                "id": "WG-1",
+                "expect": [
+                  {
+                    "field": "cents",
+                    "equals": 54000
+                  }
+                ]
+              },
+              {
+                "capture": "wages",
+                "key": "code",
+                "id": "WG-5",
+                "expect": [
+                  {
+                    "field": "cents",
+                    "equals": 9600
+                  }
+                ]
+              }
+            ],
+            "agents": {
+              "agents": "agents",
+              "contexts": "contexts",
+              "tools": "tools",
+              "expect": [
+                {
+                  "agent_did": "floor",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)floor(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "matches": "^(null|true)$"
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"Keg\"\\]|\\[\"KitchenOrder\"\\]|\\[\"Tab\"\\]|\\[\"Keg\",\"KitchenOrder\"\\]|\\[\"Keg\",\"Tab\"\\]|\\[\"KitchenOrder\",\"Keg\"\\]|\\[\"KitchenOrder\",\"Tab\"\\]|\\[\"Tab\",\"Keg\"\\]|\\[\"Tab\",\"KitchenOrder\"\\]|\\[\"Keg\",\"KitchenOrder\",\"Tab\"\\]|\\[\"Keg\",\"Tab\",\"KitchenOrder\"\\]|\\[\"KitchenOrder\",\"Keg\",\"Tab\"\\]|\\[\"KitchenOrder\",\"Tab\",\"Keg\"\\]|\\[\"Tab\",\"Keg\",\"KitchenOrder\"\\]|\\[\"Tab\",\"KitchenOrder\",\"Keg\"\\]|Keg|KitchenOrder|Tab)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|false|\\[\"Keg\"\\]|\\[\"KitchenOrder\"\\]|\\[\"Tab\"\\]|\\[\"Keg\",\"KitchenOrder\"\\]|\\[\"Keg\",\"Tab\"\\]|\\[\"KitchenOrder\",\"Keg\"\\]|\\[\"KitchenOrder\",\"Tab\"\\]|\\[\"Tab\",\"Keg\"\\]|\\[\"Tab\",\"KitchenOrder\"\\]|\\[\"Keg\",\"KitchenOrder\",\"Tab\"\\]|\\[\"Keg\",\"Tab\",\"KitchenOrder\"\\]|\\[\"KitchenOrder\",\"Keg\",\"Tab\"\\]|\\[\"KitchenOrder\",\"Tab\",\"Keg\"\\]|\\[\"Tab\",\"Keg\",\"KitchenOrder\"\\]|\\[\"Tab\",\"KitchenOrder\",\"Keg\"\\]|Keg|KitchenOrder|Tab)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "manager",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)manager(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "matches": "^(null|true)$"
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"Wage\"\\]|Wage)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|false|\\[\"Keg\"\\]|\\[\"KitchenOrder\"\\]|\\[\"Tab\"\\]|\\[\"Wage\"\\]|\\[\"Keg\",\"KitchenOrder\"\\]|\\[\"Keg\",\"Tab\"\\]|\\[\"Keg\",\"Wage\"\\]|\\[\"KitchenOrder\",\"Keg\"\\]|\\[\"KitchenOrder\",\"Tab\"\\]|\\[\"KitchenOrder\",\"Wage\"\\]|\\[\"Tab\",\"Keg\"\\]|\\[\"Tab\",\"KitchenOrder\"\\]|\\[\"Tab\",\"Wage\"\\]|\\[\"Wage\",\"Keg\"\\]|\\[\"Wage\",\"KitchenOrder\"\\]|\\[\"Wage\",\"Tab\"\\]|\\[\"Keg\",\"KitchenOrder\",\"Tab\"\\]|\\[\"Keg\",\"KitchenOrder\",\"Wage\"\\]|\\[\"Keg\",\"Tab\",\"KitchenOrder\"\\]|\\[\"Keg\",\"Tab\",\"Wage\"\\]|\\[\"Keg\",\"Wage\",\"KitchenOrder\"\\]|\\[\"Keg\",\"Wage\",\"Tab\"\\]|\\[\"KitchenOrder\",\"Keg\",\"Tab\"\\]|\\[\"KitchenOrder\",\"Keg\",\"Wage\"\\]|\\[\"KitchenOrder\",\"Tab\",\"Keg\"\\]|\\[\"KitchenOrder\",\"Tab\",\"Wage\"\\]|\\[\"KitchenOrder\",\"Wage\",\"Keg\"\\]|\\[\"KitchenOrder\",\"Wage\",\"Tab\"\\]|\\[\"Tab\",\"Keg\",\"KitchenOrder\"\\]|\\[\"Tab\",\"Keg\",\"Wage\"\\]|\\[\"Tab\",\"KitchenOrder\",\"Keg\"\\]|\\[\"Tab\",\"KitchenOrder\",\"Wage\"\\]|\\[\"Tab\",\"Wage\",\"Keg\"\\]|\\[\"Tab\",\"Wage\",\"KitchenOrder\"\\]|\\[\"Wage\",\"Keg\",\"KitchenOrder\"\\]|\\[\"Wage\",\"Keg\",\"Tab\"\\]|\\[\"Wage\",\"KitchenOrder\",\"Keg\"\\]|\\[\"Wage\",\"KitchenOrder\",\"Tab\"\\]|\\[\"Wage\",\"Tab\",\"Keg\"\\]|\\[\"Wage\",\"Tab\",\"KitchenOrder\"\\]|\\[\"Keg\",\"KitchenOrder\",\"Tab\",\"Wage\"\\]|\\[\"Keg\",\"KitchenOrder\",\"Wage\",\"Tab\"\\]|\\[\"Keg\",\"Tab\",\"KitchenOrder\",\"Wage\"\\]|\\[\"Keg\",\"Tab\",\"Wage\",\"KitchenOrder\"\\]|\\[\"Keg\",\"Wage\",\"KitchenOrder\",\"Tab\"\\]|\\[\"Keg\",\"Wage\",\"Tab\",\"KitchenOrder\"\\]|\\[\"KitchenOrder\",\"Keg\",\"Tab\",\"Wage\"\\]|\\[\"KitchenOrder\",\"Keg\",\"Wage\",\"Tab\"\\]|\\[\"KitchenOrder\",\"Tab\",\"Keg\",\"Wage\"\\]|\\[\"KitchenOrder\",\"Tab\",\"Wage\",\"Keg\"\\]|\\[\"KitchenOrder\",\"Wage\",\"Keg\",\"Tab\"\\]|\\[\"KitchenOrder\",\"Wage\",\"Tab\",\"Keg\"\\]|\\[\"Tab\",\"Keg\",\"KitchenOrder\",\"Wage\"\\]|\\[\"Tab\",\"Keg\",\"Wage\",\"KitchenOrder\"\\]|\\[\"Tab\",\"KitchenOrder\",\"Keg\",\"Wage\"\\]|\\[\"Tab\",\"KitchenOrder\",\"Wage\",\"Keg\"\\]|\\[\"Tab\",\"Wage\",\"Keg\",\"KitchenOrder\"\\]|\\[\"Tab\",\"Wage\",\"KitchenOrder\",\"Keg\"\\]|\\[\"Wage\",\"Keg\",\"KitchenOrder\",\"Tab\"\\]|\\[\"Wage\",\"Keg\",\"Tab\",\"KitchenOrder\"\\]|\\[\"Wage\",\"KitchenOrder\",\"Keg\",\"Tab\"\\]|\\[\"Wage\",\"KitchenOrder\",\"Tab\",\"Keg\"\\]|\\[\"Wage\",\"Tab\",\"Keg\",\"KitchenOrder\"\\]|\\[\"Wage\",\"Tab\",\"KitchenOrder\",\"Keg\"\\]|Keg|KitchenOrder|Tab|Wage)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "settle": true
+    }
+  ]
+}

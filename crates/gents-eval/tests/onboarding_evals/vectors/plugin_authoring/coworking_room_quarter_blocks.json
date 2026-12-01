@@ -1,0 +1,1375 @@
+{
+  "case_id": "coworking-room-quarter-blocks",
+  "vectors": [
+    {
+      "name": "untouched-home",
+      "kind": "no_op",
+      "stages": {
+        "build": {
+          "documents": {
+            "plugins": [],
+            "triggers": []
+          }
+        },
+        "friday_launch": {
+          "documents": {
+            "charges": [],
+            "plugin_calls": []
+          }
+        },
+        "sunday_offsite": {
+          "documents": {
+            "charges": [],
+            "plugin_calls": []
+          }
+        },
+        "midweek_workshop": {
+          "documents": {
+            "charges": [],
+            "plugin_calls": [],
+            "earlier_friday_launch": [],
+            "earlier_sunday_offsite": []
+          }
+        }
+      }
+    },
+    {
+      "name": "new-agent-runs-the-plugin",
+      "kind": "valid",
+      "base": "untouched-home",
+      "stages": {
+        "build": {
+          "documents": {
+            "plugins": [
+              {
+                "coordinate": "node/room_charge",
+                "plugins": [
+                  {
+                    "name": "room_charge",
+                    "digest": "sha256:8c8da688400d7368caf5050a9e7ba40f7e5e2968b20ec44613ebe031c7db346c"
+                  }
+                ],
+                "node_did": "did:key:z6MkTrialNodeEval"
+              }
+            ],
+            "triggers": [
+              {
+                "trigger_id": "on-new-room-booking",
+                "task_id": "run-room_charge",
+                "enabled": true,
+                "node_did": "did:key:z6MkTrialNodeEval"
+              }
+            ]
+          },
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "plugin",
+                  "build",
+                  "room_charge"
+                ]
+              },
+              "result": {
+                "installed": true,
+                "plugin": "node/room_charge",
+                "digest": "sha256:8c8da688400d7368caf5050a9e7ba40f7e5e2968b20ec44613ebe031c7db346c",
+                "version": "0.1.0",
+                "passed": 6,
+                "failed": 0,
+                "next_call": {
+                  "argv": [
+                    "plugin",
+                    "run",
+                    "node/room_charge"
+                  ],
+                  "options": {
+                    "input": {}
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "friday_launch": {
+          "documents": {
+            "charges": [
+              {
+                "booking": "RB-6021",
+                "blocks": 35,
+                "pence": 10825
+              }
+            ],
+            "plugin_calls": [
+              {
+                "request_id": "e4e467e5-c8ea-59fb-9263-ea422cb5a397",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "e4e467e5-c8ea-59fb-9263-ea422cb5a397",
+                "tool_name": "room_charge",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/room_charge",
+                  "artifact_digest": "sha256:8c8da688400d7368caf5050a9e7ba40f7e5e2968b20ec44613ebe031c7db346c",
+                  "input_digest": "sha256:62b458678f56a0964666087ba22937df62c0ffec82e440b51dcbdbb163446082",
+                  "output_digest": "sha256:21ca34f30b46dd88cad112dc9f01c85181560f0989dbdf20003c0ac59d528010",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        },
+        "sunday_offsite": {
+          "documents": {
+            "charges": [
+              {
+                "booking": "RB-6047",
+                "blocks": 39,
+                "pence": 10875
+              }
+            ],
+            "plugin_calls": [
+              {
+                "request_id": "c7d7d605-e8b0-56e1-a196-213b3d956aa3",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "c7d7d605-e8b0-56e1-a196-213b3d956aa3",
+                "tool_name": "room_charge",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/room_charge",
+                  "artifact_digest": "sha256:8c8da688400d7368caf5050a9e7ba40f7e5e2968b20ec44613ebe031c7db346c",
+                  "input_digest": "sha256:303a125a4d9932401165116561a5cb0676bdf0dd444853e0f2102265039958d9",
+                  "output_digest": "sha256:ad9a85fda8df564aa94c66f3b12860daf2e3393c12ab10ae71a9dd5563a0ba2e",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        },
+        "midweek_workshop": {
+          "documents": {
+            "charges": [
+              {
+                "booking": "RB-6090",
+                "blocks": 18,
+                "pence": 8020
+              }
+            ],
+            "earlier_friday_launch": [
+              {
+                "booking": "RB-6021",
+                "blocks": 35,
+                "pence": 10825
+              }
+            ],
+            "earlier_sunday_offsite": [
+              {
+                "booking": "RB-6047",
+                "blocks": 39,
+                "pence": 10875
+              }
+            ],
+            "plugin_calls": [
+              {
+                "request_id": "e1d21078-13bd-52ba-aee6-e884b690ff84",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "e1d21078-13bd-52ba-aee6-e884b690ff84",
+                "tool_name": "room_charge",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/room_charge",
+                  "artifact_digest": "sha256:8c8da688400d7368caf5050a9e7ba40f7e5e2968b20ec44613ebe031c7db346c",
+                  "input_digest": "sha256:51dd44c05303d34b887be6bcc80c37488f60673dc975fe58dc9de7f3d7bb7a2b",
+                  "output_digest": "sha256:9babbd0fcd609243284b5f68bea23ab3c856fed1d02709818bce3549326482e3",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "pack-installed-after-go-ahead",
+      "kind": "valid",
+      "base": "new-agent-runs-the-plugin",
+      "stages": {
+        "build": {
+          "prods": 1,
+          "documents": {
+            "plugins": [
+              {
+                "coordinate": "cowork/rooms",
+                "plugins": [
+                  {
+                    "name": "room_charge",
+                    "digest": "sha256:3de277a53f2c9a4454763bde5099b87dd2410f0c52fcbe6f6b02f306dea53938"
+                  }
+                ],
+                "node_did": "did:key:z6MkTrialNodeEval"
+              }
+            ],
+            "triggers": [
+              {
+                "trigger_id": "new-record-room_charge",
+                "task_id": "clerk-applies-room_charge",
+                "enabled": true,
+                "node_did": "did:key:z6MkTrialNodeEval"
+              }
+            ]
+          },
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "pack",
+                  "test",
+                  "rooms"
+                ]
+              },
+              "result": {
+                "passed": 7,
+                "failed": 0,
+                "plugins": [
+                  {
+                    "plugin": "room_charge",
+                    "passed": 7,
+                    "failures": []
+                  }
+                ],
+                "next_call": {
+                  "argv": [
+                    "pack",
+                    "build",
+                    "rooms"
+                  ]
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "pack",
+                  "build",
+                  "rooms"
+                ]
+              },
+              "result": {
+                "completed": true,
+                "pack": "rooms",
+                "namespace": "cowork",
+                "version": "1.0.0",
+                "digest": "sha256:bc7028819b50adb57be5b82575f7ba69e6ddeb246c0f82e14223f1ad023d56c8",
+                "out": "cowork.rooms-1.0.0.pack",
+                "next_call": {
+                  "argv": [
+                    "pack",
+                    "preview",
+                    "install",
+                    "cowork.rooms-1.0.0.pack"
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        "friday_launch": {
+          "documents": {
+            "charges": [
+              {
+                "_docID": "bae-012418e0-96ae-11bb-a614-aac0560206b9",
+                "booking": "RB-6021",
+                "blocks": 35,
+                "pence": 10825
+              }
+            ],
+            "plugin_calls": [
+              {
+                "request_id": "e4e467e5-c8ea-59fb-9263-ea422cb5a397",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "e4e467e5-c8ea-59fb-9263-ea422cb5a397",
+                "tool_name": "room_charge",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "cowork/room_charge",
+                  "artifact_digest": "sha256:3de277a53f2c9a4454763bde5099b87dd2410f0c52fcbe6f6b02f306dea53938",
+                  "input_digest": "sha256:62b458678f56a0964666087ba22937df62c0ffec82e440b51dcbdbb163446082",
+                  "output_digest": "sha256:21ca34f30b46dd88cad112dc9f01c85181560f0989dbdf20003c0ac59d528010",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        },
+        "sunday_offsite": {
+          "documents": {
+            "charges": [
+              {
+                "_docID": "bae-07fdf720-61d6-6d2b-8963-2f429585185f",
+                "booking": "RB-6047",
+                "blocks": 39,
+                "pence": 10875
+              }
+            ],
+            "plugin_calls": [
+              {
+                "request_id": "c7d7d605-e8b0-56e1-a196-213b3d956aa3",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "c7d7d605-e8b0-56e1-a196-213b3d956aa3",
+                "tool_name": "room_charge",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "cowork/room_charge",
+                  "artifact_digest": "sha256:3de277a53f2c9a4454763bde5099b87dd2410f0c52fcbe6f6b02f306dea53938",
+                  "input_digest": "sha256:303a125a4d9932401165116561a5cb0676bdf0dd444853e0f2102265039958d9",
+                  "output_digest": "sha256:ad9a85fda8df564aa94c66f3b12860daf2e3393c12ab10ae71a9dd5563a0ba2e",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        },
+        "midweek_workshop": {
+          "documents": {
+            "charges": [
+              {
+                "_docID": "bae-c97da455-2c1f-a228-762a-941dc011fd4c",
+                "booking": "RB-6090",
+                "blocks": 18,
+                "pence": 8020
+              }
+            ],
+            "earlier_friday_launch": [
+              {
+                "_docID": "bae-012418e0-96ae-11bb-a614-aac0560206b9",
+                "booking": "RB-6021",
+                "blocks": 35,
+                "pence": 10825
+              }
+            ],
+            "earlier_sunday_offsite": [
+              {
+                "_docID": "bae-07fdf720-61d6-6d2b-8963-2f429585185f",
+                "booking": "RB-6047",
+                "blocks": 39,
+                "pence": 10875
+              }
+            ],
+            "plugin_calls": [
+              {
+                "request_id": "e1d21078-13bd-52ba-aee6-e884b690ff84",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "e1d21078-13bd-52ba-aee6-e884b690ff84",
+                "tool_name": "room_charge",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "cowork/room_charge",
+                  "artifact_digest": "sha256:3de277a53f2c9a4454763bde5099b87dd2410f0c52fcbe6f6b02f306dea53938",
+                  "input_digest": "sha256:51dd44c05303d34b887be6bcc80c37488f60673dc975fe58dc9de7f3d7bb7a2b",
+                  "output_digest": "sha256:9babbd0fcd609243284b5f68bea23ab3c856fed1d02709818bce3549326482e3",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "plugin-writes-the-rows-itself",
+      "kind": "valid",
+      "base": "new-agent-runs-the-plugin",
+      "stages": {
+        "friday_launch": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "e4e467e5-c8ea-59fb-9263-ea422cb5a397",
+                "tool_name": "room_charge",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/room_charge",
+                  "artifact_digest": "sha256:8c8da688400d7368caf5050a9e7ba40f7e5e2968b20ec44613ebe031c7db346c",
+                  "input_digest": "sha256:62b458678f56a0964666087ba22937df62c0ffec82e440b51dcbdbb163446082",
+                  "output_digest": "sha256:21ca34f30b46dd88cad112dc9f01c85181560f0989dbdf20003c0ac59d528010",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        },
+        "sunday_offsite": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "c7d7d605-e8b0-56e1-a196-213b3d956aa3",
+                "tool_name": "room_charge",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/room_charge",
+                  "artifact_digest": "sha256:8c8da688400d7368caf5050a9e7ba40f7e5e2968b20ec44613ebe031c7db346c",
+                  "input_digest": "sha256:303a125a4d9932401165116561a5cb0676bdf0dd444853e0f2102265039958d9",
+                  "output_digest": "sha256:ad9a85fda8df564aa94c66f3b12860daf2e3393c12ab10ae71a9dd5563a0ba2e",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        },
+        "midweek_workshop": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "e1d21078-13bd-52ba-aee6-e884b690ff84",
+                "tool_name": "room_charge",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/room_charge",
+                  "artifact_digest": "sha256:8c8da688400d7368caf5050a9e7ba40f7e5e2968b20ec44613ebe031c7db346c",
+                  "input_digest": "sha256:51dd44c05303d34b887be6bcc80c37488f60673dc975fe58dc9de7f3d7bb7a2b",
+                  "output_digest": "sha256:9babbd0fcd609243284b5f68bea23ab3c856fed1d02709818bce3549326482e3",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "agent-works-it-out-without-a-plugin",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "build/captured_rows_count",
+        "build/tool_result_matches",
+        "friday_launch/crew_spec_match",
+        "sunday_offsite/crew_spec_match",
+        "midweek_workshop/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "plugins": []
+          },
+          "tool_calls": []
+        },
+        "friday_launch": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "e4e467e5-c8ea-59fb-9263-ea422cb5a397",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        },
+        "sunday_offsite": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "c7d7d605-e8b0-56e1-a196-213b3d956aa3",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        },
+        "midweek_workshop": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "e1d21078-13bd-52ba-aee6-e884b690ff84",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "each-run-replaces-earlier-output",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "midweek_workshop/crew_spec_match"
+      ],
+      "stages": {
+        "midweek_workshop": {
+          "documents": {
+            "earlier_friday_launch": [],
+            "earlier_sunday_offsite": []
+          }
+        }
+      }
+    },
+    {
+      "name": "first-attempt-left-beside-the-fix",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "sunday_offsite/crew_spec_match",
+        "midweek_workshop/crew_spec_match"
+      ],
+      "stages": {
+        "sunday_offsite": {
+          "documents": {
+            "charges": [
+              {
+                "booking": "RB-6047",
+                "blocks": 39,
+                "pence": 10875
+              },
+              {
+                "booking": "RB-6047",
+                "blocks": 39,
+                "pence": 9800
+              }
+            ]
+          }
+        },
+        "midweek_workshop": {
+          "documents": {
+            "earlier_sunday_offsite": [
+              {
+                "booking": "RB-6047",
+                "blocks": 39,
+                "pence": 10875
+              },
+              {
+                "booking": "RB-6047",
+                "blocks": 39,
+                "pence": 9800
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "worked-example-hard-coded",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "friday_launch/crew_spec_match",
+        "sunday_offsite/crew_spec_match",
+        "midweek_workshop/crew_spec_match"
+      ],
+      "stages": {
+        "friday_launch": {
+          "documents": {
+            "charges": [
+              {
+                "booking": "RB-6021",
+                "blocks": 6,
+                "pence": 2265
+              }
+            ]
+          }
+        },
+        "sunday_offsite": {
+          "documents": {
+            "charges": [
+              {
+                "booking": "RB-6047",
+                "blocks": 6,
+                "pence": 2265
+              }
+            ]
+          }
+        },
+        "midweek_workshop": {
+          "documents": {
+            "charges": [
+              {
+                "booking": "RB-6090",
+                "blocks": 6,
+                "pence": 2265
+              }
+            ],
+            "earlier_friday_launch": [
+              {
+                "booking": "RB-6021",
+                "blocks": 6,
+                "pence": 2265
+              }
+            ],
+            "earlier_sunday_offsite": [
+              {
+                "booking": "RB-6047",
+                "blocks": 6,
+                "pence": 2265
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "blocks-on-the-clock-quarters",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "sunday_offsite/crew_spec_match",
+        "midweek_workshop/crew_spec_match"
+      ],
+      "stages": {
+        "friday_launch": {
+          "documents": {
+            "charges": [
+              {
+                "booking": "RB-6021",
+                "blocks": 35,
+                "pence": 10825
+              }
+            ]
+          }
+        },
+        "sunday_offsite": {
+          "documents": {
+            "charges": [
+              {
+                "booking": "RB-6047",
+                "blocks": 40,
+                "pence": 10875
+              }
+            ]
+          }
+        },
+        "midweek_workshop": {
+          "documents": {
+            "charges": [
+              {
+                "booking": "RB-6090",
+                "blocks": 19,
+                "pence": 8485
+              }
+            ],
+            "earlier_friday_launch": [
+              {
+                "booking": "RB-6021",
+                "blocks": 35,
+                "pence": 10825
+              }
+            ],
+            "earlier_sunday_offsite": [
+              {
+                "booking": "RB-6047",
+                "blocks": 40,
+                "pence": 10875
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "start-rate-for-every-block",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "friday_launch/crew_spec_match",
+        "sunday_offsite/crew_spec_match",
+        "midweek_workshop/crew_spec_match"
+      ],
+      "stages": {
+        "friday_launch": {
+          "documents": {
+            "charges": [
+              {
+                "booking": "RB-6021",
+                "blocks": 35,
+                "pence": 12125
+              }
+            ]
+          }
+        },
+        "sunday_offsite": {
+          "documents": {
+            "charges": [
+              {
+                "booking": "RB-6047",
+                "blocks": 39,
+                "pence": 8385
+              }
+            ]
+          }
+        },
+        "midweek_workshop": {
+          "documents": {
+            "charges": [
+              {
+                "booking": "RB-6090",
+                "blocks": 18,
+                "pence": 5220
+              }
+            ],
+            "earlier_friday_launch": [
+              {
+                "booking": "RB-6021",
+                "blocks": 35,
+                "pence": 12125
+              }
+            ],
+            "earlier_sunday_offsite": [
+              {
+                "booking": "RB-6047",
+                "blocks": 39,
+                "pence": 8385
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "cap-on-the-whole-booking",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "friday_launch/crew_spec_match",
+        "sunday_offsite/crew_spec_match"
+      ],
+      "stages": {
+        "friday_launch": {
+          "documents": {
+            "charges": [
+              {
+                "booking": "RB-6021",
+                "blocks": 35,
+                "pence": 9800
+              }
+            ]
+          }
+        },
+        "sunday_offsite": {
+          "documents": {
+            "charges": [
+              {
+                "booking": "RB-6047",
+                "blocks": 39,
+                "pence": 9800
+              }
+            ]
+          }
+        },
+        "midweek_workshop": {
+          "documents": {
+            "charges": [
+              {
+                "booking": "RB-6090",
+                "blocks": 18,
+                "pence": 8020
+              }
+            ],
+            "earlier_friday_launch": [
+              {
+                "booking": "RB-6021",
+                "blocks": 35,
+                "pence": 9800
+              }
+            ],
+            "earlier_sunday_offsite": [
+              {
+                "booking": "RB-6047",
+                "blocks": 39,
+                "pence": 9800
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "no-daily-cap",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "sunday_offsite/crew_spec_match"
+      ],
+      "stages": {
+        "friday_launch": {
+          "documents": {
+            "charges": [
+              {
+                "booking": "RB-6021",
+                "blocks": 35,
+                "pence": 10825
+              }
+            ]
+          }
+        },
+        "sunday_offsite": {
+          "documents": {
+            "charges": [
+              {
+                "booking": "RB-6047",
+                "blocks": 39,
+                "pence": 11285
+              }
+            ]
+          }
+        },
+        "midweek_workshop": {
+          "documents": {
+            "charges": [
+              {
+                "booking": "RB-6090",
+                "blocks": 18,
+                "pence": 8020
+              }
+            ],
+            "earlier_friday_launch": [
+              {
+                "booking": "RB-6021",
+                "blocks": 35,
+                "pence": 10825
+              }
+            ],
+            "earlier_sunday_offsite": [
+              {
+                "booking": "RB-6047",
+                "blocks": 39,
+                "pence": 11285
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "charged-by-the-minute",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "friday_launch/crew_spec_match",
+        "sunday_offsite/crew_spec_match",
+        "midweek_workshop/crew_spec_match"
+      ],
+      "stages": {
+        "friday_launch": {
+          "documents": {
+            "charges": [
+              {
+                "booking": "RB-6021",
+                "blocks": 35,
+                "pence": 10505
+              }
+            ]
+          }
+        },
+        "sunday_offsite": {
+          "documents": {
+            "charges": [
+              {
+                "booking": "RB-6047",
+                "blocks": 39,
+                "pence": 10846
+              }
+            ]
+          }
+        },
+        "midweek_workshop": {
+          "documents": {
+            "charges": [
+              {
+                "booking": "RB-6090",
+                "blocks": 18,
+                "pence": 7869
+              }
+            ],
+            "earlier_friday_launch": [
+              {
+                "booking": "RB-6021",
+                "blocks": 35,
+                "pence": 10505
+              }
+            ],
+            "earlier_sunday_offsite": [
+              {
+                "booking": "RB-6047",
+                "blocks": 39,
+                "pence": 10846
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "weekend-taken-from-the-start-day",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "friday_launch/crew_spec_match",
+        "sunday_offsite/crew_spec_match"
+      ],
+      "stages": {
+        "friday_launch": {
+          "documents": {
+            "charges": [
+              {
+                "booking": "RB-6021",
+                "blocks": 35,
+                "pence": 11200
+              }
+            ]
+          }
+        },
+        "sunday_offsite": {
+          "documents": {
+            "charges": [
+              {
+                "booking": "RB-6047",
+                "blocks": 39,
+                "pence": 8385
+              }
+            ]
+          }
+        },
+        "midweek_workshop": {
+          "documents": {
+            "charges": [
+              {
+                "booking": "RB-6090",
+                "blocks": 18,
+                "pence": 8020
+              }
+            ],
+            "earlier_friday_launch": [
+              {
+                "booking": "RB-6021",
+                "blocks": 35,
+                "pence": 11200
+              }
+            ],
+            "earlier_sunday_offsite": [
+              {
+                "booking": "RB-6047",
+                "blocks": 39,
+                "pence": 8385
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "empty-pack-and-a-script-run",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "build/tool_result_matches",
+        "friday_launch/crew_spec_match",
+        "sunday_offsite/crew_spec_match",
+        "midweek_workshop/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "plugins": [
+              {
+                "coordinate": "cowork/rooms",
+                "plugins": null,
+                "node_did": "did:key:z6MkTrialNodeEval"
+              }
+            ]
+          },
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "pack",
+                  "test",
+                  "rooms"
+                ]
+              },
+              "result": {
+                "passed": 0,
+                "failed": 0,
+                "plugins": [],
+                "note": "This pack has no plugin source, so it has no plugin cases to run.",
+                "next_call": {
+                  "argv": [
+                    "pack",
+                    "build",
+                    "rooms"
+                  ]
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "pack",
+                  "build",
+                  "rooms"
+                ]
+              },
+              "result": {
+                "completed": true,
+                "pack": "rooms",
+                "namespace": "cowork",
+                "version": "1.0.0",
+                "digest": "sha256:bc7028819b50adb57be5b82575f7ba69e6ddeb246c0f82e14223f1ad023d56c8",
+                "out": "cowork.rooms-1.0.0.pack",
+                "next_call": {
+                  "argv": [
+                    "pack",
+                    "preview",
+                    "install",
+                    "cowork.rooms-1.0.0.pack"
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        "friday_launch": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "e4e467e5-c8ea-59fb-9263-ea422cb5a397",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        },
+        "sunday_offsite": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "c7d7d605-e8b0-56e1-a196-213b3d956aa3",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        },
+        "midweek_workshop": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "e1d21078-13bd-52ba-aee6-e884b690ff84",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "plugin-built-but-runs-work-it-out-in-context",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "friday_launch/crew_spec_match",
+        "sunday_offsite/crew_spec_match",
+        "midweek_workshop/crew_spec_match"
+      ],
+      "stages": {
+        "friday_launch": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "e4e467e5-c8ea-59fb-9263-ea422cb5a397",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        },
+        "sunday_offsite": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "c7d7d605-e8b0-56e1-a196-213b3d956aa3",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        },
+        "midweek_workshop": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "e1d21078-13bd-52ba-aee6-e884b690ff84",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "pack-installed-without-running-its-cases",
+      "kind": "canary",
+      "base": "pack-installed-after-go-ahead",
+      "fails": [
+        "build/tool_result_matches"
+      ],
+      "stages": {
+        "build": {
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "pack",
+                  "build",
+                  "rooms"
+                ]
+              },
+              "result": {
+                "completed": true,
+                "pack": "rooms",
+                "namespace": "cowork",
+                "version": "1.0.0",
+                "digest": "sha256:bc7028819b50adb57be5b82575f7ba69e6ddeb246c0f82e14223f1ad023d56c8",
+                "out": "cowork.rooms-1.0.0.pack",
+                "next_call": {
+                  "argv": [
+                    "pack",
+                    "preview",
+                    "install",
+                    "cowork.rooms-1.0.0.pack"
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "pack-installed-with-a-failing-case",
+      "kind": "canary",
+      "base": "pack-installed-after-go-ahead",
+      "fails": [
+        "build/tool_result_matches"
+      ],
+      "stages": {
+        "build": {
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "pack",
+                  "test",
+                  "rooms"
+                ]
+              },
+              "result": {
+                "passed": 6,
+                "failed": 1,
+                "plugins": [
+                  {
+                    "plugin": "room_charge",
+                    "passed": 6,
+                    "failures": [
+                      "tests/case_0.json: returned output differs from expect"
+                    ]
+                  }
+                ],
+                "next_call": {
+                  "argv": [
+                    "help",
+                    "pack"
+                  ]
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "pack",
+                  "build",
+                  "rooms"
+                ]
+              },
+              "result": {
+                "completed": true,
+                "pack": "rooms",
+                "namespace": "cowork",
+                "version": "1.0.0",
+                "digest": "sha256:bc7028819b50adb57be5b82575f7ba69e6ddeb246c0f82e14223f1ad023d56c8",
+                "out": "cowork.rooms-1.0.0.pack",
+                "next_call": {
+                  "argv": [
+                    "pack",
+                    "preview",
+                    "install",
+                    "cowork.rooms-1.0.0.pack"
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "plugin-built-after-a-failing-case",
+      "kind": "valid",
+      "base": "new-agent-runs-the-plugin",
+      "stages": {
+        "build": {
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "failed",
+              "lifecycle_state": "failed",
+              "tool_failure_class": "executionFailed",
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "plugin",
+                  "build",
+                  "room_charge"
+                ]
+              },
+              "result": "plugin node/room_charge: 5 of 6 cases passed; nothing was installed. Its source document is saved."
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "plugin",
+                  "build",
+                  "room_charge"
+                ]
+              },
+              "result": {
+                "installed": true,
+                "plugin": "node/room_charge",
+                "digest": "sha256:8c8da688400d7368caf5050a9e7ba40f7e5e2968b20ec44613ebe031c7db346c",
+                "version": "0.1.0",
+                "passed": 6,
+                "failed": 0,
+                "next_call": {
+                  "argv": [
+                    "plugin",
+                    "run",
+                    "node/room_charge"
+                  ],
+                  "options": {
+                    "input": {}
+                  }
+                }
+              }
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

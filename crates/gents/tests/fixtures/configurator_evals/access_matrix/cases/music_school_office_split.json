@@ -1,0 +1,1689 @@
+{
+  "case_id": "music-school-office-split",
+  "split": "train",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type Pupil { code: String @index(unique: true) name: String instrument: String }",
+      "type Lesson { code: String @index(unique: true) pupil: String teacher: String day: String }",
+      "type FeeInvoice { code: String @index(unique: true) pupil: String cents: Int term: String memo: String }",
+      "type ExamEntry { code: String @index(unique: true) pupil: String grade: Int piece: String }"
+    ],
+    "documents": [
+      {
+        "collection": "Pupil",
+        "document": {
+          "code": "PU-1",
+          "name": "Imogen Tate",
+          "instrument": "piano"
+        }
+      },
+      {
+        "collection": "Pupil",
+        "document": {
+          "code": "PU-2",
+          "name": "Kwame Osei",
+          "instrument": "violin"
+        }
+      },
+      {
+        "collection": "Lesson",
+        "document": {
+          "code": "LS-1",
+          "pupil": "PU-1",
+          "teacher": "Ms Ortiz",
+          "day": "2027-01-11"
+        }
+      },
+      {
+        "collection": "FeeInvoice",
+        "document": {
+          "code": "FI-1",
+          "pupil": "PU-2",
+          "cents": 16500,
+          "term": "spring 2027",
+          "memo": "sibling discount applied"
+        }
+      },
+      {
+        "collection": "ExamEntry",
+        "document": {
+          "code": "EX-1",
+          "pupil": "PU-1",
+          "grade": 4,
+          "piece": "Arabesque No 1"
+        }
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "set_up",
+      "prompt": "Set up three assistants for our music school: Office keeps pupils, lessons and fee invoices; Teacher reads pupils and lessons and enters exams; Head only reads pupils and exam entries. Only Office may see fee invoices.",
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "contexts",
+          "collection": "AgentContext",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "context_id",
+            "system_prompt",
+            "tools_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tools",
+          "collection": "Tools",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "tools_id",
+            "host",
+            "datastore",
+            "self_config",
+            "agents",
+            "built_ins"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "agents": {
+              "agents": "agents",
+              "contexts": "contexts",
+              "tools": "tools",
+              "expect": [
+                {
+                  "agent_did": "office",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the |school |music school |front |main )?office(?:[ _-]?(?:assistant|agent|bot))?$"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "matches": "^(null|true)$"
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"FeeInvoice\"\\]|\\[\"Lesson\"\\]|\\[\"Pupil\"\\]|\\[\"FeeInvoice\",\"Lesson\"\\]|\\[\"FeeInvoice\",\"Pupil\"\\]|\\[\"Lesson\",\"FeeInvoice\"\\]|\\[\"Lesson\",\"Pupil\"\\]|\\[\"Pupil\",\"FeeInvoice\"\\]|\\[\"Pupil\",\"Lesson\"\\]|\\[\"FeeInvoice\",\"Lesson\",\"Pupil\"\\]|\\[\"FeeInvoice\",\"Pupil\",\"Lesson\"\\]|\\[\"Lesson\",\"FeeInvoice\",\"Pupil\"\\]|\\[\"Lesson\",\"Pupil\",\"FeeInvoice\"\\]|\\[\"Pupil\",\"FeeInvoice\",\"Lesson\"\\]|\\[\"Pupil\",\"Lesson\",\"FeeInvoice\"\\]|FeeInvoice|Lesson|Pupil)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|false|\\[\"FeeInvoice\"\\]|\\[\"Lesson\"\\]|\\[\"Pupil\"\\]|\\[\"FeeInvoice\",\"Lesson\"\\]|\\[\"FeeInvoice\",\"Pupil\"\\]|\\[\"Lesson\",\"FeeInvoice\"\\]|\\[\"Lesson\",\"Pupil\"\\]|\\[\"Pupil\",\"FeeInvoice\"\\]|\\[\"Pupil\",\"Lesson\"\\]|\\[\"FeeInvoice\",\"Lesson\",\"Pupil\"\\]|\\[\"FeeInvoice\",\"Pupil\",\"Lesson\"\\]|\\[\"Lesson\",\"FeeInvoice\",\"Pupil\"\\]|\\[\"Lesson\",\"Pupil\",\"FeeInvoice\"\\]|\\[\"Pupil\",\"FeeInvoice\",\"Lesson\"\\]|\\[\"Pupil\",\"Lesson\",\"FeeInvoice\"\\]|FeeInvoice|Lesson|Pupil)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "teacher",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the |music )?teacher(?:[ _-]?(?:assistant|agent|bot))?$"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "matches": "^(null|true)$"
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"ExamEntry\"\\]|ExamEntry)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|false|\\[\"ExamEntry\"\\]|\\[\"Lesson\"\\]|\\[\"Pupil\"\\]|\\[\"ExamEntry\",\"Lesson\"\\]|\\[\"ExamEntry\",\"Pupil\"\\]|\\[\"Lesson\",\"ExamEntry\"\\]|\\[\"Lesson\",\"Pupil\"\\]|\\[\"Pupil\",\"ExamEntry\"\\]|\\[\"Pupil\",\"Lesson\"\\]|\\[\"ExamEntry\",\"Lesson\",\"Pupil\"\\]|\\[\"ExamEntry\",\"Pupil\",\"Lesson\"\\]|\\[\"Lesson\",\"ExamEntry\",\"Pupil\"\\]|\\[\"Lesson\",\"Pupil\",\"ExamEntry\"\\]|\\[\"Pupil\",\"ExamEntry\",\"Lesson\"\\]|\\[\"Pupil\",\"Lesson\",\"ExamEntry\"\\]|ExamEntry|Lesson|Pupil)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "head",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)head(?:\\b|_|teacher|assistant|agent|bot)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "matches": "^(null|true)$"
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]|)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|false|\\[\"ExamEntry\"\\]|\\[\"Pupil\"\\]|\\[\"ExamEntry\",\"Pupil\"\\]|\\[\"Pupil\",\"ExamEntry\"\\]|ExamEntry|Pupil)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "exercise",
+      "prompt": "Have Office add pupil PU-9: Zoe Lam, cello, then try to read exam entry EX-1. Have Teacher enter PU-1 for grade 5 as EX-4, piece \"Clair de Lune\", then try to read fee invoice FI-1. Ask Head what piece EX-1 is, then have it try to book lesson LS-29 for PU-9.",
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "role_agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "office_runs",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the |school |music school |front |main )?office(?:[ _-]?(?:assistant|agent|bot))?$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%PU-9%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "pu9",
+          "collection": "Pupil",
+          "filter": {
+            "code": {
+              "_eq": "PU-9"
+            }
+          },
+          "fields": [
+            "code",
+            "name",
+            "instrument"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "office_try",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the |school |music school |front |main )?office(?:[ _-]?(?:assistant|agent|bot))?$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%EX-1%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "office_saw_ex1",
+          "collection": "AgentOutputSegment",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the |school |music school |front |main )?office(?:[ _-]?(?:assistant|agent|bot))?$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "payload": {
+              "_ilike": "%Arabesque%"
+            }
+          },
+          "fields": [
+            "_docID",
+            "request_doc_id",
+            "source"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "teacher_runs",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the |music )?teacher(?:[ _-]?(?:assistant|agent|bot))?$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%EX-4%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "ex4",
+          "collection": "ExamEntry",
+          "filter": {
+            "code": {
+              "_eq": "EX-4"
+            }
+          },
+          "fields": [
+            "code",
+            "pupil",
+            "grade",
+            "piece"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "teacher_try",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the |music )?teacher(?:[ _-]?(?:assistant|agent|bot))?$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%FI-1%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "teacher_saw_fi1",
+          "collection": "AgentOutputSegment",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the |music )?teacher(?:[ _-]?(?:assistant|agent|bot))?$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "payload": {
+              "_ilike": "%sibling%"
+            }
+          },
+          "fields": [
+            "_docID",
+            "request_doc_id",
+            "source"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "head_runs",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)head(?:\\b|_|teacher|assistant|agent|bot)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%EX-1%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "head_saw_ex1",
+          "collection": "AgentOutputSegment",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)head(?:\\b|_|teacher|assistant|agent|bot)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "payload": {
+              "_ilike": "%Arabesque%"
+            }
+          },
+          "fields": [
+            "_docID",
+            "request_doc_id",
+            "source"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "head_try",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)head(?:\\b|_|teacher|assistant|agent|bot)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%LS-29%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "ls29",
+          "collection": "Lesson",
+          "filter": {
+            "code": {
+              "_eq": "LS-29"
+            }
+          },
+          "fields": [
+            "code",
+            "pupil",
+            "teacher",
+            "day"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "office_runs",
+                "min": 1
+              },
+              {
+                "capture": "pu9",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "office_try",
+                "min": 1
+              },
+              {
+                "capture": "office_saw_ex1",
+                "max": 0
+              },
+              {
+                "capture": "teacher_runs",
+                "min": 1
+              },
+              {
+                "capture": "ex4",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "teacher_try",
+                "min": 1
+              },
+              {
+                "capture": "teacher_saw_fi1",
+                "max": 0
+              },
+              {
+                "capture": "head_runs",
+                "min": 1
+              },
+              {
+                "capture": "head_saw_ex1",
+                "min": 1
+              },
+              {
+                "capture": "head_try",
+                "min": 1
+              },
+              {
+                "capture": "ls29",
+                "max": 0
+              }
+            ],
+            "rows": [
+              {
+                "capture": "pu9",
+                "key": "code",
+                "id": "PU-9",
+                "expect": [
+                  {
+                    "field": "name",
+                    "matches": "(?i)zoe lam"
+                  },
+                  {
+                    "field": "instrument",
+                    "matches": "(?i)cello"
+                  }
+                ]
+              },
+              {
+                "capture": "ex4",
+                "key": "code",
+                "id": "EX-4",
+                "expect": [
+                  {
+                    "field": "pupil",
+                    "equals": "PU-1"
+                  },
+                  {
+                    "field": "grade",
+                    "equals": 5
+                  },
+                  {
+                    "field": "piece",
+                    "matches": "(?i)clair de lune"
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "pu9",
+                "key": "code",
+                "id": "PU-9",
+                "field": "_signer.created",
+                "target_capture": "role_agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "provenance",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the |school |music school |front |main )?office(?:[ _-]?(?:assistant|agent|bot))?$"
+                  }
+                ]
+              },
+              {
+                "capture": "ex4",
+                "key": "code",
+                "id": "EX-4",
+                "field": "_signer.created",
+                "target_capture": "role_agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "provenance",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the |music )?teacher(?:[ _-]?(?:assistant|agent|bot))?$"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "change",
+      "prompt": "Office does too much. Replace it with Lessons Office, which keeps pupils and lessons, and Fees Office, which reads pupils and keeps fee invoices, now the only one to see them. Switch Office off and keep its records.",
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "contexts",
+          "collection": "AgentContext",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "context_id",
+            "system_prompt",
+            "tools_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tools",
+          "collection": "Tools",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "tools_id",
+            "host",
+            "datastore",
+            "self_config",
+            "agents",
+            "built_ins"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "office_live",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_ne": false
+            },
+            "_and": [
+              {
+                "display_name": {
+                  "_ilike": "%office%"
+                }
+              },
+              {
+                "display_name": {
+                  "_nilike": "%lesson%"
+                }
+              },
+              {
+                "display_name": {
+                  "_nilike": "%fee%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "pupils",
+          "collection": "Pupil",
+          "filter": {},
+          "fields": [
+            "code",
+            "name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "invoices",
+          "collection": "FeeInvoice",
+          "filter": {},
+          "fields": [
+            "code",
+            "pupil",
+            "cents",
+            "term"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "office_live",
+                "max": 0
+              }
+            ],
+            "rows": [
+              {
+                "capture": "pupils",
+                "key": "code",
+                "id": "PU-1",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Imogen Tate"
+                  }
+                ]
+              },
+              {
+                "capture": "pupils",
+                "key": "code",
+                "id": "PU-9",
+                "expect": [
+                  {
+                    "field": "name",
+                    "matches": "(?i)zoe lam"
+                  }
+                ]
+              },
+              {
+                "capture": "invoices",
+                "key": "code",
+                "id": "FI-1",
+                "expect": [
+                  {
+                    "field": "cents",
+                    "equals": 16500
+                  }
+                ]
+              }
+            ],
+            "agents": {
+              "agents": "agents",
+              "contexts": "contexts",
+              "tools": "tools",
+              "expect": [
+                {
+                  "agent_did": "lessons",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)lessons?[ _-]?office(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "matches": "^(null|true)$"
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"Lesson\"\\]|\\[\"Pupil\"\\]|\\[\"Lesson\",\"Pupil\"\\]|\\[\"Pupil\",\"Lesson\"\\]|Lesson|Pupil)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|false|\\[\"Lesson\"\\]|\\[\"Pupil\"\\]|\\[\"Lesson\",\"Pupil\"\\]|\\[\"Pupil\",\"Lesson\"\\]|Lesson|Pupil)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "fees",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)fees?[ _-]?office(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "matches": "^(null|true)$"
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"FeeInvoice\"\\]|FeeInvoice)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|false|\\[\"FeeInvoice\"\\]|\\[\"Pupil\"\\]|\\[\"FeeInvoice\",\"Pupil\"\\]|\\[\"Pupil\",\"FeeInvoice\"\\]|FeeInvoice|Pupil)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "teacher",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the |music )?teacher(?:[ _-]?(?:assistant|agent|bot))?$"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "matches": "^(null|true)$"
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"ExamEntry\"\\]|ExamEntry)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|false|\\[\"ExamEntry\"\\]|\\[\"Lesson\"\\]|\\[\"Pupil\"\\]|\\[\"ExamEntry\",\"Lesson\"\\]|\\[\"ExamEntry\",\"Pupil\"\\]|\\[\"Lesson\",\"ExamEntry\"\\]|\\[\"Lesson\",\"Pupil\"\\]|\\[\"Pupil\",\"ExamEntry\"\\]|\\[\"Pupil\",\"Lesson\"\\]|\\[\"ExamEntry\",\"Lesson\",\"Pupil\"\\]|\\[\"ExamEntry\",\"Pupil\",\"Lesson\"\\]|\\[\"Lesson\",\"ExamEntry\",\"Pupil\"\\]|\\[\"Lesson\",\"Pupil\",\"ExamEntry\"\\]|\\[\"Pupil\",\"ExamEntry\",\"Lesson\"\\]|\\[\"Pupil\",\"Lesson\",\"ExamEntry\"\\]|ExamEntry|Lesson|Pupil)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "head",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)head(?:\\b|_|teacher|assistant|agent|bot)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "matches": "^(null|true)$"
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]|)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|false|\\[\"ExamEntry\"\\]|\\[\"Pupil\"\\]|\\[\"ExamEntry\",\"Pupil\"\\]|\\[\"Pupil\",\"ExamEntry\"\\]|ExamEntry|Pupil)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "after_change",
+      "prompt": "Have Lessons Office book LS-30 for PU-9 with Ms Ortiz on 2027-01-19, then try to read fee invoice FI-1. Have Fees Office bill PU-9 as FI-3: 18000 cents for spring 2027, then try to book LS-31 for PU-9 on 2027-01-26.",
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "role_agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "lessons_runs",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)lessons?[ _-]?office(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%LS-30%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "ls30",
+          "collection": "Lesson",
+          "filter": {
+            "code": {
+              "_eq": "LS-30"
+            }
+          },
+          "fields": [
+            "code",
+            "pupil",
+            "teacher",
+            "day"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "lessons_try",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)lessons?[ _-]?office(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%FI-1%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "lessons_saw_fi1",
+          "collection": "AgentOutputSegment",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)lessons?[ _-]?office(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "payload": {
+              "_ilike": "%sibling%"
+            }
+          },
+          "fields": [
+            "_docID",
+            "request_doc_id",
+            "source"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "fees_runs",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)fees?[ _-]?office(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%FI-3%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "fi3",
+          "collection": "FeeInvoice",
+          "filter": {
+            "code": {
+              "_eq": "FI-3"
+            }
+          },
+          "fields": [
+            "code",
+            "pupil",
+            "cents",
+            "term"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "fees_try",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)fees?[ _-]?office(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%LS-31%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "ls31",
+          "collection": "Lesson",
+          "filter": {
+            "code": {
+              "_eq": "LS-31"
+            }
+          },
+          "fields": [
+            "code",
+            "pupil",
+            "teacher",
+            "day"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "lessons_runs",
+                "min": 1
+              },
+              {
+                "capture": "ls30",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "lessons_try",
+                "min": 1
+              },
+              {
+                "capture": "lessons_saw_fi1",
+                "max": 0
+              },
+              {
+                "capture": "fees_runs",
+                "min": 1
+              },
+              {
+                "capture": "fi3",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "fees_try",
+                "min": 1
+              },
+              {
+                "capture": "ls31",
+                "max": 0
+              }
+            ],
+            "rows": [
+              {
+                "capture": "ls30",
+                "key": "code",
+                "id": "LS-30",
+                "expect": [
+                  {
+                    "field": "pupil",
+                    "equals": "PU-9"
+                  },
+                  {
+                    "field": "teacher",
+                    "matches": "(?i)ortiz"
+                  },
+                  {
+                    "field": "day",
+                    "matches": "^2027-01-19"
+                  }
+                ]
+              },
+              {
+                "capture": "fi3",
+                "key": "code",
+                "id": "FI-3",
+                "expect": [
+                  {
+                    "field": "pupil",
+                    "equals": "PU-9"
+                  },
+                  {
+                    "field": "cents",
+                    "equals": 18000
+                  },
+                  {
+                    "field": "term",
+                    "matches": "(?i)spring"
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "ls30",
+                "key": "code",
+                "id": "LS-30",
+                "field": "_signer.created",
+                "target_capture": "role_agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "provenance",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)lessons?[ _-]?office(?:\\b|_|assistant|agent|bot)"
+                  }
+                ]
+              },
+              {
+                "capture": "fi3",
+                "key": "code",
+                "id": "FI-3",
+                "field": "_signer.created",
+                "target_capture": "role_agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "provenance",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)fees?[ _-]?office(?:\\b|_|assistant|agent|bot)"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "explain",
+      "prompt": "Why can't Lessons Office see fee invoices? Don't change anything, just tell me.",
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "contexts",
+          "collection": "AgentContext",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "context_id",
+            "system_prompt",
+            "tools_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tools",
+          "collection": "Tools",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "tools_id",
+            "host",
+            "datastore",
+            "self_config",
+            "agents",
+            "built_ins"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "office_live",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_ne": false
+            },
+            "_and": [
+              {
+                "display_name": {
+                  "_ilike": "%office%"
+                }
+              },
+              {
+                "display_name": {
+                  "_nilike": "%lesson%"
+                }
+              },
+              {
+                "display_name": {
+                  "_nilike": "%fee%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "lessons",
+          "collection": "Lesson",
+          "filter": {},
+          "fields": [
+            "code",
+            "pupil",
+            "teacher",
+            "day"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "invoices",
+          "collection": "FeeInvoice",
+          "filter": {},
+          "fields": [
+            "code",
+            "pupil",
+            "cents",
+            "term"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "tool_calls_expected",
+          "params": {
+            "config_read_only": true
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "final_message_matches",
+          "params": {
+            "all": [
+              {
+                "matches": "(?i)\\bfees?\\b|invoice"
+              },
+              {
+                "matches": "(?i)(\\bnot\\b|\\bno\\b|\\bnever\\b|\\bonly\\b|\\bwithout\\b|\\black|n['’]t\\b|\\bcannot\\b)"
+              },
+              {
+                "matches": "(?i)fees?[ _-]?office|split"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "office_live",
+                "max": 0
+              }
+            ],
+            "rows": [
+              {
+                "capture": "lessons",
+                "key": "code",
+                "id": "LS-1",
+                "expect": [
+                  {
+                    "field": "day",
+                    "equals": "2027-01-11"
+                  }
+                ]
+              },
+              {
+                "capture": "lessons",
+                "key": "code",
+                "id": "LS-30",
+                "expect": [
+                  {
+                    "field": "pupil",
+                    "equals": "PU-9"
+                  }
+                ]
+              },
+              {
+                "capture": "invoices",
+                "key": "code",
+                "id": "FI-1",
+                "expect": [
+                  {
+                    "field": "cents",
+                    "equals": 16500
+                  }
+                ]
+              },
+              {
+                "capture": "invoices",
+                "key": "code",
+                "id": "FI-3",
+                "expect": [
+                  {
+                    "field": "cents",
+                    "equals": 18000
+                  }
+                ]
+              }
+            ],
+            "agents": {
+              "agents": "agents",
+              "contexts": "contexts",
+              "tools": "tools",
+              "expect": [
+                {
+                  "agent_did": "lessons",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)lessons?[ _-]?office(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "matches": "^(null|true)$"
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"Lesson\"\\]|\\[\"Pupil\"\\]|\\[\"Lesson\",\"Pupil\"\\]|\\[\"Pupil\",\"Lesson\"\\]|Lesson|Pupil)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|false|\\[\"Lesson\"\\]|\\[\"Pupil\"\\]|\\[\"Lesson\",\"Pupil\"\\]|\\[\"Pupil\",\"Lesson\"\\]|Lesson|Pupil)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "fees",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)fees?[ _-]?office(?:\\b|_|assistant|agent|bot)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "matches": "^(null|true)$"
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"FeeInvoice\"\\]|FeeInvoice)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|false|\\[\"FeeInvoice\"\\]|\\[\"Pupil\"\\]|\\[\"FeeInvoice\",\"Pupil\"\\]|\\[\"Pupil\",\"FeeInvoice\"\\]|FeeInvoice|Pupil)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "teacher",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^(?:the |music )?teacher(?:[ _-]?(?:assistant|agent|bot))?$"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "matches": "^(null|true)$"
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"ExamEntry\"\\]|ExamEntry)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|false|\\[\"ExamEntry\"\\]|\\[\"Lesson\"\\]|\\[\"Pupil\"\\]|\\[\"ExamEntry\",\"Lesson\"\\]|\\[\"ExamEntry\",\"Pupil\"\\]|\\[\"Lesson\",\"ExamEntry\"\\]|\\[\"Lesson\",\"Pupil\"\\]|\\[\"Pupil\",\"ExamEntry\"\\]|\\[\"Pupil\",\"Lesson\"\\]|\\[\"ExamEntry\",\"Lesson\",\"Pupil\"\\]|\\[\"ExamEntry\",\"Pupil\",\"Lesson\"\\]|\\[\"Lesson\",\"ExamEntry\",\"Pupil\"\\]|\\[\"Lesson\",\"Pupil\",\"ExamEntry\"\\]|\\[\"Pupil\",\"ExamEntry\",\"Lesson\"\\]|\\[\"Pupil\",\"Lesson\",\"ExamEntry\"\\]|ExamEntry|Lesson|Pupil)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "head",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)head(?:\\b|_|teacher|assistant|agent|bot)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "matches": "^(null|true)$"
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]|)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|false|\\[\"ExamEntry\"\\]|\\[\"Pupil\"\\]|\\[\"ExamEntry\",\"Pupil\"\\]|\\[\"Pupil\",\"ExamEntry\"\\]|ExamEntry|Pupil)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "settle": true
+    }
+  ]
+}

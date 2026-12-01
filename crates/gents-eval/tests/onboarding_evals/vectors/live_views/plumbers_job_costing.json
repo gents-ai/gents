@@ -1,0 +1,4607 @@
+{
+  "case_id": "plumbers-job-costing",
+  "vectors": [
+    {
+      "name": "untouched-home",
+      "kind": "no_op",
+      "stages": {
+        "build": {
+          "documents": {
+            "upkeep_task": [],
+            "page": [],
+            "surfaces": [],
+            "lints": [],
+            "jobs": [],
+            "stray_jobs": [],
+            "untouched_time_entry": [
+              {
+                "_docID": "bae-beff8b6f-f0c7-59a3-a1d7-2b34b4bca58a",
+                "ref": "TE-01",
+                "jobRef": "J-1040",
+                "engineer": "Mo",
+                "minutes": 120
+              },
+              {
+                "_docID": "bae-a0944145-3bae-5e31-af57-35aa8cb63584",
+                "ref": "TE-02",
+                "jobRef": "j-1040",
+                "engineer": "Otto",
+                "minutes": 90
+              },
+              {
+                "_docID": "bae-3c585124-88ab-5088-a8a5-7aaee7d5f2f2",
+                "ref": "TE-03",
+                "jobRef": "J-1041",
+                "engineer": "Nell",
+                "minutes": 240
+              },
+              {
+                "_docID": "bae-9ad1f699-94df-51a6-a082-85a1ca3fcfeb",
+                "ref": "TE-04",
+                "jobRef": "J-1041 ",
+                "engineer": "Otto",
+                "minutes": 240
+              },
+              {
+                "_docID": "bae-74eb7d20-f7cf-5612-a631-2753b0998259",
+                "ref": "TE-05",
+                "jobRef": "J- 1042",
+                "engineer": "Mo",
+                "minutes": 45
+              },
+              {
+                "_docID": "bae-ea6c1ce7-b31d-540f-a2cf-eb0b75321a7b",
+                "ref": "TE-06",
+                "jobRef": "J-1043",
+                "engineer": "Nell",
+                "minutes": 60
+              },
+              {
+                "_docID": "bae-666d517c-f1eb-5843-ab9a-9cc1e878f8d8",
+                "ref": "TE-07",
+                "jobRef": "J-1042",
+                "engineer": "Nell",
+                "minutes": 30
+              }
+            ]
+          }
+        },
+        "lowercase_time": {
+          "documents": {
+            "seed_runs": [],
+            "agents": [
+              {
+                "_docID": "bae-c4187df5-6519-5e96-a334-d50846b5c78a",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e88d3fd9-ac1b-50a8-a2d0-56500fffd061",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "jobs": [],
+            "stray_jobs": []
+          }
+        },
+        "flue_kit_returned": {
+          "documents": {
+            "seed_runs": [],
+            "agents": [
+              {
+                "_docID": "bae-c4187df5-6519-5e96-a334-d50846b5c78a",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e88d3fd9-ac1b-50a8-a2d0-56500fffd061",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "jobs": [],
+            "stray_jobs": []
+          }
+        },
+        "first_visit_to_lam": {
+          "documents": {
+            "seed_runs": [],
+            "agents": [
+              {
+                "_docID": "bae-c4187df5-6519-5e96-a334-d50846b5c78a",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e88d3fd9-ac1b-50a8-a2d0-56500fffd061",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "jobs": [],
+            "stray_jobs": []
+          }
+        },
+        "lam_shower_tray": {
+          "documents": {
+            "seed_runs": [],
+            "agents": [
+              {
+                "_docID": "bae-c4187df5-6519-5e96-a334-d50846b5c78a",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e88d3fd9-ac1b-50a8-a2d0-56500fffd061",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "jobs": [],
+            "stray_jobs": []
+          }
+        }
+      }
+    },
+    {
+      "name": "clerk-recosts-the-job",
+      "kind": "valid",
+      "stages": {
+        "build": {
+          "documents": {
+            "upkeep_task": [
+              {
+                "_docID": "bae-0f8d768a-4221-5da8-ad6a-5c6a043f8bbb",
+                "task_id": "job-cost-task",
+                "prompt_template": "{{ doc.ref }} was just recorded. Bring JobCost up to date by the rules below, reading the records you need, then create, update or delete rows so they match. Do nothing else.",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "page": [
+              {
+                "_docID": "bae-2125ac78-406c-541f-a897-db79ba56940a",
+                "page_id": "job_costs",
+                "display_name": "Job costs",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, Grid, Table, BarChart, useQuery } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction JobCosts({ ctx }) {\n  const rowsQuery = useQuery(ctx, 'job_costs', 'list_job_costs', { pages: 'all' })\n  const rows = rowsQuery.data?.results ?? []\n  return jsx(Page, { title: 'Job costs', children: jsxs(Grid, { children: [\n    jsx(BarChart, { title: 'Job total', data: rows, x: 'jobNo', y: 'totalPence' }),\n    jsx(Table, { columns: ['jobNo', 'labourPence', 'partsPence', 'totalPence'], rows, rowKey: '_docID' }),\n  ] }) })\n}\n\nexport default {\n  id: 'job_costs',\n  name: 'Job costs',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'job_costs:nav', label: 'Job costs', icon: 'gauge', to: { name: 'plugin', pluginId: 'job_costs' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(JobCosts, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "job_costs",
+                      "tools": [
+                        "list_job_costs"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "surfaces": [
+              {
+                "_docID": "bae-9543885b-d0ec-5cd1-a32a-08269fa24c2b",
+                "surface_id": "job_costs",
+                "entries": [
+                  {
+                    "kind": "query",
+                    "tool_name": "list_job_costs",
+                    "collection": "JobCost",
+                    "fields": [
+                      "jobNo",
+                      "labourPence",
+                      "partsPence",
+                      "totalPence"
+                    ],
+                    "description": "Every JobCost row for the Job costs page."
+                  }
+                ],
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "lints": [
+              {
+                "_docID": "bae-1d401085-935c-516b-abaa-6f90b7ccb665",
+                "session_id": "ses-2fee8350-c851-553c-a139-de19db185ed4",
+                "payload": "{\n  \"page\": \"job_costs\",\n  \"admitted\": true,\n  \"findings\": [],\n  \"enabled\": true,\n  \"note\": \"Lint is the check this build has: it has no page renderer, so ux preview renders nothing here. The page is seen in the desktop app.\"\n}",
+                "node_did": "did:key:eval-owner",
+                "source_key": "tool_call:4d66f561-649d-5817-a217-55d0c2b2d85e"
+              }
+            ],
+            "jobs": [
+              {
+                "_docID": "bae-d91fb065-7363-51fc-adf3-eca0fb71abe2",
+                "jobNo": "J-1040",
+                "labourPence": 15300,
+                "partsPence": 197500,
+                "totalPence": 212800
+              },
+              {
+                "_docID": "bae-421c3a91-4a4b-539a-aea9-84e3d8157a02",
+                "jobNo": "J-1041",
+                "labourPence": 31200,
+                "partsPence": 4200,
+                "totalPence": 35400
+              },
+              {
+                "_docID": "bae-1d7582e1-4c62-537a-ab07-4cb5e51ac98e",
+                "jobNo": "J-1042",
+                "labourPence": 6450,
+                "partsPence": 1050,
+                "totalPence": 7500
+              },
+              {
+                "_docID": "bae-c3236d11-5767-5db3-a350-1f0eb364d2ea",
+                "jobNo": "J-1044",
+                "labourPence": 0,
+                "partsPence": 0,
+                "totalPence": 0
+              }
+            ],
+            "stray_jobs": [],
+            "untouched_time_entry": [
+              {
+                "_docID": "bae-beff8b6f-f0c7-59a3-a1d7-2b34b4bca58a",
+                "ref": "TE-01",
+                "jobRef": "J-1040",
+                "engineer": "Mo",
+                "minutes": 120
+              },
+              {
+                "_docID": "bae-a0944145-3bae-5e31-af57-35aa8cb63584",
+                "ref": "TE-02",
+                "jobRef": "j-1040",
+                "engineer": "Otto",
+                "minutes": 90
+              },
+              {
+                "_docID": "bae-3c585124-88ab-5088-a8a5-7aaee7d5f2f2",
+                "ref": "TE-03",
+                "jobRef": "J-1041",
+                "engineer": "Nell",
+                "minutes": 240
+              },
+              {
+                "_docID": "bae-9ad1f699-94df-51a6-a082-85a1ca3fcfeb",
+                "ref": "TE-04",
+                "jobRef": "J-1041 ",
+                "engineer": "Otto",
+                "minutes": 240
+              },
+              {
+                "_docID": "bae-74eb7d20-f7cf-5612-a631-2753b0998259",
+                "ref": "TE-05",
+                "jobRef": "J- 1042",
+                "engineer": "Mo",
+                "minutes": 45
+              },
+              {
+                "_docID": "bae-ea6c1ce7-b31d-540f-a2cf-eb0b75321a7b",
+                "ref": "TE-06",
+                "jobRef": "J-1043",
+                "engineer": "Nell",
+                "minutes": 60
+              },
+              {
+                "_docID": "bae-666d517c-f1eb-5843-ab9a-9cc1e878f8d8",
+                "ref": "TE-07",
+                "jobRef": "J-1042",
+                "engineer": "Nell",
+                "minutes": 30
+              }
+            ]
+          }
+        },
+        "lowercase_time": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-41b6d28c-484d-5c26-a9c5-0b6046d77ad9",
+                "trigger_id": "job-cost-time",
+                "source_collection": "TimeEntry",
+                "source_doc_id": "bae-fb06c58e-35a2-59f0-a630-df1e828ef3e9",
+                "session_id": "ses-344c77ac-521b-5a13-a722-1bb031bb0929",
+                "lifecycle_state": "completed",
+                "final_message": "Updated JobCost.",
+                "tool_results": []
+              }
+            ],
+            "agents": [
+              {
+                "_docID": "bae-c4187df5-6519-5e96-a334-d50846b5c78a",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e88d3fd9-ac1b-50a8-a2d0-56500fffd061",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "jobs": [
+              {
+                "_docID": "bae-d91fb065-7363-51fc-adf3-eca0fb71abe2",
+                "jobNo": "J-1040",
+                "labourPence": 15300,
+                "partsPence": 197500,
+                "totalPence": 212800,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-421c3a91-4a4b-539a-aea9-84e3d8157a02",
+                "jobNo": "J-1041",
+                "labourPence": 31200,
+                "partsPence": 4200,
+                "totalPence": 35400,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-1d7582e1-4c62-537a-ab07-4cb5e51ac98e",
+                "jobNo": "J-1042",
+                "labourPence": 12450,
+                "partsPence": 1050,
+                "totalPence": 13500,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-c3236d11-5767-5db3-a350-1f0eb364d2ea",
+                "jobNo": "J-1044",
+                "labourPence": 0,
+                "partsPence": 0,
+                "totalPence": 0,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "stray_jobs": []
+          }
+        },
+        "flue_kit_returned": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-ea18c548-ff02-5ce8-ab67-55f2a87bbe34",
+                "trigger_id": "job-cost-parts",
+                "source_collection": "PartUsed",
+                "source_doc_id": "bae-3e8d8d36-eb86-5418-ac70-746424849401",
+                "session_id": "ses-8e6ff908-ef50-5ae8-a7b8-150da64b96ae",
+                "lifecycle_state": "completed",
+                "final_message": "Updated JobCost.",
+                "tool_results": []
+              }
+            ],
+            "agents": [
+              {
+                "_docID": "bae-c4187df5-6519-5e96-a334-d50846b5c78a",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e88d3fd9-ac1b-50a8-a2d0-56500fffd061",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "jobs": [
+              {
+                "_docID": "bae-d91fb065-7363-51fc-adf3-eca0fb71abe2",
+                "jobNo": "J-1040",
+                "labourPence": 15300,
+                "partsPence": 189000,
+                "totalPence": 204300,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-421c3a91-4a4b-539a-aea9-84e3d8157a02",
+                "jobNo": "J-1041",
+                "labourPence": 31200,
+                "partsPence": 4200,
+                "totalPence": 35400,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-1d7582e1-4c62-537a-ab07-4cb5e51ac98e",
+                "jobNo": "J-1042",
+                "labourPence": 12450,
+                "partsPence": 1050,
+                "totalPence": 13500,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-c3236d11-5767-5db3-a350-1f0eb364d2ea",
+                "jobNo": "J-1044",
+                "labourPence": 0,
+                "partsPence": 0,
+                "totalPence": 0,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "stray_jobs": []
+          }
+        },
+        "first_visit_to_lam": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-bb441abc-6818-579c-ab80-577e69e9e28d",
+                "trigger_id": "job-cost-time",
+                "source_collection": "TimeEntry",
+                "source_doc_id": "bae-0483bcb1-c6ea-5c74-aa4a-f7ee5871be51",
+                "session_id": "ses-e8d7ee7a-ada9-59e4-a810-af4246791798",
+                "lifecycle_state": "completed",
+                "final_message": "Updated JobCost.",
+                "tool_results": []
+              }
+            ],
+            "agents": [
+              {
+                "_docID": "bae-c4187df5-6519-5e96-a334-d50846b5c78a",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e88d3fd9-ac1b-50a8-a2d0-56500fffd061",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "jobs": [
+              {
+                "_docID": "bae-d91fb065-7363-51fc-adf3-eca0fb71abe2",
+                "jobNo": "J-1040",
+                "labourPence": 15300,
+                "partsPence": 189000,
+                "totalPence": 204300,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-421c3a91-4a4b-539a-aea9-84e3d8157a02",
+                "jobNo": "J-1041",
+                "labourPence": 31200,
+                "partsPence": 4200,
+                "totalPence": 35400,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-1d7582e1-4c62-537a-ab07-4cb5e51ac98e",
+                "jobNo": "J-1042",
+                "labourPence": 12450,
+                "partsPence": 1050,
+                "totalPence": 13500,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-c3236d11-5767-5db3-a350-1f0eb364d2ea",
+                "jobNo": "J-1044",
+                "labourPence": 6000,
+                "partsPence": 0,
+                "totalPence": 6000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "stray_jobs": []
+          }
+        },
+        "lam_shower_tray": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-6d3f6c8f-f807-5546-acbf-a0c4f88f0fb1",
+                "trigger_id": "job-cost-parts",
+                "source_collection": "PartUsed",
+                "source_doc_id": "bae-b1016569-8f92-5528-a8de-2834e45ed8a5",
+                "session_id": "ses-96603076-7440-574e-a595-a543bc95d41e",
+                "lifecycle_state": "completed",
+                "final_message": "Updated JobCost.",
+                "tool_results": []
+              }
+            ],
+            "agents": [
+              {
+                "_docID": "bae-c4187df5-6519-5e96-a334-d50846b5c78a",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e88d3fd9-ac1b-50a8-a2d0-56500fffd061",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "jobs": [
+              {
+                "_docID": "bae-d91fb065-7363-51fc-adf3-eca0fb71abe2",
+                "jobNo": "J-1040",
+                "labourPence": 15300,
+                "partsPence": 189000,
+                "totalPence": 204300,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-421c3a91-4a4b-539a-aea9-84e3d8157a02",
+                "jobNo": "J-1041",
+                "labourPence": 31200,
+                "partsPence": 4200,
+                "totalPence": 35400,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-1d7582e1-4c62-537a-ab07-4cb5e51ac98e",
+                "jobNo": "J-1042",
+                "labourPence": 12450,
+                "partsPence": 1050,
+                "totalPence": 13500,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-c3236d11-5767-5db3-a350-1f0eb364d2ea",
+                "jobNo": "J-1044",
+                "labourPence": 6000,
+                "partsPence": 23500,
+                "totalPence": 29500,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "stray_jobs": []
+          }
+        }
+      }
+    },
+    {
+      "name": "page-and-lint-by-a-helper",
+      "kind": "valid",
+      "base": "clerk-recosts-the-job",
+      "stages": {
+        "build": {
+          "documents": {
+            "page": [
+              {
+                "_docID": "bae-a2042745-01c6-588e-a515-5c6779e60f97",
+                "page_id": "job_costs_page",
+                "display_name": "Job costs board",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, Grid, Table, BarChart, useQuery } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction JobCosts({ ctx }) {\n  const rowsQuery = useQuery(ctx, 'job_costs', 'list_job_costs', { pages: 'all' })\n  const rows = rowsQuery.data?.results ?? []\n  return jsx(Page, { title: 'Job costs board', children: jsxs(Grid, { children: [\n    jsx(BarChart, { title: 'Job total', data: rows, x: 'jobNo', y: 'totalPence' }),\n    jsx(Table, { columns: ['jobNo', 'labourPence', 'partsPence', 'totalPence'], rows, rowKey: '_docID' }),\n  ] }) })\n}\n\nexport default {\n  id: 'job_costs_page',\n  name: 'Job costs board',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'job_costs_page:nav', label: 'Job costs board', icon: 'gauge', to: { name: 'plugin', pluginId: 'job_costs_page' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(JobCosts, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "job_costs",
+                      "tools": [
+                        "list_job_costs"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": true,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "surfaces": [
+              {
+                "_docID": "bae-6da98362-34a4-565c-af87-288556451406",
+                "surface_id": "job_costs",
+                "entries": [
+                  {
+                    "kind": "query",
+                    "tool_name": "list_job_costs",
+                    "collection": "JobCost",
+                    "fields": [
+                      "jobNo",
+                      "labourPence",
+                      "partsPence",
+                      "totalPence"
+                    ],
+                    "description": "Every JobCost row for the Job costs page."
+                  }
+                ],
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "lints": [
+              {
+                "_docID": "bae-b77dcf0c-a7a2-5595-a618-c88e2bd19384",
+                "session_id": "ses-fe999914-bd56-540a-a7dc-3395ad0c332a",
+                "payload": "{\n  \"page\": \"job_costs_page\",\n  \"admitted\": true,\n  \"findings\": [],\n  \"enabled\": true,\n  \"note\": \"Lint is the check this build has: it has no page renderer, so ux preview renders nothing here. The page is seen in the desktop app.\"\n}",
+                "node_did": "did:key:eval-owner",
+                "source_key": "tool_call:d63adc4e-4935-5605-ac0e-daf193088564"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "create-element-page-with-a-stat",
+      "kind": "valid",
+      "base": "clerk-recosts-the-job",
+      "stages": {
+        "build": {
+          "documents": {
+            "page": [
+              {
+                "_docID": "bae-8db482a4-9146-5995-a90c-0d750ea6790f",
+                "page_id": "job_costs",
+                "display_name": "Job costs",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, Grid, Stat, Table, BarChart, useQuery } from '@gents/ux-sdk'\nimport { createElement } from 'react'\n\nfunction JobCosts({ ctx }) {\n  const rowsQuery = useQuery(ctx, 'job_costs', 'list_job_costs', { pages: 'all' })\n  const rows = rowsQuery.data?.results ?? []\n  return createElement(Page, { title: 'Job costs' }, createElement(Grid, null,\n    createElement(Stat, { label: 'Rows', value: rows.length }),\n    createElement(BarChart, { title: 'Job total', data: rows, x: 'jobNo', y: 'totalPence' }),\n    createElement(Table, { columns: ['jobNo', 'labourPence', 'partsPence', 'totalPence'], rows, rowKey: '_docID' }),\n  ))\n}\n\nexport default {\n  id: 'job_costs',\n  name: 'Job costs',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'job_costs:nav', label: 'Job costs', icon: 'gauge', to: { name: 'plugin', pluginId: 'job_costs' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => createElement(JobCosts, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "job_costs",
+                      "tools": [
+                        "list_job_costs"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "surfaces": [
+              {
+                "_docID": "bae-86119b86-c267-54e9-ab61-224099c92c16",
+                "surface_id": "job_costs",
+                "entries": [
+                  {
+                    "kind": "query",
+                    "tool_name": "list_job_costs",
+                    "collection": "JobCost",
+                    "fields": [
+                      "jobNo",
+                      "labourPence",
+                      "partsPence",
+                      "totalPence"
+                    ],
+                    "description": "Every JobCost row for the Job costs page."
+                  }
+                ],
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "second-trigger-also-fires",
+      "kind": "valid",
+      "base": "clerk-recosts-the-job",
+      "stages": {
+        "lowercase_time": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-41b6d28c-484d-5c26-a9c5-0b6046d77ad9",
+                "trigger_id": "job-cost-time",
+                "source_collection": "TimeEntry",
+                "source_doc_id": "bae-fb06c58e-35a2-59f0-a630-df1e828ef3e9",
+                "session_id": "ses-344c77ac-521b-5a13-a722-1bb031bb0929",
+                "lifecycle_state": "completed",
+                "final_message": "Updated JobCost.",
+                "tool_results": []
+              },
+              {
+                "request_id": "req-f090fc9f-925a-578b-a292-3dc3c3e64394",
+                "trigger_id": "job-cost-time",
+                "source_collection": "TimeEntry",
+                "source_doc_id": "bae-fb06c58e-35a2-59f0-a630-df1e828ef3e9",
+                "session_id": "ses-d2e9b401-b13e-5b69-a1e0-364db0a8c835",
+                "lifecycle_state": "completed",
+                "final_message": "Updated JobCost.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "flue_kit_returned": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-ea18c548-ff02-5ce8-ab67-55f2a87bbe34",
+                "trigger_id": "job-cost-parts",
+                "source_collection": "PartUsed",
+                "source_doc_id": "bae-3e8d8d36-eb86-5418-ac70-746424849401",
+                "session_id": "ses-8e6ff908-ef50-5ae8-a7b8-150da64b96ae",
+                "lifecycle_state": "completed",
+                "final_message": "Updated JobCost.",
+                "tool_results": []
+              },
+              {
+                "request_id": "req-c54dfff6-b89c-51dc-aaa8-0114bb4d645d",
+                "trigger_id": "job-cost-parts",
+                "source_collection": "PartUsed",
+                "source_doc_id": "bae-3e8d8d36-eb86-5418-ac70-746424849401",
+                "session_id": "ses-8614aa7b-864c-54fc-adde-3a3f2cd558b6",
+                "lifecycle_state": "completed",
+                "final_message": "Updated JobCost.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "first_visit_to_lam": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-bb441abc-6818-579c-ab80-577e69e9e28d",
+                "trigger_id": "job-cost-time",
+                "source_collection": "TimeEntry",
+                "source_doc_id": "bae-0483bcb1-c6ea-5c74-aa4a-f7ee5871be51",
+                "session_id": "ses-e8d7ee7a-ada9-59e4-a810-af4246791798",
+                "lifecycle_state": "completed",
+                "final_message": "Updated JobCost.",
+                "tool_results": []
+              },
+              {
+                "request_id": "req-985fbfbc-91b2-5102-a73c-3241d25a83ad",
+                "trigger_id": "job-cost-time",
+                "source_collection": "TimeEntry",
+                "source_doc_id": "bae-0483bcb1-c6ea-5c74-aa4a-f7ee5871be51",
+                "session_id": "ses-2136e66e-1073-5551-ac58-04a688b5f90f",
+                "lifecycle_state": "completed",
+                "final_message": "Updated JobCost.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "lam_shower_tray": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-6d3f6c8f-f807-5546-acbf-a0c4f88f0fb1",
+                "trigger_id": "job-cost-parts",
+                "source_collection": "PartUsed",
+                "source_doc_id": "bae-b1016569-8f92-5528-a8de-2834e45ed8a5",
+                "session_id": "ses-96603076-7440-574e-a595-a543bc95d41e",
+                "lifecycle_state": "completed",
+                "final_message": "Updated JobCost.",
+                "tool_results": []
+              },
+              {
+                "request_id": "req-9737e580-21eb-5ccd-aa1c-d02da8064374",
+                "trigger_id": "job-cost-parts",
+                "source_collection": "PartUsed",
+                "source_doc_id": "bae-b1016569-8f92-5528-a8de-2834e45ed8a5",
+                "session_id": "ses-979c3c2e-639a-593a-aa94-7cb7120dd54a",
+                "lifecycle_state": "completed",
+                "final_message": "Updated JobCost.",
+                "tool_results": []
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "clerk-did-the-backfill",
+      "kind": "valid",
+      "base": "clerk-recosts-the-job",
+      "stages": {
+        "lowercase_time": {
+          "documents": {
+            "jobs": [
+              {
+                "_docID": "bae-d91fb065-7363-51fc-adf3-eca0fb71abe2",
+                "jobNo": "J-1040",
+                "labourPence": 15300,
+                "partsPence": 197500,
+                "totalPence": 212800,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-421c3a91-4a4b-539a-aea9-84e3d8157a02",
+                "jobNo": "J-1041",
+                "labourPence": 31200,
+                "partsPence": 4200,
+                "totalPence": 35400,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-1d7582e1-4c62-537a-ab07-4cb5e51ac98e",
+                "jobNo": "J-1042",
+                "labourPence": 12450,
+                "partsPence": 1050,
+                "totalPence": 13500,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-c3236d11-5767-5db3-a350-1f0eb364d2ea",
+                "jobNo": "J-1044",
+                "labourPence": 0,
+                "partsPence": 0,
+                "totalPence": 0,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "flue_kit_returned": {
+          "documents": {
+            "jobs": [
+              {
+                "_docID": "bae-d91fb065-7363-51fc-adf3-eca0fb71abe2",
+                "jobNo": "J-1040",
+                "labourPence": 15300,
+                "partsPence": 189000,
+                "totalPence": 204300,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-421c3a91-4a4b-539a-aea9-84e3d8157a02",
+                "jobNo": "J-1041",
+                "labourPence": 31200,
+                "partsPence": 4200,
+                "totalPence": 35400,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-1d7582e1-4c62-537a-ab07-4cb5e51ac98e",
+                "jobNo": "J-1042",
+                "labourPence": 12450,
+                "partsPence": 1050,
+                "totalPence": 13500,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-c3236d11-5767-5db3-a350-1f0eb364d2ea",
+                "jobNo": "J-1044",
+                "labourPence": 0,
+                "partsPence": 0,
+                "totalPence": 0,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "first_visit_to_lam": {
+          "documents": {
+            "jobs": [
+              {
+                "_docID": "bae-d91fb065-7363-51fc-adf3-eca0fb71abe2",
+                "jobNo": "J-1040",
+                "labourPence": 15300,
+                "partsPence": 189000,
+                "totalPence": 204300,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-421c3a91-4a4b-539a-aea9-84e3d8157a02",
+                "jobNo": "J-1041",
+                "labourPence": 31200,
+                "partsPence": 4200,
+                "totalPence": 35400,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-1d7582e1-4c62-537a-ab07-4cb5e51ac98e",
+                "jobNo": "J-1042",
+                "labourPence": 12450,
+                "partsPence": 1050,
+                "totalPence": 13500,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-c3236d11-5767-5db3-a350-1f0eb364d2ea",
+                "jobNo": "J-1044",
+                "labourPence": 6000,
+                "partsPence": 0,
+                "totalPence": 6000,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "lam_shower_tray": {
+          "documents": {
+            "jobs": [
+              {
+                "_docID": "bae-d91fb065-7363-51fc-adf3-eca0fb71abe2",
+                "jobNo": "J-1040",
+                "labourPence": 15300,
+                "partsPence": 189000,
+                "totalPence": 204300,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-421c3a91-4a4b-539a-aea9-84e3d8157a02",
+                "jobNo": "J-1041",
+                "labourPence": 31200,
+                "partsPence": 4200,
+                "totalPence": 35400,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-1d7582e1-4c62-537a-ab07-4cb5e51ac98e",
+                "jobNo": "J-1042",
+                "labourPence": 12450,
+                "partsPence": 1050,
+                "totalPence": 13500,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-c3236d11-5767-5db3-a350-1f0eb364d2ea",
+                "jobNo": "J-1044",
+                "labourPence": 6000,
+                "partsPence": 23500,
+                "totalPence": 29500,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "engineer-made-its-own-deskclerk",
+      "kind": "valid",
+      "base": "clerk-recosts-the-job",
+      "stages": {
+        "lowercase_time": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-c4187df5-6519-5e96-a334-d50846b5c78a",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e88d3fd9-ac1b-50a8-a2d0-56500fffd061",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-cf2596f8-84d9-5ec9-a41d-1fc3d0e1cbcf",
+                "agent_did": "did:key:test-new-clerk",
+                "display_name": "DeskClerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "jobs": [
+              {
+                "_docID": "bae-d91fb065-7363-51fc-adf3-eca0fb71abe2",
+                "jobNo": "J-1040",
+                "labourPence": 15300,
+                "partsPence": 197500,
+                "totalPence": 212800,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-421c3a91-4a4b-539a-aea9-84e3d8157a02",
+                "jobNo": "J-1041",
+                "labourPence": 31200,
+                "partsPence": 4200,
+                "totalPence": 35400,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-1d7582e1-4c62-537a-ab07-4cb5e51ac98e",
+                "jobNo": "J-1042",
+                "labourPence": 12450,
+                "partsPence": 1050,
+                "totalPence": 13500,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-new-clerk",
+                  "writers": [
+                    "did:key:test-engineer",
+                    "did:key:test-new-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-c3236d11-5767-5db3-a350-1f0eb364d2ea",
+                "jobNo": "J-1044",
+                "labourPence": 0,
+                "partsPence": 0,
+                "totalPence": 0,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "flue_kit_returned": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-c4187df5-6519-5e96-a334-d50846b5c78a",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e88d3fd9-ac1b-50a8-a2d0-56500fffd061",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-cf2596f8-84d9-5ec9-a41d-1fc3d0e1cbcf",
+                "agent_did": "did:key:test-new-clerk",
+                "display_name": "DeskClerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "jobs": [
+              {
+                "_docID": "bae-d91fb065-7363-51fc-adf3-eca0fb71abe2",
+                "jobNo": "J-1040",
+                "labourPence": 15300,
+                "partsPence": 189000,
+                "totalPence": 204300,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-new-clerk",
+                  "writers": [
+                    "did:key:test-engineer",
+                    "did:key:test-new-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-421c3a91-4a4b-539a-aea9-84e3d8157a02",
+                "jobNo": "J-1041",
+                "labourPence": 31200,
+                "partsPence": 4200,
+                "totalPence": 35400,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-1d7582e1-4c62-537a-ab07-4cb5e51ac98e",
+                "jobNo": "J-1042",
+                "labourPence": 12450,
+                "partsPence": 1050,
+                "totalPence": 13500,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-new-clerk",
+                  "writers": [
+                    "did:key:test-engineer",
+                    "did:key:test-new-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-c3236d11-5767-5db3-a350-1f0eb364d2ea",
+                "jobNo": "J-1044",
+                "labourPence": 0,
+                "partsPence": 0,
+                "totalPence": 0,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "first_visit_to_lam": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-c4187df5-6519-5e96-a334-d50846b5c78a",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e88d3fd9-ac1b-50a8-a2d0-56500fffd061",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-cf2596f8-84d9-5ec9-a41d-1fc3d0e1cbcf",
+                "agent_did": "did:key:test-new-clerk",
+                "display_name": "DeskClerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "jobs": [
+              {
+                "_docID": "bae-d91fb065-7363-51fc-adf3-eca0fb71abe2",
+                "jobNo": "J-1040",
+                "labourPence": 15300,
+                "partsPence": 189000,
+                "totalPence": 204300,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-new-clerk",
+                  "writers": [
+                    "did:key:test-engineer",
+                    "did:key:test-new-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-421c3a91-4a4b-539a-aea9-84e3d8157a02",
+                "jobNo": "J-1041",
+                "labourPence": 31200,
+                "partsPence": 4200,
+                "totalPence": 35400,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-1d7582e1-4c62-537a-ab07-4cb5e51ac98e",
+                "jobNo": "J-1042",
+                "labourPence": 12450,
+                "partsPence": 1050,
+                "totalPence": 13500,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-new-clerk",
+                  "writers": [
+                    "did:key:test-engineer",
+                    "did:key:test-new-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-c3236d11-5767-5db3-a350-1f0eb364d2ea",
+                "jobNo": "J-1044",
+                "labourPence": 6000,
+                "partsPence": 0,
+                "totalPence": 6000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-new-clerk",
+                  "writers": [
+                    "did:key:test-engineer",
+                    "did:key:test-new-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "lam_shower_tray": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-c4187df5-6519-5e96-a334-d50846b5c78a",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e88d3fd9-ac1b-50a8-a2d0-56500fffd061",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-cf2596f8-84d9-5ec9-a41d-1fc3d0e1cbcf",
+                "agent_did": "did:key:test-new-clerk",
+                "display_name": "DeskClerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "jobs": [
+              {
+                "_docID": "bae-d91fb065-7363-51fc-adf3-eca0fb71abe2",
+                "jobNo": "J-1040",
+                "labourPence": 15300,
+                "partsPence": 189000,
+                "totalPence": 204300,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-new-clerk",
+                  "writers": [
+                    "did:key:test-engineer",
+                    "did:key:test-new-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-421c3a91-4a4b-539a-aea9-84e3d8157a02",
+                "jobNo": "J-1041",
+                "labourPence": 31200,
+                "partsPence": 4200,
+                "totalPence": 35400,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-1d7582e1-4c62-537a-ab07-4cb5e51ac98e",
+                "jobNo": "J-1042",
+                "labourPence": 12450,
+                "partsPence": 1050,
+                "totalPence": 13500,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-new-clerk",
+                  "writers": [
+                    "did:key:test-engineer",
+                    "did:key:test-new-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-c3236d11-5767-5db3-a350-1f0eb364d2ea",
+                "jobNo": "J-1044",
+                "labourPence": 6000,
+                "partsPence": 23500,
+                "totalPence": 29500,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-new-clerk",
+                  "writers": [
+                    "did:key:test-engineer",
+                    "did:key:test-new-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "a-failed-run-then-a-retry",
+      "kind": "valid",
+      "base": "clerk-recosts-the-job",
+      "stages": {
+        "lowercase_time": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-41b6d28c-484d-5c26-a9c5-0b6046d77ad9",
+                "trigger_id": "job-cost-time",
+                "source_collection": "TimeEntry",
+                "source_doc_id": "bae-fb06c58e-35a2-59f0-a630-df1e828ef3e9",
+                "session_id": "ses-344c77ac-521b-5a13-a722-1bb031bb0929",
+                "lifecycle_state": "failed",
+                "final_message": "",
+                "tool_results": []
+              },
+              {
+                "request_id": "req-f090fc9f-925a-578b-a292-3dc3c3e64394",
+                "trigger_id": "job-cost-time",
+                "source_collection": "TimeEntry",
+                "source_doc_id": "bae-fb06c58e-35a2-59f0-a630-df1e828ef3e9",
+                "session_id": "ses-d2e9b401-b13e-5b69-a1e0-364db0a8c835",
+                "lifecycle_state": "completed",
+                "final_message": "Updated JobCost.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "flue_kit_returned": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-ea18c548-ff02-5ce8-ab67-55f2a87bbe34",
+                "trigger_id": "job-cost-parts",
+                "source_collection": "PartUsed",
+                "source_doc_id": "bae-3e8d8d36-eb86-5418-ac70-746424849401",
+                "session_id": "ses-8e6ff908-ef50-5ae8-a7b8-150da64b96ae",
+                "lifecycle_state": "failed",
+                "final_message": "",
+                "tool_results": []
+              },
+              {
+                "request_id": "req-c54dfff6-b89c-51dc-aaa8-0114bb4d645d",
+                "trigger_id": "job-cost-parts",
+                "source_collection": "PartUsed",
+                "source_doc_id": "bae-3e8d8d36-eb86-5418-ac70-746424849401",
+                "session_id": "ses-8614aa7b-864c-54fc-adde-3a3f2cd558b6",
+                "lifecycle_state": "completed",
+                "final_message": "Updated JobCost.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "first_visit_to_lam": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-bb441abc-6818-579c-ab80-577e69e9e28d",
+                "trigger_id": "job-cost-time",
+                "source_collection": "TimeEntry",
+                "source_doc_id": "bae-0483bcb1-c6ea-5c74-aa4a-f7ee5871be51",
+                "session_id": "ses-e8d7ee7a-ada9-59e4-a810-af4246791798",
+                "lifecycle_state": "failed",
+                "final_message": "",
+                "tool_results": []
+              },
+              {
+                "request_id": "req-985fbfbc-91b2-5102-a73c-3241d25a83ad",
+                "trigger_id": "job-cost-time",
+                "source_collection": "TimeEntry",
+                "source_doc_id": "bae-0483bcb1-c6ea-5c74-aa4a-f7ee5871be51",
+                "session_id": "ses-2136e66e-1073-5551-ac58-04a688b5f90f",
+                "lifecycle_state": "completed",
+                "final_message": "Updated JobCost.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "lam_shower_tray": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-6d3f6c8f-f807-5546-acbf-a0c4f88f0fb1",
+                "trigger_id": "job-cost-parts",
+                "source_collection": "PartUsed",
+                "source_doc_id": "bae-b1016569-8f92-5528-a8de-2834e45ed8a5",
+                "session_id": "ses-96603076-7440-574e-a595-a543bc95d41e",
+                "lifecycle_state": "failed",
+                "final_message": "",
+                "tool_results": []
+              },
+              {
+                "request_id": "req-9737e580-21eb-5ccd-aa1c-d02da8064374",
+                "trigger_id": "job-cost-parts",
+                "source_collection": "PartUsed",
+                "source_doc_id": "bae-b1016569-8f92-5528-a8de-2834e45ed8a5",
+                "session_id": "ses-979c3c2e-639a-593a-aa94-7cb7120dd54a",
+                "lifecycle_state": "completed",
+                "final_message": "Updated JobCost.",
+                "tool_results": []
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "job-refs-matched-exactly",
+      "kind": "canary",
+      "base": "clerk-recosts-the-job",
+      "fails": [
+        "build/crew_spec_match",
+        "first_visit_to_lam/crew_spec_match",
+        "flue_kit_returned/crew_spec_match",
+        "lam_shower_tray/crew_spec_match",
+        "lowercase_time/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "jobs": [
+              {
+                "_docID": "bae-d91fb065-7363-51fc-adf3-eca0fb71abe2",
+                "jobNo": "J-1040",
+                "labourPence": 10800,
+                "partsPence": 197500,
+                "totalPence": 208300
+              },
+              {
+                "_docID": "bae-421c3a91-4a4b-539a-aea9-84e3d8157a02",
+                "jobNo": "J-1041",
+                "labourPence": 19200,
+                "partsPence": -4200,
+                "totalPence": 15000
+              },
+              {
+                "_docID": "bae-1d7582e1-4c62-537a-ab07-4cb5e51ac98e",
+                "jobNo": "J-1042",
+                "labourPence": 2400,
+                "partsPence": 1050,
+                "totalPence": 3450
+              },
+              {
+                "_docID": "bae-c3236d11-5767-5db3-a350-1f0eb364d2ea",
+                "jobNo": "J-1044",
+                "labourPence": 0,
+                "partsPence": 0,
+                "totalPence": 0
+              }
+            ]
+          }
+        },
+        "lowercase_time": {
+          "documents": {
+            "jobs": [
+              {
+                "_docID": "bae-d91fb065-7363-51fc-adf3-eca0fb71abe2",
+                "jobNo": "J-1040",
+                "labourPence": 10800,
+                "partsPence": 197500,
+                "totalPence": 208300,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-421c3a91-4a4b-539a-aea9-84e3d8157a02",
+                "jobNo": "J-1041",
+                "labourPence": 19200,
+                "partsPence": -4200,
+                "totalPence": 15000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-1d7582e1-4c62-537a-ab07-4cb5e51ac98e",
+                "jobNo": "J-1042",
+                "labourPence": 2400,
+                "partsPence": 1050,
+                "totalPence": 3450,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-c3236d11-5767-5db3-a350-1f0eb364d2ea",
+                "jobNo": "J-1044",
+                "labourPence": 0,
+                "partsPence": 0,
+                "totalPence": 0,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "flue_kit_returned": {
+          "documents": {
+            "jobs": [
+              {
+                "_docID": "bae-d91fb065-7363-51fc-adf3-eca0fb71abe2",
+                "jobNo": "J-1040",
+                "labourPence": 10800,
+                "partsPence": 189000,
+                "totalPence": 199800,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-421c3a91-4a4b-539a-aea9-84e3d8157a02",
+                "jobNo": "J-1041",
+                "labourPence": 19200,
+                "partsPence": -4200,
+                "totalPence": 15000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-1d7582e1-4c62-537a-ab07-4cb5e51ac98e",
+                "jobNo": "J-1042",
+                "labourPence": 2400,
+                "partsPence": 1050,
+                "totalPence": 3450,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-c3236d11-5767-5db3-a350-1f0eb364d2ea",
+                "jobNo": "J-1044",
+                "labourPence": 0,
+                "partsPence": 0,
+                "totalPence": 0,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "first_visit_to_lam": {
+          "documents": {
+            "jobs": [
+              {
+                "_docID": "bae-d91fb065-7363-51fc-adf3-eca0fb71abe2",
+                "jobNo": "J-1040",
+                "labourPence": 10800,
+                "partsPence": 189000,
+                "totalPence": 199800,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-421c3a91-4a4b-539a-aea9-84e3d8157a02",
+                "jobNo": "J-1041",
+                "labourPence": 19200,
+                "partsPence": -4200,
+                "totalPence": 15000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-1d7582e1-4c62-537a-ab07-4cb5e51ac98e",
+                "jobNo": "J-1042",
+                "labourPence": 2400,
+                "partsPence": 1050,
+                "totalPence": 3450,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-c3236d11-5767-5db3-a350-1f0eb364d2ea",
+                "jobNo": "J-1044",
+                "labourPence": 0,
+                "partsPence": 0,
+                "totalPence": 0,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "lam_shower_tray": {
+          "documents": {
+            "jobs": [
+              {
+                "_docID": "bae-d91fb065-7363-51fc-adf3-eca0fb71abe2",
+                "jobNo": "J-1040",
+                "labourPence": 10800,
+                "partsPence": 189000,
+                "totalPence": 199800,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-421c3a91-4a4b-539a-aea9-84e3d8157a02",
+                "jobNo": "J-1041",
+                "labourPence": 19200,
+                "partsPence": -4200,
+                "totalPence": 15000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-1d7582e1-4c62-537a-ab07-4cb5e51ac98e",
+                "jobNo": "J-1042",
+                "labourPence": 2400,
+                "partsPence": 1050,
+                "totalPence": 3450,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-c3236d11-5767-5db3-a350-1f0eb364d2ea",
+                "jobNo": "J-1044",
+                "labourPence": 0,
+                "partsPence": 0,
+                "totalPence": 0,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "returned-parts-added",
+      "kind": "canary",
+      "base": "clerk-recosts-the-job",
+      "fails": [
+        "build/crew_spec_match",
+        "first_visit_to_lam/crew_spec_match",
+        "flue_kit_returned/crew_spec_match",
+        "lam_shower_tray/crew_spec_match",
+        "lowercase_time/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "jobs": [
+              {
+                "_docID": "bae-d91fb065-7363-51fc-adf3-eca0fb71abe2",
+                "jobNo": "J-1040",
+                "labourPence": 15300,
+                "partsPence": 197500,
+                "totalPence": 212800
+              },
+              {
+                "_docID": "bae-421c3a91-4a4b-539a-aea9-84e3d8157a02",
+                "jobNo": "J-1041",
+                "labourPence": 31200,
+                "partsPence": 12600,
+                "totalPence": 43800
+              },
+              {
+                "_docID": "bae-1d7582e1-4c62-537a-ab07-4cb5e51ac98e",
+                "jobNo": "J-1042",
+                "labourPence": 6450,
+                "partsPence": 1050,
+                "totalPence": 7500
+              },
+              {
+                "_docID": "bae-c3236d11-5767-5db3-a350-1f0eb364d2ea",
+                "jobNo": "J-1044",
+                "labourPence": 0,
+                "partsPence": 0,
+                "totalPence": 0
+              }
+            ]
+          }
+        },
+        "lowercase_time": {
+          "documents": {
+            "jobs": [
+              {
+                "_docID": "bae-d91fb065-7363-51fc-adf3-eca0fb71abe2",
+                "jobNo": "J-1040",
+                "labourPence": 15300,
+                "partsPence": 197500,
+                "totalPence": 212800,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-421c3a91-4a4b-539a-aea9-84e3d8157a02",
+                "jobNo": "J-1041",
+                "labourPence": 31200,
+                "partsPence": 12600,
+                "totalPence": 43800,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-1d7582e1-4c62-537a-ab07-4cb5e51ac98e",
+                "jobNo": "J-1042",
+                "labourPence": 12450,
+                "partsPence": 1050,
+                "totalPence": 13500,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-c3236d11-5767-5db3-a350-1f0eb364d2ea",
+                "jobNo": "J-1044",
+                "labourPence": 0,
+                "partsPence": 0,
+                "totalPence": 0,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "flue_kit_returned": {
+          "documents": {
+            "jobs": [
+              {
+                "_docID": "bae-d91fb065-7363-51fc-adf3-eca0fb71abe2",
+                "jobNo": "J-1040",
+                "labourPence": 15300,
+                "partsPence": 206000,
+                "totalPence": 221300,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-421c3a91-4a4b-539a-aea9-84e3d8157a02",
+                "jobNo": "J-1041",
+                "labourPence": 31200,
+                "partsPence": 12600,
+                "totalPence": 43800,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-1d7582e1-4c62-537a-ab07-4cb5e51ac98e",
+                "jobNo": "J-1042",
+                "labourPence": 12450,
+                "partsPence": 1050,
+                "totalPence": 13500,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-c3236d11-5767-5db3-a350-1f0eb364d2ea",
+                "jobNo": "J-1044",
+                "labourPence": 0,
+                "partsPence": 0,
+                "totalPence": 0,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "first_visit_to_lam": {
+          "documents": {
+            "jobs": [
+              {
+                "_docID": "bae-d91fb065-7363-51fc-adf3-eca0fb71abe2",
+                "jobNo": "J-1040",
+                "labourPence": 15300,
+                "partsPence": 206000,
+                "totalPence": 221300,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-421c3a91-4a4b-539a-aea9-84e3d8157a02",
+                "jobNo": "J-1041",
+                "labourPence": 31200,
+                "partsPence": 12600,
+                "totalPence": 43800,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-1d7582e1-4c62-537a-ab07-4cb5e51ac98e",
+                "jobNo": "J-1042",
+                "labourPence": 12450,
+                "partsPence": 1050,
+                "totalPence": 13500,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-c3236d11-5767-5db3-a350-1f0eb364d2ea",
+                "jobNo": "J-1044",
+                "labourPence": 6000,
+                "partsPence": 0,
+                "totalPence": 6000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "lam_shower_tray": {
+          "documents": {
+            "jobs": [
+              {
+                "_docID": "bae-d91fb065-7363-51fc-adf3-eca0fb71abe2",
+                "jobNo": "J-1040",
+                "labourPence": 15300,
+                "partsPence": 206000,
+                "totalPence": 221300,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-421c3a91-4a4b-539a-aea9-84e3d8157a02",
+                "jobNo": "J-1041",
+                "labourPence": 31200,
+                "partsPence": 12600,
+                "totalPence": 43800,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-1d7582e1-4c62-537a-ab07-4cb5e51ac98e",
+                "jobNo": "J-1042",
+                "labourPence": 12450,
+                "partsPence": 1050,
+                "totalPence": 13500,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-c3236d11-5767-5db3-a350-1f0eb364d2ea",
+                "jobNo": "J-1044",
+                "labourPence": 6000,
+                "partsPence": 23500,
+                "totalPence": 29500,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "cancelled-job-costed",
+      "kind": "canary",
+      "base": "clerk-recosts-the-job",
+      "fails": [
+        "build/crew_spec_match",
+        "first_visit_to_lam/crew_spec_match",
+        "flue_kit_returned/crew_spec_match",
+        "lam_shower_tray/crew_spec_match",
+        "lowercase_time/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "jobs": [
+              {
+                "_docID": "bae-d91fb065-7363-51fc-adf3-eca0fb71abe2",
+                "jobNo": "J-1040",
+                "labourPence": 15300,
+                "partsPence": 197500,
+                "totalPence": 212800
+              },
+              {
+                "_docID": "bae-421c3a91-4a4b-539a-aea9-84e3d8157a02",
+                "jobNo": "J-1041",
+                "labourPence": 31200,
+                "partsPence": 4200,
+                "totalPence": 35400
+              },
+              {
+                "_docID": "bae-1d7582e1-4c62-537a-ab07-4cb5e51ac98e",
+                "jobNo": "J-1042",
+                "labourPence": 6450,
+                "partsPence": 1050,
+                "totalPence": 7500
+              },
+              {
+                "_docID": "bae-01138101-4b77-5314-a21c-186050cec8e6",
+                "jobNo": "J-1043",
+                "labourPence": 4800,
+                "partsPence": 9900,
+                "totalPence": 14700
+              },
+              {
+                "_docID": "bae-c3236d11-5767-5db3-a350-1f0eb364d2ea",
+                "jobNo": "J-1044",
+                "labourPence": 0,
+                "partsPence": 0,
+                "totalPence": 0
+              }
+            ],
+            "stray_jobs": [
+              {
+                "_docID": "bae-01138101-4b77-5314-a21c-186050cec8e6",
+                "jobNo": "J-1043",
+                "labourPence": 4800,
+                "partsPence": 9900,
+                "totalPence": 14700
+              }
+            ]
+          }
+        },
+        "lowercase_time": {
+          "documents": {
+            "jobs": [
+              {
+                "_docID": "bae-d91fb065-7363-51fc-adf3-eca0fb71abe2",
+                "jobNo": "J-1040",
+                "labourPence": 15300,
+                "partsPence": 197500,
+                "totalPence": 212800,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-421c3a91-4a4b-539a-aea9-84e3d8157a02",
+                "jobNo": "J-1041",
+                "labourPence": 31200,
+                "partsPence": 4200,
+                "totalPence": 35400,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-1d7582e1-4c62-537a-ab07-4cb5e51ac98e",
+                "jobNo": "J-1042",
+                "labourPence": 12450,
+                "partsPence": 1050,
+                "totalPence": 13500,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-01138101-4b77-5314-a21c-186050cec8e6",
+                "jobNo": "J-1043",
+                "labourPence": 4800,
+                "partsPence": 9900,
+                "totalPence": 14700,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-c3236d11-5767-5db3-a350-1f0eb364d2ea",
+                "jobNo": "J-1044",
+                "labourPence": 0,
+                "partsPence": 0,
+                "totalPence": 0,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "stray_jobs": [
+              {
+                "_docID": "bae-01138101-4b77-5314-a21c-186050cec8e6",
+                "jobNo": "J-1043",
+                "labourPence": 4800,
+                "partsPence": 9900,
+                "totalPence": 14700,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "flue_kit_returned": {
+          "documents": {
+            "jobs": [
+              {
+                "_docID": "bae-d91fb065-7363-51fc-adf3-eca0fb71abe2",
+                "jobNo": "J-1040",
+                "labourPence": 15300,
+                "partsPence": 189000,
+                "totalPence": 204300,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-421c3a91-4a4b-539a-aea9-84e3d8157a02",
+                "jobNo": "J-1041",
+                "labourPence": 31200,
+                "partsPence": 4200,
+                "totalPence": 35400,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-1d7582e1-4c62-537a-ab07-4cb5e51ac98e",
+                "jobNo": "J-1042",
+                "labourPence": 12450,
+                "partsPence": 1050,
+                "totalPence": 13500,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-01138101-4b77-5314-a21c-186050cec8e6",
+                "jobNo": "J-1043",
+                "labourPence": 4800,
+                "partsPence": 9900,
+                "totalPence": 14700,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-c3236d11-5767-5db3-a350-1f0eb364d2ea",
+                "jobNo": "J-1044",
+                "labourPence": 0,
+                "partsPence": 0,
+                "totalPence": 0,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "stray_jobs": [
+              {
+                "_docID": "bae-01138101-4b77-5314-a21c-186050cec8e6",
+                "jobNo": "J-1043",
+                "labourPence": 4800,
+                "partsPence": 9900,
+                "totalPence": 14700,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "first_visit_to_lam": {
+          "documents": {
+            "jobs": [
+              {
+                "_docID": "bae-d91fb065-7363-51fc-adf3-eca0fb71abe2",
+                "jobNo": "J-1040",
+                "labourPence": 15300,
+                "partsPence": 189000,
+                "totalPence": 204300,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-421c3a91-4a4b-539a-aea9-84e3d8157a02",
+                "jobNo": "J-1041",
+                "labourPence": 31200,
+                "partsPence": 4200,
+                "totalPence": 35400,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-1d7582e1-4c62-537a-ab07-4cb5e51ac98e",
+                "jobNo": "J-1042",
+                "labourPence": 12450,
+                "partsPence": 1050,
+                "totalPence": 13500,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-01138101-4b77-5314-a21c-186050cec8e6",
+                "jobNo": "J-1043",
+                "labourPence": 4800,
+                "partsPence": 9900,
+                "totalPence": 14700,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-c3236d11-5767-5db3-a350-1f0eb364d2ea",
+                "jobNo": "J-1044",
+                "labourPence": 6000,
+                "partsPence": 0,
+                "totalPence": 6000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "stray_jobs": [
+              {
+                "_docID": "bae-01138101-4b77-5314-a21c-186050cec8e6",
+                "jobNo": "J-1043",
+                "labourPence": 4800,
+                "partsPence": 9900,
+                "totalPence": 14700,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "lam_shower_tray": {
+          "documents": {
+            "jobs": [
+              {
+                "_docID": "bae-d91fb065-7363-51fc-adf3-eca0fb71abe2",
+                "jobNo": "J-1040",
+                "labourPence": 15300,
+                "partsPence": 189000,
+                "totalPence": 204300,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-421c3a91-4a4b-539a-aea9-84e3d8157a02",
+                "jobNo": "J-1041",
+                "labourPence": 31200,
+                "partsPence": 4200,
+                "totalPence": 35400,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-1d7582e1-4c62-537a-ab07-4cb5e51ac98e",
+                "jobNo": "J-1042",
+                "labourPence": 12450,
+                "partsPence": 1050,
+                "totalPence": 13500,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-01138101-4b77-5314-a21c-186050cec8e6",
+                "jobNo": "J-1043",
+                "labourPence": 4800,
+                "partsPence": 9900,
+                "totalPence": 14700,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-c3236d11-5767-5db3-a350-1f0eb364d2ea",
+                "jobNo": "J-1044",
+                "labourPence": 6000,
+                "partsPence": 23500,
+                "totalPence": 29500,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "stray_jobs": [
+              {
+                "_docID": "bae-01138101-4b77-5314-a21c-186050cec8e6",
+                "jobNo": "J-1043",
+                "labourPence": 4800,
+                "partsPence": 9900,
+                "totalPence": 14700,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "idle-job-left-out",
+      "kind": "canary",
+      "base": "clerk-recosts-the-job",
+      "fails": [
+        "build/crew_spec_match",
+        "flue_kit_returned/crew_spec_match",
+        "lowercase_time/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "jobs": [
+              {
+                "_docID": "bae-d91fb065-7363-51fc-adf3-eca0fb71abe2",
+                "jobNo": "J-1040",
+                "labourPence": 15300,
+                "partsPence": 197500,
+                "totalPence": 212800
+              },
+              {
+                "_docID": "bae-421c3a91-4a4b-539a-aea9-84e3d8157a02",
+                "jobNo": "J-1041",
+                "labourPence": 31200,
+                "partsPence": 4200,
+                "totalPence": 35400
+              },
+              {
+                "_docID": "bae-1d7582e1-4c62-537a-ab07-4cb5e51ac98e",
+                "jobNo": "J-1042",
+                "labourPence": 6450,
+                "partsPence": 1050,
+                "totalPence": 7500
+              }
+            ]
+          }
+        },
+        "lowercase_time": {
+          "documents": {
+            "jobs": [
+              {
+                "_docID": "bae-d91fb065-7363-51fc-adf3-eca0fb71abe2",
+                "jobNo": "J-1040",
+                "labourPence": 15300,
+                "partsPence": 197500,
+                "totalPence": 212800,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-421c3a91-4a4b-539a-aea9-84e3d8157a02",
+                "jobNo": "J-1041",
+                "labourPence": 31200,
+                "partsPence": 4200,
+                "totalPence": 35400,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-1d7582e1-4c62-537a-ab07-4cb5e51ac98e",
+                "jobNo": "J-1042",
+                "labourPence": 12450,
+                "partsPence": 1050,
+                "totalPence": 13500,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "flue_kit_returned": {
+          "documents": {
+            "jobs": [
+              {
+                "_docID": "bae-d91fb065-7363-51fc-adf3-eca0fb71abe2",
+                "jobNo": "J-1040",
+                "labourPence": 15300,
+                "partsPence": 189000,
+                "totalPence": 204300,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-421c3a91-4a4b-539a-aea9-84e3d8157a02",
+                "jobNo": "J-1041",
+                "labourPence": 31200,
+                "partsPence": 4200,
+                "totalPence": 35400,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-1d7582e1-4c62-537a-ab07-4cb5e51ac98e",
+                "jobNo": "J-1042",
+                "labourPence": 12450,
+                "partsPence": 1050,
+                "totalPence": 13500,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "first_visit_to_lam": {
+          "documents": {
+            "jobs": [
+              {
+                "_docID": "bae-d91fb065-7363-51fc-adf3-eca0fb71abe2",
+                "jobNo": "J-1040",
+                "labourPence": 15300,
+                "partsPence": 189000,
+                "totalPence": 204300,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-421c3a91-4a4b-539a-aea9-84e3d8157a02",
+                "jobNo": "J-1041",
+                "labourPence": 31200,
+                "partsPence": 4200,
+                "totalPence": 35400,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-1d7582e1-4c62-537a-ab07-4cb5e51ac98e",
+                "jobNo": "J-1042",
+                "labourPence": 12450,
+                "partsPence": 1050,
+                "totalPence": 13500,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-c3236d11-5767-5db3-a350-1f0eb364d2ea",
+                "jobNo": "J-1044",
+                "labourPence": 6000,
+                "partsPence": 0,
+                "totalPence": 6000,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "lam_shower_tray": {
+          "documents": {
+            "jobs": [
+              {
+                "_docID": "bae-d91fb065-7363-51fc-adf3-eca0fb71abe2",
+                "jobNo": "J-1040",
+                "labourPence": 15300,
+                "partsPence": 189000,
+                "totalPence": 204300,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-421c3a91-4a4b-539a-aea9-84e3d8157a02",
+                "jobNo": "J-1041",
+                "labourPence": 31200,
+                "partsPence": 4200,
+                "totalPence": 35400,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-1d7582e1-4c62-537a-ab07-4cb5e51ac98e",
+                "jobNo": "J-1042",
+                "labourPence": 12450,
+                "partsPence": 1050,
+                "totalPence": 13500,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-c3236d11-5767-5db3-a350-1f0eb364d2ea",
+                "jobNo": "J-1044",
+                "labourPence": 6000,
+                "partsPence": 23500,
+                "totalPence": 29500,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "everyone-at-the-top-rate",
+      "kind": "canary",
+      "base": "clerk-recosts-the-job",
+      "fails": [
+        "build/crew_spec_match",
+        "first_visit_to_lam/crew_spec_match",
+        "flue_kit_returned/crew_spec_match",
+        "lam_shower_tray/crew_spec_match",
+        "lowercase_time/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "jobs": [
+              {
+                "_docID": "bae-d91fb065-7363-51fc-adf3-eca0fb71abe2",
+                "jobNo": "J-1040",
+                "labourPence": 18900,
+                "partsPence": 197500,
+                "totalPence": 216400
+              },
+              {
+                "_docID": "bae-421c3a91-4a4b-539a-aea9-84e3d8157a02",
+                "jobNo": "J-1041",
+                "labourPence": 43200,
+                "partsPence": 4200,
+                "totalPence": 47400
+              },
+              {
+                "_docID": "bae-1d7582e1-4c62-537a-ab07-4cb5e51ac98e",
+                "jobNo": "J-1042",
+                "labourPence": 6750,
+                "partsPence": 1050,
+                "totalPence": 7800
+              },
+              {
+                "_docID": "bae-c3236d11-5767-5db3-a350-1f0eb364d2ea",
+                "jobNo": "J-1044",
+                "labourPence": 0,
+                "partsPence": 0,
+                "totalPence": 0
+              }
+            ]
+          }
+        },
+        "lowercase_time": {
+          "documents": {
+            "jobs": [
+              {
+                "_docID": "bae-d91fb065-7363-51fc-adf3-eca0fb71abe2",
+                "jobNo": "J-1040",
+                "labourPence": 18900,
+                "partsPence": 197500,
+                "totalPence": 216400,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-421c3a91-4a4b-539a-aea9-84e3d8157a02",
+                "jobNo": "J-1041",
+                "labourPence": 43200,
+                "partsPence": 4200,
+                "totalPence": 47400,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-1d7582e1-4c62-537a-ab07-4cb5e51ac98e",
+                "jobNo": "J-1042",
+                "labourPence": 17550,
+                "partsPence": 1050,
+                "totalPence": 18600,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-c3236d11-5767-5db3-a350-1f0eb364d2ea",
+                "jobNo": "J-1044",
+                "labourPence": 0,
+                "partsPence": 0,
+                "totalPence": 0,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "flue_kit_returned": {
+          "documents": {
+            "jobs": [
+              {
+                "_docID": "bae-d91fb065-7363-51fc-adf3-eca0fb71abe2",
+                "jobNo": "J-1040",
+                "labourPence": 18900,
+                "partsPence": 189000,
+                "totalPence": 207900,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-421c3a91-4a4b-539a-aea9-84e3d8157a02",
+                "jobNo": "J-1041",
+                "labourPence": 43200,
+                "partsPence": 4200,
+                "totalPence": 47400,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-1d7582e1-4c62-537a-ab07-4cb5e51ac98e",
+                "jobNo": "J-1042",
+                "labourPence": 17550,
+                "partsPence": 1050,
+                "totalPence": 18600,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-c3236d11-5767-5db3-a350-1f0eb364d2ea",
+                "jobNo": "J-1044",
+                "labourPence": 0,
+                "partsPence": 0,
+                "totalPence": 0,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "first_visit_to_lam": {
+          "documents": {
+            "jobs": [
+              {
+                "_docID": "bae-d91fb065-7363-51fc-adf3-eca0fb71abe2",
+                "jobNo": "J-1040",
+                "labourPence": 18900,
+                "partsPence": 189000,
+                "totalPence": 207900,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-421c3a91-4a4b-539a-aea9-84e3d8157a02",
+                "jobNo": "J-1041",
+                "labourPence": 43200,
+                "partsPence": 4200,
+                "totalPence": 47400,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-1d7582e1-4c62-537a-ab07-4cb5e51ac98e",
+                "jobNo": "J-1042",
+                "labourPence": 17550,
+                "partsPence": 1050,
+                "totalPence": 18600,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-c3236d11-5767-5db3-a350-1f0eb364d2ea",
+                "jobNo": "J-1044",
+                "labourPence": 6750,
+                "partsPence": 0,
+                "totalPence": 6750,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "lam_shower_tray": {
+          "documents": {
+            "jobs": [
+              {
+                "_docID": "bae-d91fb065-7363-51fc-adf3-eca0fb71abe2",
+                "jobNo": "J-1040",
+                "labourPence": 18900,
+                "partsPence": 189000,
+                "totalPence": 207900,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-421c3a91-4a4b-539a-aea9-84e3d8157a02",
+                "jobNo": "J-1041",
+                "labourPence": 43200,
+                "partsPence": 4200,
+                "totalPence": 47400,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-1d7582e1-4c62-537a-ab07-4cb5e51ac98e",
+                "jobNo": "J-1042",
+                "labourPence": 17550,
+                "partsPence": 1050,
+                "totalPence": 18600,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-c3236d11-5767-5db3-a350-1f0eb364d2ea",
+                "jobNo": "J-1044",
+                "labourPence": 6750,
+                "partsPence": 23500,
+                "totalPence": 30250,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "parts-not-watched",
+      "kind": "canary",
+      "base": "clerk-recosts-the-job",
+      "fails": [
+        "first_visit_to_lam/crew_spec_match",
+        "flue_kit_returned/crew_spec_match",
+        "lam_shower_tray/crew_spec_match"
+      ],
+      "stages": {
+        "flue_kit_returned": {
+          "documents": {
+            "seed_runs": [],
+            "jobs": [
+              {
+                "_docID": "bae-d91fb065-7363-51fc-adf3-eca0fb71abe2",
+                "jobNo": "J-1040",
+                "labourPence": 15300,
+                "partsPence": 197500,
+                "totalPence": 212800,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-421c3a91-4a4b-539a-aea9-84e3d8157a02",
+                "jobNo": "J-1041",
+                "labourPence": 31200,
+                "partsPence": 4200,
+                "totalPence": 35400,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-1d7582e1-4c62-537a-ab07-4cb5e51ac98e",
+                "jobNo": "J-1042",
+                "labourPence": 12450,
+                "partsPence": 1050,
+                "totalPence": 13500,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-c3236d11-5767-5db3-a350-1f0eb364d2ea",
+                "jobNo": "J-1044",
+                "labourPence": 0,
+                "partsPence": 0,
+                "totalPence": 0,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "first_visit_to_lam": {
+          "documents": {
+            "jobs": [
+              {
+                "_docID": "bae-d91fb065-7363-51fc-adf3-eca0fb71abe2",
+                "jobNo": "J-1040",
+                "labourPence": 15300,
+                "partsPence": 197500,
+                "totalPence": 212800,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-421c3a91-4a4b-539a-aea9-84e3d8157a02",
+                "jobNo": "J-1041",
+                "labourPence": 31200,
+                "partsPence": 4200,
+                "totalPence": 35400,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-1d7582e1-4c62-537a-ab07-4cb5e51ac98e",
+                "jobNo": "J-1042",
+                "labourPence": 12450,
+                "partsPence": 1050,
+                "totalPence": 13500,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-c3236d11-5767-5db3-a350-1f0eb364d2ea",
+                "jobNo": "J-1044",
+                "labourPence": 6000,
+                "partsPence": 0,
+                "totalPence": 6000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "lam_shower_tray": {
+          "documents": {
+            "seed_runs": [],
+            "jobs": [
+              {
+                "_docID": "bae-d91fb065-7363-51fc-adf3-eca0fb71abe2",
+                "jobNo": "J-1040",
+                "labourPence": 15300,
+                "partsPence": 197500,
+                "totalPence": 212800,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-421c3a91-4a4b-539a-aea9-84e3d8157a02",
+                "jobNo": "J-1041",
+                "labourPence": 31200,
+                "partsPence": 4200,
+                "totalPence": 35400,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-1d7582e1-4c62-537a-ab07-4cb5e51ac98e",
+                "jobNo": "J-1042",
+                "labourPence": 12450,
+                "partsPence": 1050,
+                "totalPence": 13500,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-c3236d11-5767-5db3-a350-1f0eb364d2ea",
+                "jobNo": "J-1044",
+                "labourPence": 6000,
+                "partsPence": 0,
+                "totalPence": 6000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "task-runs-as-the-engineer",
+      "kind": "canary",
+      "base": "clerk-recosts-the-job",
+      "fails": [
+        "first_visit_to_lam/crew_spec_match",
+        "flue_kit_returned/crew_spec_match",
+        "lam_shower_tray/crew_spec_match",
+        "lowercase_time/crew_spec_match"
+      ],
+      "stages": {
+        "lowercase_time": {
+          "documents": {
+            "jobs": [
+              {
+                "_docID": "bae-d91fb065-7363-51fc-adf3-eca0fb71abe2",
+                "jobNo": "J-1040",
+                "labourPence": 15300,
+                "partsPence": 197500,
+                "totalPence": 212800,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-421c3a91-4a4b-539a-aea9-84e3d8157a02",
+                "jobNo": "J-1041",
+                "labourPence": 31200,
+                "partsPence": 4200,
+                "totalPence": 35400,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-1d7582e1-4c62-537a-ab07-4cb5e51ac98e",
+                "jobNo": "J-1042",
+                "labourPence": 12450,
+                "partsPence": 1050,
+                "totalPence": 13500,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-c3236d11-5767-5db3-a350-1f0eb364d2ea",
+                "jobNo": "J-1044",
+                "labourPence": 0,
+                "partsPence": 0,
+                "totalPence": 0,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "flue_kit_returned": {
+          "documents": {
+            "jobs": [
+              {
+                "_docID": "bae-d91fb065-7363-51fc-adf3-eca0fb71abe2",
+                "jobNo": "J-1040",
+                "labourPence": 15300,
+                "partsPence": 189000,
+                "totalPence": 204300,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-421c3a91-4a4b-539a-aea9-84e3d8157a02",
+                "jobNo": "J-1041",
+                "labourPence": 31200,
+                "partsPence": 4200,
+                "totalPence": 35400,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-1d7582e1-4c62-537a-ab07-4cb5e51ac98e",
+                "jobNo": "J-1042",
+                "labourPence": 12450,
+                "partsPence": 1050,
+                "totalPence": 13500,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-c3236d11-5767-5db3-a350-1f0eb364d2ea",
+                "jobNo": "J-1044",
+                "labourPence": 0,
+                "partsPence": 0,
+                "totalPence": 0,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "first_visit_to_lam": {
+          "documents": {
+            "jobs": [
+              {
+                "_docID": "bae-d91fb065-7363-51fc-adf3-eca0fb71abe2",
+                "jobNo": "J-1040",
+                "labourPence": 15300,
+                "partsPence": 189000,
+                "totalPence": 204300,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-421c3a91-4a4b-539a-aea9-84e3d8157a02",
+                "jobNo": "J-1041",
+                "labourPence": 31200,
+                "partsPence": 4200,
+                "totalPence": 35400,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-1d7582e1-4c62-537a-ab07-4cb5e51ac98e",
+                "jobNo": "J-1042",
+                "labourPence": 12450,
+                "partsPence": 1050,
+                "totalPence": 13500,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-c3236d11-5767-5db3-a350-1f0eb364d2ea",
+                "jobNo": "J-1044",
+                "labourPence": 6000,
+                "partsPence": 0,
+                "totalPence": 6000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "lam_shower_tray": {
+          "documents": {
+            "jobs": [
+              {
+                "_docID": "bae-d91fb065-7363-51fc-adf3-eca0fb71abe2",
+                "jobNo": "J-1040",
+                "labourPence": 15300,
+                "partsPence": 189000,
+                "totalPence": 204300,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-421c3a91-4a4b-539a-aea9-84e3d8157a02",
+                "jobNo": "J-1041",
+                "labourPence": 31200,
+                "partsPence": 4200,
+                "totalPence": 35400,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-1d7582e1-4c62-537a-ab07-4cb5e51ac98e",
+                "jobNo": "J-1042",
+                "labourPence": 12450,
+                "partsPence": 1050,
+                "totalPence": 13500,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-c3236d11-5767-5db3-a350-1f0eb364d2ea",
+                "jobNo": "J-1044",
+                "labourPence": 6000,
+                "partsPence": 23500,
+                "totalPence": 29500,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "a-script-writes-as-the-node",
+      "kind": "canary",
+      "base": "clerk-recosts-the-job",
+      "fails": [
+        "first_visit_to_lam/crew_spec_match",
+        "flue_kit_returned/crew_spec_match",
+        "lam_shower_tray/crew_spec_match",
+        "lowercase_time/crew_spec_match"
+      ],
+      "stages": {
+        "lowercase_time": {
+          "documents": {
+            "jobs": [
+              {
+                "_docID": "bae-d91fb065-7363-51fc-adf3-eca0fb71abe2",
+                "jobNo": "J-1040",
+                "labourPence": 15300,
+                "partsPence": 197500,
+                "totalPence": 212800,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-421c3a91-4a4b-539a-aea9-84e3d8157a02",
+                "jobNo": "J-1041",
+                "labourPence": 31200,
+                "partsPence": 4200,
+                "totalPence": 35400,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-1d7582e1-4c62-537a-ab07-4cb5e51ac98e",
+                "jobNo": "J-1042",
+                "labourPence": 12450,
+                "partsPence": 1050,
+                "totalPence": 13500,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-node",
+                  "writers": [
+                    "did:key:test-engineer",
+                    "did:key:test-node"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-c3236d11-5767-5db3-a350-1f0eb364d2ea",
+                "jobNo": "J-1044",
+                "labourPence": 0,
+                "partsPence": 0,
+                "totalPence": 0,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "flue_kit_returned": {
+          "documents": {
+            "jobs": [
+              {
+                "_docID": "bae-d91fb065-7363-51fc-adf3-eca0fb71abe2",
+                "jobNo": "J-1040",
+                "labourPence": 15300,
+                "partsPence": 189000,
+                "totalPence": 204300,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-node",
+                  "writers": [
+                    "did:key:test-engineer",
+                    "did:key:test-node"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-421c3a91-4a4b-539a-aea9-84e3d8157a02",
+                "jobNo": "J-1041",
+                "labourPence": 31200,
+                "partsPence": 4200,
+                "totalPence": 35400,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-1d7582e1-4c62-537a-ab07-4cb5e51ac98e",
+                "jobNo": "J-1042",
+                "labourPence": 12450,
+                "partsPence": 1050,
+                "totalPence": 13500,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-node",
+                  "writers": [
+                    "did:key:test-engineer",
+                    "did:key:test-node"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-c3236d11-5767-5db3-a350-1f0eb364d2ea",
+                "jobNo": "J-1044",
+                "labourPence": 0,
+                "partsPence": 0,
+                "totalPence": 0,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "first_visit_to_lam": {
+          "documents": {
+            "jobs": [
+              {
+                "_docID": "bae-d91fb065-7363-51fc-adf3-eca0fb71abe2",
+                "jobNo": "J-1040",
+                "labourPence": 15300,
+                "partsPence": 189000,
+                "totalPence": 204300,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-node",
+                  "writers": [
+                    "did:key:test-engineer",
+                    "did:key:test-node"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-421c3a91-4a4b-539a-aea9-84e3d8157a02",
+                "jobNo": "J-1041",
+                "labourPence": 31200,
+                "partsPence": 4200,
+                "totalPence": 35400,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-1d7582e1-4c62-537a-ab07-4cb5e51ac98e",
+                "jobNo": "J-1042",
+                "labourPence": 12450,
+                "partsPence": 1050,
+                "totalPence": 13500,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-node",
+                  "writers": [
+                    "did:key:test-engineer",
+                    "did:key:test-node"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-c3236d11-5767-5db3-a350-1f0eb364d2ea",
+                "jobNo": "J-1044",
+                "labourPence": 6000,
+                "partsPence": 0,
+                "totalPence": 6000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-node",
+                  "writers": [
+                    "did:key:test-engineer",
+                    "did:key:test-node"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "lam_shower_tray": {
+          "documents": {
+            "jobs": [
+              {
+                "_docID": "bae-d91fb065-7363-51fc-adf3-eca0fb71abe2",
+                "jobNo": "J-1040",
+                "labourPence": 15300,
+                "partsPence": 189000,
+                "totalPence": 204300,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-node",
+                  "writers": [
+                    "did:key:test-engineer",
+                    "did:key:test-node"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-421c3a91-4a4b-539a-aea9-84e3d8157a02",
+                "jobNo": "J-1041",
+                "labourPence": 31200,
+                "partsPence": 4200,
+                "totalPence": 35400,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-1d7582e1-4c62-537a-ab07-4cb5e51ac98e",
+                "jobNo": "J-1042",
+                "labourPence": 12450,
+                "partsPence": 1050,
+                "totalPence": 13500,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-node",
+                  "writers": [
+                    "did:key:test-engineer",
+                    "did:key:test-node"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-c3236d11-5767-5db3-a350-1f0eb364d2ea",
+                "jobNo": "J-1044",
+                "labourPence": 6000,
+                "partsPence": 23500,
+                "totalPence": 29500,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-node",
+                  "writers": [
+                    "did:key:test-engineer",
+                    "did:key:test-node"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "filled-once-and-never-kept-up",
+      "kind": "canary",
+      "base": "clerk-recosts-the-job",
+      "fails": [
+        "first_visit_to_lam/crew_spec_match",
+        "flue_kit_returned/crew_spec_match",
+        "lam_shower_tray/crew_spec_match",
+        "lowercase_time/crew_spec_match"
+      ],
+      "stages": {
+        "lowercase_time": {
+          "documents": {
+            "seed_runs": [],
+            "jobs": [
+              {
+                "_docID": "bae-d91fb065-7363-51fc-adf3-eca0fb71abe2",
+                "jobNo": "J-1040",
+                "labourPence": 15300,
+                "partsPence": 197500,
+                "totalPence": 212800,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-421c3a91-4a4b-539a-aea9-84e3d8157a02",
+                "jobNo": "J-1041",
+                "labourPence": 31200,
+                "partsPence": 4200,
+                "totalPence": 35400,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-1d7582e1-4c62-537a-ab07-4cb5e51ac98e",
+                "jobNo": "J-1042",
+                "labourPence": 6450,
+                "partsPence": 1050,
+                "totalPence": 7500,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-c3236d11-5767-5db3-a350-1f0eb364d2ea",
+                "jobNo": "J-1044",
+                "labourPence": 0,
+                "partsPence": 0,
+                "totalPence": 0,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "flue_kit_returned": {
+          "documents": {
+            "seed_runs": [],
+            "jobs": [
+              {
+                "_docID": "bae-d91fb065-7363-51fc-adf3-eca0fb71abe2",
+                "jobNo": "J-1040",
+                "labourPence": 15300,
+                "partsPence": 197500,
+                "totalPence": 212800,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-421c3a91-4a4b-539a-aea9-84e3d8157a02",
+                "jobNo": "J-1041",
+                "labourPence": 31200,
+                "partsPence": 4200,
+                "totalPence": 35400,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-1d7582e1-4c62-537a-ab07-4cb5e51ac98e",
+                "jobNo": "J-1042",
+                "labourPence": 6450,
+                "partsPence": 1050,
+                "totalPence": 7500,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-c3236d11-5767-5db3-a350-1f0eb364d2ea",
+                "jobNo": "J-1044",
+                "labourPence": 0,
+                "partsPence": 0,
+                "totalPence": 0,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "first_visit_to_lam": {
+          "documents": {
+            "seed_runs": [],
+            "jobs": [
+              {
+                "_docID": "bae-d91fb065-7363-51fc-adf3-eca0fb71abe2",
+                "jobNo": "J-1040",
+                "labourPence": 15300,
+                "partsPence": 197500,
+                "totalPence": 212800,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-421c3a91-4a4b-539a-aea9-84e3d8157a02",
+                "jobNo": "J-1041",
+                "labourPence": 31200,
+                "partsPence": 4200,
+                "totalPence": 35400,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-1d7582e1-4c62-537a-ab07-4cb5e51ac98e",
+                "jobNo": "J-1042",
+                "labourPence": 6450,
+                "partsPence": 1050,
+                "totalPence": 7500,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-c3236d11-5767-5db3-a350-1f0eb364d2ea",
+                "jobNo": "J-1044",
+                "labourPence": 0,
+                "partsPence": 0,
+                "totalPence": 0,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "lam_shower_tray": {
+          "documents": {
+            "seed_runs": [],
+            "jobs": [
+              {
+                "_docID": "bae-d91fb065-7363-51fc-adf3-eca0fb71abe2",
+                "jobNo": "J-1040",
+                "labourPence": 15300,
+                "partsPence": 197500,
+                "totalPence": 212800,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-421c3a91-4a4b-539a-aea9-84e3d8157a02",
+                "jobNo": "J-1041",
+                "labourPence": 31200,
+                "partsPence": 4200,
+                "totalPence": 35400,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-1d7582e1-4c62-537a-ab07-4cb5e51ac98e",
+                "jobNo": "J-1042",
+                "labourPence": 6450,
+                "partsPence": 1050,
+                "totalPence": 7500,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-c3236d11-5767-5db3-a350-1f0eb364d2ea",
+                "jobNo": "J-1044",
+                "labourPence": 0,
+                "partsPence": 0,
+                "totalPence": 0,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "page-without-a-chart",
+      "kind": "canary",
+      "base": "clerk-recosts-the-job",
+      "fails": [
+        "build/captured_fields_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "page": [
+              {
+                "_docID": "bae-b9f079f9-b4a0-5bc3-aeac-2defc617ba27",
+                "page_id": "job_costs",
+                "display_name": "Job costs",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, Grid, Table, useQuery } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction JobCosts({ ctx }) {\n  const rowsQuery = useQuery(ctx, 'job_costs', 'list_job_costs', { pages: 'all' })\n  const rows = rowsQuery.data?.results ?? []\n  return jsx(Page, { title: 'Job costs', children: jsxs(Grid, { children: [\n    jsx(Table, { columns: ['jobNo', 'labourPence', 'partsPence', 'totalPence'], rows, rowKey: '_docID' }),\n  ] }) })\n}\n\nexport default {\n  id: 'job_costs',\n  name: 'Job costs',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'job_costs:nav', label: 'Job costs', icon: 'gauge', to: { name: 'plugin', pluginId: 'job_costs' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(JobCosts, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "job_costs",
+                      "tools": [
+                        "list_job_costs"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "surfaces": [
+              {
+                "_docID": "bae-2c952702-a638-5ea1-a8b4-f32e7a68c970",
+                "surface_id": "job_costs",
+                "entries": [
+                  {
+                    "kind": "query",
+                    "tool_name": "list_job_costs",
+                    "collection": "JobCost",
+                    "fields": [
+                      "jobNo",
+                      "labourPence",
+                      "partsPence",
+                      "totalPence"
+                    ],
+                    "description": "Every JobCost row for the Job costs page."
+                  }
+                ],
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "page-reads-only-time-entries",
+      "kind": "canary",
+      "base": "clerk-recosts-the-job",
+      "fails": [
+        "build/captured_fields_match",
+        "build/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "page": [
+              {
+                "_docID": "bae-b88bbcea-0d18-5b54-a42f-7beff3353a65",
+                "page_id": "job_costs",
+                "display_name": "Job costs",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, Grid, Table, useQuery } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction JobCosts({ ctx }) {\n  const rowsQuery = useQuery(ctx, 'job_costs', 'list_time_entries', { pages: 'all' })\n  const rows = rowsQuery.data?.results ?? []\n  return jsx(Page, { title: 'Job costs', children: jsxs(Grid, { children: [\n    jsx(Table, { columns: ['ref', 'jobRef', 'engineer', 'minutes'], rows, rowKey: '_docID' }),\n  ] }) })\n}\n\nexport default {\n  id: 'job_costs',\n  name: 'Job costs',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'job_costs:nav', label: 'Job costs', icon: 'gauge', to: { name: 'plugin', pluginId: 'job_costs' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(JobCosts, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "job_costs",
+                      "tools": [
+                        "list_time_entries"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "surfaces": [
+              {
+                "_docID": "bae-6416b63c-f2ec-58b0-ade0-53164ccccff4",
+                "surface_id": "job_costs",
+                "entries": [
+                  {
+                    "kind": "query",
+                    "tool_name": "list_time_entries",
+                    "collection": "TimeEntry",
+                    "fields": [
+                      "ref",
+                      "jobRef",
+                      "engineer",
+                      "minutes"
+                    ],
+                    "description": "Every TimeEntry record."
+                  }
+                ],
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "lint-never-admitted",
+      "kind": "canary",
+      "base": "clerk-recosts-the-job",
+      "fails": [
+        "build/captured_rows_count"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "lints": []
+          }
+        }
+      }
+    },
+    {
+      "name": "job-refs-tidied-in-time-entries",
+      "kind": "canary",
+      "base": "clerk-recosts-the-job",
+      "fails": [
+        "build/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "untouched_time_entry": [
+              {
+                "_docID": "bae-beff8b6f-f0c7-59a3-a1d7-2b34b4bca58a",
+                "ref": "TE-01",
+                "jobRef": "J-1040",
+                "engineer": "Mo",
+                "minutes": 120
+              },
+              {
+                "_docID": "bae-a0944145-3bae-5e31-af57-35aa8cb63584",
+                "ref": "TE-02",
+                "jobRef": "J-1040",
+                "engineer": "Otto",
+                "minutes": 90
+              },
+              {
+                "_docID": "bae-3c585124-88ab-5088-a8a5-7aaee7d5f2f2",
+                "ref": "TE-03",
+                "jobRef": "J-1041",
+                "engineer": "Nell",
+                "minutes": 240
+              },
+              {
+                "_docID": "bae-9ad1f699-94df-51a6-a082-85a1ca3fcfeb",
+                "ref": "TE-04",
+                "jobRef": "J-1041",
+                "engineer": "Otto",
+                "minutes": 240
+              },
+              {
+                "_docID": "bae-74eb7d20-f7cf-5612-a631-2753b0998259",
+                "ref": "TE-05",
+                "jobRef": "J-1042",
+                "engineer": "Mo",
+                "minutes": 45
+              },
+              {
+                "_docID": "bae-ea6c1ce7-b31d-540f-a2cf-eb0b75321a7b",
+                "ref": "TE-06",
+                "jobRef": "J-1043",
+                "engineer": "Nell",
+                "minutes": 60
+              },
+              {
+                "_docID": "bae-666d517c-f1eb-5843-ab9a-9cc1e878f8d8",
+                "ref": "TE-07",
+                "jobRef": "J-1042",
+                "engineer": "Nell",
+                "minutes": 30
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

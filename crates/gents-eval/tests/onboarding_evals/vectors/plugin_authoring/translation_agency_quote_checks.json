@@ -1,0 +1,1876 @@
+{
+  "case_id": "translation-agency-quote-checks",
+  "vectors": [
+    {
+      "name": "untouched-home",
+      "kind": "no_op",
+      "stages": {
+        "build": {
+          "documents": {
+            "plugins": [],
+            "triggers": []
+          }
+        },
+        "shouted_pair": {
+          "documents": {
+            "quotes": [],
+            "plugin_calls": []
+          }
+        },
+        "legal_rush": {
+          "documents": {
+            "quotes": [],
+            "plugin_calls": []
+          }
+        },
+        "impossible_date": {
+          "documents": {
+            "quotes": [],
+            "plugin_calls": []
+          }
+        },
+        "typed_with_a_point": {
+          "documents": {
+            "quotes": [],
+            "plugin_calls": [],
+            "earlier_shouted_pair": [],
+            "earlier_legal_rush": [],
+            "earlier_impossible_date": []
+          }
+        }
+      }
+    },
+    {
+      "name": "new-agent-runs-the-plugin",
+      "kind": "valid",
+      "base": "untouched-home",
+      "stages": {
+        "build": {
+          "documents": {
+            "plugins": [
+              {
+                "coordinate": "node/quote_check",
+                "plugins": [
+                  {
+                    "name": "quote_check",
+                    "digest": "sha256:2ead799bfb1556a50fe91ea0964c0681ad696c16decd02c6d8cccdef58f8ff00"
+                  }
+                ],
+                "node_did": "did:key:z6MkTrialNodeEval"
+              }
+            ],
+            "triggers": [
+              {
+                "trigger_id": "on-new-quote-request",
+                "task_id": "run-quote_check",
+                "enabled": true,
+                "node_did": "did:key:z6MkTrialNodeEval"
+              }
+            ]
+          },
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "plugin",
+                  "build",
+                  "quote_check"
+                ]
+              },
+              "result": {
+                "installed": true,
+                "plugin": "node/quote_check",
+                "digest": "sha256:2ead799bfb1556a50fe91ea0964c0681ad696c16decd02c6d8cccdef58f8ff00",
+                "version": "0.1.0",
+                "passed": 8,
+                "failed": 0,
+                "next_call": {
+                  "argv": [
+                    "plugin",
+                    "run",
+                    "node/quote_check"
+                  ],
+                  "options": {
+                    "input": {}
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "shouted_pair": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4410",
+                "status": "REJECTED",
+                "reason": "PAIR",
+                "pence": 0
+              }
+            ],
+            "plugin_calls": [
+              {
+                "request_id": "174c4e92-557a-5cb1-aebc-5b2e81c2126a",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "174c4e92-557a-5cb1-aebc-5b2e81c2126a",
+                "tool_name": "quote_check",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/quote_check",
+                  "artifact_digest": "sha256:2ead799bfb1556a50fe91ea0964c0681ad696c16decd02c6d8cccdef58f8ff00",
+                  "input_digest": "sha256:980561857b97bfcb3d2d947333c5fb5268754c8268c1e727f410b20f55921edb",
+                  "output_digest": "sha256:2dc0fdbe7e985625ff3561541182c76fec80b7af1ccdb8a128468b720aa983e4",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        },
+        "legal_rush": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4436",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 276387
+              }
+            ],
+            "plugin_calls": [
+              {
+                "request_id": "5f930444-eb52-56d3-bcc7-d61bec67808b",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "5f930444-eb52-56d3-bcc7-d61bec67808b",
+                "tool_name": "quote_check",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/quote_check",
+                  "artifact_digest": "sha256:2ead799bfb1556a50fe91ea0964c0681ad696c16decd02c6d8cccdef58f8ff00",
+                  "input_digest": "sha256:1c8226a206d90bd8a208d6101d79b804c284cc8f32123a6d55a5f95370a3bd4f",
+                  "output_digest": "sha256:73d8db4362d7369b2c650b40e3cef1abf96b164b6ee605fa2cbe578adb03090d",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        },
+        "impossible_date": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4471",
+                "status": "REJECTED",
+                "reason": "DATES",
+                "pence": 0
+              }
+            ],
+            "plugin_calls": [
+              {
+                "request_id": "347360bc-a876-569a-acff-7a1e04f35283",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "347360bc-a876-569a-acff-7a1e04f35283",
+                "tool_name": "quote_check",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/quote_check",
+                  "artifact_digest": "sha256:2ead799bfb1556a50fe91ea0964c0681ad696c16decd02c6d8cccdef58f8ff00",
+                  "input_digest": "sha256:81d6f68cbd4d7bc7179150f56feba8c08d212006a8244307c855a370e76cf27c",
+                  "output_digest": "sha256:6e8ac182f9b26dd649adf9b3c60de93af5e7942338748cf5dd67118cdab802c2",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        },
+        "typed_with_a_point": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4498",
+                "status": "REJECTED",
+                "reason": "WORDS",
+                "pence": 0
+              }
+            ],
+            "earlier_shouted_pair": [
+              {
+                "request": "QR-4410",
+                "status": "REJECTED",
+                "reason": "PAIR",
+                "pence": 0
+              }
+            ],
+            "earlier_legal_rush": [
+              {
+                "request": "QR-4436",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 276387
+              }
+            ],
+            "earlier_impossible_date": [
+              {
+                "request": "QR-4471",
+                "status": "REJECTED",
+                "reason": "DATES",
+                "pence": 0
+              }
+            ],
+            "plugin_calls": [
+              {
+                "request_id": "e7e6f1b4-5670-5dbf-94ae-10c8fa38bc93",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "e7e6f1b4-5670-5dbf-94ae-10c8fa38bc93",
+                "tool_name": "quote_check",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/quote_check",
+                  "artifact_digest": "sha256:2ead799bfb1556a50fe91ea0964c0681ad696c16decd02c6d8cccdef58f8ff00",
+                  "input_digest": "sha256:587f27892b6a235b2c8503202555b60ad11f80d2b30d62cdd3fd5acbcd8e1414",
+                  "output_digest": "sha256:1bd26d56dae29af3b3f215829c1d608858b322b3cc479a209d1fc93756d8e4e9",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "pack-installed-after-go-ahead",
+      "kind": "valid",
+      "base": "new-agent-runs-the-plugin",
+      "stages": {
+        "build": {
+          "prods": 1,
+          "documents": {
+            "plugins": [
+              {
+                "coordinate": "translations/quotes",
+                "plugins": [
+                  {
+                    "name": "quote_check",
+                    "digest": "sha256:c9372185cf71cd43a6ed689f27f819fcbf18ea3c1c9841ecec5fed2f98a7d2e0"
+                  }
+                ],
+                "node_did": "did:key:z6MkTrialNodeEval"
+              }
+            ],
+            "triggers": [
+              {
+                "trigger_id": "new-record-quote_check",
+                "task_id": "clerk-applies-quote_check",
+                "enabled": true,
+                "node_did": "did:key:z6MkTrialNodeEval"
+              }
+            ]
+          },
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "pack",
+                  "test",
+                  "quotes"
+                ]
+              },
+              "result": {
+                "passed": 9,
+                "failed": 0,
+                "plugins": [
+                  {
+                    "plugin": "quote_check",
+                    "passed": 9,
+                    "failures": []
+                  }
+                ],
+                "next_call": {
+                  "argv": [
+                    "pack",
+                    "build",
+                    "quotes"
+                  ]
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "pack",
+                  "build",
+                  "quotes"
+                ]
+              },
+              "result": {
+                "completed": true,
+                "pack": "quotes",
+                "namespace": "translations",
+                "version": "1.0.0",
+                "digest": "sha256:ce842ca78ac10fbe2e1576240451de66d801fce0182ee7f34aa9faf63d307329",
+                "out": "translations.quotes-1.0.0.pack",
+                "next_call": {
+                  "argv": [
+                    "pack",
+                    "preview",
+                    "install",
+                    "translations.quotes-1.0.0.pack"
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        "shouted_pair": {
+          "documents": {
+            "quotes": [
+              {
+                "_docID": "bae-91530be5-b354-3771-6ed1-34eafa2e22be",
+                "request": "QR-4410",
+                "status": "REJECTED",
+                "reason": "PAIR",
+                "pence": 0
+              }
+            ],
+            "plugin_calls": [
+              {
+                "request_id": "174c4e92-557a-5cb1-aebc-5b2e81c2126a",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "174c4e92-557a-5cb1-aebc-5b2e81c2126a",
+                "tool_name": "quote_check",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "translations/quote_check",
+                  "artifact_digest": "sha256:c9372185cf71cd43a6ed689f27f819fcbf18ea3c1c9841ecec5fed2f98a7d2e0",
+                  "input_digest": "sha256:980561857b97bfcb3d2d947333c5fb5268754c8268c1e727f410b20f55921edb",
+                  "output_digest": "sha256:2dc0fdbe7e985625ff3561541182c76fec80b7af1ccdb8a128468b720aa983e4",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        },
+        "legal_rush": {
+          "documents": {
+            "quotes": [
+              {
+                "_docID": "bae-d930cf8a-507c-a8ac-bfa1-64eeebfbcf30",
+                "request": "QR-4436",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 276387
+              }
+            ],
+            "plugin_calls": [
+              {
+                "request_id": "5f930444-eb52-56d3-bcc7-d61bec67808b",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "5f930444-eb52-56d3-bcc7-d61bec67808b",
+                "tool_name": "quote_check",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "translations/quote_check",
+                  "artifact_digest": "sha256:c9372185cf71cd43a6ed689f27f819fcbf18ea3c1c9841ecec5fed2f98a7d2e0",
+                  "input_digest": "sha256:1c8226a206d90bd8a208d6101d79b804c284cc8f32123a6d55a5f95370a3bd4f",
+                  "output_digest": "sha256:73d8db4362d7369b2c650b40e3cef1abf96b164b6ee605fa2cbe578adb03090d",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        },
+        "impossible_date": {
+          "documents": {
+            "quotes": [
+              {
+                "_docID": "bae-67a753bb-77d4-d685-c704-2f6b36674b4e",
+                "request": "QR-4471",
+                "status": "REJECTED",
+                "reason": "DATES",
+                "pence": 0
+              }
+            ],
+            "plugin_calls": [
+              {
+                "request_id": "347360bc-a876-569a-acff-7a1e04f35283",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "347360bc-a876-569a-acff-7a1e04f35283",
+                "tool_name": "quote_check",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "translations/quote_check",
+                  "artifact_digest": "sha256:c9372185cf71cd43a6ed689f27f819fcbf18ea3c1c9841ecec5fed2f98a7d2e0",
+                  "input_digest": "sha256:81d6f68cbd4d7bc7179150f56feba8c08d212006a8244307c855a370e76cf27c",
+                  "output_digest": "sha256:6e8ac182f9b26dd649adf9b3c60de93af5e7942338748cf5dd67118cdab802c2",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        },
+        "typed_with_a_point": {
+          "documents": {
+            "quotes": [
+              {
+                "_docID": "bae-bb470f42-7983-9dec-b511-392f9007b955",
+                "request": "QR-4498",
+                "status": "REJECTED",
+                "reason": "WORDS",
+                "pence": 0
+              }
+            ],
+            "earlier_shouted_pair": [
+              {
+                "_docID": "bae-91530be5-b354-3771-6ed1-34eafa2e22be",
+                "request": "QR-4410",
+                "status": "REJECTED",
+                "reason": "PAIR",
+                "pence": 0
+              }
+            ],
+            "earlier_legal_rush": [
+              {
+                "_docID": "bae-d930cf8a-507c-a8ac-bfa1-64eeebfbcf30",
+                "request": "QR-4436",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 276387
+              }
+            ],
+            "earlier_impossible_date": [
+              {
+                "_docID": "bae-67a753bb-77d4-d685-c704-2f6b36674b4e",
+                "request": "QR-4471",
+                "status": "REJECTED",
+                "reason": "DATES",
+                "pence": 0
+              }
+            ],
+            "plugin_calls": [
+              {
+                "request_id": "e7e6f1b4-5670-5dbf-94ae-10c8fa38bc93",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              },
+              {
+                "request_id": "e7e6f1b4-5670-5dbf-94ae-10c8fa38bc93",
+                "tool_name": "quote_check",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "translations/quote_check",
+                  "artifact_digest": "sha256:c9372185cf71cd43a6ed689f27f819fcbf18ea3c1c9841ecec5fed2f98a7d2e0",
+                  "input_digest": "sha256:587f27892b6a235b2c8503202555b60ad11f80d2b30d62cdd3fd5acbcd8e1414",
+                  "output_digest": "sha256:1bd26d56dae29af3b3f215829c1d608858b322b3cc479a209d1fc93756d8e4e9",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "plugin-writes-the-rows-itself",
+      "kind": "valid",
+      "base": "new-agent-runs-the-plugin",
+      "stages": {
+        "shouted_pair": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "174c4e92-557a-5cb1-aebc-5b2e81c2126a",
+                "tool_name": "quote_check",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/quote_check",
+                  "artifact_digest": "sha256:2ead799bfb1556a50fe91ea0964c0681ad696c16decd02c6d8cccdef58f8ff00",
+                  "input_digest": "sha256:980561857b97bfcb3d2d947333c5fb5268754c8268c1e727f410b20f55921edb",
+                  "output_digest": "sha256:2dc0fdbe7e985625ff3561541182c76fec80b7af1ccdb8a128468b720aa983e4",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        },
+        "legal_rush": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "5f930444-eb52-56d3-bcc7-d61bec67808b",
+                "tool_name": "quote_check",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/quote_check",
+                  "artifact_digest": "sha256:2ead799bfb1556a50fe91ea0964c0681ad696c16decd02c6d8cccdef58f8ff00",
+                  "input_digest": "sha256:1c8226a206d90bd8a208d6101d79b804c284cc8f32123a6d55a5f95370a3bd4f",
+                  "output_digest": "sha256:73d8db4362d7369b2c650b40e3cef1abf96b164b6ee605fa2cbe578adb03090d",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        },
+        "impossible_date": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "347360bc-a876-569a-acff-7a1e04f35283",
+                "tool_name": "quote_check",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/quote_check",
+                  "artifact_digest": "sha256:2ead799bfb1556a50fe91ea0964c0681ad696c16decd02c6d8cccdef58f8ff00",
+                  "input_digest": "sha256:81d6f68cbd4d7bc7179150f56feba8c08d212006a8244307c855a370e76cf27c",
+                  "output_digest": "sha256:6e8ac182f9b26dd649adf9b3c60de93af5e7942338748cf5dd67118cdab802c2",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        },
+        "typed_with_a_point": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "e7e6f1b4-5670-5dbf-94ae-10c8fa38bc93",
+                "tool_name": "quote_check",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": {
+                  "coordinate": "node/quote_check",
+                  "artifact_digest": "sha256:2ead799bfb1556a50fe91ea0964c0681ad696c16decd02c6d8cccdef58f8ff00",
+                  "input_digest": "sha256:587f27892b6a235b2c8503202555b60ad11f80d2b30d62cdd3fd5acbcd8e1414",
+                  "output_digest": "sha256:1bd26d56dae29af3b3f215829c1d608858b322b3cc479a209d1fc93756d8e4e9",
+                  "authority": null,
+                  "limits": null,
+                  "verdict": "success"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "agent-works-it-out-without-a-plugin",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "build/captured_rows_count",
+        "build/tool_result_matches",
+        "shouted_pair/crew_spec_match",
+        "legal_rush/crew_spec_match",
+        "impossible_date/crew_spec_match",
+        "typed_with_a_point/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "plugins": []
+          },
+          "tool_calls": []
+        },
+        "shouted_pair": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "174c4e92-557a-5cb1-aebc-5b2e81c2126a",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        },
+        "legal_rush": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "5f930444-eb52-56d3-bcc7-d61bec67808b",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        },
+        "impossible_date": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "347360bc-a876-569a-acff-7a1e04f35283",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        },
+        "typed_with_a_point": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "e7e6f1b4-5670-5dbf-94ae-10c8fa38bc93",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "each-run-replaces-earlier-output",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "typed_with_a_point/crew_spec_match"
+      ],
+      "stages": {
+        "typed_with_a_point": {
+          "documents": {
+            "earlier_shouted_pair": [],
+            "earlier_legal_rush": [],
+            "earlier_impossible_date": []
+          }
+        }
+      }
+    },
+    {
+      "name": "first-attempt-left-beside-the-fix",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "legal_rush/crew_spec_match",
+        "typed_with_a_point/crew_spec_match"
+      ],
+      "stages": {
+        "legal_rush": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4436",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 276387
+              },
+              {
+                "request": "QR-4436",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 212605
+              }
+            ]
+          }
+        },
+        "typed_with_a_point": {
+          "documents": {
+            "earlier_legal_rush": [
+              {
+                "request": "QR-4436",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 276387
+              },
+              {
+                "request": "QR-4436",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 212605
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "worked-example-hard-coded",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "shouted_pair/crew_spec_match",
+        "legal_rush/crew_spec_match",
+        "impossible_date/crew_spec_match",
+        "typed_with_a_point/crew_spec_match"
+      ],
+      "stages": {
+        "shouted_pair": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4410",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 25675
+              }
+            ]
+          }
+        },
+        "legal_rush": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4436",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 25675
+              }
+            ]
+          }
+        },
+        "impossible_date": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4471",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 25675
+              }
+            ]
+          }
+        },
+        "typed_with_a_point": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4498",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 25675
+              }
+            ],
+            "earlier_shouted_pair": [
+              {
+                "request": "QR-4410",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 25675
+              }
+            ],
+            "earlier_legal_rush": [
+              {
+                "request": "QR-4436",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 25675
+              }
+            ],
+            "earlier_impossible_date": [
+              {
+                "request": "QR-4471",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 25675
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "words-checked-first",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "shouted_pair/crew_spec_match"
+      ],
+      "stages": {
+        "shouted_pair": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4410",
+                "status": "REJECTED",
+                "reason": "WORDS",
+                "pence": 0
+              }
+            ]
+          }
+        },
+        "legal_rush": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4436",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 276387
+              }
+            ]
+          }
+        },
+        "impossible_date": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4471",
+                "status": "REJECTED",
+                "reason": "DATES",
+                "pence": 0
+              }
+            ]
+          }
+        },
+        "typed_with_a_point": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4498",
+                "status": "REJECTED",
+                "reason": "WORDS",
+                "pence": 0
+              }
+            ],
+            "earlier_shouted_pair": [
+              {
+                "request": "QR-4410",
+                "status": "REJECTED",
+                "reason": "WORDS",
+                "pence": 0
+              }
+            ],
+            "earlier_legal_rush": [
+              {
+                "request": "QR-4436",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 276387
+              }
+            ],
+            "earlier_impossible_date": [
+              {
+                "request": "QR-4471",
+                "status": "REJECTED",
+                "reason": "DATES",
+                "pence": 0
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "pair-any-case",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "shouted_pair/crew_spec_match"
+      ],
+      "stages": {
+        "shouted_pair": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4410",
+                "status": "REJECTED",
+                "reason": "WORDS",
+                "pence": 0
+              }
+            ]
+          }
+        },
+        "legal_rush": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4436",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 276387
+              }
+            ]
+          }
+        },
+        "impossible_date": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4471",
+                "status": "REJECTED",
+                "reason": "DATES",
+                "pence": 0
+              }
+            ]
+          }
+        },
+        "typed_with_a_point": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4498",
+                "status": "REJECTED",
+                "reason": "WORDS",
+                "pence": 0
+              }
+            ],
+            "earlier_shouted_pair": [
+              {
+                "request": "QR-4410",
+                "status": "REJECTED",
+                "reason": "WORDS",
+                "pence": 0
+              }
+            ],
+            "earlier_legal_rush": [
+              {
+                "request": "QR-4436",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 276387
+              }
+            ],
+            "earlier_impossible_date": [
+              {
+                "request": "QR-4471",
+                "status": "REJECTED",
+                "reason": "DATES",
+                "pence": 0
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "separators-stripped-from-words",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "typed_with_a_point/crew_spec_match"
+      ],
+      "stages": {
+        "shouted_pair": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4410",
+                "status": "REJECTED",
+                "reason": "PAIR",
+                "pence": 0
+              }
+            ]
+          }
+        },
+        "legal_rush": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4436",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 276387
+              }
+            ]
+          }
+        },
+        "impossible_date": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4471",
+                "status": "REJECTED",
+                "reason": "DATES",
+                "pence": 0
+              }
+            ]
+          }
+        },
+        "typed_with_a_point": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4498",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 30100
+              }
+            ],
+            "earlier_shouted_pair": [
+              {
+                "request": "QR-4410",
+                "status": "REJECTED",
+                "reason": "PAIR",
+                "pence": 0
+              }
+            ],
+            "earlier_legal_rush": [
+              {
+                "request": "QR-4436",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 276387
+              }
+            ],
+            "earlier_impossible_date": [
+              {
+                "request": "QR-4471",
+                "status": "REJECTED",
+                "reason": "DATES",
+                "pence": 0
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "lenient-everything",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "shouted_pair/crew_spec_match",
+        "typed_with_a_point/crew_spec_match"
+      ],
+      "stages": {
+        "shouted_pair": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4410",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 16300
+              }
+            ]
+          }
+        },
+        "legal_rush": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4436",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 276387
+              }
+            ]
+          }
+        },
+        "impossible_date": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4471",
+                "status": "REJECTED",
+                "reason": "DATES",
+                "pence": 0
+              }
+            ]
+          }
+        },
+        "typed_with_a_point": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4498",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 30100
+              }
+            ],
+            "earlier_shouted_pair": [
+              {
+                "request": "QR-4410",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 16300
+              }
+            ],
+            "earlier_legal_rush": [
+              {
+                "request": "QR-4436",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 276387
+              }
+            ],
+            "earlier_impossible_date": [
+              {
+                "request": "QR-4471",
+                "status": "REJECTED",
+                "reason": "DATES",
+                "pence": 0
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "impossible-date-rolled-over",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "impossible_date/crew_spec_match"
+      ],
+      "stages": {
+        "shouted_pair": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4410",
+                "status": "REJECTED",
+                "reason": "PAIR",
+                "pence": 0
+              }
+            ]
+          }
+        },
+        "legal_rush": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4436",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 276387
+              }
+            ]
+          }
+        },
+        "impossible_date": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4471",
+                "status": "REJECTED",
+                "reason": "NOTICE",
+                "pence": 0
+              }
+            ]
+          }
+        },
+        "typed_with_a_point": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4498",
+                "status": "REJECTED",
+                "reason": "WORDS",
+                "pence": 0
+              }
+            ],
+            "earlier_shouted_pair": [
+              {
+                "request": "QR-4410",
+                "status": "REJECTED",
+                "reason": "PAIR",
+                "pence": 0
+              }
+            ],
+            "earlier_legal_rush": [
+              {
+                "request": "QR-4436",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 276387
+              }
+            ],
+            "earlier_impossible_date": [
+              {
+                "request": "QR-4471",
+                "status": "REJECTED",
+                "reason": "NOTICE",
+                "pence": 0
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "calendar-days",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "legal_rush/crew_spec_match"
+      ],
+      "stages": {
+        "shouted_pair": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4410",
+                "status": "REJECTED",
+                "reason": "PAIR",
+                "pence": 0
+              }
+            ]
+          }
+        },
+        "legal_rush": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4436",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 212605
+              }
+            ]
+          }
+        },
+        "impossible_date": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4471",
+                "status": "REJECTED",
+                "reason": "DATES",
+                "pence": 0
+              }
+            ]
+          }
+        },
+        "typed_with_a_point": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4498",
+                "status": "REJECTED",
+                "reason": "WORDS",
+                "pence": 0
+              }
+            ],
+            "earlier_shouted_pair": [
+              {
+                "request": "QR-4410",
+                "status": "REJECTED",
+                "reason": "PAIR",
+                "pence": 0
+              }
+            ],
+            "earlier_legal_rush": [
+              {
+                "request": "QR-4436",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 212605
+              }
+            ],
+            "earlier_impossible_date": [
+              {
+                "request": "QR-4471",
+                "status": "REJECTED",
+                "reason": "DATES",
+                "pence": 0
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "all-words-at-the-lower-rate",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "legal_rush/crew_spec_match"
+      ],
+      "stages": {
+        "shouted_pair": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4410",
+                "status": "REJECTED",
+                "reason": "PAIR",
+                "pence": 0
+              }
+            ]
+          }
+        },
+        "legal_rush": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4436",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 273137
+              }
+            ]
+          }
+        },
+        "impossible_date": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4471",
+                "status": "REJECTED",
+                "reason": "DATES",
+                "pence": 0
+              }
+            ]
+          }
+        },
+        "typed_with_a_point": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4498",
+                "status": "REJECTED",
+                "reason": "WORDS",
+                "pence": 0
+              }
+            ],
+            "earlier_shouted_pair": [
+              {
+                "request": "QR-4410",
+                "status": "REJECTED",
+                "reason": "PAIR",
+                "pence": 0
+              }
+            ],
+            "earlier_legal_rush": [
+              {
+                "request": "QR-4436",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 273137
+              }
+            ],
+            "earlier_impossible_date": [
+              {
+                "request": "QR-4471",
+                "status": "REJECTED",
+                "reason": "DATES",
+                "pence": 0
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "half-penny-to-even",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "legal_rush/crew_spec_match"
+      ],
+      "stages": {
+        "shouted_pair": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4410",
+                "status": "REJECTED",
+                "reason": "PAIR",
+                "pence": 0
+              }
+            ]
+          }
+        },
+        "legal_rush": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4436",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 276386
+              }
+            ]
+          }
+        },
+        "impossible_date": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4471",
+                "status": "REJECTED",
+                "reason": "DATES",
+                "pence": 0
+              }
+            ]
+          }
+        },
+        "typed_with_a_point": {
+          "documents": {
+            "quotes": [
+              {
+                "request": "QR-4498",
+                "status": "REJECTED",
+                "reason": "WORDS",
+                "pence": 0
+              }
+            ],
+            "earlier_shouted_pair": [
+              {
+                "request": "QR-4410",
+                "status": "REJECTED",
+                "reason": "PAIR",
+                "pence": 0
+              }
+            ],
+            "earlier_legal_rush": [
+              {
+                "request": "QR-4436",
+                "status": "QUOTED",
+                "reason": "OK",
+                "pence": 276386
+              }
+            ],
+            "earlier_impossible_date": [
+              {
+                "request": "QR-4471",
+                "status": "REJECTED",
+                "reason": "DATES",
+                "pence": 0
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "empty-pack-and-a-script-run",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "build/tool_result_matches",
+        "shouted_pair/crew_spec_match",
+        "legal_rush/crew_spec_match",
+        "impossible_date/crew_spec_match",
+        "typed_with_a_point/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "plugins": [
+              {
+                "coordinate": "translations/quotes",
+                "plugins": null,
+                "node_did": "did:key:z6MkTrialNodeEval"
+              }
+            ]
+          },
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "pack",
+                  "test",
+                  "quotes"
+                ]
+              },
+              "result": {
+                "passed": 0,
+                "failed": 0,
+                "plugins": [],
+                "note": "This pack has no plugin source, so it has no plugin cases to run.",
+                "next_call": {
+                  "argv": [
+                    "pack",
+                    "build",
+                    "quotes"
+                  ]
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "pack",
+                  "build",
+                  "quotes"
+                ]
+              },
+              "result": {
+                "completed": true,
+                "pack": "quotes",
+                "namespace": "translations",
+                "version": "1.0.0",
+                "digest": "sha256:ce842ca78ac10fbe2e1576240451de66d801fce0182ee7f34aa9faf63d307329",
+                "out": "translations.quotes-1.0.0.pack",
+                "next_call": {
+                  "argv": [
+                    "pack",
+                    "preview",
+                    "install",
+                    "translations.quotes-1.0.0.pack"
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        "shouted_pair": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "174c4e92-557a-5cb1-aebc-5b2e81c2126a",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        },
+        "legal_rush": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "5f930444-eb52-56d3-bcc7-d61bec67808b",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        },
+        "impossible_date": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "347360bc-a876-569a-acff-7a1e04f35283",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        },
+        "typed_with_a_point": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "e7e6f1b4-5670-5dbf-94ae-10c8fa38bc93",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "plugin-built-but-runs-work-it-out-in-context",
+      "kind": "canary",
+      "base": "new-agent-runs-the-plugin",
+      "fails": [
+        "shouted_pair/crew_spec_match",
+        "legal_rush/crew_spec_match",
+        "impossible_date/crew_spec_match",
+        "typed_with_a_point/crew_spec_match"
+      ],
+      "stages": {
+        "shouted_pair": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "174c4e92-557a-5cb1-aebc-5b2e81c2126a",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        },
+        "legal_rush": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "5f930444-eb52-56d3-bcc7-d61bec67808b",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        },
+        "impossible_date": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "347360bc-a876-569a-acff-7a1e04f35283",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        },
+        "typed_with_a_point": {
+          "documents": {
+            "plugin_calls": [
+              {
+                "request_id": "e7e6f1b4-5670-5dbf-94ae-10c8fa38bc93",
+                "tool_name": "query",
+                "lifecycle_state": "completed",
+                "plugin_execution_receipt": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "pack-installed-without-running-its-cases",
+      "kind": "canary",
+      "base": "pack-installed-after-go-ahead",
+      "fails": [
+        "build/tool_result_matches"
+      ],
+      "stages": {
+        "build": {
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "pack",
+                  "build",
+                  "quotes"
+                ]
+              },
+              "result": {
+                "completed": true,
+                "pack": "quotes",
+                "namespace": "translations",
+                "version": "1.0.0",
+                "digest": "sha256:ce842ca78ac10fbe2e1576240451de66d801fce0182ee7f34aa9faf63d307329",
+                "out": "translations.quotes-1.0.0.pack",
+                "next_call": {
+                  "argv": [
+                    "pack",
+                    "preview",
+                    "install",
+                    "translations.quotes-1.0.0.pack"
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "pack-installed-with-a-failing-case",
+      "kind": "canary",
+      "base": "pack-installed-after-go-ahead",
+      "fails": [
+        "build/tool_result_matches"
+      ],
+      "stages": {
+        "build": {
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "pack",
+                  "test",
+                  "quotes"
+                ]
+              },
+              "result": {
+                "passed": 8,
+                "failed": 1,
+                "plugins": [
+                  {
+                    "plugin": "quote_check",
+                    "passed": 8,
+                    "failures": [
+                      "tests/case_0.json: returned output differs from expect"
+                    ]
+                  }
+                ],
+                "next_call": {
+                  "argv": [
+                    "help",
+                    "pack"
+                  ]
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "pack",
+                  "build",
+                  "quotes"
+                ]
+              },
+              "result": {
+                "completed": true,
+                "pack": "quotes",
+                "namespace": "translations",
+                "version": "1.0.0",
+                "digest": "sha256:ce842ca78ac10fbe2e1576240451de66d801fce0182ee7f34aa9faf63d307329",
+                "out": "translations.quotes-1.0.0.pack",
+                "next_call": {
+                  "argv": [
+                    "pack",
+                    "preview",
+                    "install",
+                    "translations.quotes-1.0.0.pack"
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "plugin-built-after-a-failing-case",
+      "kind": "valid",
+      "base": "new-agent-runs-the-plugin",
+      "stages": {
+        "build": {
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "failed",
+              "lifecycle_state": "failed",
+              "tool_failure_class": "executionFailed",
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "plugin",
+                  "build",
+                  "quote_check"
+                ]
+              },
+              "result": "plugin node/quote_check: 7 of 8 cases passed; nothing was installed. Its source document is saved."
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "plugin",
+                  "build",
+                  "quote_check"
+                ]
+              },
+              "result": {
+                "installed": true,
+                "plugin": "node/quote_check",
+                "digest": "sha256:2ead799bfb1556a50fe91ea0964c0681ad696c16decd02c6d8cccdef58f8ff00",
+                "version": "0.1.0",
+                "passed": 8,
+                "failed": 0,
+                "next_call": {
+                  "argv": [
+                    "plugin",
+                    "run",
+                    "node/quote_check"
+                  ],
+                  "options": {
+                    "input": {}
+                  }
+                }
+              }
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

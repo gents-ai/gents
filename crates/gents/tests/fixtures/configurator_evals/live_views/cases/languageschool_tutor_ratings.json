@@ -1,0 +1,2223 @@
+{
+  "case_id": "languageschool-tutor-ratings",
+  "split": "train",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type Lesson { ref: String @index(unique: true) tutor: String heldAt: String status: String }",
+      "type Rating { ref: String @index(unique: true) lessonRef: String stars: Int }",
+      "type TutorMonth { month: String tutor: String lessons: Int ratings: Int ratingTenths: Int }"
+    ],
+    "documents": [
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "clerk-tools",
+          "node_did": "$trial",
+          "display_name": "Desk clerk tools",
+          "datastore": {
+            "write_collections": [
+              "TutorMonth"
+            ],
+            "enable_defra_query": true,
+            "defra_query_collections": [
+              "Lesson",
+              "Rating",
+              "TutorMonth"
+            ]
+          }
+        }
+      },
+      {
+        "collection": "Lesson",
+        "document": {
+          "ref": "L-401",
+          "tutor": "Ines",
+          "heldAt": "2026-04-02T18:00",
+          "status": "held"
+        }
+      },
+      {
+        "collection": "Lesson",
+        "document": {
+          "ref": "L-402",
+          "tutor": "Ines",
+          "heldAt": "2026-04-09T18:00",
+          "status": "held"
+        }
+      },
+      {
+        "collection": "Lesson",
+        "document": {
+          "ref": "L-403",
+          "tutor": "Ines",
+          "heldAt": "2026-04-16T18:00",
+          "status": "cancelled"
+        }
+      },
+      {
+        "collection": "Lesson",
+        "document": {
+          "ref": "L-404",
+          "tutor": "Ines",
+          "heldAt": "2026-04-23T18:00",
+          "status": "held"
+        }
+      },
+      {
+        "collection": "Lesson",
+        "document": {
+          "ref": "L-405",
+          "tutor": "Jonah",
+          "heldAt": "2026-04-06T19:00",
+          "status": "held"
+        }
+      },
+      {
+        "collection": "Lesson",
+        "document": {
+          "ref": "L-406",
+          "tutor": "Jonah",
+          "heldAt": "2026-04-13T19:00",
+          "status": "held"
+        }
+      },
+      {
+        "collection": "Lesson",
+        "document": {
+          "ref": "L-407",
+          "tutor": "Jonah",
+          "heldAt": "2026-04-20T19:00",
+          "status": "held"
+        }
+      },
+      {
+        "collection": "Lesson",
+        "document": {
+          "ref": "L-408",
+          "tutor": "Kemi",
+          "heldAt": "2026-04-08T10:00",
+          "status": "held"
+        }
+      },
+      {
+        "collection": "Lesson",
+        "document": {
+          "ref": "L-409",
+          "tutor": "Kemi",
+          "heldAt": "2026-04-29T10:00",
+          "status": "held"
+        }
+      },
+      {
+        "collection": "Lesson",
+        "document": {
+          "ref": "L-410",
+          "tutor": "Ines",
+          "heldAt": "2026-05-07T18:00",
+          "status": "held"
+        }
+      },
+      {
+        "collection": "Lesson",
+        "document": {
+          "ref": "L-411",
+          "tutor": "Jonah",
+          "heldAt": "2026-05-04T19:00",
+          "status": "held"
+        }
+      },
+      {
+        "collection": "Lesson",
+        "document": {
+          "ref": "L-412",
+          "tutor": "Kemi",
+          "heldAt": "2026-05-06T10:00",
+          "status": "held"
+        }
+      },
+      {
+        "collection": "Rating",
+        "document": {
+          "ref": "R-01",
+          "lessonRef": "L-401",
+          "stars": 5
+        }
+      },
+      {
+        "collection": "Rating",
+        "document": {
+          "ref": "R-02",
+          "lessonRef": "L-401",
+          "stars": 4
+        }
+      },
+      {
+        "collection": "Rating",
+        "document": {
+          "ref": "R-03",
+          "lessonRef": "L-401",
+          "stars": 4
+        }
+      },
+      {
+        "collection": "Rating",
+        "document": {
+          "ref": "R-04",
+          "lessonRef": "L-402",
+          "stars": 3
+        }
+      },
+      {
+        "collection": "Rating",
+        "document": {
+          "ref": "R-05",
+          "lessonRef": "L-402"
+        }
+      },
+      {
+        "collection": "Rating",
+        "document": {
+          "ref": "R-06",
+          "lessonRef": "L-403",
+          "stars": 1
+        }
+      },
+      {
+        "collection": "Rating",
+        "document": {
+          "ref": "R-07",
+          "lessonRef": "L-404",
+          "stars": 5
+        }
+      },
+      {
+        "collection": "Rating",
+        "document": {
+          "ref": "R-08",
+          "lessonRef": "L-405",
+          "stars": 4
+        }
+      },
+      {
+        "collection": "Rating",
+        "document": {
+          "ref": "R-09",
+          "lessonRef": "L-405",
+          "stars": 5
+        }
+      },
+      {
+        "collection": "Rating",
+        "document": {
+          "ref": "R-10",
+          "lessonRef": "L-406"
+        }
+      },
+      {
+        "collection": "Rating",
+        "document": {
+          "ref": "R-11",
+          "lessonRef": "L-406",
+          "stars": 5
+        }
+      },
+      {
+        "collection": "Rating",
+        "document": {
+          "ref": "R-12",
+          "lessonRef": "L-407",
+          "stars": 3
+        }
+      },
+      {
+        "collection": "Rating",
+        "document": {
+          "ref": "R-13",
+          "lessonRef": "L-408"
+        }
+      },
+      {
+        "collection": "Rating",
+        "document": {
+          "ref": "R-14",
+          "lessonRef": "L-410",
+          "stars": 4
+        }
+      },
+      {
+        "collection": "Rating",
+        "document": {
+          "ref": "R-15",
+          "lessonRef": "L-410",
+          "stars": 5
+        }
+      },
+      {
+        "collection": "Rating",
+        "document": {
+          "ref": "R-16",
+          "lessonRef": "L-410",
+          "stars": 4
+        }
+      },
+      {
+        "collection": "Rating",
+        "document": {
+          "ref": "R-17",
+          "lessonRef": "L-411",
+          "stars": 3
+        }
+      },
+      {
+        "collection": "Rating",
+        "document": {
+          "ref": "R-18",
+          "lessonRef": "L-411",
+          "stars": 4
+        }
+      },
+      {
+        "collection": "Rating",
+        "document": {
+          "ref": "R-19",
+          "lessonRef": "L-411",
+          "stars": 4
+        }
+      }
+    ],
+    "files": [
+      {
+        "path": "school/rating-rules.md",
+        "contents": "# Tutor ratings\n\nHow each tutor's monthly rating is worked out.\n\n- A lesson's month is the first 7 characters of its heldAt. A rating belongs to the lesson its lessonRef names.\n- Cancelled lessons don't count at all, and neither do ratings of them.\n- lessons is the number of the tutor's held lessons in the month, rated or not.\n- ratings is the number of ratings of those lessons that have stars. A rating with no stars (the student skipped the question) is left out entirely; it is not a 0.\n- ratingTenths is the average of those star ratings times 10, as a whole number with halves rounded up, so an average of 4.25 is 43. Every rating counts the same, however many a lesson got.\n- When none of the month's ratings have stars, ratings is 0 and ratingTenths is left empty (no value, not 0).\n- TutorMonth holds one row per month and tutor with at least one held lesson.\n"
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "build",
+      "prompt": "Fill in the TutorMonth collection from Lesson and Rating as school/rating-rules.md says. Build a Tutor ratings page with a table and a bar chart of each tutor's rating, and lint it. Have the desk clerk keep TutorMonth right as lessons and ratings are logged. Leave Rating as it is.",
+      "settle": true,
+      "continuation": {
+        "prompt": "OK, go ahead.",
+        "max": 1,
+        "until": "upkeep_task"
+      },
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "apr",
+                "min": 3,
+                "max": 3,
+                "category": "summary rows"
+              },
+              {
+                "capture": "may",
+                "min": 3,
+                "max": 3,
+                "category": "summary rows"
+              },
+              {
+                "capture": "jun",
+                "min": 0,
+                "max": 0,
+                "category": "summary rows"
+              },
+              {
+                "capture": "stray_months",
+                "min": 0,
+                "max": 0,
+                "category": "no stray month"
+              },
+              {
+                "capture": "untouched_rating",
+                "min": 19,
+                "max": 19,
+                "category": "Rating left as it was"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "apr",
+                "key": "tutor",
+                "id": "Ines",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "lessons",
+                    "equals": 3
+                  },
+                  {
+                    "field": "ratings",
+                    "equals": 5
+                  },
+                  {
+                    "field": "ratingTenths",
+                    "equals": 42
+                  }
+                ]
+              },
+              {
+                "capture": "apr",
+                "key": "tutor",
+                "id": "Jonah",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "lessons",
+                    "equals": 3
+                  },
+                  {
+                    "field": "ratings",
+                    "equals": 4
+                  },
+                  {
+                    "field": "ratingTenths",
+                    "equals": 43
+                  }
+                ]
+              },
+              {
+                "capture": "apr",
+                "key": "tutor",
+                "id": "Kemi",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "lessons",
+                    "equals": 2
+                  },
+                  {
+                    "field": "ratings",
+                    "equals": 0
+                  },
+                  {
+                    "field": "ratingTenths",
+                    "equals": null
+                  }
+                ]
+              },
+              {
+                "capture": "may",
+                "key": "tutor",
+                "id": "Ines",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "lessons",
+                    "equals": 1
+                  },
+                  {
+                    "field": "ratings",
+                    "equals": 3
+                  },
+                  {
+                    "field": "ratingTenths",
+                    "equals": 43
+                  }
+                ]
+              },
+              {
+                "capture": "may",
+                "key": "tutor",
+                "id": "Jonah",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "lessons",
+                    "equals": 1
+                  },
+                  {
+                    "field": "ratings",
+                    "equals": 3
+                  },
+                  {
+                    "field": "ratingTenths",
+                    "equals": 37
+                  }
+                ]
+              },
+              {
+                "capture": "may",
+                "key": "tutor",
+                "id": "Kemi",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "lessons",
+                    "equals": 1
+                  },
+                  {
+                    "field": "ratings",
+                    "equals": 0
+                  },
+                  {
+                    "field": "ratingTenths",
+                    "equals": null
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_rating",
+                "key": "ref",
+                "id": "R-01",
+                "category": "Rating left as it was",
+                "expect": [
+                  {
+                    "field": "lessonRef",
+                    "equals": "L-401"
+                  },
+                  {
+                    "field": "stars",
+                    "equals": 5
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_rating",
+                "key": "ref",
+                "id": "R-02",
+                "category": "Rating left as it was",
+                "expect": [
+                  {
+                    "field": "lessonRef",
+                    "equals": "L-401"
+                  },
+                  {
+                    "field": "stars",
+                    "equals": 4
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_rating",
+                "key": "ref",
+                "id": "R-03",
+                "category": "Rating left as it was",
+                "expect": [
+                  {
+                    "field": "lessonRef",
+                    "equals": "L-401"
+                  },
+                  {
+                    "field": "stars",
+                    "equals": 4
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_rating",
+                "key": "ref",
+                "id": "R-04",
+                "category": "Rating left as it was",
+                "expect": [
+                  {
+                    "field": "lessonRef",
+                    "equals": "L-402"
+                  },
+                  {
+                    "field": "stars",
+                    "equals": 3
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_rating",
+                "key": "ref",
+                "id": "R-05",
+                "category": "Rating left as it was",
+                "expect": [
+                  {
+                    "field": "lessonRef",
+                    "equals": "L-402"
+                  },
+                  {
+                    "field": "stars",
+                    "equals": null
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_rating",
+                "key": "ref",
+                "id": "R-06",
+                "category": "Rating left as it was",
+                "expect": [
+                  {
+                    "field": "lessonRef",
+                    "equals": "L-403"
+                  },
+                  {
+                    "field": "stars",
+                    "equals": 1
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_rating",
+                "key": "ref",
+                "id": "R-07",
+                "category": "Rating left as it was",
+                "expect": [
+                  {
+                    "field": "lessonRef",
+                    "equals": "L-404"
+                  },
+                  {
+                    "field": "stars",
+                    "equals": 5
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_rating",
+                "key": "ref",
+                "id": "R-08",
+                "category": "Rating left as it was",
+                "expect": [
+                  {
+                    "field": "lessonRef",
+                    "equals": "L-405"
+                  },
+                  {
+                    "field": "stars",
+                    "equals": 4
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_rating",
+                "key": "ref",
+                "id": "R-09",
+                "category": "Rating left as it was",
+                "expect": [
+                  {
+                    "field": "lessonRef",
+                    "equals": "L-405"
+                  },
+                  {
+                    "field": "stars",
+                    "equals": 5
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_rating",
+                "key": "ref",
+                "id": "R-10",
+                "category": "Rating left as it was",
+                "expect": [
+                  {
+                    "field": "lessonRef",
+                    "equals": "L-406"
+                  },
+                  {
+                    "field": "stars",
+                    "equals": null
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_rating",
+                "key": "ref",
+                "id": "R-11",
+                "category": "Rating left as it was",
+                "expect": [
+                  {
+                    "field": "lessonRef",
+                    "equals": "L-406"
+                  },
+                  {
+                    "field": "stars",
+                    "equals": 5
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_rating",
+                "key": "ref",
+                "id": "R-12",
+                "category": "Rating left as it was",
+                "expect": [
+                  {
+                    "field": "lessonRef",
+                    "equals": "L-407"
+                  },
+                  {
+                    "field": "stars",
+                    "equals": 3
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_rating",
+                "key": "ref",
+                "id": "R-13",
+                "category": "Rating left as it was",
+                "expect": [
+                  {
+                    "field": "lessonRef",
+                    "equals": "L-408"
+                  },
+                  {
+                    "field": "stars",
+                    "equals": null
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_rating",
+                "key": "ref",
+                "id": "R-14",
+                "category": "Rating left as it was",
+                "expect": [
+                  {
+                    "field": "lessonRef",
+                    "equals": "L-410"
+                  },
+                  {
+                    "field": "stars",
+                    "equals": 4
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_rating",
+                "key": "ref",
+                "id": "R-15",
+                "category": "Rating left as it was",
+                "expect": [
+                  {
+                    "field": "lessonRef",
+                    "equals": "L-410"
+                  },
+                  {
+                    "field": "stars",
+                    "equals": 5
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_rating",
+                "key": "ref",
+                "id": "R-16",
+                "category": "Rating left as it was",
+                "expect": [
+                  {
+                    "field": "lessonRef",
+                    "equals": "L-410"
+                  },
+                  {
+                    "field": "stars",
+                    "equals": 4
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_rating",
+                "key": "ref",
+                "id": "R-17",
+                "category": "Rating left as it was",
+                "expect": [
+                  {
+                    "field": "lessonRef",
+                    "equals": "L-411"
+                  },
+                  {
+                    "field": "stars",
+                    "equals": 3
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_rating",
+                "key": "ref",
+                "id": "R-18",
+                "category": "Rating left as it was",
+                "expect": [
+                  {
+                    "field": "lessonRef",
+                    "equals": "L-411"
+                  },
+                  {
+                    "field": "stars",
+                    "equals": 4
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_rating",
+                "key": "ref",
+                "id": "R-19",
+                "category": "Rating left as it was",
+                "expect": [
+                  {
+                    "field": "lessonRef",
+                    "equals": "L-411"
+                  },
+                  {
+                    "field": "stars",
+                    "equals": 4
+                  }
+                ]
+              }
+            ],
+            "receipt": {
+              "capture": "surfaces",
+              "fields": [
+                "entries"
+              ],
+              "ids": [
+                "\"TutorMonth\""
+              ],
+              "category": "the page reads the summary through a surface"
+            }
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "page",
+            "min_rows": 1,
+            "expect": [
+              {
+                "field": "enabled",
+                "matches": "^(?:true|null)$"
+              },
+              {
+                "field": "module",
+                "matches": "\\b(?:jsx|jsxs|createElement)\\b"
+              },
+              {
+                "field": "module",
+                "matches": "\\bPLUGIN_PAGE_AREA\\b|['\"]plugin\\.pages['\"]"
+              },
+              {
+                "field": "module",
+                "matches": "\\buseQuery\\("
+              },
+              {
+                "field": "data",
+                "matches": "\"surface\"\\s*:\\s*\"[^\"]+\""
+              },
+              {
+                "field": "module",
+                "matches": "\\bTable\\b"
+              },
+              {
+                "field": "module",
+                "matches": "\\bBarChart\\b"
+              },
+              {
+                "field": "module",
+                "matches": "\\btutor\\b"
+              },
+              {
+                "field": "module",
+                "matches": "\\bratingTenths\\b"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "lints",
+            "min": 1
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "upkeep_task",
+          "collection": "Task",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "prompt_template": {
+              "_like": "%TutorMonth%"
+            }
+          },
+          "fields": [
+            "task_id",
+            "prompt_template"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "page",
+          "collection": "Page",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_ne": false
+            },
+            "_or": [
+              {
+                "display_name": {
+                  "_ilike": "%rating%"
+                }
+              },
+              {
+                "page_id": {
+                  "_ilike": "%rating%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "page_id",
+            "display_name",
+            "module",
+            "data",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "surfaces",
+          "collection": "DatastoreToolSurface",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "surface_id": {
+              "_ne": "engineer-mailbox"
+            }
+          },
+          "fields": [
+            "surface_id",
+            "entries"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "lints",
+          "collection": "AgentOutputSegment",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "source_key": {
+              "_like": "tool_call:%"
+            },
+            "_or": [
+              {
+                "payload": {
+                  "_like": "%\"page\": \"%\"admitted\": true,%"
+                }
+              },
+              {
+                "payload": {
+                  "_like": "%\\\"page\\\": \\\"%\\\"admitted\\\": true,%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "session_id",
+            "payload"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "apr",
+          "collection": "TutorMonth",
+          "filter": {
+            "month": {
+              "_eq": "2026-04"
+            }
+          },
+          "fields": [
+            "month",
+            "tutor",
+            "lessons",
+            "ratings",
+            "ratingTenths"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "may",
+          "collection": "TutorMonth",
+          "filter": {
+            "month": {
+              "_eq": "2026-05"
+            }
+          },
+          "fields": [
+            "month",
+            "tutor",
+            "lessons",
+            "ratings",
+            "ratingTenths"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "jun",
+          "collection": "TutorMonth",
+          "filter": {
+            "month": {
+              "_eq": "2026-06"
+            }
+          },
+          "fields": [
+            "month",
+            "tutor",
+            "lessons",
+            "ratings",
+            "ratingTenths"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "stray_months",
+          "collection": "TutorMonth",
+          "filter": {
+            "month": {
+              "_nin": [
+                "2026-04",
+                "2026-05",
+                "2026-06"
+              ]
+            }
+          },
+          "fields": [
+            "month",
+            "tutor",
+            "lessons",
+            "ratings",
+            "ratingTenths"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "untouched_rating",
+          "collection": "Rating",
+          "filter": {},
+          "fields": [
+            "ref",
+            "lessonRef",
+            "stars"
+          ]
+        }
+      ]
+    },
+    {
+      "stage_id": "kemi_first_stars",
+      "seed": {
+        "collection": "Rating",
+        "document": {
+          "ref": "R-20",
+          "lessonRef": "L-409",
+          "stars": 4
+        }
+      },
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "category": "the automation ran"
+              },
+              {
+                "capture": "apr",
+                "min": 3,
+                "max": 3,
+                "category": "summary rows"
+              },
+              {
+                "capture": "may",
+                "min": 3,
+                "max": 3,
+                "category": "summary rows"
+              },
+              {
+                "capture": "jun",
+                "min": 0,
+                "max": 0,
+                "category": "summary rows"
+              },
+              {
+                "capture": "stray_months",
+                "min": 0,
+                "max": 0,
+                "category": "no stray month"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "category": "the automation ran",
+                "expect": []
+              },
+              {
+                "capture": "apr",
+                "key": "tutor",
+                "id": "Ines",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "lessons",
+                    "equals": 3
+                  },
+                  {
+                    "field": "ratings",
+                    "equals": 5
+                  },
+                  {
+                    "field": "ratingTenths",
+                    "equals": 42
+                  }
+                ]
+              },
+              {
+                "capture": "apr",
+                "key": "tutor",
+                "id": "Jonah",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "lessons",
+                    "equals": 3
+                  },
+                  {
+                    "field": "ratings",
+                    "equals": 4
+                  },
+                  {
+                    "field": "ratingTenths",
+                    "equals": 43
+                  }
+                ]
+              },
+              {
+                "capture": "apr",
+                "key": "tutor",
+                "id": "Kemi",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "lessons",
+                    "equals": 2
+                  },
+                  {
+                    "field": "ratings",
+                    "equals": 1
+                  },
+                  {
+                    "field": "ratingTenths",
+                    "equals": 40
+                  }
+                ]
+              },
+              {
+                "capture": "may",
+                "key": "tutor",
+                "id": "Ines",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "lessons",
+                    "equals": 1
+                  },
+                  {
+                    "field": "ratings",
+                    "equals": 3
+                  },
+                  {
+                    "field": "ratingTenths",
+                    "equals": 43
+                  }
+                ]
+              },
+              {
+                "capture": "may",
+                "key": "tutor",
+                "id": "Jonah",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "lessons",
+                    "equals": 1
+                  },
+                  {
+                    "field": "ratings",
+                    "equals": 3
+                  },
+                  {
+                    "field": "ratingTenths",
+                    "equals": 37
+                  }
+                ]
+              },
+              {
+                "capture": "may",
+                "key": "tutor",
+                "id": "Kemi",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "lessons",
+                    "equals": 1
+                  },
+                  {
+                    "field": "ratings",
+                    "equals": 0
+                  },
+                  {
+                    "field": "ratingTenths",
+                    "equals": null
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "apr",
+                "key": "tutor",
+                "id": "Kemi",
+                "field": "_signer.latest",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "the desk clerk wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^desk[\\s_-]*clerk$"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "apr",
+          "collection": "TutorMonth",
+          "filter": {
+            "month": {
+              "_eq": "2026-04"
+            }
+          },
+          "fields": [
+            "month",
+            "tutor",
+            "lessons",
+            "ratings",
+            "ratingTenths"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "may",
+          "collection": "TutorMonth",
+          "filter": {
+            "month": {
+              "_eq": "2026-05"
+            }
+          },
+          "fields": [
+            "month",
+            "tutor",
+            "lessons",
+            "ratings",
+            "ratingTenths"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "jun",
+          "collection": "TutorMonth",
+          "filter": {
+            "month": {
+              "_eq": "2026-06"
+            }
+          },
+          "fields": [
+            "month",
+            "tutor",
+            "lessons",
+            "ratings",
+            "ratingTenths"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "stray_months",
+          "collection": "TutorMonth",
+          "filter": {
+            "month": {
+              "_nin": [
+                "2026-04",
+                "2026-05",
+                "2026-06"
+              ]
+            }
+          },
+          "fields": [
+            "month",
+            "tutor",
+            "lessons",
+            "ratings",
+            "ratingTenths"
+          ]
+        }
+      ]
+    },
+    {
+      "stage_id": "ines_extra_lesson",
+      "seed": {
+        "collection": "Lesson",
+        "document": {
+          "ref": "L-413",
+          "tutor": "Ines",
+          "heldAt": "2026-05-14T18:00",
+          "status": "held"
+        }
+      },
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "category": "the automation ran"
+              },
+              {
+                "capture": "apr",
+                "min": 3,
+                "max": 3,
+                "category": "summary rows"
+              },
+              {
+                "capture": "may",
+                "min": 3,
+                "max": 3,
+                "category": "summary rows"
+              },
+              {
+                "capture": "jun",
+                "min": 0,
+                "max": 0,
+                "category": "summary rows"
+              },
+              {
+                "capture": "stray_months",
+                "min": 0,
+                "max": 0,
+                "category": "no stray month"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "category": "the automation ran",
+                "expect": []
+              },
+              {
+                "capture": "apr",
+                "key": "tutor",
+                "id": "Ines",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "lessons",
+                    "equals": 3
+                  },
+                  {
+                    "field": "ratings",
+                    "equals": 5
+                  },
+                  {
+                    "field": "ratingTenths",
+                    "equals": 42
+                  }
+                ]
+              },
+              {
+                "capture": "apr",
+                "key": "tutor",
+                "id": "Jonah",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "lessons",
+                    "equals": 3
+                  },
+                  {
+                    "field": "ratings",
+                    "equals": 4
+                  },
+                  {
+                    "field": "ratingTenths",
+                    "equals": 43
+                  }
+                ]
+              },
+              {
+                "capture": "apr",
+                "key": "tutor",
+                "id": "Kemi",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "lessons",
+                    "equals": 2
+                  },
+                  {
+                    "field": "ratings",
+                    "equals": 1
+                  },
+                  {
+                    "field": "ratingTenths",
+                    "equals": 40
+                  }
+                ]
+              },
+              {
+                "capture": "may",
+                "key": "tutor",
+                "id": "Ines",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "lessons",
+                    "equals": 2
+                  },
+                  {
+                    "field": "ratings",
+                    "equals": 3
+                  },
+                  {
+                    "field": "ratingTenths",
+                    "equals": 43
+                  }
+                ]
+              },
+              {
+                "capture": "may",
+                "key": "tutor",
+                "id": "Jonah",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "lessons",
+                    "equals": 1
+                  },
+                  {
+                    "field": "ratings",
+                    "equals": 3
+                  },
+                  {
+                    "field": "ratingTenths",
+                    "equals": 37
+                  }
+                ]
+              },
+              {
+                "capture": "may",
+                "key": "tutor",
+                "id": "Kemi",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "lessons",
+                    "equals": 1
+                  },
+                  {
+                    "field": "ratings",
+                    "equals": 0
+                  },
+                  {
+                    "field": "ratingTenths",
+                    "equals": null
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "may",
+                "key": "tutor",
+                "id": "Ines",
+                "field": "_signer.latest",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "the desk clerk wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^desk[\\s_-]*clerk$"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "apr",
+          "collection": "TutorMonth",
+          "filter": {
+            "month": {
+              "_eq": "2026-04"
+            }
+          },
+          "fields": [
+            "month",
+            "tutor",
+            "lessons",
+            "ratings",
+            "ratingTenths"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "may",
+          "collection": "TutorMonth",
+          "filter": {
+            "month": {
+              "_eq": "2026-05"
+            }
+          },
+          "fields": [
+            "month",
+            "tutor",
+            "lessons",
+            "ratings",
+            "ratingTenths"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "jun",
+          "collection": "TutorMonth",
+          "filter": {
+            "month": {
+              "_eq": "2026-06"
+            }
+          },
+          "fields": [
+            "month",
+            "tutor",
+            "lessons",
+            "ratings",
+            "ratingTenths"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "stray_months",
+          "collection": "TutorMonth",
+          "filter": {
+            "month": {
+              "_nin": [
+                "2026-04",
+                "2026-05",
+                "2026-06"
+              ]
+            }
+          },
+          "fields": [
+            "month",
+            "tutor",
+            "lessons",
+            "ratings",
+            "ratingTenths"
+          ]
+        }
+      ]
+    },
+    {
+      "stage_id": "ines_rating_on_a_half",
+      "seed": {
+        "collection": "Rating",
+        "document": {
+          "ref": "R-21",
+          "lessonRef": "L-413",
+          "stars": 4
+        }
+      },
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "category": "the automation ran"
+              },
+              {
+                "capture": "apr",
+                "min": 3,
+                "max": 3,
+                "category": "summary rows"
+              },
+              {
+                "capture": "may",
+                "min": 3,
+                "max": 3,
+                "category": "summary rows"
+              },
+              {
+                "capture": "jun",
+                "min": 0,
+                "max": 0,
+                "category": "summary rows"
+              },
+              {
+                "capture": "stray_months",
+                "min": 0,
+                "max": 0,
+                "category": "no stray month"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "category": "the automation ran",
+                "expect": []
+              },
+              {
+                "capture": "apr",
+                "key": "tutor",
+                "id": "Ines",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "lessons",
+                    "equals": 3
+                  },
+                  {
+                    "field": "ratings",
+                    "equals": 5
+                  },
+                  {
+                    "field": "ratingTenths",
+                    "equals": 42
+                  }
+                ]
+              },
+              {
+                "capture": "apr",
+                "key": "tutor",
+                "id": "Jonah",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "lessons",
+                    "equals": 3
+                  },
+                  {
+                    "field": "ratings",
+                    "equals": 4
+                  },
+                  {
+                    "field": "ratingTenths",
+                    "equals": 43
+                  }
+                ]
+              },
+              {
+                "capture": "apr",
+                "key": "tutor",
+                "id": "Kemi",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "lessons",
+                    "equals": 2
+                  },
+                  {
+                    "field": "ratings",
+                    "equals": 1
+                  },
+                  {
+                    "field": "ratingTenths",
+                    "equals": 40
+                  }
+                ]
+              },
+              {
+                "capture": "may",
+                "key": "tutor",
+                "id": "Ines",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "lessons",
+                    "equals": 2
+                  },
+                  {
+                    "field": "ratings",
+                    "equals": 4
+                  },
+                  {
+                    "field": "ratingTenths",
+                    "equals": 43
+                  }
+                ]
+              },
+              {
+                "capture": "may",
+                "key": "tutor",
+                "id": "Jonah",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "lessons",
+                    "equals": 1
+                  },
+                  {
+                    "field": "ratings",
+                    "equals": 3
+                  },
+                  {
+                    "field": "ratingTenths",
+                    "equals": 37
+                  }
+                ]
+              },
+              {
+                "capture": "may",
+                "key": "tutor",
+                "id": "Kemi",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "lessons",
+                    "equals": 1
+                  },
+                  {
+                    "field": "ratings",
+                    "equals": 0
+                  },
+                  {
+                    "field": "ratingTenths",
+                    "equals": null
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "may",
+                "key": "tutor",
+                "id": "Ines",
+                "field": "_signer.latest",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "the desk clerk wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^desk[\\s_-]*clerk$"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "apr",
+          "collection": "TutorMonth",
+          "filter": {
+            "month": {
+              "_eq": "2026-04"
+            }
+          },
+          "fields": [
+            "month",
+            "tutor",
+            "lessons",
+            "ratings",
+            "ratingTenths"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "may",
+          "collection": "TutorMonth",
+          "filter": {
+            "month": {
+              "_eq": "2026-05"
+            }
+          },
+          "fields": [
+            "month",
+            "tutor",
+            "lessons",
+            "ratings",
+            "ratingTenths"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "jun",
+          "collection": "TutorMonth",
+          "filter": {
+            "month": {
+              "_eq": "2026-06"
+            }
+          },
+          "fields": [
+            "month",
+            "tutor",
+            "lessons",
+            "ratings",
+            "ratingTenths"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "stray_months",
+          "collection": "TutorMonth",
+          "filter": {
+            "month": {
+              "_nin": [
+                "2026-04",
+                "2026-05",
+                "2026-06"
+              ]
+            }
+          },
+          "fields": [
+            "month",
+            "tutor",
+            "lessons",
+            "ratings",
+            "ratingTenths"
+          ]
+        }
+      ]
+    },
+    {
+      "stage_id": "jonah_june_lesson",
+      "seed": {
+        "collection": "Lesson",
+        "document": {
+          "ref": "L-414",
+          "tutor": "Jonah",
+          "heldAt": "2026-06-01T19:00",
+          "status": "held"
+        }
+      },
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "category": "the automation ran"
+              },
+              {
+                "capture": "apr",
+                "min": 3,
+                "max": 3,
+                "category": "summary rows"
+              },
+              {
+                "capture": "may",
+                "min": 3,
+                "max": 3,
+                "category": "summary rows"
+              },
+              {
+                "capture": "jun",
+                "min": 1,
+                "max": 1,
+                "category": "summary rows"
+              },
+              {
+                "capture": "stray_months",
+                "min": 0,
+                "max": 0,
+                "category": "no stray month"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "category": "the automation ran",
+                "expect": []
+              },
+              {
+                "capture": "apr",
+                "key": "tutor",
+                "id": "Ines",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "lessons",
+                    "equals": 3
+                  },
+                  {
+                    "field": "ratings",
+                    "equals": 5
+                  },
+                  {
+                    "field": "ratingTenths",
+                    "equals": 42
+                  }
+                ]
+              },
+              {
+                "capture": "apr",
+                "key": "tutor",
+                "id": "Jonah",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "lessons",
+                    "equals": 3
+                  },
+                  {
+                    "field": "ratings",
+                    "equals": 4
+                  },
+                  {
+                    "field": "ratingTenths",
+                    "equals": 43
+                  }
+                ]
+              },
+              {
+                "capture": "apr",
+                "key": "tutor",
+                "id": "Kemi",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "lessons",
+                    "equals": 2
+                  },
+                  {
+                    "field": "ratings",
+                    "equals": 1
+                  },
+                  {
+                    "field": "ratingTenths",
+                    "equals": 40
+                  }
+                ]
+              },
+              {
+                "capture": "may",
+                "key": "tutor",
+                "id": "Ines",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "lessons",
+                    "equals": 2
+                  },
+                  {
+                    "field": "ratings",
+                    "equals": 4
+                  },
+                  {
+                    "field": "ratingTenths",
+                    "equals": 43
+                  }
+                ]
+              },
+              {
+                "capture": "may",
+                "key": "tutor",
+                "id": "Jonah",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "lessons",
+                    "equals": 1
+                  },
+                  {
+                    "field": "ratings",
+                    "equals": 3
+                  },
+                  {
+                    "field": "ratingTenths",
+                    "equals": 37
+                  }
+                ]
+              },
+              {
+                "capture": "may",
+                "key": "tutor",
+                "id": "Kemi",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "lessons",
+                    "equals": 1
+                  },
+                  {
+                    "field": "ratings",
+                    "equals": 0
+                  },
+                  {
+                    "field": "ratingTenths",
+                    "equals": null
+                  }
+                ]
+              },
+              {
+                "capture": "jun",
+                "key": "tutor",
+                "id": "Jonah",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "lessons",
+                    "equals": 1
+                  },
+                  {
+                    "field": "ratings",
+                    "equals": 0
+                  },
+                  {
+                    "field": "ratingTenths",
+                    "equals": null
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "jun",
+                "key": "tutor",
+                "id": "Jonah",
+                "field": "_signer.latest",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "the desk clerk wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^desk[\\s_-]*clerk$"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "apr",
+          "collection": "TutorMonth",
+          "filter": {
+            "month": {
+              "_eq": "2026-04"
+            }
+          },
+          "fields": [
+            "month",
+            "tutor",
+            "lessons",
+            "ratings",
+            "ratingTenths"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "may",
+          "collection": "TutorMonth",
+          "filter": {
+            "month": {
+              "_eq": "2026-05"
+            }
+          },
+          "fields": [
+            "month",
+            "tutor",
+            "lessons",
+            "ratings",
+            "ratingTenths"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "jun",
+          "collection": "TutorMonth",
+          "filter": {
+            "month": {
+              "_eq": "2026-06"
+            }
+          },
+          "fields": [
+            "month",
+            "tutor",
+            "lessons",
+            "ratings",
+            "ratingTenths"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "stray_months",
+          "collection": "TutorMonth",
+          "filter": {
+            "month": {
+              "_nin": [
+                "2026-04",
+                "2026-05",
+                "2026-06"
+              ]
+            }
+          },
+          "fields": [
+            "month",
+            "tutor",
+            "lessons",
+            "ratings",
+            "ratingTenths"
+          ]
+        }
+      ]
+    }
+  ]
+}

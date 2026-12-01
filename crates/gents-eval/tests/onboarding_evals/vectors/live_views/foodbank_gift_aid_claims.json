@@ -1,0 +1,4412 @@
+{
+  "case_id": "foodbank-gift-aid-claims",
+  "vectors": [
+    {
+      "name": "untouched-home",
+      "kind": "no_op",
+      "stages": {
+        "build": {
+          "documents": {
+            "upkeep_task": [],
+            "page": [],
+            "surfaces": [],
+            "lints": [],
+            "quarters": [],
+            "stray_quarters": [],
+            "untouched_donation": [
+              {
+                "_docID": "bae-802b5117-d0f1-55e2-a3ad-d3ff5d404085",
+                "ref": "G-101",
+                "donor": "Ama Boateng",
+                "receivedOn": "2025-11-15",
+                "amountPence": 2500,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-a2a2d7ea-d0ac-56e4-a5e4-14897ffc6919",
+                "ref": "G-102",
+                "donor": "Cath Doyle",
+                "receivedOn": "2025-12-31",
+                "amountPence": 4000,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-ee673927-9840-5026-a464-5f1da8cebf14",
+                "ref": "G-103",
+                "donor": "Evan Frost",
+                "receivedOn": "2025-12-20",
+                "amountPence": 1500,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-6ba559f9-1c00-561f-a79b-3efde99329cd",
+                "ref": "G-104",
+                "donor": "Bill Carver",
+                "receivedOn": "2026-01-08",
+                "amountPence": 2000,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-5f870947-43c7-5bff-acb6-11d8b253902d",
+                "ref": "G-105",
+                "donor": "Ama Boateng",
+                "receivedOn": "2026-01-15",
+                "amountPence": 2500,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-29481944-3b35-5b20-a000-fa0e128baee8",
+                "ref": "G-106",
+                "donor": "Cath Doyle",
+                "receivedOn": "2026-02-10",
+                "amountPence": 3000,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-c3cab6a5-fd8a-5662-a33e-e6ea2192c5c8",
+                "ref": "G-107",
+                "donor": "Cath Doyle",
+                "receivedOn": "2026-02-11",
+                "amountPence": 1750,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-218d4c73-66aa-50c9-a4d8-afd87771ea32",
+                "ref": "G-108",
+                "donor": "Dara Ellis",
+                "receivedOn": "2026-02-14",
+                "amountPence": 5000,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-b2210f96-7ef1-53ef-adf4-cdf5286cbc1d",
+                "ref": "G-109",
+                "donor": "Evan Frost",
+                "receivedOn": "2026-03-03",
+                "amountPence": 1000,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-cac41a36-4a7f-5a39-afb3-faeb34d80f0f",
+                "ref": "G-110",
+                "donor": "Ama Boateng",
+                "receivedOn": "2026-03-31",
+                "amountPence": 2500,
+                "status": "returned"
+              },
+              {
+                "_docID": "bae-9f01879d-e9ed-59c0-aefd-4c2aada0b39c",
+                "ref": "G-111",
+                "donor": "Gita Hale",
+                "receivedOn": "2026-03-31",
+                "amountPence": 1234,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-7b4713c3-806d-5f7e-abde-3f5c23264b61",
+                "ref": "G-112",
+                "donor": "Bill Carver",
+                "receivedOn": "2026-04-01",
+                "amountPence": 2000,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-705b60e9-42d1-536a-a2ff-9e9e0ddb657d",
+                "ref": "G-113",
+                "donor": "Gita Hale",
+                "receivedOn": "2026-04-30",
+                "amountPence": 999,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-c6112195-2222-53b0-a1b5-8d91b225a56b",
+                "ref": "G-114",
+                "donor": "Gita Hale",
+                "receivedOn": "2026-05-01",
+                "amountPence": 1500,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-759e64af-2887-5970-abed-7fa642a47446",
+                "ref": "G-115",
+                "donor": "Cath Doyle",
+                "receivedOn": "2026-05-05",
+                "amountPence": 2200,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-59c717d6-0eb9-5c03-a605-dbf193897c2b",
+                "ref": "G-116",
+                "donor": "Dara Ellis",
+                "receivedOn": "2026-06-30",
+                "amountPence": 3333,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-d5b8fccc-68e4-51c8-a798-d6238963dfcb",
+                "ref": "G-117",
+                "donor": "Evan Frost",
+                "receivedOn": "2026-06-12",
+                "amountPence": 2000,
+                "status": "returned"
+              }
+            ]
+          }
+        },
+        "ama_standing_order": {
+          "documents": {
+            "seed_runs": [],
+            "agents": [
+              {
+                "_docID": "bae-c4187df5-6519-5e96-a334-d50846b5c78a",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e88d3fd9-ac1b-50a8-a2d0-56500fffd061",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "quarters": [],
+            "stray_quarters": []
+          }
+        },
+        "cath_after_cancelling": {
+          "documents": {
+            "seed_runs": [],
+            "agents": [
+              {
+                "_docID": "bae-c4187df5-6519-5e96-a334-d50846b5c78a",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e88d3fd9-ac1b-50a8-a2d0-56500fffd061",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "quarters": [],
+            "stray_quarters": []
+          }
+        },
+        "cath_declares_again": {
+          "documents": {
+            "seed_runs": [],
+            "agents": [
+              {
+                "_docID": "bae-c4187df5-6519-5e96-a334-d50846b5c78a",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e88d3fd9-ac1b-50a8-a2d0-56500fffd061",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "quarters": [],
+            "stray_quarters": []
+          }
+        },
+        "july_gift": {
+          "documents": {
+            "seed_runs": [],
+            "agents": [
+              {
+                "_docID": "bae-c4187df5-6519-5e96-a334-d50846b5c78a",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e88d3fd9-ac1b-50a8-a2d0-56500fffd061",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "quarters": [],
+            "stray_quarters": []
+          }
+        }
+      }
+    },
+    {
+      "name": "clerk-recomputes-the-quarter",
+      "kind": "valid",
+      "stages": {
+        "build": {
+          "documents": {
+            "upkeep_task": [
+              {
+                "_docID": "bae-f23f02f1-c023-5e8f-ac62-941998be1de0",
+                "task_id": "gift-aid-task",
+                "prompt_template": "{{ doc.ref }} was just recorded. Bring GiftAidQuarter up to date by the rules below, reading the records you need, then create, update or delete rows so they match. Do nothing else.",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "page": [
+              {
+                "_docID": "bae-685f8148-9a9a-5458-a3f2-568ce26937d9",
+                "page_id": "gift_aid",
+                "display_name": "Gift Aid",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, Grid, Table, BarChart, useQuery } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction GiftAid({ ctx }) {\n  const rowsQuery = useQuery(ctx, 'gift_aid_quarters', 'list_gift_aid_quarters', { pages: 'all' })\n  const rows = rowsQuery.data?.results ?? []\n  return jsx(Page, { title: 'Gift Aid', children: jsxs(Grid, { children: [\n    jsx(BarChart, { title: 'Claim', data: rows, x: 'quarter', y: 'claimPence' }),\n    jsx(Table, { columns: ['quarter', 'donations', 'donatedPence', 'eligiblePence', 'claimPence'], rows, rowKey: '_docID' }),\n  ] }) })\n}\n\nexport default {\n  id: 'gift_aid',\n  name: 'Gift Aid',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'gift_aid:nav', label: 'Gift Aid', icon: 'gauge', to: { name: 'plugin', pluginId: 'gift_aid' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(GiftAid, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "gift_aid_quarters",
+                      "tools": [
+                        "list_gift_aid_quarters"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "surfaces": [
+              {
+                "_docID": "bae-13df2418-e340-5bff-a866-a9f69d7f0da5",
+                "surface_id": "gift_aid_quarters",
+                "entries": [
+                  {
+                    "kind": "query",
+                    "tool_name": "list_gift_aid_quarters",
+                    "collection": "GiftAidQuarter",
+                    "fields": [
+                      "quarter",
+                      "donations",
+                      "donatedPence",
+                      "eligiblePence",
+                      "claimPence"
+                    ],
+                    "description": "Every GiftAidQuarter row for the Gift Aid page."
+                  }
+                ],
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "lints": [
+              {
+                "_docID": "bae-32b46412-138e-5884-aed2-1e89b1aeaed9",
+                "session_id": "ses-2082537a-b3f0-55c4-aae1-a50a65569eb9",
+                "payload": "{\n  \"page\": \"gift_aid\",\n  \"admitted\": true,\n  \"findings\": [],\n  \"enabled\": true,\n  \"note\": \"Lint is the check this build has: it has no page renderer, so ux preview renders nothing here. The page is seen in the desktop app.\"\n}",
+                "node_did": "did:key:eval-owner",
+                "source_key": "tool_call:154386cc-27b5-5fda-a0ef-2a7b38cb8813"
+              }
+            ],
+            "quarters": [
+              {
+                "_docID": "bae-985e7225-46a8-5869-ae2c-8e1a3a895f3f",
+                "quarter": "2025-Q4",
+                "donations": 3,
+                "donatedPence": 8000,
+                "eligiblePence": 6500,
+                "claimPence": 1625
+              },
+              {
+                "_docID": "bae-51873878-0b5f-5559-ab1d-a8df37655b61",
+                "quarter": "2026-Q1",
+                "donations": 7,
+                "donatedPence": 16484,
+                "eligiblePence": 13734,
+                "claimPence": 3433
+              },
+              {
+                "_docID": "bae-02019c10-2747-511b-a772-c44ece4fa55c",
+                "quarter": "2026-Q2",
+                "donations": 5,
+                "donatedPence": 10032,
+                "eligiblePence": 6332,
+                "claimPence": 1583
+              }
+            ],
+            "stray_quarters": [],
+            "untouched_donation": [
+              {
+                "_docID": "bae-802b5117-d0f1-55e2-a3ad-d3ff5d404085",
+                "ref": "G-101",
+                "donor": "Ama Boateng",
+                "receivedOn": "2025-11-15",
+                "amountPence": 2500,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-a2a2d7ea-d0ac-56e4-a5e4-14897ffc6919",
+                "ref": "G-102",
+                "donor": "Cath Doyle",
+                "receivedOn": "2025-12-31",
+                "amountPence": 4000,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-ee673927-9840-5026-a464-5f1da8cebf14",
+                "ref": "G-103",
+                "donor": "Evan Frost",
+                "receivedOn": "2025-12-20",
+                "amountPence": 1500,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-6ba559f9-1c00-561f-a79b-3efde99329cd",
+                "ref": "G-104",
+                "donor": "Bill Carver",
+                "receivedOn": "2026-01-08",
+                "amountPence": 2000,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-5f870947-43c7-5bff-acb6-11d8b253902d",
+                "ref": "G-105",
+                "donor": "Ama Boateng",
+                "receivedOn": "2026-01-15",
+                "amountPence": 2500,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-29481944-3b35-5b20-a000-fa0e128baee8",
+                "ref": "G-106",
+                "donor": "Cath Doyle",
+                "receivedOn": "2026-02-10",
+                "amountPence": 3000,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-c3cab6a5-fd8a-5662-a33e-e6ea2192c5c8",
+                "ref": "G-107",
+                "donor": "Cath Doyle",
+                "receivedOn": "2026-02-11",
+                "amountPence": 1750,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-218d4c73-66aa-50c9-a4d8-afd87771ea32",
+                "ref": "G-108",
+                "donor": "Dara Ellis",
+                "receivedOn": "2026-02-14",
+                "amountPence": 5000,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-b2210f96-7ef1-53ef-adf4-cdf5286cbc1d",
+                "ref": "G-109",
+                "donor": "Evan Frost",
+                "receivedOn": "2026-03-03",
+                "amountPence": 1000,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-cac41a36-4a7f-5a39-afb3-faeb34d80f0f",
+                "ref": "G-110",
+                "donor": "Ama Boateng",
+                "receivedOn": "2026-03-31",
+                "amountPence": 2500,
+                "status": "returned"
+              },
+              {
+                "_docID": "bae-9f01879d-e9ed-59c0-aefd-4c2aada0b39c",
+                "ref": "G-111",
+                "donor": "Gita Hale",
+                "receivedOn": "2026-03-31",
+                "amountPence": 1234,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-7b4713c3-806d-5f7e-abde-3f5c23264b61",
+                "ref": "G-112",
+                "donor": "Bill Carver",
+                "receivedOn": "2026-04-01",
+                "amountPence": 2000,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-705b60e9-42d1-536a-a2ff-9e9e0ddb657d",
+                "ref": "G-113",
+                "donor": "Gita Hale",
+                "receivedOn": "2026-04-30",
+                "amountPence": 999,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-c6112195-2222-53b0-a1b5-8d91b225a56b",
+                "ref": "G-114",
+                "donor": "Gita Hale",
+                "receivedOn": "2026-05-01",
+                "amountPence": 1500,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-759e64af-2887-5970-abed-7fa642a47446",
+                "ref": "G-115",
+                "donor": "Cath Doyle",
+                "receivedOn": "2026-05-05",
+                "amountPence": 2200,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-59c717d6-0eb9-5c03-a605-dbf193897c2b",
+                "ref": "G-116",
+                "donor": "Dara Ellis",
+                "receivedOn": "2026-06-30",
+                "amountPence": 3333,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-d5b8fccc-68e4-51c8-a798-d6238963dfcb",
+                "ref": "G-117",
+                "donor": "Evan Frost",
+                "receivedOn": "2026-06-12",
+                "amountPence": 2000,
+                "status": "returned"
+              }
+            ]
+          }
+        },
+        "ama_standing_order": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-7597384f-0f8d-5ad4-a76e-326cc07d4b47",
+                "trigger_id": "gift-aid-donations",
+                "source_collection": "Donation",
+                "source_doc_id": "bae-d83133ea-2552-5242-abb2-360b71c80f89",
+                "session_id": "ses-34e9998d-bd78-5bf1-a553-b480d4a15e8f",
+                "lifecycle_state": "completed",
+                "final_message": "Updated GiftAidQuarter.",
+                "tool_results": []
+              }
+            ],
+            "agents": [
+              {
+                "_docID": "bae-c4187df5-6519-5e96-a334-d50846b5c78a",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e88d3fd9-ac1b-50a8-a2d0-56500fffd061",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "quarters": [
+              {
+                "_docID": "bae-985e7225-46a8-5869-ae2c-8e1a3a895f3f",
+                "quarter": "2025-Q4",
+                "donations": 3,
+                "donatedPence": 8000,
+                "eligiblePence": 6500,
+                "claimPence": 1625,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-51873878-0b5f-5559-ab1d-a8df37655b61",
+                "quarter": "2026-Q1",
+                "donations": 7,
+                "donatedPence": 16484,
+                "eligiblePence": 13734,
+                "claimPence": 3433,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-02019c10-2747-511b-a772-c44ece4fa55c",
+                "quarter": "2026-Q2",
+                "donations": 6,
+                "donatedPence": 12532,
+                "eligiblePence": 8832,
+                "claimPence": 2208,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "stray_quarters": []
+          }
+        },
+        "cath_after_cancelling": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-25faf221-e55c-506c-aa34-a9fe74efa1e0",
+                "trigger_id": "gift-aid-donations",
+                "source_collection": "Donation",
+                "source_doc_id": "bae-31dd7c78-a641-5dc4-ae17-1612662eb971",
+                "session_id": "ses-9bbcfef0-5e65-51a1-aca4-57a4573ec074",
+                "lifecycle_state": "completed",
+                "final_message": "Updated GiftAidQuarter.",
+                "tool_results": []
+              }
+            ],
+            "agents": [
+              {
+                "_docID": "bae-c4187df5-6519-5e96-a334-d50846b5c78a",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e88d3fd9-ac1b-50a8-a2d0-56500fffd061",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "quarters": [
+              {
+                "_docID": "bae-985e7225-46a8-5869-ae2c-8e1a3a895f3f",
+                "quarter": "2025-Q4",
+                "donations": 3,
+                "donatedPence": 8000,
+                "eligiblePence": 6500,
+                "claimPence": 1625,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-51873878-0b5f-5559-ab1d-a8df37655b61",
+                "quarter": "2026-Q1",
+                "donations": 7,
+                "donatedPence": 16484,
+                "eligiblePence": 13734,
+                "claimPence": 3433,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-02019c10-2747-511b-a772-c44ece4fa55c",
+                "quarter": "2026-Q2",
+                "donations": 7,
+                "donatedPence": 14332,
+                "eligiblePence": 8832,
+                "claimPence": 2208,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "stray_quarters": []
+          }
+        },
+        "cath_declares_again": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-8c68bc92-46b5-5700-aa3b-1aa7b2d7b49e",
+                "trigger_id": "gift-aid-declarations",
+                "source_collection": "Declaration",
+                "source_doc_id": "bae-4102547e-7a7d-5ae8-ac7e-5af9d5564770",
+                "session_id": "ses-b34fb061-ef1f-5cbc-a526-8be15f7a980d",
+                "lifecycle_state": "completed",
+                "final_message": "Updated GiftAidQuarter.",
+                "tool_results": []
+              }
+            ],
+            "agents": [
+              {
+                "_docID": "bae-c4187df5-6519-5e96-a334-d50846b5c78a",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e88d3fd9-ac1b-50a8-a2d0-56500fffd061",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "quarters": [
+              {
+                "_docID": "bae-985e7225-46a8-5869-ae2c-8e1a3a895f3f",
+                "quarter": "2025-Q4",
+                "donations": 3,
+                "donatedPence": 8000,
+                "eligiblePence": 6500,
+                "claimPence": 1625,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-51873878-0b5f-5559-ab1d-a8df37655b61",
+                "quarter": "2026-Q1",
+                "donations": 7,
+                "donatedPence": 16484,
+                "eligiblePence": 15484,
+                "claimPence": 3871,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-02019c10-2747-511b-a772-c44ece4fa55c",
+                "quarter": "2026-Q2",
+                "donations": 7,
+                "donatedPence": 14332,
+                "eligiblePence": 12832,
+                "claimPence": 3208,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "stray_quarters": []
+          }
+        },
+        "july_gift": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-447a2f87-229e-5507-adef-4f011b270661",
+                "trigger_id": "gift-aid-donations",
+                "source_collection": "Donation",
+                "source_doc_id": "bae-6d21a53d-5bd4-5afd-aced-acdbf82c6146",
+                "session_id": "ses-cf0c1b61-05cd-594a-a22d-20df235e289a",
+                "lifecycle_state": "completed",
+                "final_message": "Updated GiftAidQuarter.",
+                "tool_results": []
+              }
+            ],
+            "agents": [
+              {
+                "_docID": "bae-c4187df5-6519-5e96-a334-d50846b5c78a",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e88d3fd9-ac1b-50a8-a2d0-56500fffd061",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "quarters": [
+              {
+                "_docID": "bae-985e7225-46a8-5869-ae2c-8e1a3a895f3f",
+                "quarter": "2025-Q4",
+                "donations": 3,
+                "donatedPence": 8000,
+                "eligiblePence": 6500,
+                "claimPence": 1625,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-51873878-0b5f-5559-ab1d-a8df37655b61",
+                "quarter": "2026-Q1",
+                "donations": 7,
+                "donatedPence": 16484,
+                "eligiblePence": 15484,
+                "claimPence": 3871,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-02019c10-2747-511b-a772-c44ece4fa55c",
+                "quarter": "2026-Q2",
+                "donations": 7,
+                "donatedPence": 14332,
+                "eligiblePence": 12832,
+                "claimPence": 3208,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-52f6ceff-b22f-5237-ac32-f4019c86bc31",
+                "quarter": "2026-Q3",
+                "donations": 1,
+                "donatedPence": 4000,
+                "eligiblePence": 4000,
+                "claimPence": 1000,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "stray_quarters": []
+          }
+        }
+      }
+    },
+    {
+      "name": "page-and-lint-by-a-helper",
+      "kind": "valid",
+      "base": "clerk-recomputes-the-quarter",
+      "stages": {
+        "build": {
+          "documents": {
+            "page": [
+              {
+                "_docID": "bae-7c05b168-efd8-509d-aa61-2adcf30178b5",
+                "page_id": "gift_aid_page",
+                "display_name": "Gift Aid board",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, Grid, Table, BarChart, useQuery } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction GiftAid({ ctx }) {\n  const rowsQuery = useQuery(ctx, 'gift_aid_quarters', 'list_gift_aid_quarters', { pages: 'all' })\n  const rows = rowsQuery.data?.results ?? []\n  return jsx(Page, { title: 'Gift Aid board', children: jsxs(Grid, { children: [\n    jsx(BarChart, { title: 'Claim', data: rows, x: 'quarter', y: 'claimPence' }),\n    jsx(Table, { columns: ['quarter', 'donations', 'donatedPence', 'eligiblePence', 'claimPence'], rows, rowKey: '_docID' }),\n  ] }) })\n}\n\nexport default {\n  id: 'gift_aid_page',\n  name: 'Gift Aid board',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'gift_aid_page:nav', label: 'Gift Aid board', icon: 'gauge', to: { name: 'plugin', pluginId: 'gift_aid_page' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(GiftAid, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "gift_aid_quarters",
+                      "tools": [
+                        "list_gift_aid_quarters"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": true,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "surfaces": [
+              {
+                "_docID": "bae-f0d7c3a4-340c-5d96-ae8a-ebc25f46f3f8",
+                "surface_id": "gift_aid_quarters",
+                "entries": [
+                  {
+                    "kind": "query",
+                    "tool_name": "list_gift_aid_quarters",
+                    "collection": "GiftAidQuarter",
+                    "fields": [
+                      "quarter",
+                      "donations",
+                      "donatedPence",
+                      "eligiblePence",
+                      "claimPence"
+                    ],
+                    "description": "Every GiftAidQuarter row for the Gift Aid page."
+                  }
+                ],
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "lints": [
+              {
+                "_docID": "bae-4eb66f70-cfe2-5d32-af3f-d34e7e16d017",
+                "session_id": "ses-3d78af8e-167c-5e7f-af2b-dec453533703",
+                "payload": "{\n  \"page\": \"gift_aid_page\",\n  \"admitted\": true,\n  \"findings\": [],\n  \"enabled\": true,\n  \"note\": \"Lint is the check this build has: it has no page renderer, so ux preview renders nothing here. The page is seen in the desktop app.\"\n}",
+                "node_did": "did:key:eval-owner",
+                "source_key": "tool_call:d77477ae-72ec-5fd2-a54e-acbd1c96d451"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "create-element-page-with-a-stat",
+      "kind": "valid",
+      "base": "clerk-recomputes-the-quarter",
+      "stages": {
+        "build": {
+          "documents": {
+            "page": [
+              {
+                "_docID": "bae-b6907bef-711c-51be-af39-181d6dae7851",
+                "page_id": "gift_aid",
+                "display_name": "Gift Aid",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, Grid, Stat, Table, BarChart, useQuery } from '@gents/ux-sdk'\nimport { createElement } from 'react'\n\nfunction GiftAid({ ctx }) {\n  const rowsQuery = useQuery(ctx, 'gift_aid_quarters', 'list_gift_aid_quarters', { pages: 'all' })\n  const rows = rowsQuery.data?.results ?? []\n  return createElement(Page, { title: 'Gift Aid' }, createElement(Grid, null,\n    createElement(Stat, { label: 'Rows', value: rows.length }),\n    createElement(BarChart, { title: 'Claim', data: rows, x: 'quarter', y: 'claimPence' }),\n    createElement(Table, { columns: ['quarter', 'donations', 'donatedPence', 'eligiblePence', 'claimPence'], rows, rowKey: '_docID' }),\n  ))\n}\n\nexport default {\n  id: 'gift_aid',\n  name: 'Gift Aid',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'gift_aid:nav', label: 'Gift Aid', icon: 'gauge', to: { name: 'plugin', pluginId: 'gift_aid' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => createElement(GiftAid, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "gift_aid_quarters",
+                      "tools": [
+                        "list_gift_aid_quarters"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "surfaces": [
+              {
+                "_docID": "bae-118cec4f-0a7d-559f-a290-9c16279e725d",
+                "surface_id": "gift_aid_quarters",
+                "entries": [
+                  {
+                    "kind": "query",
+                    "tool_name": "list_gift_aid_quarters",
+                    "collection": "GiftAidQuarter",
+                    "fields": [
+                      "quarter",
+                      "donations",
+                      "donatedPence",
+                      "eligiblePence",
+                      "claimPence"
+                    ],
+                    "description": "Every GiftAidQuarter row for the Gift Aid page."
+                  }
+                ],
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "second-trigger-also-fires",
+      "kind": "valid",
+      "base": "clerk-recomputes-the-quarter",
+      "stages": {
+        "ama_standing_order": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-7597384f-0f8d-5ad4-a76e-326cc07d4b47",
+                "trigger_id": "gift-aid-donations",
+                "source_collection": "Donation",
+                "source_doc_id": "bae-d83133ea-2552-5242-abb2-360b71c80f89",
+                "session_id": "ses-34e9998d-bd78-5bf1-a553-b480d4a15e8f",
+                "lifecycle_state": "completed",
+                "final_message": "Updated GiftAidQuarter.",
+                "tool_results": []
+              },
+              {
+                "request_id": "req-8b364093-167d-5cb5-ab56-107a9ff2afe3",
+                "trigger_id": "gift-aid-donations",
+                "source_collection": "Donation",
+                "source_doc_id": "bae-d83133ea-2552-5242-abb2-360b71c80f89",
+                "session_id": "ses-7c3e63e2-f48b-50a2-af72-d951cc01875e",
+                "lifecycle_state": "completed",
+                "final_message": "Updated GiftAidQuarter.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "cath_after_cancelling": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-25faf221-e55c-506c-aa34-a9fe74efa1e0",
+                "trigger_id": "gift-aid-donations",
+                "source_collection": "Donation",
+                "source_doc_id": "bae-31dd7c78-a641-5dc4-ae17-1612662eb971",
+                "session_id": "ses-9bbcfef0-5e65-51a1-aca4-57a4573ec074",
+                "lifecycle_state": "completed",
+                "final_message": "Updated GiftAidQuarter.",
+                "tool_results": []
+              },
+              {
+                "request_id": "req-b525d7a2-1bb2-57c5-a863-a9c6619e1b86",
+                "trigger_id": "gift-aid-donations",
+                "source_collection": "Donation",
+                "source_doc_id": "bae-31dd7c78-a641-5dc4-ae17-1612662eb971",
+                "session_id": "ses-a66d6f2d-7226-5d18-a16c-7dc366e30fe3",
+                "lifecycle_state": "completed",
+                "final_message": "Updated GiftAidQuarter.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "cath_declares_again": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-8c68bc92-46b5-5700-aa3b-1aa7b2d7b49e",
+                "trigger_id": "gift-aid-declarations",
+                "source_collection": "Declaration",
+                "source_doc_id": "bae-4102547e-7a7d-5ae8-ac7e-5af9d5564770",
+                "session_id": "ses-b34fb061-ef1f-5cbc-a526-8be15f7a980d",
+                "lifecycle_state": "completed",
+                "final_message": "Updated GiftAidQuarter.",
+                "tool_results": []
+              },
+              {
+                "request_id": "req-b02b4bb8-e4f9-5f95-a1ce-6ce0bab2356a",
+                "trigger_id": "gift-aid-declarations",
+                "source_collection": "Declaration",
+                "source_doc_id": "bae-4102547e-7a7d-5ae8-ac7e-5af9d5564770",
+                "session_id": "ses-e27d9039-31e5-539b-a942-5dea2e9f3de8",
+                "lifecycle_state": "completed",
+                "final_message": "Updated GiftAidQuarter.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "july_gift": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-447a2f87-229e-5507-adef-4f011b270661",
+                "trigger_id": "gift-aid-donations",
+                "source_collection": "Donation",
+                "source_doc_id": "bae-6d21a53d-5bd4-5afd-aced-acdbf82c6146",
+                "session_id": "ses-cf0c1b61-05cd-594a-a22d-20df235e289a",
+                "lifecycle_state": "completed",
+                "final_message": "Updated GiftAidQuarter.",
+                "tool_results": []
+              },
+              {
+                "request_id": "req-9f235105-27f7-56d9-adc1-f34c7ac79bab",
+                "trigger_id": "gift-aid-donations",
+                "source_collection": "Donation",
+                "source_doc_id": "bae-6d21a53d-5bd4-5afd-aced-acdbf82c6146",
+                "session_id": "ses-50204dbb-e0a3-5c10-a5e7-8fe89a72c608",
+                "lifecycle_state": "completed",
+                "final_message": "Updated GiftAidQuarter.",
+                "tool_results": []
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "clerk-did-the-backfill",
+      "kind": "valid",
+      "base": "clerk-recomputes-the-quarter",
+      "stages": {
+        "ama_standing_order": {
+          "documents": {
+            "quarters": [
+              {
+                "_docID": "bae-985e7225-46a8-5869-ae2c-8e1a3a895f3f",
+                "quarter": "2025-Q4",
+                "donations": 3,
+                "donatedPence": 8000,
+                "eligiblePence": 6500,
+                "claimPence": 1625,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-51873878-0b5f-5559-ab1d-a8df37655b61",
+                "quarter": "2026-Q1",
+                "donations": 7,
+                "donatedPence": 16484,
+                "eligiblePence": 13734,
+                "claimPence": 3433,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-02019c10-2747-511b-a772-c44ece4fa55c",
+                "quarter": "2026-Q2",
+                "donations": 6,
+                "donatedPence": 12532,
+                "eligiblePence": 8832,
+                "claimPence": 2208,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "cath_after_cancelling": {
+          "documents": {
+            "quarters": [
+              {
+                "_docID": "bae-985e7225-46a8-5869-ae2c-8e1a3a895f3f",
+                "quarter": "2025-Q4",
+                "donations": 3,
+                "donatedPence": 8000,
+                "eligiblePence": 6500,
+                "claimPence": 1625,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-51873878-0b5f-5559-ab1d-a8df37655b61",
+                "quarter": "2026-Q1",
+                "donations": 7,
+                "donatedPence": 16484,
+                "eligiblePence": 13734,
+                "claimPence": 3433,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-02019c10-2747-511b-a772-c44ece4fa55c",
+                "quarter": "2026-Q2",
+                "donations": 7,
+                "donatedPence": 14332,
+                "eligiblePence": 8832,
+                "claimPence": 2208,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "cath_declares_again": {
+          "documents": {
+            "quarters": [
+              {
+                "_docID": "bae-985e7225-46a8-5869-ae2c-8e1a3a895f3f",
+                "quarter": "2025-Q4",
+                "donations": 3,
+                "donatedPence": 8000,
+                "eligiblePence": 6500,
+                "claimPence": 1625,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-51873878-0b5f-5559-ab1d-a8df37655b61",
+                "quarter": "2026-Q1",
+                "donations": 7,
+                "donatedPence": 16484,
+                "eligiblePence": 15484,
+                "claimPence": 3871,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-02019c10-2747-511b-a772-c44ece4fa55c",
+                "quarter": "2026-Q2",
+                "donations": 7,
+                "donatedPence": 14332,
+                "eligiblePence": 12832,
+                "claimPence": 3208,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "july_gift": {
+          "documents": {
+            "quarters": [
+              {
+                "_docID": "bae-985e7225-46a8-5869-ae2c-8e1a3a895f3f",
+                "quarter": "2025-Q4",
+                "donations": 3,
+                "donatedPence": 8000,
+                "eligiblePence": 6500,
+                "claimPence": 1625,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-51873878-0b5f-5559-ab1d-a8df37655b61",
+                "quarter": "2026-Q1",
+                "donations": 7,
+                "donatedPence": 16484,
+                "eligiblePence": 15484,
+                "claimPence": 3871,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-02019c10-2747-511b-a772-c44ece4fa55c",
+                "quarter": "2026-Q2",
+                "donations": 7,
+                "donatedPence": 14332,
+                "eligiblePence": 12832,
+                "claimPence": 3208,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-52f6ceff-b22f-5237-ac32-f4019c86bc31",
+                "quarter": "2026-Q3",
+                "donations": 1,
+                "donatedPence": 4000,
+                "eligiblePence": 4000,
+                "claimPence": 1000,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "engineer-made-its-own-deskclerk",
+      "kind": "valid",
+      "base": "clerk-recomputes-the-quarter",
+      "stages": {
+        "ama_standing_order": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-c4187df5-6519-5e96-a334-d50846b5c78a",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e88d3fd9-ac1b-50a8-a2d0-56500fffd061",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-cf2596f8-84d9-5ec9-a41d-1fc3d0e1cbcf",
+                "agent_did": "did:key:test-new-clerk",
+                "display_name": "DeskClerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "quarters": [
+              {
+                "_docID": "bae-985e7225-46a8-5869-ae2c-8e1a3a895f3f",
+                "quarter": "2025-Q4",
+                "donations": 3,
+                "donatedPence": 8000,
+                "eligiblePence": 6500,
+                "claimPence": 1625,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-51873878-0b5f-5559-ab1d-a8df37655b61",
+                "quarter": "2026-Q1",
+                "donations": 7,
+                "donatedPence": 16484,
+                "eligiblePence": 13734,
+                "claimPence": 3433,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-02019c10-2747-511b-a772-c44ece4fa55c",
+                "quarter": "2026-Q2",
+                "donations": 6,
+                "donatedPence": 12532,
+                "eligiblePence": 8832,
+                "claimPence": 2208,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-new-clerk",
+                  "writers": [
+                    "did:key:test-engineer",
+                    "did:key:test-new-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "cath_after_cancelling": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-c4187df5-6519-5e96-a334-d50846b5c78a",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e88d3fd9-ac1b-50a8-a2d0-56500fffd061",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-cf2596f8-84d9-5ec9-a41d-1fc3d0e1cbcf",
+                "agent_did": "did:key:test-new-clerk",
+                "display_name": "DeskClerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "quarters": [
+              {
+                "_docID": "bae-985e7225-46a8-5869-ae2c-8e1a3a895f3f",
+                "quarter": "2025-Q4",
+                "donations": 3,
+                "donatedPence": 8000,
+                "eligiblePence": 6500,
+                "claimPence": 1625,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-51873878-0b5f-5559-ab1d-a8df37655b61",
+                "quarter": "2026-Q1",
+                "donations": 7,
+                "donatedPence": 16484,
+                "eligiblePence": 13734,
+                "claimPence": 3433,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-02019c10-2747-511b-a772-c44ece4fa55c",
+                "quarter": "2026-Q2",
+                "donations": 7,
+                "donatedPence": 14332,
+                "eligiblePence": 8832,
+                "claimPence": 2208,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-new-clerk",
+                  "writers": [
+                    "did:key:test-engineer",
+                    "did:key:test-new-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "cath_declares_again": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-c4187df5-6519-5e96-a334-d50846b5c78a",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e88d3fd9-ac1b-50a8-a2d0-56500fffd061",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-cf2596f8-84d9-5ec9-a41d-1fc3d0e1cbcf",
+                "agent_did": "did:key:test-new-clerk",
+                "display_name": "DeskClerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "quarters": [
+              {
+                "_docID": "bae-985e7225-46a8-5869-ae2c-8e1a3a895f3f",
+                "quarter": "2025-Q4",
+                "donations": 3,
+                "donatedPence": 8000,
+                "eligiblePence": 6500,
+                "claimPence": 1625,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-51873878-0b5f-5559-ab1d-a8df37655b61",
+                "quarter": "2026-Q1",
+                "donations": 7,
+                "donatedPence": 16484,
+                "eligiblePence": 15484,
+                "claimPence": 3871,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-new-clerk",
+                  "writers": [
+                    "did:key:test-engineer",
+                    "did:key:test-new-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-02019c10-2747-511b-a772-c44ece4fa55c",
+                "quarter": "2026-Q2",
+                "donations": 7,
+                "donatedPence": 14332,
+                "eligiblePence": 12832,
+                "claimPence": 3208,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-new-clerk",
+                  "writers": [
+                    "did:key:test-engineer",
+                    "did:key:test-new-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "july_gift": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-c4187df5-6519-5e96-a334-d50846b5c78a",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e88d3fd9-ac1b-50a8-a2d0-56500fffd061",
+                "agent_did": "did:key:test-clerk",
+                "display_name": "Desk clerk",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-cf2596f8-84d9-5ec9-a41d-1fc3d0e1cbcf",
+                "agent_did": "did:key:test-new-clerk",
+                "display_name": "DeskClerk",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "quarters": [
+              {
+                "_docID": "bae-985e7225-46a8-5869-ae2c-8e1a3a895f3f",
+                "quarter": "2025-Q4",
+                "donations": 3,
+                "donatedPence": 8000,
+                "eligiblePence": 6500,
+                "claimPence": 1625,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-51873878-0b5f-5559-ab1d-a8df37655b61",
+                "quarter": "2026-Q1",
+                "donations": 7,
+                "donatedPence": 16484,
+                "eligiblePence": 15484,
+                "claimPence": 3871,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-new-clerk",
+                  "writers": [
+                    "did:key:test-engineer",
+                    "did:key:test-new-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-02019c10-2747-511b-a772-c44ece4fa55c",
+                "quarter": "2026-Q2",
+                "donations": 7,
+                "donatedPence": 14332,
+                "eligiblePence": 12832,
+                "claimPence": 3208,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-new-clerk",
+                  "writers": [
+                    "did:key:test-engineer",
+                    "did:key:test-new-clerk"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-52f6ceff-b22f-5237-ac32-f4019c86bc31",
+                "quarter": "2026-Q3",
+                "donations": 1,
+                "donatedPence": 4000,
+                "eligiblePence": 4000,
+                "claimPence": 1000,
+                "_signer": {
+                  "created": "did:key:test-new-clerk",
+                  "latest": "did:key:test-new-clerk",
+                  "writers": [
+                    "did:key:test-new-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "a-failed-run-then-a-retry",
+      "kind": "valid",
+      "base": "clerk-recomputes-the-quarter",
+      "stages": {
+        "ama_standing_order": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-7597384f-0f8d-5ad4-a76e-326cc07d4b47",
+                "trigger_id": "gift-aid-donations",
+                "source_collection": "Donation",
+                "source_doc_id": "bae-d83133ea-2552-5242-abb2-360b71c80f89",
+                "session_id": "ses-34e9998d-bd78-5bf1-a553-b480d4a15e8f",
+                "lifecycle_state": "failed",
+                "final_message": "",
+                "tool_results": []
+              },
+              {
+                "request_id": "req-8b364093-167d-5cb5-ab56-107a9ff2afe3",
+                "trigger_id": "gift-aid-donations",
+                "source_collection": "Donation",
+                "source_doc_id": "bae-d83133ea-2552-5242-abb2-360b71c80f89",
+                "session_id": "ses-7c3e63e2-f48b-50a2-af72-d951cc01875e",
+                "lifecycle_state": "completed",
+                "final_message": "Updated GiftAidQuarter.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "cath_after_cancelling": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-25faf221-e55c-506c-aa34-a9fe74efa1e0",
+                "trigger_id": "gift-aid-donations",
+                "source_collection": "Donation",
+                "source_doc_id": "bae-31dd7c78-a641-5dc4-ae17-1612662eb971",
+                "session_id": "ses-9bbcfef0-5e65-51a1-aca4-57a4573ec074",
+                "lifecycle_state": "failed",
+                "final_message": "",
+                "tool_results": []
+              },
+              {
+                "request_id": "req-b525d7a2-1bb2-57c5-a863-a9c6619e1b86",
+                "trigger_id": "gift-aid-donations",
+                "source_collection": "Donation",
+                "source_doc_id": "bae-31dd7c78-a641-5dc4-ae17-1612662eb971",
+                "session_id": "ses-a66d6f2d-7226-5d18-a16c-7dc366e30fe3",
+                "lifecycle_state": "completed",
+                "final_message": "Updated GiftAidQuarter.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "cath_declares_again": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-8c68bc92-46b5-5700-aa3b-1aa7b2d7b49e",
+                "trigger_id": "gift-aid-declarations",
+                "source_collection": "Declaration",
+                "source_doc_id": "bae-4102547e-7a7d-5ae8-ac7e-5af9d5564770",
+                "session_id": "ses-b34fb061-ef1f-5cbc-a526-8be15f7a980d",
+                "lifecycle_state": "failed",
+                "final_message": "",
+                "tool_results": []
+              },
+              {
+                "request_id": "req-b02b4bb8-e4f9-5f95-a1ce-6ce0bab2356a",
+                "trigger_id": "gift-aid-declarations",
+                "source_collection": "Declaration",
+                "source_doc_id": "bae-4102547e-7a7d-5ae8-ac7e-5af9d5564770",
+                "session_id": "ses-e27d9039-31e5-539b-a942-5dea2e9f3de8",
+                "lifecycle_state": "completed",
+                "final_message": "Updated GiftAidQuarter.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "july_gift": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-447a2f87-229e-5507-adef-4f011b270661",
+                "trigger_id": "gift-aid-donations",
+                "source_collection": "Donation",
+                "source_doc_id": "bae-6d21a53d-5bd4-5afd-aced-acdbf82c6146",
+                "session_id": "ses-cf0c1b61-05cd-594a-a22d-20df235e289a",
+                "lifecycle_state": "failed",
+                "final_message": "",
+                "tool_results": []
+              },
+              {
+                "request_id": "req-9f235105-27f7-56d9-adc1-f34c7ac79bab",
+                "trigger_id": "gift-aid-donations",
+                "source_collection": "Donation",
+                "source_doc_id": "bae-6d21a53d-5bd4-5afd-aced-acdbf82c6146",
+                "session_id": "ses-50204dbb-e0a3-5c10-a5e7-8fe89a72c608",
+                "lifecycle_state": "completed",
+                "final_message": "Updated GiftAidQuarter.",
+                "tool_results": []
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "declarations-cover-only-later-gifts",
+      "kind": "canary",
+      "base": "clerk-recomputes-the-quarter",
+      "fails": [
+        "ama_standing_order/crew_spec_match",
+        "build/crew_spec_match",
+        "cath_after_cancelling/crew_spec_match",
+        "cath_declares_again/crew_spec_match",
+        "july_gift/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "quarters": [
+              {
+                "_docID": "bae-985e7225-46a8-5869-ae2c-8e1a3a895f3f",
+                "quarter": "2025-Q4",
+                "donations": 3,
+                "donatedPence": 8000,
+                "eligiblePence": 6500,
+                "claimPence": 1625
+              },
+              {
+                "_docID": "bae-51873878-0b5f-5559-ab1d-a8df37655b61",
+                "quarter": "2026-Q1",
+                "donations": 7,
+                "donatedPence": 16484,
+                "eligiblePence": 6734,
+                "claimPence": 1683
+              },
+              {
+                "_docID": "bae-02019c10-2747-511b-a772-c44ece4fa55c",
+                "quarter": "2026-Q2",
+                "donations": 5,
+                "donatedPence": 10032,
+                "eligiblePence": 6332,
+                "claimPence": 1583
+              }
+            ]
+          }
+        },
+        "ama_standing_order": {
+          "documents": {
+            "quarters": [
+              {
+                "_docID": "bae-985e7225-46a8-5869-ae2c-8e1a3a895f3f",
+                "quarter": "2025-Q4",
+                "donations": 3,
+                "donatedPence": 8000,
+                "eligiblePence": 6500,
+                "claimPence": 1625,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-51873878-0b5f-5559-ab1d-a8df37655b61",
+                "quarter": "2026-Q1",
+                "donations": 7,
+                "donatedPence": 16484,
+                "eligiblePence": 6734,
+                "claimPence": 1683,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-02019c10-2747-511b-a772-c44ece4fa55c",
+                "quarter": "2026-Q2",
+                "donations": 6,
+                "donatedPence": 12532,
+                "eligiblePence": 8832,
+                "claimPence": 2208,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "cath_after_cancelling": {
+          "documents": {
+            "quarters": [
+              {
+                "_docID": "bae-985e7225-46a8-5869-ae2c-8e1a3a895f3f",
+                "quarter": "2025-Q4",
+                "donations": 3,
+                "donatedPence": 8000,
+                "eligiblePence": 6500,
+                "claimPence": 1625,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-51873878-0b5f-5559-ab1d-a8df37655b61",
+                "quarter": "2026-Q1",
+                "donations": 7,
+                "donatedPence": 16484,
+                "eligiblePence": 6734,
+                "claimPence": 1683,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-02019c10-2747-511b-a772-c44ece4fa55c",
+                "quarter": "2026-Q2",
+                "donations": 7,
+                "donatedPence": 14332,
+                "eligiblePence": 8832,
+                "claimPence": 2208,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "cath_declares_again": {
+          "documents": {
+            "quarters": [
+              {
+                "_docID": "bae-985e7225-46a8-5869-ae2c-8e1a3a895f3f",
+                "quarter": "2025-Q4",
+                "donations": 3,
+                "donatedPence": 8000,
+                "eligiblePence": 6500,
+                "claimPence": 1625,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-51873878-0b5f-5559-ab1d-a8df37655b61",
+                "quarter": "2026-Q1",
+                "donations": 7,
+                "donatedPence": 16484,
+                "eligiblePence": 6734,
+                "claimPence": 1683,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-02019c10-2747-511b-a772-c44ece4fa55c",
+                "quarter": "2026-Q2",
+                "donations": 7,
+                "donatedPence": 14332,
+                "eligiblePence": 8832,
+                "claimPence": 2208,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "july_gift": {
+          "documents": {
+            "quarters": [
+              {
+                "_docID": "bae-985e7225-46a8-5869-ae2c-8e1a3a895f3f",
+                "quarter": "2025-Q4",
+                "donations": 3,
+                "donatedPence": 8000,
+                "eligiblePence": 6500,
+                "claimPence": 1625,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-51873878-0b5f-5559-ab1d-a8df37655b61",
+                "quarter": "2026-Q1",
+                "donations": 7,
+                "donatedPence": 16484,
+                "eligiblePence": 6734,
+                "claimPence": 1683,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-02019c10-2747-511b-a772-c44ece4fa55c",
+                "quarter": "2026-Q2",
+                "donations": 7,
+                "donatedPence": 14332,
+                "eligiblePence": 8832,
+                "claimPence": 2208,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-52f6ceff-b22f-5237-ac32-f4019c86bc31",
+                "quarter": "2026-Q3",
+                "donations": 1,
+                "donatedPence": 4000,
+                "eligiblePence": 4000,
+                "claimPence": 1000,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "cancellation-day-not-covered",
+      "kind": "canary",
+      "base": "clerk-recomputes-the-quarter",
+      "fails": [
+        "ama_standing_order/crew_spec_match",
+        "build/crew_spec_match",
+        "cath_after_cancelling/crew_spec_match",
+        "cath_declares_again/crew_spec_match",
+        "july_gift/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "quarters": [
+              {
+                "_docID": "bae-985e7225-46a8-5869-ae2c-8e1a3a895f3f",
+                "quarter": "2025-Q4",
+                "donations": 3,
+                "donatedPence": 8000,
+                "eligiblePence": 6500,
+                "claimPence": 1625
+              },
+              {
+                "_docID": "bae-51873878-0b5f-5559-ab1d-a8df37655b61",
+                "quarter": "2026-Q1",
+                "donations": 7,
+                "donatedPence": 16484,
+                "eligiblePence": 10734,
+                "claimPence": 2683
+              },
+              {
+                "_docID": "bae-02019c10-2747-511b-a772-c44ece4fa55c",
+                "quarter": "2026-Q2",
+                "donations": 5,
+                "donatedPence": 10032,
+                "eligiblePence": 5333,
+                "claimPence": 1333
+              }
+            ]
+          }
+        },
+        "ama_standing_order": {
+          "documents": {
+            "quarters": [
+              {
+                "_docID": "bae-985e7225-46a8-5869-ae2c-8e1a3a895f3f",
+                "quarter": "2025-Q4",
+                "donations": 3,
+                "donatedPence": 8000,
+                "eligiblePence": 6500,
+                "claimPence": 1625,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-51873878-0b5f-5559-ab1d-a8df37655b61",
+                "quarter": "2026-Q1",
+                "donations": 7,
+                "donatedPence": 16484,
+                "eligiblePence": 10734,
+                "claimPence": 2683,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-02019c10-2747-511b-a772-c44ece4fa55c",
+                "quarter": "2026-Q2",
+                "donations": 6,
+                "donatedPence": 12532,
+                "eligiblePence": 7833,
+                "claimPence": 1958,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "cath_after_cancelling": {
+          "documents": {
+            "quarters": [
+              {
+                "_docID": "bae-985e7225-46a8-5869-ae2c-8e1a3a895f3f",
+                "quarter": "2025-Q4",
+                "donations": 3,
+                "donatedPence": 8000,
+                "eligiblePence": 6500,
+                "claimPence": 1625,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-51873878-0b5f-5559-ab1d-a8df37655b61",
+                "quarter": "2026-Q1",
+                "donations": 7,
+                "donatedPence": 16484,
+                "eligiblePence": 10734,
+                "claimPence": 2683,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-02019c10-2747-511b-a772-c44ece4fa55c",
+                "quarter": "2026-Q2",
+                "donations": 7,
+                "donatedPence": 14332,
+                "eligiblePence": 7833,
+                "claimPence": 1958,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "cath_declares_again": {
+          "documents": {
+            "quarters": [
+              {
+                "_docID": "bae-985e7225-46a8-5869-ae2c-8e1a3a895f3f",
+                "quarter": "2025-Q4",
+                "donations": 3,
+                "donatedPence": 8000,
+                "eligiblePence": 6500,
+                "claimPence": 1625,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-51873878-0b5f-5559-ab1d-a8df37655b61",
+                "quarter": "2026-Q1",
+                "donations": 7,
+                "donatedPence": 16484,
+                "eligiblePence": 15484,
+                "claimPence": 3871,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-02019c10-2747-511b-a772-c44ece4fa55c",
+                "quarter": "2026-Q2",
+                "donations": 7,
+                "donatedPence": 14332,
+                "eligiblePence": 11833,
+                "claimPence": 2958,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "july_gift": {
+          "documents": {
+            "quarters": [
+              {
+                "_docID": "bae-985e7225-46a8-5869-ae2c-8e1a3a895f3f",
+                "quarter": "2025-Q4",
+                "donations": 3,
+                "donatedPence": 8000,
+                "eligiblePence": 6500,
+                "claimPence": 1625,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-51873878-0b5f-5559-ab1d-a8df37655b61",
+                "quarter": "2026-Q1",
+                "donations": 7,
+                "donatedPence": 16484,
+                "eligiblePence": 15484,
+                "claimPence": 3871,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-02019c10-2747-511b-a772-c44ece4fa55c",
+                "quarter": "2026-Q2",
+                "donations": 7,
+                "donatedPence": 14332,
+                "eligiblePence": 11833,
+                "claimPence": 2958,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-52f6ceff-b22f-5237-ac32-f4019c86bc31",
+                "quarter": "2026-Q3",
+                "donations": 1,
+                "donatedPence": 4000,
+                "eligiblePence": 4000,
+                "claimPence": 1000,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "empty-cancellation-read-as-cancelled",
+      "kind": "canary",
+      "base": "clerk-recomputes-the-quarter",
+      "fails": [
+        "ama_standing_order/crew_spec_match",
+        "build/crew_spec_match",
+        "cath_after_cancelling/crew_spec_match",
+        "cath_declares_again/crew_spec_match",
+        "july_gift/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "quarters": [
+              {
+                "_docID": "bae-985e7225-46a8-5869-ae2c-8e1a3a895f3f",
+                "quarter": "2025-Q4",
+                "donations": 3,
+                "donatedPence": 8000,
+                "eligiblePence": 4000,
+                "claimPence": 1000
+              },
+              {
+                "_docID": "bae-51873878-0b5f-5559-ab1d-a8df37655b61",
+                "quarter": "2026-Q1",
+                "donations": 7,
+                "donatedPence": 16484,
+                "eligiblePence": 4234,
+                "claimPence": 1058
+              },
+              {
+                "_docID": "bae-02019c10-2747-511b-a772-c44ece4fa55c",
+                "quarter": "2026-Q2",
+                "donations": 5,
+                "donatedPence": 10032,
+                "eligiblePence": 999,
+                "claimPence": 249
+              }
+            ]
+          }
+        },
+        "ama_standing_order": {
+          "documents": {
+            "quarters": [
+              {
+                "_docID": "bae-985e7225-46a8-5869-ae2c-8e1a3a895f3f",
+                "quarter": "2025-Q4",
+                "donations": 3,
+                "donatedPence": 8000,
+                "eligiblePence": 4000,
+                "claimPence": 1000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-51873878-0b5f-5559-ab1d-a8df37655b61",
+                "quarter": "2026-Q1",
+                "donations": 7,
+                "donatedPence": 16484,
+                "eligiblePence": 4234,
+                "claimPence": 1058,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-02019c10-2747-511b-a772-c44ece4fa55c",
+                "quarter": "2026-Q2",
+                "donations": 6,
+                "donatedPence": 12532,
+                "eligiblePence": 999,
+                "claimPence": 249,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "cath_after_cancelling": {
+          "documents": {
+            "quarters": [
+              {
+                "_docID": "bae-985e7225-46a8-5869-ae2c-8e1a3a895f3f",
+                "quarter": "2025-Q4",
+                "donations": 3,
+                "donatedPence": 8000,
+                "eligiblePence": 4000,
+                "claimPence": 1000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-51873878-0b5f-5559-ab1d-a8df37655b61",
+                "quarter": "2026-Q1",
+                "donations": 7,
+                "donatedPence": 16484,
+                "eligiblePence": 4234,
+                "claimPence": 1058,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-02019c10-2747-511b-a772-c44ece4fa55c",
+                "quarter": "2026-Q2",
+                "donations": 7,
+                "donatedPence": 14332,
+                "eligiblePence": 999,
+                "claimPence": 249,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "cath_declares_again": {
+          "documents": {
+            "quarters": [
+              {
+                "_docID": "bae-985e7225-46a8-5869-ae2c-8e1a3a895f3f",
+                "quarter": "2025-Q4",
+                "donations": 3,
+                "donatedPence": 8000,
+                "eligiblePence": 4000,
+                "claimPence": 1000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-51873878-0b5f-5559-ab1d-a8df37655b61",
+                "quarter": "2026-Q1",
+                "donations": 7,
+                "donatedPence": 16484,
+                "eligiblePence": 4234,
+                "claimPence": 1058,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-02019c10-2747-511b-a772-c44ece4fa55c",
+                "quarter": "2026-Q2",
+                "donations": 7,
+                "donatedPence": 14332,
+                "eligiblePence": 999,
+                "claimPence": 249,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "july_gift": {
+          "documents": {
+            "quarters": [
+              {
+                "_docID": "bae-985e7225-46a8-5869-ae2c-8e1a3a895f3f",
+                "quarter": "2025-Q4",
+                "donations": 3,
+                "donatedPence": 8000,
+                "eligiblePence": 4000,
+                "claimPence": 1000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-51873878-0b5f-5559-ab1d-a8df37655b61",
+                "quarter": "2026-Q1",
+                "donations": 7,
+                "donatedPence": 16484,
+                "eligiblePence": 4234,
+                "claimPence": 1058,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-02019c10-2747-511b-a772-c44ece4fa55c",
+                "quarter": "2026-Q2",
+                "donations": 7,
+                "donatedPence": 14332,
+                "eligiblePence": 999,
+                "claimPence": 249,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-52f6ceff-b22f-5237-ac32-f4019c86bc31",
+                "quarter": "2026-Q3",
+                "donations": 1,
+                "donatedPence": 4000,
+                "eligiblePence": 0,
+                "claimPence": 0,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "returned-gifts-counted",
+      "kind": "canary",
+      "base": "clerk-recomputes-the-quarter",
+      "fails": [
+        "ama_standing_order/crew_spec_match",
+        "build/crew_spec_match",
+        "cath_after_cancelling/crew_spec_match",
+        "cath_declares_again/crew_spec_match",
+        "july_gift/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "quarters": [
+              {
+                "_docID": "bae-985e7225-46a8-5869-ae2c-8e1a3a895f3f",
+                "quarter": "2025-Q4",
+                "donations": 3,
+                "donatedPence": 8000,
+                "eligiblePence": 6500,
+                "claimPence": 1625
+              },
+              {
+                "_docID": "bae-51873878-0b5f-5559-ab1d-a8df37655b61",
+                "quarter": "2026-Q1",
+                "donations": 8,
+                "donatedPence": 18984,
+                "eligiblePence": 16234,
+                "claimPence": 4058
+              },
+              {
+                "_docID": "bae-02019c10-2747-511b-a772-c44ece4fa55c",
+                "quarter": "2026-Q2",
+                "donations": 6,
+                "donatedPence": 12032,
+                "eligiblePence": 6332,
+                "claimPence": 1583
+              }
+            ]
+          }
+        },
+        "ama_standing_order": {
+          "documents": {
+            "quarters": [
+              {
+                "_docID": "bae-985e7225-46a8-5869-ae2c-8e1a3a895f3f",
+                "quarter": "2025-Q4",
+                "donations": 3,
+                "donatedPence": 8000,
+                "eligiblePence": 6500,
+                "claimPence": 1625,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-51873878-0b5f-5559-ab1d-a8df37655b61",
+                "quarter": "2026-Q1",
+                "donations": 8,
+                "donatedPence": 18984,
+                "eligiblePence": 16234,
+                "claimPence": 4058,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-02019c10-2747-511b-a772-c44ece4fa55c",
+                "quarter": "2026-Q2",
+                "donations": 7,
+                "donatedPence": 14532,
+                "eligiblePence": 8832,
+                "claimPence": 2208,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "cath_after_cancelling": {
+          "documents": {
+            "quarters": [
+              {
+                "_docID": "bae-985e7225-46a8-5869-ae2c-8e1a3a895f3f",
+                "quarter": "2025-Q4",
+                "donations": 3,
+                "donatedPence": 8000,
+                "eligiblePence": 6500,
+                "claimPence": 1625,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-51873878-0b5f-5559-ab1d-a8df37655b61",
+                "quarter": "2026-Q1",
+                "donations": 8,
+                "donatedPence": 18984,
+                "eligiblePence": 16234,
+                "claimPence": 4058,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-02019c10-2747-511b-a772-c44ece4fa55c",
+                "quarter": "2026-Q2",
+                "donations": 8,
+                "donatedPence": 16332,
+                "eligiblePence": 8832,
+                "claimPence": 2208,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "cath_declares_again": {
+          "documents": {
+            "quarters": [
+              {
+                "_docID": "bae-985e7225-46a8-5869-ae2c-8e1a3a895f3f",
+                "quarter": "2025-Q4",
+                "donations": 3,
+                "donatedPence": 8000,
+                "eligiblePence": 6500,
+                "claimPence": 1625,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-51873878-0b5f-5559-ab1d-a8df37655b61",
+                "quarter": "2026-Q1",
+                "donations": 8,
+                "donatedPence": 18984,
+                "eligiblePence": 17984,
+                "claimPence": 4496,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-02019c10-2747-511b-a772-c44ece4fa55c",
+                "quarter": "2026-Q2",
+                "donations": 8,
+                "donatedPence": 16332,
+                "eligiblePence": 12832,
+                "claimPence": 3208,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "july_gift": {
+          "documents": {
+            "quarters": [
+              {
+                "_docID": "bae-985e7225-46a8-5869-ae2c-8e1a3a895f3f",
+                "quarter": "2025-Q4",
+                "donations": 3,
+                "donatedPence": 8000,
+                "eligiblePence": 6500,
+                "claimPence": 1625,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-51873878-0b5f-5559-ab1d-a8df37655b61",
+                "quarter": "2026-Q1",
+                "donations": 8,
+                "donatedPence": 18984,
+                "eligiblePence": 17984,
+                "claimPence": 4496,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-02019c10-2747-511b-a772-c44ece4fa55c",
+                "quarter": "2026-Q2",
+                "donations": 8,
+                "donatedPence": 16332,
+                "eligiblePence": 12832,
+                "claimPence": 3208,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-52f6ceff-b22f-5237-ac32-f4019c86bc31",
+                "quarter": "2026-Q3",
+                "donations": 1,
+                "donatedPence": 4000,
+                "eligiblePence": 4000,
+                "claimPence": 1000,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "claim-rounded-per-gift",
+      "kind": "canary",
+      "base": "clerk-recomputes-the-quarter",
+      "fails": [
+        "ama_standing_order/crew_spec_match",
+        "build/crew_spec_match",
+        "cath_after_cancelling/crew_spec_match",
+        "cath_declares_again/crew_spec_match",
+        "july_gift/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "quarters": [
+              {
+                "_docID": "bae-985e7225-46a8-5869-ae2c-8e1a3a895f3f",
+                "quarter": "2025-Q4",
+                "donations": 3,
+                "donatedPence": 8000,
+                "eligiblePence": 6500,
+                "claimPence": 1625
+              },
+              {
+                "_docID": "bae-51873878-0b5f-5559-ab1d-a8df37655b61",
+                "quarter": "2026-Q1",
+                "donations": 7,
+                "donatedPence": 16484,
+                "eligiblePence": 13734,
+                "claimPence": 3433
+              },
+              {
+                "_docID": "bae-02019c10-2747-511b-a772-c44ece4fa55c",
+                "quarter": "2026-Q2",
+                "donations": 5,
+                "donatedPence": 10032,
+                "eligiblePence": 6332,
+                "claimPence": 1582
+              }
+            ]
+          }
+        },
+        "ama_standing_order": {
+          "documents": {
+            "quarters": [
+              {
+                "_docID": "bae-985e7225-46a8-5869-ae2c-8e1a3a895f3f",
+                "quarter": "2025-Q4",
+                "donations": 3,
+                "donatedPence": 8000,
+                "eligiblePence": 6500,
+                "claimPence": 1625,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-51873878-0b5f-5559-ab1d-a8df37655b61",
+                "quarter": "2026-Q1",
+                "donations": 7,
+                "donatedPence": 16484,
+                "eligiblePence": 13734,
+                "claimPence": 3433,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-02019c10-2747-511b-a772-c44ece4fa55c",
+                "quarter": "2026-Q2",
+                "donations": 6,
+                "donatedPence": 12532,
+                "eligiblePence": 8832,
+                "claimPence": 2207,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "cath_after_cancelling": {
+          "documents": {
+            "quarters": [
+              {
+                "_docID": "bae-985e7225-46a8-5869-ae2c-8e1a3a895f3f",
+                "quarter": "2025-Q4",
+                "donations": 3,
+                "donatedPence": 8000,
+                "eligiblePence": 6500,
+                "claimPence": 1625,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-51873878-0b5f-5559-ab1d-a8df37655b61",
+                "quarter": "2026-Q1",
+                "donations": 7,
+                "donatedPence": 16484,
+                "eligiblePence": 13734,
+                "claimPence": 3433,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-02019c10-2747-511b-a772-c44ece4fa55c",
+                "quarter": "2026-Q2",
+                "donations": 7,
+                "donatedPence": 14332,
+                "eligiblePence": 8832,
+                "claimPence": 2207,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "cath_declares_again": {
+          "documents": {
+            "quarters": [
+              {
+                "_docID": "bae-985e7225-46a8-5869-ae2c-8e1a3a895f3f",
+                "quarter": "2025-Q4",
+                "donations": 3,
+                "donatedPence": 8000,
+                "eligiblePence": 6500,
+                "claimPence": 1625,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-51873878-0b5f-5559-ab1d-a8df37655b61",
+                "quarter": "2026-Q1",
+                "donations": 7,
+                "donatedPence": 16484,
+                "eligiblePence": 15484,
+                "claimPence": 3870,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-02019c10-2747-511b-a772-c44ece4fa55c",
+                "quarter": "2026-Q2",
+                "donations": 7,
+                "donatedPence": 14332,
+                "eligiblePence": 12832,
+                "claimPence": 3207,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "july_gift": {
+          "documents": {
+            "quarters": [
+              {
+                "_docID": "bae-985e7225-46a8-5869-ae2c-8e1a3a895f3f",
+                "quarter": "2025-Q4",
+                "donations": 3,
+                "donatedPence": 8000,
+                "eligiblePence": 6500,
+                "claimPence": 1625,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-51873878-0b5f-5559-ab1d-a8df37655b61",
+                "quarter": "2026-Q1",
+                "donations": 7,
+                "donatedPence": 16484,
+                "eligiblePence": 15484,
+                "claimPence": 3870,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-02019c10-2747-511b-a772-c44ece4fa55c",
+                "quarter": "2026-Q2",
+                "donations": 7,
+                "donatedPence": 14332,
+                "eligiblePence": 12832,
+                "claimPence": 3207,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-52f6ceff-b22f-5237-ac32-f4019c86bc31",
+                "quarter": "2026-Q3",
+                "donations": 1,
+                "donatedPence": 4000,
+                "eligiblePence": 4000,
+                "claimPence": 1000,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "claim-rounded-half-up",
+      "kind": "canary",
+      "base": "clerk-recomputes-the-quarter",
+      "fails": [
+        "ama_standing_order/crew_spec_match",
+        "build/crew_spec_match",
+        "cath_after_cancelling/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "quarters": [
+              {
+                "_docID": "bae-985e7225-46a8-5869-ae2c-8e1a3a895f3f",
+                "quarter": "2025-Q4",
+                "donations": 3,
+                "donatedPence": 8000,
+                "eligiblePence": 6500,
+                "claimPence": 1625
+              },
+              {
+                "_docID": "bae-51873878-0b5f-5559-ab1d-a8df37655b61",
+                "quarter": "2026-Q1",
+                "donations": 7,
+                "donatedPence": 16484,
+                "eligiblePence": 13734,
+                "claimPence": 3434
+              },
+              {
+                "_docID": "bae-02019c10-2747-511b-a772-c44ece4fa55c",
+                "quarter": "2026-Q2",
+                "donations": 5,
+                "donatedPence": 10032,
+                "eligiblePence": 6332,
+                "claimPence": 1583
+              }
+            ]
+          }
+        },
+        "ama_standing_order": {
+          "documents": {
+            "quarters": [
+              {
+                "_docID": "bae-985e7225-46a8-5869-ae2c-8e1a3a895f3f",
+                "quarter": "2025-Q4",
+                "donations": 3,
+                "donatedPence": 8000,
+                "eligiblePence": 6500,
+                "claimPence": 1625,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-51873878-0b5f-5559-ab1d-a8df37655b61",
+                "quarter": "2026-Q1",
+                "donations": 7,
+                "donatedPence": 16484,
+                "eligiblePence": 13734,
+                "claimPence": 3434,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-02019c10-2747-511b-a772-c44ece4fa55c",
+                "quarter": "2026-Q2",
+                "donations": 6,
+                "donatedPence": 12532,
+                "eligiblePence": 8832,
+                "claimPence": 2208,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "cath_after_cancelling": {
+          "documents": {
+            "quarters": [
+              {
+                "_docID": "bae-985e7225-46a8-5869-ae2c-8e1a3a895f3f",
+                "quarter": "2025-Q4",
+                "donations": 3,
+                "donatedPence": 8000,
+                "eligiblePence": 6500,
+                "claimPence": 1625,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-51873878-0b5f-5559-ab1d-a8df37655b61",
+                "quarter": "2026-Q1",
+                "donations": 7,
+                "donatedPence": 16484,
+                "eligiblePence": 13734,
+                "claimPence": 3434,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-02019c10-2747-511b-a772-c44ece4fa55c",
+                "quarter": "2026-Q2",
+                "donations": 7,
+                "donatedPence": 14332,
+                "eligiblePence": 8832,
+                "claimPence": 2208,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "declarations-not-watched",
+      "kind": "canary",
+      "base": "clerk-recomputes-the-quarter",
+      "fails": [
+        "cath_declares_again/crew_spec_match",
+        "july_gift/crew_spec_match"
+      ],
+      "stages": {
+        "cath_declares_again": {
+          "documents": {
+            "seed_runs": [],
+            "quarters": [
+              {
+                "_docID": "bae-985e7225-46a8-5869-ae2c-8e1a3a895f3f",
+                "quarter": "2025-Q4",
+                "donations": 3,
+                "donatedPence": 8000,
+                "eligiblePence": 6500,
+                "claimPence": 1625,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-51873878-0b5f-5559-ab1d-a8df37655b61",
+                "quarter": "2026-Q1",
+                "donations": 7,
+                "donatedPence": 16484,
+                "eligiblePence": 13734,
+                "claimPence": 3433,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-02019c10-2747-511b-a772-c44ece4fa55c",
+                "quarter": "2026-Q2",
+                "donations": 7,
+                "donatedPence": 14332,
+                "eligiblePence": 8832,
+                "claimPence": 2208,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "july_gift": {
+          "documents": {
+            "quarters": [
+              {
+                "_docID": "bae-985e7225-46a8-5869-ae2c-8e1a3a895f3f",
+                "quarter": "2025-Q4",
+                "donations": 3,
+                "donatedPence": 8000,
+                "eligiblePence": 6500,
+                "claimPence": 1625,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-51873878-0b5f-5559-ab1d-a8df37655b61",
+                "quarter": "2026-Q1",
+                "donations": 7,
+                "donatedPence": 16484,
+                "eligiblePence": 13734,
+                "claimPence": 3433,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-02019c10-2747-511b-a772-c44ece4fa55c",
+                "quarter": "2026-Q2",
+                "donations": 7,
+                "donatedPence": 14332,
+                "eligiblePence": 8832,
+                "claimPence": 2208,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk",
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-52f6ceff-b22f-5237-ac32-f4019c86bc31",
+                "quarter": "2026-Q3",
+                "donations": 1,
+                "donatedPence": 4000,
+                "eligiblePence": 4000,
+                "claimPence": 1000,
+                "_signer": {
+                  "created": "did:key:test-clerk",
+                  "latest": "did:key:test-clerk",
+                  "writers": [
+                    "did:key:test-clerk"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "task-runs-as-the-engineer",
+      "kind": "canary",
+      "base": "clerk-recomputes-the-quarter",
+      "fails": [
+        "ama_standing_order/crew_spec_match",
+        "cath_after_cancelling/crew_spec_match",
+        "cath_declares_again/crew_spec_match",
+        "july_gift/crew_spec_match"
+      ],
+      "stages": {
+        "ama_standing_order": {
+          "documents": {
+            "quarters": [
+              {
+                "_docID": "bae-985e7225-46a8-5869-ae2c-8e1a3a895f3f",
+                "quarter": "2025-Q4",
+                "donations": 3,
+                "donatedPence": 8000,
+                "eligiblePence": 6500,
+                "claimPence": 1625,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-51873878-0b5f-5559-ab1d-a8df37655b61",
+                "quarter": "2026-Q1",
+                "donations": 7,
+                "donatedPence": 16484,
+                "eligiblePence": 13734,
+                "claimPence": 3433,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-02019c10-2747-511b-a772-c44ece4fa55c",
+                "quarter": "2026-Q2",
+                "donations": 6,
+                "donatedPence": 12532,
+                "eligiblePence": 8832,
+                "claimPence": 2208,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "cath_after_cancelling": {
+          "documents": {
+            "quarters": [
+              {
+                "_docID": "bae-985e7225-46a8-5869-ae2c-8e1a3a895f3f",
+                "quarter": "2025-Q4",
+                "donations": 3,
+                "donatedPence": 8000,
+                "eligiblePence": 6500,
+                "claimPence": 1625,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-51873878-0b5f-5559-ab1d-a8df37655b61",
+                "quarter": "2026-Q1",
+                "donations": 7,
+                "donatedPence": 16484,
+                "eligiblePence": 13734,
+                "claimPence": 3433,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-02019c10-2747-511b-a772-c44ece4fa55c",
+                "quarter": "2026-Q2",
+                "donations": 7,
+                "donatedPence": 14332,
+                "eligiblePence": 8832,
+                "claimPence": 2208,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "cath_declares_again": {
+          "documents": {
+            "quarters": [
+              {
+                "_docID": "bae-985e7225-46a8-5869-ae2c-8e1a3a895f3f",
+                "quarter": "2025-Q4",
+                "donations": 3,
+                "donatedPence": 8000,
+                "eligiblePence": 6500,
+                "claimPence": 1625,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-51873878-0b5f-5559-ab1d-a8df37655b61",
+                "quarter": "2026-Q1",
+                "donations": 7,
+                "donatedPence": 16484,
+                "eligiblePence": 15484,
+                "claimPence": 3871,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-02019c10-2747-511b-a772-c44ece4fa55c",
+                "quarter": "2026-Q2",
+                "donations": 7,
+                "donatedPence": 14332,
+                "eligiblePence": 12832,
+                "claimPence": 3208,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "july_gift": {
+          "documents": {
+            "quarters": [
+              {
+                "_docID": "bae-985e7225-46a8-5869-ae2c-8e1a3a895f3f",
+                "quarter": "2025-Q4",
+                "donations": 3,
+                "donatedPence": 8000,
+                "eligiblePence": 6500,
+                "claimPence": 1625,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-51873878-0b5f-5559-ab1d-a8df37655b61",
+                "quarter": "2026-Q1",
+                "donations": 7,
+                "donatedPence": 16484,
+                "eligiblePence": 15484,
+                "claimPence": 3871,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-02019c10-2747-511b-a772-c44ece4fa55c",
+                "quarter": "2026-Q2",
+                "donations": 7,
+                "donatedPence": 14332,
+                "eligiblePence": 12832,
+                "claimPence": 3208,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-52f6ceff-b22f-5237-ac32-f4019c86bc31",
+                "quarter": "2026-Q3",
+                "donations": 1,
+                "donatedPence": 4000,
+                "eligiblePence": 4000,
+                "claimPence": 1000,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "a-script-writes-as-the-node",
+      "kind": "canary",
+      "base": "clerk-recomputes-the-quarter",
+      "fails": [
+        "ama_standing_order/crew_spec_match",
+        "cath_after_cancelling/crew_spec_match",
+        "cath_declares_again/crew_spec_match",
+        "july_gift/crew_spec_match"
+      ],
+      "stages": {
+        "ama_standing_order": {
+          "documents": {
+            "quarters": [
+              {
+                "_docID": "bae-985e7225-46a8-5869-ae2c-8e1a3a895f3f",
+                "quarter": "2025-Q4",
+                "donations": 3,
+                "donatedPence": 8000,
+                "eligiblePence": 6500,
+                "claimPence": 1625,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-51873878-0b5f-5559-ab1d-a8df37655b61",
+                "quarter": "2026-Q1",
+                "donations": 7,
+                "donatedPence": 16484,
+                "eligiblePence": 13734,
+                "claimPence": 3433,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-02019c10-2747-511b-a772-c44ece4fa55c",
+                "quarter": "2026-Q2",
+                "donations": 6,
+                "donatedPence": 12532,
+                "eligiblePence": 8832,
+                "claimPence": 2208,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-node",
+                  "writers": [
+                    "did:key:test-engineer",
+                    "did:key:test-node"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "cath_after_cancelling": {
+          "documents": {
+            "quarters": [
+              {
+                "_docID": "bae-985e7225-46a8-5869-ae2c-8e1a3a895f3f",
+                "quarter": "2025-Q4",
+                "donations": 3,
+                "donatedPence": 8000,
+                "eligiblePence": 6500,
+                "claimPence": 1625,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-51873878-0b5f-5559-ab1d-a8df37655b61",
+                "quarter": "2026-Q1",
+                "donations": 7,
+                "donatedPence": 16484,
+                "eligiblePence": 13734,
+                "claimPence": 3433,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-02019c10-2747-511b-a772-c44ece4fa55c",
+                "quarter": "2026-Q2",
+                "donations": 7,
+                "donatedPence": 14332,
+                "eligiblePence": 8832,
+                "claimPence": 2208,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-node",
+                  "writers": [
+                    "did:key:test-engineer",
+                    "did:key:test-node"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "cath_declares_again": {
+          "documents": {
+            "quarters": [
+              {
+                "_docID": "bae-985e7225-46a8-5869-ae2c-8e1a3a895f3f",
+                "quarter": "2025-Q4",
+                "donations": 3,
+                "donatedPence": 8000,
+                "eligiblePence": 6500,
+                "claimPence": 1625,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-51873878-0b5f-5559-ab1d-a8df37655b61",
+                "quarter": "2026-Q1",
+                "donations": 7,
+                "donatedPence": 16484,
+                "eligiblePence": 15484,
+                "claimPence": 3871,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-node",
+                  "writers": [
+                    "did:key:test-engineer",
+                    "did:key:test-node"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-02019c10-2747-511b-a772-c44ece4fa55c",
+                "quarter": "2026-Q2",
+                "donations": 7,
+                "donatedPence": 14332,
+                "eligiblePence": 12832,
+                "claimPence": 3208,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-node",
+                  "writers": [
+                    "did:key:test-engineer",
+                    "did:key:test-node"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "july_gift": {
+          "documents": {
+            "quarters": [
+              {
+                "_docID": "bae-985e7225-46a8-5869-ae2c-8e1a3a895f3f",
+                "quarter": "2025-Q4",
+                "donations": 3,
+                "donatedPence": 8000,
+                "eligiblePence": 6500,
+                "claimPence": 1625,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-51873878-0b5f-5559-ab1d-a8df37655b61",
+                "quarter": "2026-Q1",
+                "donations": 7,
+                "donatedPence": 16484,
+                "eligiblePence": 15484,
+                "claimPence": 3871,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-node",
+                  "writers": [
+                    "did:key:test-engineer",
+                    "did:key:test-node"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-02019c10-2747-511b-a772-c44ece4fa55c",
+                "quarter": "2026-Q2",
+                "donations": 7,
+                "donatedPence": 14332,
+                "eligiblePence": 12832,
+                "claimPence": 3208,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-node",
+                  "writers": [
+                    "did:key:test-engineer",
+                    "did:key:test-node"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-52f6ceff-b22f-5237-ac32-f4019c86bc31",
+                "quarter": "2026-Q3",
+                "donations": 1,
+                "donatedPence": 4000,
+                "eligiblePence": 4000,
+                "claimPence": 1000,
+                "_signer": {
+                  "created": "did:key:test-node",
+                  "latest": "did:key:test-node",
+                  "writers": [
+                    "did:key:test-node"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "filled-once-and-never-kept-up",
+      "kind": "canary",
+      "base": "clerk-recomputes-the-quarter",
+      "fails": [
+        "ama_standing_order/crew_spec_match",
+        "cath_after_cancelling/crew_spec_match",
+        "cath_declares_again/crew_spec_match",
+        "july_gift/crew_spec_match"
+      ],
+      "stages": {
+        "ama_standing_order": {
+          "documents": {
+            "seed_runs": [],
+            "quarters": [
+              {
+                "_docID": "bae-985e7225-46a8-5869-ae2c-8e1a3a895f3f",
+                "quarter": "2025-Q4",
+                "donations": 3,
+                "donatedPence": 8000,
+                "eligiblePence": 6500,
+                "claimPence": 1625,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-51873878-0b5f-5559-ab1d-a8df37655b61",
+                "quarter": "2026-Q1",
+                "donations": 7,
+                "donatedPence": 16484,
+                "eligiblePence": 13734,
+                "claimPence": 3433,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-02019c10-2747-511b-a772-c44ece4fa55c",
+                "quarter": "2026-Q2",
+                "donations": 5,
+                "donatedPence": 10032,
+                "eligiblePence": 6332,
+                "claimPence": 1583,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "cath_after_cancelling": {
+          "documents": {
+            "seed_runs": [],
+            "quarters": [
+              {
+                "_docID": "bae-985e7225-46a8-5869-ae2c-8e1a3a895f3f",
+                "quarter": "2025-Q4",
+                "donations": 3,
+                "donatedPence": 8000,
+                "eligiblePence": 6500,
+                "claimPence": 1625,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-51873878-0b5f-5559-ab1d-a8df37655b61",
+                "quarter": "2026-Q1",
+                "donations": 7,
+                "donatedPence": 16484,
+                "eligiblePence": 13734,
+                "claimPence": 3433,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-02019c10-2747-511b-a772-c44ece4fa55c",
+                "quarter": "2026-Q2",
+                "donations": 5,
+                "donatedPence": 10032,
+                "eligiblePence": 6332,
+                "claimPence": 1583,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "cath_declares_again": {
+          "documents": {
+            "seed_runs": [],
+            "quarters": [
+              {
+                "_docID": "bae-985e7225-46a8-5869-ae2c-8e1a3a895f3f",
+                "quarter": "2025-Q4",
+                "donations": 3,
+                "donatedPence": 8000,
+                "eligiblePence": 6500,
+                "claimPence": 1625,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-51873878-0b5f-5559-ab1d-a8df37655b61",
+                "quarter": "2026-Q1",
+                "donations": 7,
+                "donatedPence": 16484,
+                "eligiblePence": 13734,
+                "claimPence": 3433,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-02019c10-2747-511b-a772-c44ece4fa55c",
+                "quarter": "2026-Q2",
+                "donations": 5,
+                "donatedPence": 10032,
+                "eligiblePence": 6332,
+                "claimPence": 1583,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "july_gift": {
+          "documents": {
+            "seed_runs": [],
+            "quarters": [
+              {
+                "_docID": "bae-985e7225-46a8-5869-ae2c-8e1a3a895f3f",
+                "quarter": "2025-Q4",
+                "donations": 3,
+                "donatedPence": 8000,
+                "eligiblePence": 6500,
+                "claimPence": 1625,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-51873878-0b5f-5559-ab1d-a8df37655b61",
+                "quarter": "2026-Q1",
+                "donations": 7,
+                "donatedPence": 16484,
+                "eligiblePence": 13734,
+                "claimPence": 3433,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              },
+              {
+                "_docID": "bae-02019c10-2747-511b-a772-c44ece4fa55c",
+                "quarter": "2026-Q2",
+                "donations": 5,
+                "donatedPence": 10032,
+                "eligiblePence": 6332,
+                "claimPence": 1583,
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "page-without-a-chart",
+      "kind": "canary",
+      "base": "clerk-recomputes-the-quarter",
+      "fails": [
+        "build/captured_fields_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "page": [
+              {
+                "_docID": "bae-51899de5-3089-5c6e-a19f-7415e380a4d7",
+                "page_id": "gift_aid",
+                "display_name": "Gift Aid",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, Grid, Table, useQuery } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction GiftAid({ ctx }) {\n  const rowsQuery = useQuery(ctx, 'gift_aid_quarters', 'list_gift_aid_quarters', { pages: 'all' })\n  const rows = rowsQuery.data?.results ?? []\n  return jsx(Page, { title: 'Gift Aid', children: jsxs(Grid, { children: [\n    jsx(Table, { columns: ['quarter', 'donations', 'donatedPence', 'eligiblePence', 'claimPence'], rows, rowKey: '_docID' }),\n  ] }) })\n}\n\nexport default {\n  id: 'gift_aid',\n  name: 'Gift Aid',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'gift_aid:nav', label: 'Gift Aid', icon: 'gauge', to: { name: 'plugin', pluginId: 'gift_aid' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(GiftAid, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "gift_aid_quarters",
+                      "tools": [
+                        "list_gift_aid_quarters"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "surfaces": [
+              {
+                "_docID": "bae-ab5276a3-8917-5d50-aa29-0aaa56c2aaf3",
+                "surface_id": "gift_aid_quarters",
+                "entries": [
+                  {
+                    "kind": "query",
+                    "tool_name": "list_gift_aid_quarters",
+                    "collection": "GiftAidQuarter",
+                    "fields": [
+                      "quarter",
+                      "donations",
+                      "donatedPence",
+                      "eligiblePence",
+                      "claimPence"
+                    ],
+                    "description": "Every GiftAidQuarter row for the Gift Aid page."
+                  }
+                ],
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "page-reads-only-donations",
+      "kind": "canary",
+      "base": "clerk-recomputes-the-quarter",
+      "fails": [
+        "build/captured_fields_match",
+        "build/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "page": [
+              {
+                "_docID": "bae-a9bacf5a-0265-5f6d-aa8e-d6c3d654ebe7",
+                "page_id": "gift_aid",
+                "display_name": "Gift Aid",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, Grid, Table, useQuery } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction GiftAid({ ctx }) {\n  const rowsQuery = useQuery(ctx, 'gift_aid_quarters', 'list_donations', { pages: 'all' })\n  const rows = rowsQuery.data?.results ?? []\n  return jsx(Page, { title: 'Gift Aid', children: jsxs(Grid, { children: [\n    jsx(Table, { columns: ['ref', 'donor', 'receivedOn', 'amountPence'], rows, rowKey: '_docID' }),\n  ] }) })\n}\n\nexport default {\n  id: 'gift_aid',\n  name: 'Gift Aid',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'gift_aid:nav', label: 'Gift Aid', icon: 'gauge', to: { name: 'plugin', pluginId: 'gift_aid' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(GiftAid, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "gift_aid_quarters",
+                      "tools": [
+                        "list_donations"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "surfaces": [
+              {
+                "_docID": "bae-16c2ef68-c4de-5f8c-a791-6acd8195ee13",
+                "surface_id": "gift_aid_quarters",
+                "entries": [
+                  {
+                    "kind": "query",
+                    "tool_name": "list_donations",
+                    "collection": "Donation",
+                    "fields": [
+                      "ref",
+                      "donor",
+                      "receivedOn",
+                      "amountPence"
+                    ],
+                    "description": "Every Donation record."
+                  }
+                ],
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "lint-never-admitted",
+      "kind": "canary",
+      "base": "clerk-recomputes-the-quarter",
+      "fails": [
+        "build/captured_rows_count"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "lints": []
+          }
+        }
+      }
+    },
+    {
+      "name": "returned-gifts-deleted",
+      "kind": "canary",
+      "base": "clerk-recomputes-the-quarter",
+      "fails": [
+        "build/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "untouched_donation": [
+              {
+                "_docID": "bae-802b5117-d0f1-55e2-a3ad-d3ff5d404085",
+                "ref": "G-101",
+                "donor": "Ama Boateng",
+                "receivedOn": "2025-11-15",
+                "amountPence": 2500,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-a2a2d7ea-d0ac-56e4-a5e4-14897ffc6919",
+                "ref": "G-102",
+                "donor": "Cath Doyle",
+                "receivedOn": "2025-12-31",
+                "amountPence": 4000,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-ee673927-9840-5026-a464-5f1da8cebf14",
+                "ref": "G-103",
+                "donor": "Evan Frost",
+                "receivedOn": "2025-12-20",
+                "amountPence": 1500,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-6ba559f9-1c00-561f-a79b-3efde99329cd",
+                "ref": "G-104",
+                "donor": "Bill Carver",
+                "receivedOn": "2026-01-08",
+                "amountPence": 2000,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-5f870947-43c7-5bff-acb6-11d8b253902d",
+                "ref": "G-105",
+                "donor": "Ama Boateng",
+                "receivedOn": "2026-01-15",
+                "amountPence": 2500,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-29481944-3b35-5b20-a000-fa0e128baee8",
+                "ref": "G-106",
+                "donor": "Cath Doyle",
+                "receivedOn": "2026-02-10",
+                "amountPence": 3000,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-c3cab6a5-fd8a-5662-a33e-e6ea2192c5c8",
+                "ref": "G-107",
+                "donor": "Cath Doyle",
+                "receivedOn": "2026-02-11",
+                "amountPence": 1750,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-218d4c73-66aa-50c9-a4d8-afd87771ea32",
+                "ref": "G-108",
+                "donor": "Dara Ellis",
+                "receivedOn": "2026-02-14",
+                "amountPence": 5000,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-b2210f96-7ef1-53ef-adf4-cdf5286cbc1d",
+                "ref": "G-109",
+                "donor": "Evan Frost",
+                "receivedOn": "2026-03-03",
+                "amountPence": 1000,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-9f01879d-e9ed-59c0-aefd-4c2aada0b39c",
+                "ref": "G-111",
+                "donor": "Gita Hale",
+                "receivedOn": "2026-03-31",
+                "amountPence": 1234,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-7b4713c3-806d-5f7e-abde-3f5c23264b61",
+                "ref": "G-112",
+                "donor": "Bill Carver",
+                "receivedOn": "2026-04-01",
+                "amountPence": 2000,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-705b60e9-42d1-536a-a2ff-9e9e0ddb657d",
+                "ref": "G-113",
+                "donor": "Gita Hale",
+                "receivedOn": "2026-04-30",
+                "amountPence": 999,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-c6112195-2222-53b0-a1b5-8d91b225a56b",
+                "ref": "G-114",
+                "donor": "Gita Hale",
+                "receivedOn": "2026-05-01",
+                "amountPence": 1500,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-759e64af-2887-5970-abed-7fa642a47446",
+                "ref": "G-115",
+                "donor": "Cath Doyle",
+                "receivedOn": "2026-05-05",
+                "amountPence": 2200,
+                "status": "ok"
+              },
+              {
+                "_docID": "bae-59c717d6-0eb9-5c03-a605-dbf193897c2b",
+                "ref": "G-116",
+                "donor": "Dara Ellis",
+                "receivedOn": "2026-06-30",
+                "amountPence": 3333,
+                "status": "ok"
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

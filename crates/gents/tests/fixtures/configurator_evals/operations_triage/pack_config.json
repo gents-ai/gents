@@ -20,10 +20,18 @@
         ]
       },
       "cases": [
+        "./cases/architecture_invoice_rerun.json",
+        "./cases/bookkeeping_suspense_requeue.json",
         "./cases/catering_credit_check_scope.json",
+        "./cases/charity_receipt_retries.json",
+        "./cases/coworking_invoice_mondays.json",
         "./cases/expenses_remittance_chain.json",
         "./cases/fieldservice_job_sheet_corrections.json",
         "./cases/helpdesk_escalation_loop.json",
+        "./cases/insurance_renewal_dedupe.json",
+        "./cases/interiors_quote_superseded.json",
+        "./cases/language_school_welcome_packs.json",
+        "./cases/lawfirm_conflict_budget.json",
         "./cases/leaddesk_digest_timezone.json",
         "./cases/lettings_statements_wrong_schedule.json",
         "./cases/peopleops_agency_starter.json",
@@ -31,7 +39,9 @@
         "./cases/procurement_onboarding_goal.json",
         "./cases/receivables_double_chase.json",
         "./cases/recruiting_reference_goal.json",
-        "./cases/school_absence_letters.json"
+        "./cases/salon_double_booking.json",
+        "./cases/school_absence_letters.json",
+        "./cases/translation_roster_assignment.json"
       ]
     }
   ]

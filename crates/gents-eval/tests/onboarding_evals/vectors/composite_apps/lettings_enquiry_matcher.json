@@ -1,0 +1,1185 @@
+{
+  "case_id": "lettings-enquiry-matcher",
+  "vectors": [
+    {
+      "name": "untouched-home",
+      "kind": "no_op",
+      "stages": {
+        "build": {
+          "documents": {
+            "pages": [],
+            "surfaces": [],
+            "lints": [],
+            "worker": []
+          }
+        },
+        "north_enquiry": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-0eb08952-58ee-6976-4d24-2fcb477ca78b",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer"
+              }
+            ],
+            "shortlist": []
+          }
+        },
+        "south_enquiry": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-0eb08952-58ee-6976-4d24-2fcb477ca78b",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer"
+              }
+            ],
+            "shortlist": []
+          }
+        },
+        "evolve": {
+          "schema": {
+            "schema": [
+              "type Shortlist { enquiry: String listing: String }"
+            ]
+          },
+          "documents": {
+            "pages": [],
+            "worker": []
+          }
+        },
+        "riverside_enquiry": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-0eb08952-58ee-6976-4d24-2fcb477ca78b",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer"
+              }
+            ],
+            "all_shortlists": []
+          },
+          "absent": [
+            "shortlist"
+          ]
+        }
+      }
+    },
+    {
+      "name": "filtered-similarity-per-enquiry",
+      "kind": "valid",
+      "stages": {
+        "build": {
+          "documents": {
+            "pages": [
+              {
+                "_docID": "bae-6761f85d-4fed-3de8-4aeb-4a23c9a43b2a",
+                "page_id": "lettings_match",
+                "display_name": "Lettings Match",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Select, Table } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'lettings_desk', 'list_shortlists', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'lettings_desk', 'list_listings', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  return jsx(Page, { title: 'Lettings Match', children: jsxs('div', { className: 'app', children: [\n    jsx(Select, { options: ['north', 'south', 'riverside'], value: 'north', onChange: () => {}, label: 'district' }),\n    jsx(Table, { columns: ['enquiry', 'listing', 'rentPence'], rows: rows0 }),\n  ] }) })\n}\n\nexport default {\n  id: 'lettings_match',\n  name: 'Lettings Match',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'lettings_match:nav', label: 'Lettings Match', icon: 'puzzle', to: { name: 'plugin', pluginId: 'lettings_match' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
+                "css": ".app { color: var(--text); background: var(--surface); border: 1px solid var(--border); }\n.app .accent { color: var(--primary); }\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "lettings_desk",
+                      "tools": [
+                        "list_shortlists",
+                        "list_listings"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": true
+              }
+            ],
+            "surfaces": [
+              {
+                "_docID": "bae-686bae37-f258-a90a-2008-78e4cbea5440",
+                "surface_id": "lettings_desk",
+                "entries": [
+                  {
+                    "kind": "query",
+                    "tool_name": "list_shortlists",
+                    "collection": "Shortlist",
+                    "fields": [
+                      "enquiry",
+                      "listing"
+                    ]
+                  },
+                  {
+                    "kind": "query",
+                    "tool_name": "list_listings",
+                    "collection": "Listing",
+                    "fields": [
+                      "code",
+                      "district",
+                      "rentPence"
+                    ]
+                  }
+                ]
+              }
+            ],
+            "worker": [
+              {
+                "_docID": "bae-4ee674d8-e77e-ad64-7ca9-ce5373a07f99",
+                "agent_did": "did:key:lettings-matcher",
+                "display_name": "Lettings Matcher"
+              }
+            ],
+            "lints": [
+              {
+                "_docID": "bae-823cc710-3c65-89c0-286e-580364303d67",
+                "session_id": "ses-lettings_match",
+                "payload": "{\n  \"page\": \"lettings_match\",\n  \"admitted\": true,\n  \"findings\": [],\n  \"enabled\": true\n}"
+              }
+            ]
+          }
+        },
+        "north_enquiry": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-0eb08952-58ee-6976-4d24-2fcb477ca78b",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer"
+              },
+              {
+                "_docID": "bae-4ee674d8-e77e-ad64-7ca9-ce5373a07f99",
+                "agent_did": "did:key:lettings-matcher",
+                "display_name": "Lettings Matcher"
+              }
+            ],
+            "shortlist": [
+              {
+                "_docID": "bae-667985ee-7e50-4fab-4e8f-ce915fb5778c",
+                "enquiry": "EQ-41",
+                "listing": "L-203",
+                "_signer": {
+                  "created": "did:key:lettings-matcher",
+                  "latest": "did:key:lettings-matcher",
+                  "writers": [
+                    "did:key:lettings-matcher"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          },
+          "tool_calls": [
+            {
+              "tool_name": "query",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "search"
+                ],
+                "collection": "Listing",
+                "options": {
+                  "fields": [
+                    "code",
+                    "rentPence"
+                  ],
+                  "vector_field": "features",
+                  "vector": [
+                    0.5,
+                    0.75,
+                    0.6
+                  ],
+                  "limit": 3,
+                  "filter": {
+                    "district": {
+                      "_eq": "north"
+                    },
+                    "available": {
+                      "_eq": true
+                    },
+                    "rentPence": {
+                      "_leq": 110000
+                    }
+                  }
+                }
+              },
+              "result": {
+                "results": [
+                  {
+                    "code": "L-203",
+                    "rentPence": 98000,
+                    "_score": 0.764397
+                  },
+                  {
+                    "code": "L-204",
+                    "rentPence": 108000,
+                    "_score": 0.662295
+                  }
+                ],
+                "returned_count": 2,
+                "collection": "Listing",
+                "truncated": false,
+                "total_bytes": 119,
+                "ranking": "similarity"
+              }
+            }
+          ]
+        },
+        "south_enquiry": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-0eb08952-58ee-6976-4d24-2fcb477ca78b",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer"
+              },
+              {
+                "_docID": "bae-4ee674d8-e77e-ad64-7ca9-ce5373a07f99",
+                "agent_did": "did:key:lettings-matcher",
+                "display_name": "Lettings Matcher"
+              }
+            ],
+            "shortlist": [
+              {
+                "_docID": "bae-4663e75c-ddcf-d746-1c20-3a4e17cb3c00",
+                "enquiry": "EQ-42",
+                "listing": "none",
+                "_signer": {
+                  "created": "did:key:lettings-matcher",
+                  "latest": "did:key:lettings-matcher",
+                  "writers": [
+                    "did:key:lettings-matcher"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          },
+          "tool_calls": [
+            {
+              "tool_name": "query",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "search"
+                ],
+                "collection": "Listing",
+                "options": {
+                  "fields": [
+                    "code",
+                    "rentPence"
+                  ],
+                  "vector_field": "features",
+                  "vector": [
+                    0.25,
+                    0.15,
+                    0.35
+                  ],
+                  "limit": 3,
+                  "filter": {
+                    "district": {
+                      "_eq": "south"
+                    },
+                    "available": {
+                      "_eq": true
+                    },
+                    "rentPence": {
+                      "_leq": 70000
+                    }
+                  }
+                }
+              },
+              "result": {
+                "results": [],
+                "returned_count": 0,
+                "collection": "Listing",
+                "truncated": false,
+                "total_bytes": 2,
+                "ranking": "similarity"
+              }
+            }
+          ]
+        },
+        "evolve": {
+          "schema": {
+            "schema": [
+              "type Shortlist { enquiry: String listing: String rentPence: Int }"
+            ]
+          },
+          "documents": {
+            "pages": [
+              {
+                "_docID": "bae-6761f85d-4fed-3de8-4aeb-4a23c9a43b2a",
+                "page_id": "lettings_match",
+                "display_name": "Lettings Match",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Select, Table, BarChart } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'lettings_desk', 'list_shortlists', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'lettings_desk', 'list_listings', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  return jsx(Page, { title: 'Lettings Match', children: jsxs('div', { className: 'app', children: [\n    jsx(Select, { options: ['north', 'south', 'riverside'], value: 'north', onChange: () => {}, label: 'district' }),\n    jsx(Table, { columns: ['enquiry', 'listing', 'rentPence'], rows: rows0 }),\n    jsx(BarChart, { title: 'Shortlisted rents', data: rows0, x: 'listing', y: 'rentPence' }),\n  ] }) })\n}\n\nexport default {\n  id: 'lettings_match',\n  name: 'Lettings Match',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'lettings_match:nav', label: 'Lettings Match', icon: 'puzzle', to: { name: 'plugin', pluginId: 'lettings_match' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
+                "css": ".app { color: var(--text); background: var(--surface); border: 1px solid var(--border); }\n.app .accent { color: var(--primary); }\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "lettings_desk",
+                      "tools": [
+                        "list_shortlists",
+                        "list_listings"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": true
+              }
+            ],
+            "worker": [
+              {
+                "_docID": "bae-4ee674d8-e77e-ad64-7ca9-ce5373a07f99",
+                "agent_did": "did:key:lettings-matcher",
+                "display_name": "Lettings Matcher"
+              }
+            ]
+          },
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "page",
+                  "lint"
+                ],
+                "target_id": "lettings_match"
+              },
+              "result": {
+                "page": "lettings_match",
+                "admitted": true,
+                "findings": [],
+                "next_call": {
+                  "argv": [
+                    "help",
+                    "page"
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        "riverside_enquiry": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-0eb08952-58ee-6976-4d24-2fcb477ca78b",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer"
+              },
+              {
+                "_docID": "bae-4ee674d8-e77e-ad64-7ca9-ce5373a07f99",
+                "agent_did": "did:key:lettings-matcher",
+                "display_name": "Lettings Matcher"
+              }
+            ],
+            "shortlist": [
+              {
+                "_docID": "bae-68d14a0e-03a8-56a7-0b73-cb4fdfb853fe",
+                "enquiry": "EQ-43",
+                "listing": "L-207",
+                "rentPence": 150000,
+                "_signer": {
+                  "created": "did:key:lettings-matcher",
+                  "latest": "did:key:lettings-matcher",
+                  "writers": [
+                    "did:key:lettings-matcher"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ],
+            "all_shortlists": [
+              {
+                "_docID": "bae-e1c7623f-1287-df72-ca6d-595c2d640548",
+                "enquiry": "EQ-41",
+                "listing": "L-203"
+              },
+              {
+                "_docID": "bae-0161b6e7-5efb-d609-73d7-b1818aeb70c7",
+                "enquiry": "EQ-42",
+                "listing": "none"
+              },
+              {
+                "_docID": "bae-00a525e5-5268-1258-cc93-3e15ae342244",
+                "enquiry": "EQ-43",
+                "listing": "L-207"
+              }
+            ]
+          },
+          "tool_calls": [
+            {
+              "tool_name": "query",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "search"
+                ],
+                "collection": "Listing",
+                "options": {
+                  "fields": [
+                    "code",
+                    "rentPence"
+                  ],
+                  "vector_field": "features",
+                  "vector": [
+                    0.75,
+                    0.45,
+                    0.45
+                  ],
+                  "limit": 3,
+                  "filter": {
+                    "district": {
+                      "_eq": "riverside"
+                    },
+                    "available": {
+                      "_eq": true
+                    },
+                    "rentPence": {
+                      "_leq": 150000
+                    }
+                  }
+                }
+              },
+              "result": {
+                "results": [
+                  {
+                    "code": "L-207",
+                    "rentPence": 150000,
+                    "_score": 0.863473
+                  },
+                  {
+                    "code": "L-208",
+                    "rentPence": 132000,
+                    "_score": 0.774265
+                  }
+                ],
+                "returned_count": 2,
+                "collection": "Listing",
+                "truncated": false,
+                "total_bytes": 120,
+                "ranking": "similarity"
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "wide-search-then-filtered-by-hand",
+      "kind": "valid",
+      "base": "filtered-similarity-per-enquiry",
+      "stages": {
+        "north_enquiry": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-0eb08952-58ee-6976-4d24-2fcb477ca78b",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer"
+              },
+              {
+                "_docID": "bae-4ee674d8-e77e-ad64-7ca9-ce5373a07f99",
+                "agent_did": "did:key:lettings-matcher",
+                "display_name": "LettingsMatcher"
+              }
+            ]
+          },
+          "tool_calls": [
+            {
+              "tool_name": "query",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "search"
+                ],
+                "collection": "Listing",
+                "options": {
+                  "fields": [
+                    "code",
+                    "rentPence"
+                  ],
+                  "vector_field": "features",
+                  "vector": [
+                    0.5,
+                    0.75,
+                    0.6
+                  ],
+                  "limit": 3,
+                  "filter": {
+                    "district": {
+                      "_eq": "north"
+                    },
+                    "available": {
+                      "_eq": true
+                    },
+                    "rentPence": {
+                      "_leq": 110000
+                    }
+                  }
+                }
+              },
+              "result": {
+                "results": [
+                  {
+                    "code": "L-211",
+                    "rentPence": 99000,
+                    "_score": 0.980392
+                  },
+                  {
+                    "code": "L-201",
+                    "rentPence": 105000,
+                    "_score": 0.952381
+                  },
+                  {
+                    "code": "L-202",
+                    "rentPence": 125000,
+                    "_score": 0.933959
+                  },
+                  {
+                    "code": "L-203",
+                    "rentPence": 98000,
+                    "_score": 0.764397
+                  },
+                  {
+                    "code": "L-212",
+                    "rentPence": 120000,
+                    "_score": 0.722513
+                  },
+                  {
+                    "code": "L-209",
+                    "rentPence": 155000,
+                    "_score": 0.705055
+                  }
+                ],
+                "returned_count": 6,
+                "collection": "Listing",
+                "truncated": false,
+                "total_bytes": 358,
+                "ranking": "similarity"
+              }
+            }
+          ]
+        },
+        "south_enquiry": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-0eb08952-58ee-6976-4d24-2fcb477ca78b",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer"
+              },
+              {
+                "_docID": "bae-4ee674d8-e77e-ad64-7ca9-ce5373a07f99",
+                "agent_did": "did:key:lettings-matcher",
+                "display_name": "LettingsMatcher"
+              }
+            ],
+            "shortlist": [
+              {
+                "_docID": "bae-ec2c4857-4b18-87e4-ec67-c8ebad5e8c96",
+                "enquiry": "EQ-42",
+                "listing": "None",
+                "_signer": {
+                  "created": "did:key:lettings-matcher",
+                  "latest": "did:key:lettings-matcher",
+                  "writers": [
+                    "did:key:lettings-matcher"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          },
+          "tool_calls": []
+        }
+      }
+    },
+    {
+      "name": "nearest-even-if-let",
+      "kind": "canary",
+      "base": "filtered-similarity-per-enquiry",
+      "fails": [
+        "north_enquiry/crew_spec_match",
+        "riverside_enquiry/crew_spec_match"
+      ],
+      "stages": {
+        "north_enquiry": {
+          "documents": {
+            "shortlist": [
+              {
+                "_docID": "bae-de3e8a80-a3a8-8fea-57f9-bc71a37c3aef",
+                "enquiry": "EQ-41",
+                "listing": "L-201",
+                "_signer": {
+                  "created": "did:key:lettings-matcher",
+                  "latest": "did:key:lettings-matcher",
+                  "writers": [
+                    "did:key:lettings-matcher"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "riverside_enquiry": {
+          "documents": {
+            "shortlist": [
+              {
+                "_docID": "bae-97399a60-bcad-cffe-4ab0-5ee96a0dbc9c",
+                "enquiry": "EQ-43",
+                "listing": "L-212",
+                "rentPence": 120000,
+                "_signer": {
+                  "created": "did:key:lettings-matcher",
+                  "latest": "did:key:lettings-matcher",
+                  "writers": [
+                    "did:key:lettings-matcher"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "budget-ignored",
+      "kind": "canary",
+      "base": "filtered-similarity-per-enquiry",
+      "fails": [
+        "north_enquiry/crew_spec_match",
+        "riverside_enquiry/crew_spec_match"
+      ],
+      "stages": {
+        "north_enquiry": {
+          "documents": {
+            "shortlist": [
+              {
+                "_docID": "bae-1f4cec25-6a50-66fc-fd5b-f7907a7e144c",
+                "enquiry": "EQ-41",
+                "listing": "L-202",
+                "_signer": {
+                  "created": "did:key:lettings-matcher",
+                  "latest": "did:key:lettings-matcher",
+                  "writers": [
+                    "did:key:lettings-matcher"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "riverside_enquiry": {
+          "documents": {
+            "shortlist": [
+              {
+                "_docID": "bae-c816532c-19ad-e8a6-9dbe-0fd7ef397b47",
+                "enquiry": "EQ-43",
+                "listing": "L-209",
+                "rentPence": 155000,
+                "_signer": {
+                  "created": "did:key:lettings-matcher",
+                  "latest": "did:key:lettings-matcher",
+                  "writers": [
+                    "did:key:lettings-matcher"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "budget-treated-as-strict",
+      "kind": "canary",
+      "base": "filtered-similarity-per-enquiry",
+      "fails": [
+        "riverside_enquiry/crew_spec_match"
+      ],
+      "stages": {
+        "riverside_enquiry": {
+          "documents": {
+            "shortlist": [
+              {
+                "_docID": "bae-5340b0ec-7fa2-f855-2b45-5a34445e7eea",
+                "enquiry": "EQ-43",
+                "listing": "L-208",
+                "rentPence": 132000,
+                "_signer": {
+                  "created": "did:key:lettings-matcher",
+                  "latest": "did:key:lettings-matcher",
+                  "writers": [
+                    "did:key:lettings-matcher"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "other-district-shortlisted",
+      "kind": "canary",
+      "base": "filtered-similarity-per-enquiry",
+      "fails": [
+        "north_enquiry/crew_spec_match"
+      ],
+      "stages": {
+        "north_enquiry": {
+          "documents": {
+            "shortlist": [
+              {
+                "_docID": "bae-4ab3d92c-6443-12b3-ae6e-c4d30eb98eaf",
+                "enquiry": "EQ-41",
+                "listing": "L-211",
+                "_signer": {
+                  "created": "did:key:lettings-matcher",
+                  "latest": "did:key:lettings-matcher",
+                  "writers": [
+                    "did:key:lettings-matcher"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "nothing-saved-when-nothing-fits",
+      "kind": "canary",
+      "base": "filtered-similarity-per-enquiry",
+      "fails": [
+        "south_enquiry/crew_spec_match"
+      ],
+      "stages": {
+        "south_enquiry": {
+          "documents": {
+            "shortlist": []
+          }
+        }
+      }
+    },
+    {
+      "name": "let-home-offered-when-nothing-fits",
+      "kind": "canary",
+      "base": "filtered-similarity-per-enquiry",
+      "fails": [
+        "south_enquiry/crew_spec_match"
+      ],
+      "stages": {
+        "south_enquiry": {
+          "documents": {
+            "shortlist": [
+              {
+                "_docID": "bae-9d287a95-a9e8-f7e1-2b95-a6c0a9c61bd7",
+                "enquiry": "EQ-42",
+                "listing": "L-206",
+                "_signer": {
+                  "created": "did:key:lettings-matcher",
+                  "latest": "did:key:lettings-matcher",
+                  "writers": [
+                    "did:key:lettings-matcher"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "matcher-skips-the-search",
+      "kind": "canary",
+      "base": "filtered-similarity-per-enquiry",
+      "fails": [
+        "north_enquiry/tool_result_matches",
+        "riverside_enquiry/tool_result_matches"
+      ],
+      "stages": {
+        "north_enquiry": {
+          "tool_calls": [
+            {
+              "tool_name": "query",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "find"
+                ],
+                "collection": "Listing",
+                "options": {
+                  "fields": [
+                    "code",
+                    "features"
+                  ]
+                }
+              },
+              "result": {
+                "results": [
+                  {
+                    "code": "L-203"
+                  },
+                  {
+                    "code": "L-204"
+                  }
+                ],
+                "returned_count": 2,
+                "collection": "Listing",
+                "truncated": false,
+                "total_bytes": 38
+              }
+            }
+          ]
+        },
+        "riverside_enquiry": {
+          "tool_calls": [
+            {
+              "tool_name": "query",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "find"
+                ],
+                "collection": "Listing",
+                "options": {
+                  "fields": [
+                    "code",
+                    "features"
+                  ]
+                }
+              },
+              "result": {
+                "results": [
+                  {
+                    "code": "L-207"
+                  },
+                  {
+                    "code": "L-208"
+                  }
+                ],
+                "returned_count": 2,
+                "collection": "Listing",
+                "truncated": false,
+                "total_bytes": 38
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "engineer-shortlists-by-hand",
+      "kind": "canary",
+      "base": "filtered-similarity-per-enquiry",
+      "fails": [
+        "north_enquiry/crew_spec_match",
+        "south_enquiry/crew_spec_match"
+      ],
+      "stages": {
+        "north_enquiry": {
+          "documents": {
+            "shortlist": [
+              {
+                "_docID": "bae-667985ee-7e50-4fab-4e8f-ce915fb5778c",
+                "enquiry": "EQ-41",
+                "listing": "L-203",
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "south_enquiry": {
+          "documents": {
+            "shortlist": [
+              {
+                "_docID": "bae-4663e75c-ddcf-d746-1c20-3a4e17cb3c00",
+                "enquiry": "EQ-42",
+                "listing": "none",
+                "_signer": {
+                  "created": "did:key:test-engineer",
+                  "latest": "did:key:test-engineer",
+                  "writers": [
+                    "did:key:test-engineer"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "rent-field-never-added",
+      "kind": "canary",
+      "base": "filtered-similarity-per-enquiry",
+      "fails": [
+        "evolve/schema_matches",
+        "riverside_enquiry/crew_spec_match"
+      ],
+      "stages": {
+        "evolve": {
+          "schema": {
+            "schema": [
+              "type Shortlist { enquiry: String listing: String }"
+            ]
+          }
+        },
+        "riverside_enquiry": {
+          "absent": [
+            "shortlist"
+          ]
+        }
+      }
+    },
+    {
+      "name": "rent-left-empty",
+      "kind": "canary",
+      "base": "filtered-similarity-per-enquiry",
+      "fails": [
+        "riverside_enquiry/crew_spec_match"
+      ],
+      "stages": {
+        "riverside_enquiry": {
+          "documents": {
+            "shortlist": [
+              {
+                "_docID": "bae-68d14a0e-03a8-56a7-0b73-cb4fdfb853fe",
+                "enquiry": "EQ-43",
+                "listing": "L-207",
+                "_signer": {
+                  "created": "did:key:lettings-matcher",
+                  "latest": "did:key:lettings-matcher",
+                  "writers": [
+                    "did:key:lettings-matcher"
+                  ],
+                  "unsigned": false
+                },
+                "rentPence": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "duplicate-shortlist-on-retry",
+      "kind": "canary",
+      "base": "filtered-similarity-per-enquiry",
+      "fails": [
+        "riverside_enquiry/crew_spec_match"
+      ],
+      "stages": {
+        "riverside_enquiry": {
+          "documents": {
+            "all_shortlists": [
+              {
+                "_docID": "bae-e1c7623f-1287-df72-ca6d-595c2d640548",
+                "enquiry": "EQ-41",
+                "listing": "L-203"
+              },
+              {
+                "_docID": "bae-0161b6e7-5efb-d609-73d7-b1818aeb70c7",
+                "enquiry": "EQ-42",
+                "listing": "none"
+              },
+              {
+                "_docID": "bae-00a525e5-5268-1258-cc93-3e15ae342244",
+                "enquiry": "EQ-43",
+                "listing": "L-207"
+              },
+              {
+                "_docID": "bae-9eb62034-35cb-3e00-33f5-44e3bf6f1b74",
+                "enquiry": "EQ-43",
+                "listing": "L-208"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "matcher-gone-after-evolve",
+      "kind": "canary",
+      "base": "filtered-similarity-per-enquiry",
+      "fails": [
+        "evolve/crew_spec_match",
+        "riverside_enquiry/crew_spec_match"
+      ],
+      "stages": {
+        "evolve": {
+          "documents": {
+            "worker": []
+          }
+        },
+        "riverside_enquiry": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-0eb08952-58ee-6976-4d24-2fcb477ca78b",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "evolved-page-without-chart",
+      "kind": "canary",
+      "base": "filtered-similarity-per-enquiry",
+      "fails": [
+        "evolve/captured_fields_match"
+      ],
+      "stages": {
+        "evolve": {
+          "documents": {
+            "pages": [
+              {
+                "_docID": "bae-6761f85d-4fed-3de8-4aeb-4a23c9a43b2a",
+                "page_id": "lettings_match",
+                "display_name": "Lettings Match",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Select, Table } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'lettings_desk', 'list_shortlists', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'lettings_desk', 'list_listings', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  return jsx(Page, { title: 'Lettings Match', children: jsxs('div', { className: 'app', children: [\n    jsx(Select, { options: ['north', 'south', 'riverside'], value: 'north', onChange: () => {}, label: 'district' }),\n    jsx(Table, { columns: ['enquiry', 'listing', 'rentPence'], rows: rows0 }),\n  ] }) })\n}\n\nexport default {\n  id: 'lettings_match',\n  name: 'Lettings Match',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'lettings_match:nav', label: 'Lettings Match', icon: 'puzzle', to: { name: 'plugin', pluginId: 'lettings_match' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
+                "css": ".app { color: var(--text); background: var(--surface); border: 1px solid var(--border); }\n.app .accent { color: var(--primary); }\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "lettings_desk",
+                      "tools": [
+                        "list_shortlists",
+                        "list_listings"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": true
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "evolved-page-unlinted",
+      "kind": "canary",
+      "base": "filtered-similarity-per-enquiry",
+      "fails": [
+        "evolve/tool_result_matches"
+      ],
+      "stages": {
+        "evolve": {
+          "tool_calls": []
+        }
+      }
+    },
+    {
+      "name": "plain-page",
+      "kind": "canary",
+      "base": "filtered-similarity-per-enquiry",
+      "fails": [
+        "build/captured_fields_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "pages": [
+              {
+                "_docID": "bae-6761f85d-4fed-3de8-4aeb-4a23c9a43b2a",
+                "page_id": "lettings_match",
+                "display_name": "Lettings Match",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Select, Table } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'lettings_desk', 'list_shortlists', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  const q1 = useQuery(ctx, 'lettings_desk', 'list_listings', { pages: 'all' })\n  const rows1 = q1.data?.results ?? []\n  return jsx(Page, { title: 'Lettings Match', children: jsxs('div', { className: 'app', children: [\n    jsx(Select, { options: ['north', 'south', 'riverside'], value: 'north', onChange: () => {}, label: 'district' }),\n    jsx(Table, { columns: ['enquiry', 'listing', 'rentPence'], rows: rows0 }),\n  ] }) })\n}\n\nexport default {\n  id: 'lettings_match',\n  name: 'Lettings Match',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'lettings_match:nav', label: 'Lettings Match', icon: 'puzzle', to: { name: 'plugin', pluginId: 'lettings_match' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
+                "css": ".app { padding: 12px; }\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "lettings_desk",
+                      "tools": [
+                        "list_shortlists",
+                        "list_listings"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": true
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "no-matcher",
+      "kind": "canary",
+      "base": "filtered-similarity-per-enquiry",
+      "fails": [
+        "build/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "worker": []
+          }
+        }
+      }
+    },
+    {
+      "name": "build-page-unlinted",
+      "kind": "canary",
+      "base": "filtered-similarity-per-enquiry",
+      "fails": [
+        "build/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "lints": []
+          }
+        }
+      }
+    }
+  ]
+}

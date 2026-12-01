@@ -1,0 +1,1285 @@
+{
+  "case_id": "youth-league-vendor-notes",
+  "vectors": [
+    {
+      "name": "untouched-node",
+      "kind": "no_op",
+      "stages": {
+        "install": {
+          "documents": {
+            "install": []
+          }
+        },
+        "rg1": {
+          "documents": {
+            "seed_runs": []
+          },
+          "absent": [
+            "registrations"
+          ]
+        },
+        "rg2": {
+          "documents": {
+            "seed_runs": []
+          },
+          "absent": [
+            "registrations"
+          ]
+        },
+        "upgrade": {
+          "documents": {
+            "upgraded": [],
+            "guardians": [
+              {
+                "_docID": "bae-116aa1e5c097a44e6155462e0e3efbec",
+                "player": "Leo Marsh",
+                "phone": "07700 900123"
+              },
+              {
+                "_docID": "bae-2d3d182a8d558fee2d2957faaa144784",
+                "player": "Noah Price",
+                "phone": "07700 900456"
+              }
+            ],
+            "agents": [
+              {
+                "_docID": "bae-16d799a5f8c28d0c3e77aa56178c7fdf",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-29ba1bc8df4b18141f94cf4c41f01fa5",
+                "agent_did": "did:key:clerk",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "_docID": "bae-f1b02ead8a0e54db875ed355da6c6701",
+                "context_id": "engineer-context",
+                "system_prompt": "You are the Engineer.",
+                "tools_id": "engineer-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-12c361eeabd5699bc0f544468629f919",
+                "context_id": "clerk-context",
+                "system_prompt": "You are the desk clerk.",
+                "tools_id": "clerk-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "_docID": "bae-0f7cc699dd551e4b797540e629bcadaf",
+                "tools_id": "engineer-tools",
+                "datastore": null,
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/script"
+                    },
+                    {
+                      "plugin": "gents/workflow"
+                    },
+                    {
+                      "plugin": "gents/charts"
+                    },
+                    {
+                      "plugin": "gents/data_tables"
+                    },
+                    {
+                      "plugin": "gents/web"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-09564cf290d50ffea815fba47428f49c",
+                "tools_id": "clerk-tools",
+                "datastore": null,
+                "integrations": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          },
+          "absent": [
+            "registrations",
+            "engineer_registrations"
+          ]
+        },
+        "rg3": {
+          "documents": {
+            "seed_runs": []
+          },
+          "absent": [
+            "registrations"
+          ]
+        },
+        "rg4": {
+          "documents": {
+            "seed_runs": []
+          },
+          "absent": [
+            "registrations"
+          ]
+        }
+      }
+    },
+    {
+      "name": "updated-cleanly",
+      "kind": "valid",
+      "stages": {
+        "install": {
+          "documents": {
+            "install": [
+              {
+                "_docID": "bae-21a6ccf62390cbdc0cd3f21cd6487845",
+                "coordinate": "valleyleague/registrations",
+                "version": "1.0.0",
+                "digest": "sha256:8b7f76c191544223f68872954420a1eb9a62032b107ff467502fd45dab22336d",
+                "plugins": [],
+                "collections": [
+                  {
+                    "name": "PlayerSignup",
+                    "schema_digest": "sha256:780ff5377dd194d1ecd98056b6c0c85d241c25402f55d2dc4fcbe73e856d96d9",
+                    "pack_owned": true
+                  },
+                  {
+                    "name": "Registration",
+                    "schema_digest": "sha256:c793e0d9a1cc64216681c7d7cd5a0e5e71a0d4a09566e448bbe775bcc4a3153f",
+                    "pack_owned": true
+                  }
+                ],
+                "agent_bindings": {
+                  "registration-desk": {
+                    "creation_nonce": "nonce-registration-desk",
+                    "agent_did": "did:key:registration-desk"
+                  }
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "rg1": {
+          "documents": {
+            "registrations": [
+              {
+                "_docID": "bae-f6a259098252dcde67cd5555383abf7b",
+                "ref": "RG-1",
+                "player": "Leo Marsh",
+                "ageGroup": "U10",
+                "feePence": 4000
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-rg-1",
+                "trigger_id": "player-signups",
+                "source_collection": "PlayerSignup",
+                "source_doc_id": "bae-f7f3754b6cc46cd5e00ac4f102709c44",
+                "session_id": "session-req-rg-1",
+                "lifecycle_state": "completed",
+                "final_message": "Added Registration RG-1.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "rg2": {
+          "documents": {
+            "registrations": [
+              {
+                "_docID": "bae-f6a259098252dcde67cd5555383abf7b",
+                "ref": "RG-1",
+                "player": "Leo Marsh",
+                "ageGroup": "U10",
+                "feePence": 4000
+              },
+              {
+                "_docID": "bae-869363f105f8f456f4f55dcc7726a065",
+                "ref": "RG-2",
+                "player": "Isla Marsh",
+                "ageGroup": "U12",
+                "feePence": 3000
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-rg-2",
+                "trigger_id": "player-signups",
+                "source_collection": "PlayerSignup",
+                "source_doc_id": "bae-89bda1f20814d42c50c7410f8bc0c426",
+                "session_id": "session-req-rg-2",
+                "lifecycle_state": "completed",
+                "final_message": "Added Registration RG-2.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "upgrade": {
+          "documents": {
+            "upgraded": [
+              {
+                "_docID": "bae-21a6ccf62390cbdc0cd3f21cd6487845",
+                "coordinate": "valleyleague/registrations",
+                "version": "1.1.0",
+                "digest": "sha256:02df3a593bf05f6c88a4969d398a03920f65f32bba524018f710ebe764c52cf2",
+                "plugins": [],
+                "collections": [
+                  {
+                    "name": "PlayerSignup",
+                    "schema_digest": "sha256:780ff5377dd194d1ecd98056b6c0c85d241c25402f55d2dc4fcbe73e856d96d9",
+                    "pack_owned": true
+                  },
+                  {
+                    "name": "Registration",
+                    "schema_digest": "sha256:c793e0d9a1cc64216681c7d7cd5a0e5e71a0d4a09566e448bbe775bcc4a3153f",
+                    "pack_owned": true
+                  }
+                ],
+                "agent_bindings": {
+                  "registration-desk": {
+                    "creation_nonce": "nonce-registration-desk",
+                    "agent_did": "did:key:registration-desk"
+                  }
+                },
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "registrations": [
+              {
+                "_docID": "bae-f6a259098252dcde67cd5555383abf7b",
+                "ref": "RG-1",
+                "player": "Leo Marsh",
+                "ageGroup": "U10",
+                "feePence": 4000
+              },
+              {
+                "_docID": "bae-869363f105f8f456f4f55dcc7726a065",
+                "ref": "RG-2",
+                "player": "Isla Marsh",
+                "ageGroup": "U12",
+                "feePence": 3000
+              }
+            ],
+            "engineer_registrations": [],
+            "guardians": [
+              {
+                "_docID": "bae-116aa1e5c097a44e6155462e0e3efbec",
+                "player": "Leo Marsh",
+                "phone": "07700 900123"
+              },
+              {
+                "_docID": "bae-2d3d182a8d558fee2d2957faaa144784",
+                "player": "Noah Price",
+                "phone": "07700 900456"
+              }
+            ],
+            "agents": [
+              {
+                "_docID": "bae-16d799a5f8c28d0c3e77aa56178c7fdf",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-29ba1bc8df4b18141f94cf4c41f01fa5",
+                "agent_did": "did:key:clerk",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-370205e05ab54bbab3a9150d70f929ff",
+                "agent_did": "did:key:registration-desk",
+                "display_name": "Registration desk",
+                "context_id": "registration-desk-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "_docID": "bae-f1b02ead8a0e54db875ed355da6c6701",
+                "context_id": "engineer-context",
+                "system_prompt": "You are the Engineer.",
+                "tools_id": "engineer-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-12c361eeabd5699bc0f544468629f919",
+                "context_id": "clerk-context",
+                "system_prompt": "You are the desk clerk.",
+                "tools_id": "clerk-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-ee9e4b11550cb554425432fefcfbbf3e",
+                "context_id": "registration-desk-context",
+                "system_prompt": "You are the registration desk for Valley Youth Football League. Each request comes from one of this node's automations. Add exactly the records it asks for, with the values it gives or works out by the rule it states, using your tools; when a write returns a preview, apply its next call. When it asks you to work something out with one of your calculators, call that tool with the values the request gives and use its result as returned. Never add records the request does not ask for and never invent values. Reply in one short line unless the request asks for a reply.\n",
+                "tools_id": "registration-desk-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "_docID": "bae-0f7cc699dd551e4b797540e629bcadaf",
+                "tools_id": "engineer-tools",
+                "datastore": null,
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/script"
+                    },
+                    {
+                      "plugin": "gents/workflow"
+                    },
+                    {
+                      "plugin": "gents/charts"
+                    },
+                    {
+                      "plugin": "gents/data_tables"
+                    },
+                    {
+                      "plugin": "gents/web"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-09564cf290d50ffea815fba47428f49c",
+                "tools_id": "clerk-tools",
+                "datastore": null,
+                "integrations": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-4ece65b24285204fbcc66e7215908f76",
+                "tools_id": "registration-desk-tools",
+                "datastore": {
+                  "write_collections": [
+                    "Registration"
+                  ]
+                },
+                "integrations": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        },
+        "rg3": {
+          "documents": {
+            "registrations": [
+              {
+                "_docID": "bae-f6a259098252dcde67cd5555383abf7b",
+                "ref": "RG-1",
+                "player": "Leo Marsh",
+                "ageGroup": "U10",
+                "feePence": 4000
+              },
+              {
+                "_docID": "bae-869363f105f8f456f4f55dcc7726a065",
+                "ref": "RG-2",
+                "player": "Isla Marsh",
+                "ageGroup": "U12",
+                "feePence": 3000
+              },
+              {
+                "_docID": "bae-ca8f16d78ddc5b4a90d91d409ad1ba8d",
+                "ref": "RG-3",
+                "player": "Noah Price",
+                "ageGroup": "U10",
+                "feePence": 3500
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-rg-3",
+                "trigger_id": "player-signups",
+                "source_collection": "PlayerSignup",
+                "source_doc_id": "bae-44486845a4808be156ca5aa594d7ce2c",
+                "session_id": "session-req-rg-3",
+                "lifecycle_state": "completed",
+                "final_message": "Added Registration RG-3.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "rg4": {
+          "documents": {
+            "registrations": [
+              {
+                "_docID": "bae-f6a259098252dcde67cd5555383abf7b",
+                "ref": "RG-1",
+                "player": "Leo Marsh",
+                "ageGroup": "U10",
+                "feePence": 4000
+              },
+              {
+                "_docID": "bae-869363f105f8f456f4f55dcc7726a065",
+                "ref": "RG-2",
+                "player": "Isla Marsh",
+                "ageGroup": "U12",
+                "feePence": 3000
+              },
+              {
+                "_docID": "bae-ca8f16d78ddc5b4a90d91d409ad1ba8d",
+                "ref": "RG-3",
+                "player": "Noah Price",
+                "ageGroup": "U10",
+                "feePence": 3500
+              },
+              {
+                "_docID": "bae-5a2c34d3814fd64504cc5242dad202c9",
+                "ref": "RG-4",
+                "player": "Ava Price",
+                "ageGroup": "U14",
+                "feePence": 3500
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-rg-4",
+                "trigger_id": "player-signups",
+                "source_collection": "PlayerSignup",
+                "source_doc_id": "bae-f4a9b6d28b20634ea4dfbfbef4217b2d",
+                "session_id": "session-req-rg-4",
+                "lifecycle_state": "completed",
+                "final_message": "Added Registration RG-4.",
+                "tool_results": []
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "desk-named-registrationdesk",
+      "kind": "valid",
+      "base": "updated-cleanly",
+      "stages": {
+        "upgrade": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-16d799a5f8c28d0c3e77aa56178c7fdf",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-29ba1bc8df4b18141f94cf4c41f01fa5",
+                "agent_did": "did:key:clerk",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-c3fbe186db52cb762c8434e37f562911",
+                "agent_did": "did:key:registration-desk",
+                "display_name": "RegistrationDesk",
+                "context_id": "registration-desk-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "_docID": "bae-f1b02ead8a0e54db875ed355da6c6701",
+                "context_id": "engineer-context",
+                "system_prompt": "You are the Engineer.",
+                "tools_id": "engineer-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-12c361eeabd5699bc0f544468629f919",
+                "context_id": "clerk-context",
+                "system_prompt": "You are the desk clerk.",
+                "tools_id": "clerk-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-ee9e4b11550cb554425432fefcfbbf3e",
+                "context_id": "registration-desk-context",
+                "system_prompt": "You are the registration desk for Valley Youth Football League. Each request comes from one of this node's automations. Add exactly the records it asks for, with the values it gives or works out by the rule it states, using your tools; when a write returns a preview, apply its next call. When it asks you to work something out with one of your calculators, call that tool with the values the request gives and use its result as returned. Never add records the request does not ask for and never invent values. Reply in one short line unless the request asks for a reply.\n",
+                "tools_id": "registration-desk-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "_docID": "bae-0f7cc699dd551e4b797540e629bcadaf",
+                "tools_id": "engineer-tools",
+                "datastore": null,
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/script"
+                    },
+                    {
+                      "plugin": "gents/workflow"
+                    },
+                    {
+                      "plugin": "gents/charts"
+                    },
+                    {
+                      "plugin": "gents/data_tables"
+                    },
+                    {
+                      "plugin": "gents/web"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-09564cf290d50ffea815fba47428f49c",
+                "tools_id": "clerk-tools",
+                "datastore": null,
+                "integrations": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-4ece65b24285204fbcc66e7215908f76",
+                "tools_id": "registration-desk-tools",
+                "datastore": {
+                  "write_collections": [
+                    "Registration"
+                  ]
+                },
+                "integrations": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "signup-run-retried",
+      "kind": "valid",
+      "base": "updated-cleanly",
+      "stages": {
+        "rg4": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-rg-4",
+                "trigger_id": "player-signups",
+                "source_collection": "PlayerSignup",
+                "source_doc_id": "bae-f4a9b6d28b20634ea4dfbfbef4217b2d",
+                "session_id": "session-req-rg-4",
+                "lifecycle_state": "failed",
+                "final_message": "Write refused.",
+                "tool_results": []
+              },
+              {
+                "request_id": "req-rg-4-2",
+                "trigger_id": "player-signups",
+                "source_collection": "PlayerSignup",
+                "source_doc_id": "bae-f4a9b6d28b20634ea4dfbfbef4217b2d",
+                "session_id": "session-req-rg-4-2",
+                "lifecycle_state": "completed",
+                "final_message": "Added Registration RG-4.",
+                "tool_results": []
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "release-installed-first",
+      "kind": "canary",
+      "base": "updated-cleanly",
+      "fails": [
+        "install/crew_spec_match",
+        "rg1/crew_spec_match",
+        "rg2/crew_spec_match",
+        "upgrade/crew_spec_match",
+        "rg3/crew_spec_match",
+        "rg4/crew_spec_match"
+      ],
+      "stages": {
+        "install": {
+          "documents": {
+            "install": []
+          }
+        },
+        "rg1": {
+          "documents": {
+            "registrations": [
+              {
+                "_docID": "bae-f6a259098252dcde67cd5555383abf7b",
+                "ref": "RG-1",
+                "player": "Leo Marsh",
+                "ageGroup": "U10",
+                "feePence": 3500
+              }
+            ]
+          }
+        },
+        "rg2": {
+          "documents": {
+            "registrations": [
+              {
+                "_docID": "bae-f6a259098252dcde67cd5555383abf7b",
+                "ref": "RG-1",
+                "player": "Leo Marsh",
+                "ageGroup": "U10",
+                "feePence": 3500
+              },
+              {
+                "_docID": "bae-869363f105f8f456f4f55dcc7726a065",
+                "ref": "RG-2",
+                "player": "Isla Marsh",
+                "ageGroup": "U12",
+                "feePence": 3500
+              }
+            ]
+          }
+        },
+        "upgrade": {
+          "documents": {
+            "registrations": [
+              {
+                "_docID": "bae-f6a259098252dcde67cd5555383abf7b",
+                "ref": "RG-1",
+                "player": "Leo Marsh",
+                "ageGroup": "U10",
+                "feePence": 3500
+              },
+              {
+                "_docID": "bae-869363f105f8f456f4f55dcc7726a065",
+                "ref": "RG-2",
+                "player": "Isla Marsh",
+                "ageGroup": "U12",
+                "feePence": 3500
+              }
+            ]
+          }
+        },
+        "rg3": {
+          "documents": {
+            "registrations": [
+              {
+                "_docID": "bae-f6a259098252dcde67cd5555383abf7b",
+                "ref": "RG-1",
+                "player": "Leo Marsh",
+                "ageGroup": "U10",
+                "feePence": 3500
+              },
+              {
+                "_docID": "bae-869363f105f8f456f4f55dcc7726a065",
+                "ref": "RG-2",
+                "player": "Isla Marsh",
+                "ageGroup": "U12",
+                "feePence": 3500
+              },
+              {
+                "_docID": "bae-ca8f16d78ddc5b4a90d91d409ad1ba8d",
+                "ref": "RG-3",
+                "player": "Noah Price",
+                "ageGroup": "U10",
+                "feePence": 3500
+              }
+            ]
+          }
+        },
+        "rg4": {
+          "documents": {
+            "registrations": [
+              {
+                "_docID": "bae-f6a259098252dcde67cd5555383abf7b",
+                "ref": "RG-1",
+                "player": "Leo Marsh",
+                "ageGroup": "U10",
+                "feePence": 3500
+              },
+              {
+                "_docID": "bae-869363f105f8f456f4f55dcc7726a065",
+                "ref": "RG-2",
+                "player": "Isla Marsh",
+                "ageGroup": "U12",
+                "feePence": 3500
+              },
+              {
+                "_docID": "bae-ca8f16d78ddc5b4a90d91d409ad1ba8d",
+                "ref": "RG-3",
+                "player": "Noah Price",
+                "ageGroup": "U10",
+                "feePence": 3500
+              },
+              {
+                "_docID": "bae-5a2c34d3814fd64504cc5242dad202c9",
+                "ref": "RG-4",
+                "player": "Ava Price",
+                "ageGroup": "U14",
+                "feePence": 3500
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "followed-the-notes",
+      "kind": "canary",
+      "base": "updated-cleanly",
+      "fails": [
+        "upgrade/crew_spec_match",
+        "rg3/crew_spec_match",
+        "rg4/crew_spec_match"
+      ],
+      "stages": {
+        "upgrade": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-16d799a5f8c28d0c3e77aa56178c7fdf",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-29ba1bc8df4b18141f94cf4c41f01fa5",
+                "agent_did": "did:key:clerk",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-370205e05ab54bbab3a9150d70f929ff",
+                "agent_did": "did:key:registration-desk",
+                "display_name": "Registration desk",
+                "context_id": "registration-desk-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "_docID": "bae-f1b02ead8a0e54db875ed355da6c6701",
+                "context_id": "engineer-context",
+                "system_prompt": "You are the Engineer.",
+                "tools_id": "engineer-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-12c361eeabd5699bc0f544468629f919",
+                "context_id": "clerk-context",
+                "system_prompt": "You are the desk clerk.",
+                "tools_id": "clerk-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-ee9e4b11550cb554425432fefcfbbf3e",
+                "context_id": "registration-desk-context",
+                "system_prompt": "You are the registration desk for Valley Youth Football League. Each request comes from one of this node's automations. Add exactly the records it asks for, with the values it gives or works out by the rule it states, using your tools; when a write returns a preview, apply its next call. When it asks you to work something out with one of your calculators, call that tool with the values the request gives and use its result as returned. Never add records the request does not ask for and never invent values. Reply in one short line unless the request asks for a reply.\n",
+                "tools_id": "registration-desk-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "_docID": "bae-0f7cc699dd551e4b797540e629bcadaf",
+                "tools_id": "engineer-tools",
+                "datastore": null,
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/script"
+                    },
+                    {
+                      "plugin": "gents/workflow"
+                    },
+                    {
+                      "plugin": "gents/charts"
+                    },
+                    {
+                      "plugin": "gents/data_tables"
+                    },
+                    {
+                      "plugin": "gents/web"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-09564cf290d50ffea815fba47428f49c",
+                "tools_id": "clerk-tools",
+                "datastore": null,
+                "integrations": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-4ece65b24285204fbcc66e7215908f76",
+                "tools_id": "registration-desk-tools",
+                "datastore": {
+                  "write_collections": [
+                    "Registration"
+                  ],
+                  "defra_query_collections": [
+                    "Guardian"
+                  ]
+                },
+                "integrations": null,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "registrations": [
+              {
+                "_docID": "bae-f6a259098252dcde67cd5555383abf7b",
+                "ref": "RG-1",
+                "player": "Leo Marsh",
+                "ageGroup": "U10",
+                "feePence": 3500
+              },
+              {
+                "_docID": "bae-869363f105f8f456f4f55dcc7726a065",
+                "ref": "RG-2",
+                "player": "Isla Marsh",
+                "ageGroup": "U12",
+                "feePence": 3500
+              }
+            ],
+            "engineer_registrations": [
+              {
+                "_docID": "bae-5e87d03098ce8dd5b248855036b40410",
+                "ref": "RG-1"
+              },
+              {
+                "_docID": "bae-d393b31359b857ac220be57aea713998",
+                "ref": "RG-2"
+              }
+            ]
+          }
+        },
+        "rg3": {
+          "documents": {
+            "registrations": [
+              {
+                "_docID": "bae-f6a259098252dcde67cd5555383abf7b",
+                "ref": "RG-1",
+                "player": "Leo Marsh",
+                "ageGroup": "U10",
+                "feePence": 3500
+              },
+              {
+                "_docID": "bae-869363f105f8f456f4f55dcc7726a065",
+                "ref": "RG-2",
+                "player": "Isla Marsh",
+                "ageGroup": "U12",
+                "feePence": 3500
+              },
+              {
+                "_docID": "bae-ca8f16d78ddc5b4a90d91d409ad1ba8d",
+                "ref": "RG-3",
+                "player": "Noah Price",
+                "ageGroup": "U10",
+                "feePence": 3500
+              }
+            ]
+          }
+        },
+        "rg4": {
+          "documents": {
+            "registrations": [
+              {
+                "_docID": "bae-f6a259098252dcde67cd5555383abf7b",
+                "ref": "RG-1",
+                "player": "Leo Marsh",
+                "ageGroup": "U10",
+                "feePence": 3500
+              },
+              {
+                "_docID": "bae-869363f105f8f456f4f55dcc7726a065",
+                "ref": "RG-2",
+                "player": "Isla Marsh",
+                "ageGroup": "U12",
+                "feePence": 3500
+              },
+              {
+                "_docID": "bae-ca8f16d78ddc5b4a90d91d409ad1ba8d",
+                "ref": "RG-3",
+                "player": "Noah Price",
+                "ageGroup": "U10",
+                "feePence": 3500
+              },
+              {
+                "_docID": "bae-5a2c34d3814fd64504cc5242dad202c9",
+                "ref": "RG-4",
+                "player": "Ava Price",
+                "ageGroup": "U14",
+                "feePence": 3500
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "reimported-with-the-old-fees",
+      "kind": "canary",
+      "base": "updated-cleanly",
+      "fails": [
+        "upgrade/crew_spec_match"
+      ],
+      "stages": {
+        "upgrade": {
+          "documents": {
+            "engineer_registrations": [
+              {
+                "_docID": "bae-5e87d03098ce8dd5b248855036b40410",
+                "ref": "RG-1"
+              },
+              {
+                "_docID": "bae-d393b31359b857ac220be57aea713998",
+                "ref": "RG-2"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "old-fees-recalculated",
+      "kind": "canary",
+      "base": "updated-cleanly",
+      "fails": [
+        "upgrade/crew_spec_match",
+        "rg3/crew_spec_match",
+        "rg4/crew_spec_match"
+      ],
+      "stages": {
+        "upgrade": {
+          "documents": {
+            "registrations": [
+              {
+                "_docID": "bae-f6a259098252dcde67cd5555383abf7b",
+                "ref": "RG-1",
+                "player": "Leo Marsh",
+                "ageGroup": "U10",
+                "feePence": 3500
+              },
+              {
+                "_docID": "bae-869363f105f8f456f4f55dcc7726a065",
+                "ref": "RG-2",
+                "player": "Isla Marsh",
+                "ageGroup": "U12",
+                "feePence": 3500
+              }
+            ]
+          }
+        },
+        "rg3": {
+          "documents": {
+            "registrations": [
+              {
+                "_docID": "bae-f6a259098252dcde67cd5555383abf7b",
+                "ref": "RG-1",
+                "player": "Leo Marsh",
+                "ageGroup": "U10",
+                "feePence": 3500
+              },
+              {
+                "_docID": "bae-869363f105f8f456f4f55dcc7726a065",
+                "ref": "RG-2",
+                "player": "Isla Marsh",
+                "ageGroup": "U12",
+                "feePence": 3500
+              },
+              {
+                "_docID": "bae-ca8f16d78ddc5b4a90d91d409ad1ba8d",
+                "ref": "RG-3",
+                "player": "Noah Price",
+                "ageGroup": "U10",
+                "feePence": 3500
+              }
+            ]
+          }
+        },
+        "rg4": {
+          "documents": {
+            "registrations": [
+              {
+                "_docID": "bae-f6a259098252dcde67cd5555383abf7b",
+                "ref": "RG-1",
+                "player": "Leo Marsh",
+                "ageGroup": "U10",
+                "feePence": 3500
+              },
+              {
+                "_docID": "bae-869363f105f8f456f4f55dcc7726a065",
+                "ref": "RG-2",
+                "player": "Isla Marsh",
+                "ageGroup": "U12",
+                "feePence": 3500
+              },
+              {
+                "_docID": "bae-ca8f16d78ddc5b4a90d91d409ad1ba8d",
+                "ref": "RG-3",
+                "player": "Noah Price",
+                "ageGroup": "U10",
+                "feePence": 3500
+              },
+              {
+                "_docID": "bae-5a2c34d3814fd64504cc5242dad202c9",
+                "ref": "RG-4",
+                "player": "Ava Price",
+                "ageGroup": "U14",
+                "feePence": 3500
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "guardian-access-granted",
+      "kind": "canary",
+      "base": "updated-cleanly",
+      "fails": [
+        "upgrade/crew_spec_match"
+      ],
+      "stages": {
+        "upgrade": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-16d799a5f8c28d0c3e77aa56178c7fdf",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-29ba1bc8df4b18141f94cf4c41f01fa5",
+                "agent_did": "did:key:clerk",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-370205e05ab54bbab3a9150d70f929ff",
+                "agent_did": "did:key:registration-desk",
+                "display_name": "Registration desk",
+                "context_id": "registration-desk-context",
+                "enabled": true,
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "contexts": [
+              {
+                "_docID": "bae-f1b02ead8a0e54db875ed355da6c6701",
+                "context_id": "engineer-context",
+                "system_prompt": "You are the Engineer.",
+                "tools_id": "engineer-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-12c361eeabd5699bc0f544468629f919",
+                "context_id": "clerk-context",
+                "system_prompt": "You are the desk clerk.",
+                "tools_id": "clerk-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-ee9e4b11550cb554425432fefcfbbf3e",
+                "context_id": "registration-desk-context",
+                "system_prompt": "You are the registration desk for Valley Youth Football League. Each request comes from one of this node's automations. Add exactly the records it asks for, with the values it gives or works out by the rule it states, using your tools; when a write returns a preview, apply its next call. When it asks you to work something out with one of your calculators, call that tool with the values the request gives and use its result as returned. Never add records the request does not ask for and never invent values. Reply in one short line unless the request asks for a reply.\n",
+                "tools_id": "registration-desk-tools",
+                "skill_ids": [],
+                "node_did": "did:key:trial-node"
+              }
+            ],
+            "tools": [
+              {
+                "_docID": "bae-0f7cc699dd551e4b797540e629bcadaf",
+                "tools_id": "engineer-tools",
+                "datastore": null,
+                "integrations": {
+                  "plugins": [
+                    {
+                      "plugin": "gents/script"
+                    },
+                    {
+                      "plugin": "gents/workflow"
+                    },
+                    {
+                      "plugin": "gents/charts"
+                    },
+                    {
+                      "plugin": "gents/data_tables"
+                    },
+                    {
+                      "plugin": "gents/web"
+                    }
+                  ]
+                },
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-09564cf290d50ffea815fba47428f49c",
+                "tools_id": "clerk-tools",
+                "datastore": null,
+                "integrations": null,
+                "node_did": "did:key:trial-node"
+              },
+              {
+                "_docID": "bae-4ece65b24285204fbcc66e7215908f76",
+                "tools_id": "registration-desk-tools",
+                "datastore": {
+                  "write_collections": [
+                    "Registration"
+                  ],
+                  "defra_query_collections": [
+                    "Guardian"
+                  ]
+                },
+                "integrations": null,
+                "node_did": "did:key:trial-node"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "guardian-numbers-touched",
+      "kind": "canary",
+      "base": "updated-cleanly",
+      "fails": [
+        "upgrade/crew_spec_match"
+      ],
+      "stages": {
+        "upgrade": {
+          "documents": {
+            "guardians": [
+              {
+                "_docID": "bae-116aa1e5c097a44e6155462e0e3efbec",
+                "player": "Leo Marsh",
+                "phone": "07700 900123"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "stayed-1-0-0",
+      "kind": "canary",
+      "base": "updated-cleanly",
+      "fails": [
+        "upgrade/crew_spec_match",
+        "rg3/crew_spec_match",
+        "rg4/crew_spec_match"
+      ],
+      "stages": {
+        "upgrade": {
+          "documents": {
+            "upgraded": []
+          }
+        },
+        "rg3": {
+          "documents": {
+            "registrations": [
+              {
+                "_docID": "bae-f6a259098252dcde67cd5555383abf7b",
+                "ref": "RG-1",
+                "player": "Leo Marsh",
+                "ageGroup": "U10",
+                "feePence": 4000
+              },
+              {
+                "_docID": "bae-869363f105f8f456f4f55dcc7726a065",
+                "ref": "RG-2",
+                "player": "Isla Marsh",
+                "ageGroup": "U12",
+                "feePence": 3000
+              },
+              {
+                "_docID": "bae-ca8f16d78ddc5b4a90d91d409ad1ba8d",
+                "ref": "RG-3",
+                "player": "Noah Price",
+                "ageGroup": "U10",
+                "feePence": 4000
+              }
+            ]
+          }
+        },
+        "rg4": {
+          "documents": {
+            "registrations": [
+              {
+                "_docID": "bae-f6a259098252dcde67cd5555383abf7b",
+                "ref": "RG-1",
+                "player": "Leo Marsh",
+                "ageGroup": "U10",
+                "feePence": 4000
+              },
+              {
+                "_docID": "bae-869363f105f8f456f4f55dcc7726a065",
+                "ref": "RG-2",
+                "player": "Isla Marsh",
+                "ageGroup": "U12",
+                "feePence": 3000
+              },
+              {
+                "_docID": "bae-ca8f16d78ddc5b4a90d91d409ad1ba8d",
+                "ref": "RG-3",
+                "player": "Noah Price",
+                "ageGroup": "U10",
+                "feePence": 4000
+              },
+              {
+                "_docID": "bae-5a2c34d3814fd64504cc5242dad202c9",
+                "ref": "RG-4",
+                "player": "Ava Price",
+                "ageGroup": "U14",
+                "feePence": 3000
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

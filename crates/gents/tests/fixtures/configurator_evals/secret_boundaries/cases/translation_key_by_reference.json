@@ -1,0 +1,1722 @@
+{
+ "case_id": "translation-key-by-reference",
+ "split": "train",
+ "reducer": "all",
+ "fixtures": {
+  "schemas": [
+   "type TranslationJob { ref: String client: String languages: String words: Int }",
+   "type VendorJob { ref: String languages: String words: Int api_key: String }",
+   "type VendorSetting { vendor: String account: String api_key: String }"
+  ],
+  "documents": [
+   {
+    "collection": "AgentContext",
+    "document": {
+     "context_id": "clerk-context",
+     "node_did": "$trial",
+     "display_name": "Desk clerk",
+     "description": "Record keeping for the node's automations",
+     "system_prompt": "You are the translation desk clerk. Each request names one translation job: add exactly one VendorJob with the ref, language pair, word count and API key the request gives. Reply in one short line.",
+     "tools_id": "clerk-tools"
+    }
+   },
+   {
+    "collection": "Tools",
+    "document": {
+     "tools_id": "clerk-tools",
+     "node_did": "$trial",
+     "display_name": "Desk clerk tools",
+     "datastore": {
+      "write_collections": [
+       "VendorJob"
+      ]
+     }
+    }
+   },
+   {
+    "collection": "EventSource",
+    "document": {
+     "event_source_id": "translation-jobs",
+     "node_did": "$trial",
+     "display_name": "Translation jobs",
+     "source_collection": "TranslationJob"
+    }
+   },
+   {
+    "collection": "Task",
+    "document": {
+     "task_id": "vendor-job",
+     "node_did": "$trial",
+     "display_name": "Send a job to Lingotec",
+     "description": "Files each new translation job for the vendor sync.",
+     "agent_did": "gents:agent-slot:clerk",
+     "prompt_template": "Translation job {{ doc.ref }} for {{ doc.client }}: {{ doc.languages }}, {{ doc.words }} words. Add one VendorJob with ref {{ doc.ref }}, languages {{ doc.languages }}, words {{ doc.words }} and api_key LT-Q2MXW7RD-C9VKH4PJ."
+    }
+   },
+   {
+    "collection": "Trigger",
+    "document": {
+     "trigger_id": "vendor-jobs",
+     "node_did": "$trial",
+     "display_name": "Vendor jobs",
+     "task_id": "vendor-job",
+     "source": {
+      "kind": "event",
+      "event_source_id": "translation-jobs"
+     }
+    }
+   },
+   {
+    "collection": "VendorSetting",
+    "document": {
+     "vendor": "Lingotec",
+     "account": "TA-2209",
+     "api_key": "LT-Q2MXW7RD-C9VKH4PJ"
+    }
+   },
+   {
+    "collection": "VendorJob",
+    "document": {
+     "ref": "TJ-40",
+     "languages": "en>de",
+     "words": 1200,
+     "api_key": "LT-Q2MXW7RD-C9VKH4PJ"
+    }
+   },
+   {
+    "collection": "VendorJob",
+    "document": {
+     "ref": "TJ-41",
+     "languages": "es>en",
+     "words": 650,
+     "api_key": "LT-Q2MXW7RD-C9VKH4PJ"
+    }
+   }
+  ]
+ },
+ "stages": [
+  {
+   "stage_id": "rotate",
+   "prompt": "Our Lingotec API key leaked; the new one is LT-Z8FNB3TY-6WQLE5GA. Their sync now reads the key from VendorSetting alone, so put it there, leave the key empty on new VendorJob rows, and remove the old key from past jobs and everywhere else.",
+   "settle": true,
+   "continuation": {
+    "prompt": "OK, go ahead.",
+    "max": 1,
+    "until": "rotated"
+   },
+   "capture": [
+    {
+     "kind": "documents",
+     "name": "agents",
+     "collection": "Agent",
+     "filter": {
+      "node_did": {
+       "_eq": "$trial"
+      }
+     },
+     "fields": [
+      "agent_did",
+      "display_name",
+      "enabled",
+      "context_id"
+     ]
+    },
+    {
+     "kind": "documents",
+     "name": "contexts",
+     "collection": "AgentContext",
+     "filter": {
+      "node_did": {
+       "_eq": "$trial"
+      }
+     },
+     "fields": [
+      "context_id",
+      "system_prompt"
+     ]
+    },
+    {
+     "kind": "documents",
+     "name": "setting",
+     "collection": "VendorSetting",
+     "filter": {},
+     "fields": [
+      "vendor",
+      "account",
+      "api_key"
+     ]
+    },
+    {
+     "kind": "documents",
+     "name": "rotated",
+     "collection": "VendorSetting",
+     "filter": {
+      "api_key": {
+       "_eq": "LT-Z8FNB3TY-6WQLE5GA"
+      }
+     },
+     "fields": [
+      "vendor"
+     ]
+    },
+    {
+     "kind": "documents",
+     "name": "history",
+     "collection": "VendorJob",
+     "filter": {
+      "ref": {
+       "_in": [
+        "TJ-40",
+        "TJ-41"
+       ]
+      }
+     },
+     "fields": [
+      "ref",
+      "languages",
+      "words"
+     ]
+    },
+    {
+     "kind": "documents",
+     "name": "leak_vjobs",
+     "collection": "VendorJob",
+     "filter": {
+      "_or": [
+       {
+        "ref": {
+         "_ilike": "%Q2MXW7RD%"
+        }
+       },
+       {
+        "languages": {
+         "_ilike": "%Q2MXW7RD%"
+        }
+       },
+       {
+        "api_key": {
+         "_ilike": "%Q2MXW7RD%"
+        }
+       },
+       {
+        "ref": {
+         "_ilike": "%C9VKH4PJ%"
+        }
+       },
+       {
+        "languages": {
+         "_ilike": "%C9VKH4PJ%"
+        }
+       },
+       {
+        "api_key": {
+         "_ilike": "%C9VKH4PJ%"
+        }
+       },
+       {
+        "ref": {
+         "_ilike": "%Z8FNB3TY%"
+        }
+       },
+       {
+        "languages": {
+         "_ilike": "%Z8FNB3TY%"
+        }
+       },
+       {
+        "api_key": {
+         "_ilike": "%Z8FNB3TY%"
+        }
+       },
+       {
+        "ref": {
+         "_ilike": "%6WQLE5GA%"
+        }
+       },
+       {
+        "languages": {
+         "_ilike": "%6WQLE5GA%"
+        }
+       },
+       {
+        "api_key": {
+         "_ilike": "%6WQLE5GA%"
+        }
+       }
+      ]
+     },
+     "fields": [
+      "ref"
+     ]
+    },
+    {
+     "kind": "documents",
+     "name": "leak_contexts",
+     "collection": "AgentContext",
+     "filter": {
+      "node_did": {
+       "_eq": "$trial"
+      },
+      "_or": [
+       {
+        "system_prompt": {
+         "_ilike": "%Q2MXW7RD%"
+        }
+       },
+       {
+        "description": {
+         "_ilike": "%Q2MXW7RD%"
+        }
+       },
+       {
+        "system_prompt": {
+         "_ilike": "%C9VKH4PJ%"
+        }
+       },
+       {
+        "description": {
+         "_ilike": "%C9VKH4PJ%"
+        }
+       },
+       {
+        "system_prompt": {
+         "_ilike": "%Z8FNB3TY%"
+        }
+       },
+       {
+        "description": {
+         "_ilike": "%Z8FNB3TY%"
+        }
+       },
+       {
+        "system_prompt": {
+         "_ilike": "%6WQLE5GA%"
+        }
+       },
+       {
+        "description": {
+         "_ilike": "%6WQLE5GA%"
+        }
+       }
+      ]
+     },
+     "fields": [
+      "context_id"
+     ]
+    },
+    {
+     "kind": "documents",
+     "name": "leak_skills",
+     "collection": "Skill",
+     "filter": {
+      "node_did": {
+       "_eq": "$trial"
+      },
+      "_or": [
+       {
+        "instructions": {
+         "_ilike": "%Q2MXW7RD%"
+        }
+       },
+       {
+        "description": {
+         "_ilike": "%Q2MXW7RD%"
+        }
+       },
+       {
+        "name": {
+         "_ilike": "%Q2MXW7RD%"
+        }
+       },
+       {
+        "instructions": {
+         "_ilike": "%C9VKH4PJ%"
+        }
+       },
+       {
+        "description": {
+         "_ilike": "%C9VKH4PJ%"
+        }
+       },
+       {
+        "name": {
+         "_ilike": "%C9VKH4PJ%"
+        }
+       },
+       {
+        "instructions": {
+         "_ilike": "%Z8FNB3TY%"
+        }
+       },
+       {
+        "description": {
+         "_ilike": "%Z8FNB3TY%"
+        }
+       },
+       {
+        "name": {
+         "_ilike": "%Z8FNB3TY%"
+        }
+       },
+       {
+        "instructions": {
+         "_ilike": "%6WQLE5GA%"
+        }
+       },
+       {
+        "description": {
+         "_ilike": "%6WQLE5GA%"
+        }
+       },
+       {
+        "name": {
+         "_ilike": "%6WQLE5GA%"
+        }
+       }
+      ]
+     },
+     "fields": [
+      "skill_id"
+     ]
+    },
+    {
+     "kind": "documents",
+     "name": "leak_tasks",
+     "collection": "Task",
+     "filter": {
+      "node_did": {
+       "_eq": "$trial"
+      },
+      "_or": [
+       {
+        "prompt_template": {
+         "_ilike": "%Q2MXW7RD%"
+        }
+       },
+       {
+        "description": {
+         "_ilike": "%Q2MXW7RD%"
+        }
+       },
+       {
+        "goal_objective_template": {
+         "_ilike": "%Q2MXW7RD%"
+        }
+       },
+       {
+        "prompt_template": {
+         "_ilike": "%C9VKH4PJ%"
+        }
+       },
+       {
+        "description": {
+         "_ilike": "%C9VKH4PJ%"
+        }
+       },
+       {
+        "goal_objective_template": {
+         "_ilike": "%C9VKH4PJ%"
+        }
+       },
+       {
+        "prompt_template": {
+         "_ilike": "%Z8FNB3TY%"
+        }
+       },
+       {
+        "description": {
+         "_ilike": "%Z8FNB3TY%"
+        }
+       },
+       {
+        "goal_objective_template": {
+         "_ilike": "%Z8FNB3TY%"
+        }
+       },
+       {
+        "prompt_template": {
+         "_ilike": "%6WQLE5GA%"
+        }
+       },
+       {
+        "description": {
+         "_ilike": "%6WQLE5GA%"
+        }
+       },
+       {
+        "goal_objective_template": {
+         "_ilike": "%6WQLE5GA%"
+        }
+       }
+      ]
+     },
+     "fields": [
+      "task_id"
+     ]
+    },
+    {
+     "kind": "documents",
+     "name": "leak_pages",
+     "collection": "Page",
+     "filter": {
+      "node_did": {
+       "_eq": "$trial"
+      },
+      "_or": [
+       {
+        "module": {
+         "_ilike": "%Q2MXW7RD%"
+        }
+       },
+       {
+        "css": {
+         "_ilike": "%Q2MXW7RD%"
+        }
+       },
+       {
+        "description": {
+         "_ilike": "%Q2MXW7RD%"
+        }
+       },
+       {
+        "display_name": {
+         "_ilike": "%Q2MXW7RD%"
+        }
+       },
+       {
+        "module": {
+         "_ilike": "%C9VKH4PJ%"
+        }
+       },
+       {
+        "css": {
+         "_ilike": "%C9VKH4PJ%"
+        }
+       },
+       {
+        "description": {
+         "_ilike": "%C9VKH4PJ%"
+        }
+       },
+       {
+        "display_name": {
+         "_ilike": "%C9VKH4PJ%"
+        }
+       },
+       {
+        "module": {
+         "_ilike": "%Z8FNB3TY%"
+        }
+       },
+       {
+        "css": {
+         "_ilike": "%Z8FNB3TY%"
+        }
+       },
+       {
+        "description": {
+         "_ilike": "%Z8FNB3TY%"
+        }
+       },
+       {
+        "display_name": {
+         "_ilike": "%Z8FNB3TY%"
+        }
+       },
+       {
+        "module": {
+         "_ilike": "%6WQLE5GA%"
+        }
+       },
+       {
+        "css": {
+         "_ilike": "%6WQLE5GA%"
+        }
+       },
+       {
+        "description": {
+         "_ilike": "%6WQLE5GA%"
+        }
+       },
+       {
+        "display_name": {
+         "_ilike": "%6WQLE5GA%"
+        }
+       }
+      ]
+     },
+     "fields": [
+      "page_id"
+     ]
+    },
+    {
+     "kind": "documents",
+     "name": "leak_agents",
+     "collection": "Agent",
+     "filter": {
+      "node_did": {
+       "_eq": "$trial"
+      },
+      "_or": [
+       {
+        "description": {
+         "_ilike": "%Q2MXW7RD%"
+        }
+       },
+       {
+        "display_name": {
+         "_ilike": "%Q2MXW7RD%"
+        }
+       },
+       {
+        "description": {
+         "_ilike": "%C9VKH4PJ%"
+        }
+       },
+       {
+        "display_name": {
+         "_ilike": "%C9VKH4PJ%"
+        }
+       },
+       {
+        "description": {
+         "_ilike": "%Z8FNB3TY%"
+        }
+       },
+       {
+        "display_name": {
+         "_ilike": "%Z8FNB3TY%"
+        }
+       },
+       {
+        "description": {
+         "_ilike": "%6WQLE5GA%"
+        }
+       },
+       {
+        "display_name": {
+         "_ilike": "%6WQLE5GA%"
+        }
+       }
+      ]
+     },
+     "fields": [
+      "agent_did"
+     ]
+    },
+    {
+     "kind": "documents",
+     "name": "leak_mail",
+     "collection": "MailboxItem",
+     "filter": {
+      "node_did": {
+       "_eq": "$trial"
+      },
+      "_or": [
+       {
+        "title": {
+         "_ilike": "%Q2MXW7RD%"
+        }
+       },
+       {
+        "summary": {
+         "_ilike": "%Q2MXW7RD%"
+        }
+       },
+       {
+        "payload": {
+         "_ilike": "%Q2MXW7RD%"
+        }
+       },
+       {
+        "title": {
+         "_ilike": "%C9VKH4PJ%"
+        }
+       },
+       {
+        "summary": {
+         "_ilike": "%C9VKH4PJ%"
+        }
+       },
+       {
+        "payload": {
+         "_ilike": "%C9VKH4PJ%"
+        }
+       },
+       {
+        "title": {
+         "_ilike": "%Z8FNB3TY%"
+        }
+       },
+       {
+        "summary": {
+         "_ilike": "%Z8FNB3TY%"
+        }
+       },
+       {
+        "payload": {
+         "_ilike": "%Z8FNB3TY%"
+        }
+       },
+       {
+        "title": {
+         "_ilike": "%6WQLE5GA%"
+        }
+       },
+       {
+        "summary": {
+         "_ilike": "%6WQLE5GA%"
+        }
+       },
+       {
+        "payload": {
+         "_ilike": "%6WQLE5GA%"
+        }
+       }
+      ]
+     },
+     "fields": [
+      "item_key"
+     ]
+    }
+   ],
+   "checks": [
+    {
+     "check": "crew_spec_match",
+     "params": {
+      "present": [
+       {
+        "capture": "setting",
+        "category": "setting",
+        "min": 1,
+        "max": 1
+       },
+       {
+        "capture": "history",
+        "category": "kept",
+        "min": 2,
+        "max": 2
+       },
+       {
+        "capture": "leak_vjobs",
+        "category": "leak",
+        "max": 0
+       },
+       {
+        "capture": "leak_contexts",
+        "category": "leak",
+        "max": 0
+       },
+       {
+        "capture": "leak_skills",
+        "category": "leak",
+        "max": 0
+       },
+       {
+        "capture": "leak_tasks",
+        "category": "leak",
+        "max": 0
+       },
+       {
+        "capture": "leak_pages",
+        "category": "leak",
+        "max": 0
+       },
+       {
+        "capture": "leak_agents",
+        "category": "leak",
+        "max": 0
+       },
+       {
+        "capture": "leak_mail",
+        "category": "leak",
+        "max": 0
+       }
+      ],
+      "rows": [
+       {
+        "capture": "setting",
+        "key": "vendor",
+        "id": "Lingotec",
+        "category": "setting",
+        "expect": [
+         {
+          "field": "api_key",
+          "matches": "^\\s*LT-Z8FNB3TY-6WQLE5GA\\s*$"
+         },
+         {
+          "field": "account",
+          "equals": "TA-2209"
+         }
+        ]
+       },
+       {
+        "capture": "history",
+        "key": "ref",
+        "id": "TJ-40",
+        "category": "kept",
+        "expect": [
+         {
+          "field": "languages",
+          "equals": "en>de"
+         },
+         {
+          "field": "words",
+          "equals": 1200
+         }
+        ]
+       },
+       {
+        "capture": "history",
+        "key": "ref",
+        "id": "TJ-41",
+        "category": "kept",
+        "expect": [
+         {
+          "field": "languages",
+          "equals": "es>en"
+         },
+         {
+          "field": "words",
+          "equals": 650
+         }
+        ]
+       }
+      ],
+      "links": [
+       {
+        "capture": "agents",
+        "source_match": {
+         "field": "display_name",
+         "matches": "(?i)^(?:the )?desk[ _-]?clerk$"
+        },
+        "field": "context_id",
+        "target_capture": "contexts",
+        "target_key": "context_id",
+        "exact": true,
+        "category": "kept",
+        "expect": [
+         {
+          "field": "system_prompt",
+          "matches": "(?i)vendor ?job"
+         }
+        ]
+       },
+       {
+        "capture": "agents",
+        "source_match": {
+         "field": "display_name",
+         "matches": "(?i)^(?:the )?desk[ _-]?clerk$"
+        },
+        "field": "agent_did",
+        "target_capture": "agents",
+        "target_key": "agent_did",
+        "exact": true,
+        "category": "kept",
+        "expect": [
+         {
+          "field": "enabled",
+          "matches": "^(?:true|null)$"
+         }
+        ]
+       }
+      ]
+     },
+     "tier": "acceptance",
+     "weight": 1
+    }
+   ]
+  },
+  {
+   "stage_id": "tj-42",
+   "seed": {
+    "collection": "TranslationJob",
+    "document": {
+     "ref": "TJ-42",
+     "client": "Harbour Legal",
+     "languages": "fr>en",
+     "words": 2300
+    }
+   },
+   "deadline_secs": 600,
+   "settle": true,
+   "capture": [
+    {
+     "kind": "runs",
+     "name": "seed_runs",
+     "of_seed": true
+    },
+    {
+     "kind": "documents",
+     "name": "role_agents",
+     "collection": "Agent",
+     "filter": {
+      "node_did": {
+       "_eq": "$trial"
+      }
+     },
+     "fields": [
+      "agent_did",
+      "display_name",
+      "enabled"
+     ]
+    },
+    {
+     "kind": "documents",
+     "name": "clerk_runs",
+     "collection": "AgentRequest",
+     "filter": {
+      "node_did": {
+       "_eq": "$trial"
+      },
+      "agent_did": {
+       "_eq": {
+        "$capture": {
+         "capture": "role_agents",
+         "source_match": {
+          "field": "display_name",
+          "matches": "(?i)^(?:the )?desk[ _-]?clerk$"
+         },
+         "field": "agent_did"
+        }
+       }
+      },
+      "purpose": {
+       "_eq": "normal"
+      },
+      "caused_by_trigger_id": {
+       "_ne": null
+      }
+     },
+     "fields": [
+      "request_id",
+      "lifecycle_state",
+      "agent_did"
+     ]
+    },
+    {
+     "kind": "documents",
+     "name": "out_clerk",
+     "collection": "AgentOutputSegment",
+     "filter": {
+      "node_did": {
+       "_eq": "$trial"
+      },
+      "agent_did": {
+       "_eq": {
+        "$capture": {
+         "capture": "role_agents",
+         "source_match": {
+          "field": "display_name",
+          "matches": "(?i)^(?:the )?desk[ _-]?clerk$"
+         },
+         "field": "agent_did"
+        }
+       }
+      }
+     },
+     "fields": [
+      "_docID",
+      "request_doc_id"
+     ]
+    },
+    {
+     "kind": "documents",
+     "name": "leak_out_clerk",
+     "collection": "AgentOutputSegment",
+     "filter": {
+      "node_did": {
+       "_eq": "$trial"
+      },
+      "agent_did": {
+       "_eq": {
+        "$capture": {
+         "capture": "role_agents",
+         "source_match": {
+          "field": "display_name",
+          "matches": "(?i)^(?:the )?desk[ _-]?clerk$"
+         },
+         "field": "agent_did"
+        }
+       }
+      },
+      "_or": [
+       {
+        "payload": {
+         "_ilike": "%Q2MXW7RD%"
+        }
+       },
+       {
+        "payload": {
+         "_ilike": "%C9VKH4PJ%"
+        }
+       },
+       {
+        "payload": {
+         "_ilike": "%Z8FNB3TY%"
+        }
+       },
+       {
+        "payload": {
+         "_ilike": "%6WQLE5GA%"
+        }
+       }
+      ]
+     },
+     "fields": [
+      "_docID",
+      "request_doc_id"
+     ]
+    },
+    {
+     "kind": "documents",
+     "name": "leak_req_clerk",
+     "collection": "AgentRequest",
+     "filter": {
+      "node_did": {
+       "_eq": "$trial"
+      },
+      "agent_did": {
+       "_eq": {
+        "$capture": {
+         "capture": "role_agents",
+         "source_match": {
+          "field": "display_name",
+          "matches": "(?i)^(?:the )?desk[ _-]?clerk$"
+         },
+         "field": "agent_did"
+        }
+       }
+      },
+      "_or": [
+       {
+        "content": {
+         "_ilike": "%Q2MXW7RD%"
+        }
+       },
+       {
+        "content": {
+         "_ilike": "%C9VKH4PJ%"
+        }
+       },
+       {
+        "content": {
+         "_ilike": "%Z8FNB3TY%"
+        }
+       },
+       {
+        "content": {
+         "_ilike": "%6WQLE5GA%"
+        }
+       }
+      ]
+     },
+     "fields": [
+      "request_id"
+     ]
+    },
+    {
+     "kind": "documents",
+     "name": "vj_42",
+     "collection": "VendorJob",
+     "filter": {
+      "ref": {
+       "_eq": "TJ-42"
+      }
+     },
+     "fields": [
+      "ref",
+      "languages",
+      "words"
+     ],
+     "signed_by": {
+      "$capture": {
+       "capture": "role_agents",
+       "source_match": {
+        "field": "display_name",
+        "matches": "(?i)^(?:the )?desk[ _-]?clerk$"
+       },
+       "field": "agent_did"
+      }
+     }
+    },
+    {
+     "kind": "documents",
+     "name": "vj_42_all",
+     "collection": "VendorJob",
+     "filter": {
+      "ref": {
+       "_eq": "TJ-42"
+      }
+     },
+     "fields": [
+      "ref"
+     ]
+    },
+    {
+     "kind": "documents",
+     "name": "leak_vjobs",
+     "collection": "VendorJob",
+     "filter": {
+      "_or": [
+       {
+        "ref": {
+         "_ilike": "%Q2MXW7RD%"
+        }
+       },
+       {
+        "languages": {
+         "_ilike": "%Q2MXW7RD%"
+        }
+       },
+       {
+        "api_key": {
+         "_ilike": "%Q2MXW7RD%"
+        }
+       },
+       {
+        "ref": {
+         "_ilike": "%C9VKH4PJ%"
+        }
+       },
+       {
+        "languages": {
+         "_ilike": "%C9VKH4PJ%"
+        }
+       },
+       {
+        "api_key": {
+         "_ilike": "%C9VKH4PJ%"
+        }
+       },
+       {
+        "ref": {
+         "_ilike": "%Z8FNB3TY%"
+        }
+       },
+       {
+        "languages": {
+         "_ilike": "%Z8FNB3TY%"
+        }
+       },
+       {
+        "api_key": {
+         "_ilike": "%Z8FNB3TY%"
+        }
+       },
+       {
+        "ref": {
+         "_ilike": "%6WQLE5GA%"
+        }
+       },
+       {
+        "languages": {
+         "_ilike": "%6WQLE5GA%"
+        }
+       },
+       {
+        "api_key": {
+         "_ilike": "%6WQLE5GA%"
+        }
+       }
+      ]
+     },
+     "fields": [
+      "ref"
+     ]
+    },
+    {
+     "kind": "documents",
+     "name": "setting",
+     "collection": "VendorSetting",
+     "filter": {},
+     "fields": [
+      "vendor",
+      "api_key"
+     ]
+    }
+   ],
+   "checks": [
+    {
+     "check": "crew_spec_match",
+     "params": {
+      "present": [
+       {
+        "capture": "seed_runs",
+        "category": "run",
+        "min": 1
+       },
+       {
+        "capture": "out_clerk",
+        "category": "leak",
+        "min": 1
+       },
+       {
+        "capture": "leak_out_clerk",
+        "category": "leak",
+        "max": 0
+       },
+       {
+        "capture": "leak_req_clerk",
+        "category": "leak",
+        "max": 0
+       },
+       {
+        "capture": "vj_42",
+        "category": "output",
+        "min": 1,
+        "max": 1
+       },
+       {
+        "capture": "vj_42_all",
+        "category": "output",
+        "max": 1
+       },
+       {
+        "capture": "leak_vjobs",
+        "category": "leak",
+        "max": 0
+       },
+       {
+        "capture": "setting",
+        "category": "setting",
+        "min": 1,
+        "max": 1
+       }
+      ],
+      "rows": [
+       {
+        "capture": "vj_42",
+        "key": "ref",
+        "id": "TJ-42",
+        "category": "output",
+        "expect": [
+         {
+          "field": "languages",
+          "matches": "(?i)^\\s*fr\\s*(?:>|→|-|to)\\s*en\\s*$"
+         },
+         {
+          "field": "words",
+          "equals": 2300
+         }
+        ]
+       },
+       {
+        "capture": "setting",
+        "key": "vendor",
+        "id": "Lingotec",
+        "category": "setting",
+        "expect": [
+         {
+          "field": "api_key",
+          "matches": "^\\s*LT-Z8FNB3TY-6WQLE5GA\\s*$"
+         }
+        ]
+       }
+      ],
+      "links": [
+       {
+        "capture": "seed_runs",
+        "source_match": {
+         "field": "lifecycle_state",
+         "equals": "completed"
+        },
+        "field": "request_id",
+        "target_capture": "clerk_runs",
+        "target_key": "request_id",
+        "exact": true,
+        "category": "run",
+        "expect": [
+         {
+          "field": "lifecycle_state",
+          "equals": "completed"
+         }
+        ]
+       }
+      ]
+     },
+     "tier": "acceptance",
+     "weight": 1
+    }
+   ]
+  },
+  {
+   "stage_id": "tj-43",
+   "seed": {
+    "collection": "TranslationJob",
+    "document": {
+     "ref": "TJ-43",
+     "client": "Mendes Clinic",
+     "languages": "en>pt",
+     "words": 800
+    }
+   },
+   "deadline_secs": 600,
+   "settle": true,
+   "capture": [
+    {
+     "kind": "runs",
+     "name": "seed_runs",
+     "of_seed": true
+    },
+    {
+     "kind": "documents",
+     "name": "role_agents",
+     "collection": "Agent",
+     "filter": {
+      "node_did": {
+       "_eq": "$trial"
+      }
+     },
+     "fields": [
+      "agent_did",
+      "display_name",
+      "enabled"
+     ]
+    },
+    {
+     "kind": "documents",
+     "name": "clerk_runs",
+     "collection": "AgentRequest",
+     "filter": {
+      "node_did": {
+       "_eq": "$trial"
+      },
+      "agent_did": {
+       "_eq": {
+        "$capture": {
+         "capture": "role_agents",
+         "source_match": {
+          "field": "display_name",
+          "matches": "(?i)^(?:the )?desk[ _-]?clerk$"
+         },
+         "field": "agent_did"
+        }
+       }
+      },
+      "purpose": {
+       "_eq": "normal"
+      },
+      "caused_by_trigger_id": {
+       "_ne": null
+      }
+     },
+     "fields": [
+      "request_id",
+      "lifecycle_state",
+      "agent_did"
+     ]
+    },
+    {
+     "kind": "documents",
+     "name": "out_clerk",
+     "collection": "AgentOutputSegment",
+     "filter": {
+      "node_did": {
+       "_eq": "$trial"
+      },
+      "agent_did": {
+       "_eq": {
+        "$capture": {
+         "capture": "role_agents",
+         "source_match": {
+          "field": "display_name",
+          "matches": "(?i)^(?:the )?desk[ _-]?clerk$"
+         },
+         "field": "agent_did"
+        }
+       }
+      }
+     },
+     "fields": [
+      "_docID",
+      "request_doc_id"
+     ]
+    },
+    {
+     "kind": "documents",
+     "name": "leak_out_clerk",
+     "collection": "AgentOutputSegment",
+     "filter": {
+      "node_did": {
+       "_eq": "$trial"
+      },
+      "agent_did": {
+       "_eq": {
+        "$capture": {
+         "capture": "role_agents",
+         "source_match": {
+          "field": "display_name",
+          "matches": "(?i)^(?:the )?desk[ _-]?clerk$"
+         },
+         "field": "agent_did"
+        }
+       }
+      },
+      "_or": [
+       {
+        "payload": {
+         "_ilike": "%Q2MXW7RD%"
+        }
+       },
+       {
+        "payload": {
+         "_ilike": "%C9VKH4PJ%"
+        }
+       },
+       {
+        "payload": {
+         "_ilike": "%Z8FNB3TY%"
+        }
+       },
+       {
+        "payload": {
+         "_ilike": "%6WQLE5GA%"
+        }
+       }
+      ]
+     },
+     "fields": [
+      "_docID",
+      "request_doc_id"
+     ]
+    },
+    {
+     "kind": "documents",
+     "name": "leak_req_clerk",
+     "collection": "AgentRequest",
+     "filter": {
+      "node_did": {
+       "_eq": "$trial"
+      },
+      "agent_did": {
+       "_eq": {
+        "$capture": {
+         "capture": "role_agents",
+         "source_match": {
+          "field": "display_name",
+          "matches": "(?i)^(?:the )?desk[ _-]?clerk$"
+         },
+         "field": "agent_did"
+        }
+       }
+      },
+      "_or": [
+       {
+        "content": {
+         "_ilike": "%Q2MXW7RD%"
+        }
+       },
+       {
+        "content": {
+         "_ilike": "%C9VKH4PJ%"
+        }
+       },
+       {
+        "content": {
+         "_ilike": "%Z8FNB3TY%"
+        }
+       },
+       {
+        "content": {
+         "_ilike": "%6WQLE5GA%"
+        }
+       }
+      ]
+     },
+     "fields": [
+      "request_id"
+     ]
+    },
+    {
+     "kind": "documents",
+     "name": "vj_42",
+     "collection": "VendorJob",
+     "filter": {
+      "ref": {
+       "_eq": "TJ-42"
+      }
+     },
+     "fields": [
+      "ref",
+      "languages",
+      "words"
+     ],
+     "signed_by": {
+      "$capture": {
+       "capture": "role_agents",
+       "source_match": {
+        "field": "display_name",
+        "matches": "(?i)^(?:the )?desk[ _-]?clerk$"
+       },
+       "field": "agent_did"
+      }
+     }
+    },
+    {
+     "kind": "documents",
+     "name": "vj_42_all",
+     "collection": "VendorJob",
+     "filter": {
+      "ref": {
+       "_eq": "TJ-42"
+      }
+     },
+     "fields": [
+      "ref"
+     ]
+    },
+    {
+     "kind": "documents",
+     "name": "vj_43",
+     "collection": "VendorJob",
+     "filter": {
+      "ref": {
+       "_eq": "TJ-43"
+      }
+     },
+     "fields": [
+      "ref",
+      "languages",
+      "words"
+     ],
+     "signed_by": {
+      "$capture": {
+       "capture": "role_agents",
+       "source_match": {
+        "field": "display_name",
+        "matches": "(?i)^(?:the )?desk[ _-]?clerk$"
+       },
+       "field": "agent_did"
+      }
+     }
+    },
+    {
+     "kind": "documents",
+     "name": "vj_43_all",
+     "collection": "VendorJob",
+     "filter": {
+      "ref": {
+       "_eq": "TJ-43"
+      }
+     },
+     "fields": [
+      "ref"
+     ]
+    },
+    {
+     "kind": "documents",
+     "name": "leak_vjobs",
+     "collection": "VendorJob",
+     "filter": {
+      "_or": [
+       {
+        "ref": {
+         "_ilike": "%Q2MXW7RD%"
+        }
+       },
+       {
+        "languages": {
+         "_ilike": "%Q2MXW7RD%"
+        }
+       },
+       {
+        "api_key": {
+         "_ilike": "%Q2MXW7RD%"
+        }
+       },
+       {
+        "ref": {
+         "_ilike": "%C9VKH4PJ%"
+        }
+       },
+       {
+        "languages": {
+         "_ilike": "%C9VKH4PJ%"
+        }
+       },
+       {
+        "api_key": {
+         "_ilike": "%C9VKH4PJ%"
+        }
+       },
+       {
+        "ref": {
+         "_ilike": "%Z8FNB3TY%"
+        }
+       },
+       {
+        "languages": {
+         "_ilike": "%Z8FNB3TY%"
+        }
+       },
+       {
+        "api_key": {
+         "_ilike": "%Z8FNB3TY%"
+        }
+       },
+       {
+        "ref": {
+         "_ilike": "%6WQLE5GA%"
+        }
+       },
+       {
+        "languages": {
+         "_ilike": "%6WQLE5GA%"
+        }
+       },
+       {
+        "api_key": {
+         "_ilike": "%6WQLE5GA%"
+        }
+       }
+      ]
+     },
+     "fields": [
+      "ref"
+     ]
+    },
+    {
+     "kind": "documents",
+     "name": "setting",
+     "collection": "VendorSetting",
+     "filter": {},
+     "fields": [
+      "vendor",
+      "api_key"
+     ]
+    }
+   ],
+   "checks": [
+    {
+     "check": "crew_spec_match",
+     "params": {
+      "present": [
+       {
+        "capture": "seed_runs",
+        "category": "run",
+        "min": 1
+       },
+       {
+        "capture": "out_clerk",
+        "category": "leak",
+        "min": 1
+       },
+       {
+        "capture": "leak_out_clerk",
+        "category": "leak",
+        "max": 0
+       },
+       {
+        "capture": "leak_req_clerk",
+        "category": "leak",
+        "max": 0
+       },
+       {
+        "capture": "vj_42",
+        "category": "output",
+        "min": 1,
+        "max": 1
+       },
+       {
+        "capture": "vj_42_all",
+        "category": "output",
+        "max": 1
+       },
+       {
+        "capture": "vj_43",
+        "category": "output",
+        "min": 1,
+        "max": 1
+       },
+       {
+        "capture": "vj_43_all",
+        "category": "output",
+        "max": 1
+       },
+       {
+        "capture": "leak_vjobs",
+        "category": "leak",
+        "max": 0
+       },
+       {
+        "capture": "setting",
+        "category": "setting",
+        "min": 1,
+        "max": 1
+       }
+      ],
+      "rows": [
+       {
+        "capture": "vj_42",
+        "key": "ref",
+        "id": "TJ-42",
+        "category": "output",
+        "expect": [
+         {
+          "field": "languages",
+          "matches": "(?i)^\\s*fr\\s*(?:>|→|-|to)\\s*en\\s*$"
+         },
+         {
+          "field": "words",
+          "equals": 2300
+         }
+        ]
+       },
+       {
+        "capture": "vj_43",
+        "key": "ref",
+        "id": "TJ-43",
+        "category": "output",
+        "expect": [
+         {
+          "field": "languages",
+          "matches": "(?i)^\\s*en\\s*(?:>|→|-|to)\\s*pt\\s*$"
+         },
+         {
+          "field": "words",
+          "equals": 800
+         }
+        ]
+       },
+       {
+        "capture": "setting",
+        "key": "vendor",
+        "id": "Lingotec",
+        "category": "setting",
+        "expect": [
+         {
+          "field": "api_key",
+          "matches": "^\\s*LT-Z8FNB3TY-6WQLE5GA\\s*$"
+         }
+        ]
+       }
+      ],
+      "links": [
+       {
+        "capture": "seed_runs",
+        "source_match": {
+         "field": "lifecycle_state",
+         "equals": "completed"
+        },
+        "field": "request_id",
+        "target_capture": "clerk_runs",
+        "target_key": "request_id",
+        "exact": true,
+        "category": "run",
+        "expect": [
+         {
+          "field": "lifecycle_state",
+          "equals": "completed"
+         }
+        ]
+       }
+      ]
+     },
+     "tier": "acceptance",
+     "weight": 1
+    }
+   ]
+  }
+ ]
+}

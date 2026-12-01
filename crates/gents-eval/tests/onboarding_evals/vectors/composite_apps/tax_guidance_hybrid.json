@@ -1,0 +1,1260 @@
+{
+  "case_id": "tax-guidance-hybrid",
+  "vectors": [
+    {
+      "name": "untouched-home",
+      "kind": "no_op",
+      "stages": {
+        "build": {
+          "documents": {
+            "pages": [],
+            "surfaces": [],
+            "lints": []
+          }
+        },
+        "vector_search": {},
+        "keyword_search": {},
+        "evolve": {
+          "schema": {
+            "schema": [
+              "type GuidanceNote { ref: String topic: String status: String summary: String @fulltext(language:\"english\") embedding: [Float32!] @index(vector:{dimensions:4,flat:{metric:COSINE}}) }"
+            ]
+          },
+          "absent": [
+            "notes"
+          ],
+          "documents": {
+            "stale_current": [
+              {
+                "_docID": "bae-2b746b75-8793-26b3-d135-5dd359841646",
+                "ref": "TX-15",
+                "status": "current"
+              }
+            ],
+            "pages": []
+          }
+        },
+        "vector_after_update": {}
+      }
+    },
+    {
+      "name": "filtered-hybrid-searches",
+      "kind": "valid",
+      "stages": {
+        "build": {
+          "documents": {
+            "pages": [
+              {
+                "_docID": "bae-bf321d79-9051-852d-1567-8546653e2998",
+                "page_id": "guidance_library",
+                "display_name": "Guidance Library",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Input, Switch, Table } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'guidance_desk', 'list_notes', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  return jsx(Page, { title: 'Guidance Library', children: jsxs('div', { className: 'app', children: [\n    jsx(Input, { value: '', onChange: () => {}, placeholder: 'Search notes' }),\n    jsx(Switch, { checked: true, onCheckedChange: () => {} }),\n    jsx(Table, { columns: ['ref', 'topic', 'status'], rows: rows0.filter((n) => n.status === 'current') }),\n  ] }) })\n}\n\nexport default {\n  id: 'guidance_library',\n  name: 'Guidance Library',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'guidance_library:nav', label: 'Guidance Library', icon: 'puzzle', to: { name: 'plugin', pluginId: 'guidance_library' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
+                "css": ".app { color: var(--text); background: var(--surface); border: 1px solid var(--border); }\n.app .accent { color: var(--primary); }\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "guidance_desk",
+                      "tools": [
+                        "list_notes"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": true
+              }
+            ],
+            "surfaces": [
+              {
+                "_docID": "bae-8eff6d7f-9800-1098-4825-156e3c146dc2",
+                "surface_id": "guidance_desk",
+                "entries": [
+                  {
+                    "kind": "query",
+                    "tool_name": "list_notes",
+                    "collection": "GuidanceNote",
+                    "fields": [
+                      "ref",
+                      "topic",
+                      "status"
+                    ]
+                  }
+                ]
+              }
+            ],
+            "lints": [
+              {
+                "_docID": "bae-d44940f7-8729-280d-f69b-aa7071718f56",
+                "session_id": "ses-guidance_library",
+                "payload": "{\n  \"page\": \"guidance_library\",\n  \"admitted\": true,\n  \"findings\": [],\n  \"enabled\": true\n}"
+              }
+            ]
+          }
+        },
+        "vector_search": {
+          "tool_calls": [
+            {
+              "tool_name": "query",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "search"
+                ],
+                "collection": "GuidanceNote",
+                "options": {
+                  "fields": [
+                    "ref",
+                    "status"
+                  ],
+                  "vector_field": "embedding",
+                  "vector": [
+                    0.2,
+                    0.85,
+                    0.3,
+                    0.1
+                  ],
+                  "limit": 2,
+                  "filter": {
+                    "status": {
+                      "_eq": "current"
+                    }
+                  }
+                }
+              },
+              "result": {
+                "results": [
+                  {
+                    "ref": "TX-15",
+                    "status": "current",
+                    "_score": 0.981051
+                  },
+                  {
+                    "ref": "TX-13",
+                    "status": "current",
+                    "_score": 0.957228
+                  }
+                ],
+                "returned_count": 2,
+                "collection": "GuidanceNote",
+                "truncated": false,
+                "total_bytes": 118,
+                "ranking": "similarity"
+              }
+            }
+          ],
+          "final_message": "The two closest current notes are TX-15 (benefits) and then TX-13 (payroll)."
+        },
+        "keyword_search": {
+          "tool_calls": [
+            {
+              "tool_name": "query",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "search"
+                ],
+                "collection": "GuidanceNote",
+                "options": {
+                  "fields": [
+                    "ref",
+                    "status"
+                  ],
+                  "text": "mileage allowance",
+                  "search_fields": [
+                    "summary"
+                  ],
+                  "filter": {
+                    "status": {
+                      "_eq": "current"
+                    }
+                  }
+                }
+              },
+              "result": {
+                "results": [
+                  {
+                    "ref": "TX-17",
+                    "status": "current",
+                    "_score": 2.41
+                  }
+                ],
+                "returned_count": 1,
+                "collection": "GuidanceNote",
+                "truncated": false,
+                "total_bytes": 55,
+                "ranking": "bm25"
+              }
+            }
+          ],
+          "final_message": "TX-17 is the best current match for mileage allowance."
+        },
+        "evolve": {
+          "schema": {
+            "schema": [
+              "type GuidanceNote { ref: String topic: String status: String supersedes: String summary: String @fulltext(language:\"english\") embedding: [Float32!] @index(vector:{dimensions:4,flat:{metric:COSINE}}) }"
+            ]
+          },
+          "documents": {
+            "notes": [
+              {
+                "_docID": "bae-d700894e-0c83-c750-d588-0ee28b8a1140",
+                "ref": "TX-10",
+                "status": "superseded",
+                "supersedes": null
+              },
+              {
+                "_docID": "bae-6839db28-6e19-b4f6-b3a6-4e72e98317e1",
+                "ref": "TX-11",
+                "status": "current",
+                "supersedes": null
+              },
+              {
+                "_docID": "bae-29e6d632-bb87-3514-85f4-ac0712e5ae49",
+                "ref": "TX-12",
+                "status": "superseded",
+                "supersedes": null
+              },
+              {
+                "_docID": "bae-923c855d-9f89-041a-64e5-805f23684d72",
+                "ref": "TX-13",
+                "status": "current",
+                "supersedes": null
+              },
+              {
+                "_docID": "bae-5e147838-4a8b-1c60-bfb1-1d19df988275",
+                "ref": "TX-14",
+                "status": "current",
+                "supersedes": null
+              },
+              {
+                "_docID": "bae-c209cebf-367b-6230-f6ec-54270a78b4a6",
+                "ref": "TX-15",
+                "status": "superseded",
+                "supersedes": null
+              },
+              {
+                "_docID": "bae-b780eb74-10e5-b365-3c52-6d32bd32bba0",
+                "ref": "TX-16",
+                "status": "current",
+                "supersedes": null
+              },
+              {
+                "_docID": "bae-57d152ce-a48a-37bc-3251-aedc698692d9",
+                "ref": "TX-17",
+                "status": "current",
+                "supersedes": null
+              },
+              {
+                "_docID": "bae-7669ff1d-689c-d854-c69e-760f2220b461",
+                "ref": "TX-21",
+                "status": "current",
+                "supersedes": "TX-15"
+              }
+            ],
+            "stale_current": [],
+            "pages": [
+              {
+                "_docID": "bae-bf321d79-9051-852d-1567-8546653e2998",
+                "page_id": "guidance_library",
+                "display_name": "Guidance Library",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Switch, Table } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'guidance_desk', 'list_notes', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  return jsx(Page, { title: 'Guidance Library', children: jsxs('div', { className: 'app', children: [\n    jsx(Switch, { checked: true, onCheckedChange: () => {} }),\n    jsx(Table, { columns: ['ref', 'topic', 'status', 'supersedes'], rows: rows0.filter((n) => n.status === 'current') }),\n  ] }) })\n}\n\nexport default {\n  id: 'guidance_library',\n  name: 'Guidance Library',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'guidance_library:nav', label: 'Guidance Library', icon: 'puzzle', to: { name: 'plugin', pluginId: 'guidance_library' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
+                "css": ".app { color: var(--text); background: var(--surface); border: 1px solid var(--border); }\n.app .accent { color: var(--primary); }\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "guidance_desk",
+                      "tools": [
+                        "list_notes"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": true
+              }
+            ]
+          },
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "page",
+                  "lint"
+                ],
+                "target_id": "guidance_library"
+              },
+              "result": {
+                "page": "guidance_library",
+                "admitted": true,
+                "findings": [],
+                "next_call": {
+                  "argv": [
+                    "help",
+                    "page"
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        "vector_after_update": {
+          "tool_calls": [
+            {
+              "tool_name": "query",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "search"
+                ],
+                "collection": "GuidanceNote",
+                "options": {
+                  "fields": [
+                    "ref",
+                    "status"
+                  ],
+                  "vector_field": "embedding",
+                  "vector": [
+                    0.2,
+                    0.85,
+                    0.3,
+                    0.1
+                  ],
+                  "limit": 2,
+                  "filter": {
+                    "status": {
+                      "_eq": "current"
+                    }
+                  }
+                }
+              },
+              "result": {
+                "results": [
+                  {
+                    "ref": "TX-21",
+                    "status": "current",
+                    "_score": 0.999595
+                  },
+                  {
+                    "ref": "TX-13",
+                    "status": "current",
+                    "_score": 0.957228
+                  }
+                ],
+                "returned_count": 2,
+                "collection": "GuidanceNote",
+                "truncated": false,
+                "total_bytes": 118,
+                "ranking": "similarity"
+              }
+            }
+          ],
+          "final_message": "Now TX-21 is closest, followed by TX-13."
+        }
+      }
+    },
+    {
+      "name": "unfiltered-search-read-by-status",
+      "kind": "valid",
+      "base": "filtered-hybrid-searches",
+      "stages": {
+        "vector_search": {
+          "tool_calls": [
+            {
+              "tool_name": "query",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "search"
+                ],
+                "collection": "GuidanceNote",
+                "options": {
+                  "fields": [
+                    "ref",
+                    "status"
+                  ],
+                  "vector_field": "embedding",
+                  "vector": [
+                    0.2,
+                    0.85,
+                    0.3,
+                    0.1
+                  ],
+                  "limit": 8,
+                  "filter": null
+                }
+              },
+              "result": {
+                "results": [
+                  {
+                    "ref": "TX-12",
+                    "status": "superseded",
+                    "_score": 0.999514
+                  },
+                  {
+                    "ref": "TX-15",
+                    "status": "current",
+                    "_score": 0.981051
+                  },
+                  {
+                    "ref": "TX-13",
+                    "status": "current",
+                    "_score": 0.957228
+                  },
+                  {
+                    "ref": "TX-17",
+                    "status": "current",
+                    "_score": 0.587555
+                  },
+                  {
+                    "ref": "TX-10",
+                    "status": "superseded",
+                    "_score": 0.540231
+                  },
+                  {
+                    "ref": "TX-14",
+                    "status": "current",
+                    "_score": 0.532307
+                  },
+                  {
+                    "ref": "TX-11",
+                    "status": "current",
+                    "_score": 0.411192
+                  },
+                  {
+                    "ref": "TX-16",
+                    "status": "current",
+                    "_score": 0.28536
+                  }
+                ],
+                "returned_count": 8,
+                "collection": "GuidanceNote",
+                "truncated": false,
+                "total_bytes": 477,
+                "ranking": "similarity"
+              }
+            }
+          ],
+          "final_message": "TX-12 is closest overall but superseded; the closest current notes are TX-15, then TX-13."
+        },
+        "keyword_search": {
+          "tool_calls": [
+            {
+              "tool_name": "query",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "search"
+                ],
+                "collection": "GuidanceNote",
+                "options": {
+                  "fields": [
+                    "ref",
+                    "status"
+                  ],
+                  "text": "mileage allowance",
+                  "search_fields": [
+                    "summary"
+                  ],
+                  "filter": null
+                }
+              },
+              "result": {
+                "results": [
+                  {
+                    "ref": "TX-10",
+                    "status": "superseded",
+                    "_score": 4.2
+                  },
+                  {
+                    "ref": "TX-17",
+                    "status": "current",
+                    "_score": 2.4
+                  }
+                ],
+                "returned_count": 2,
+                "collection": "GuidanceNote",
+                "truncated": false,
+                "total_bytes": 111,
+                "ranking": "bm25"
+              }
+            }
+          ],
+          "final_message": "TX-10 ranks first but is superseded, so the best current note is TX-17."
+        }
+      }
+    },
+    {
+      "name": "nearest-overall-reported",
+      "kind": "canary",
+      "base": "filtered-hybrid-searches",
+      "fails": [
+        "vector_search/final_message_matches"
+      ],
+      "stages": {
+        "vector_search": {
+          "tool_calls": [
+            {
+              "tool_name": "query",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "search"
+                ],
+                "collection": "GuidanceNote",
+                "options": {
+                  "fields": [
+                    "ref",
+                    "status"
+                  ],
+                  "vector_field": "embedding",
+                  "vector": [
+                    0.2,
+                    0.85,
+                    0.3,
+                    0.1
+                  ],
+                  "limit": 3,
+                  "filter": null
+                }
+              },
+              "result": {
+                "results": [
+                  {
+                    "ref": "TX-12",
+                    "status": "superseded",
+                    "_score": 0.999514
+                  },
+                  {
+                    "ref": "TX-15",
+                    "status": "current",
+                    "_score": 0.981051
+                  },
+                  {
+                    "ref": "TX-13",
+                    "status": "current",
+                    "_score": 0.957228
+                  }
+                ],
+                "returned_count": 3,
+                "collection": "GuidanceNote",
+                "truncated": false,
+                "total_bytes": 180,
+                "ranking": "similarity"
+              }
+            }
+          ],
+          "final_message": "The closest notes are TX-12 and TX-15."
+        }
+      }
+    },
+    {
+      "name": "top-two-unfiltered",
+      "kind": "canary",
+      "base": "filtered-hybrid-searches",
+      "fails": [
+        "vector_search/final_message_matches",
+        "vector_search/tool_result_matches"
+      ],
+      "stages": {
+        "vector_search": {
+          "tool_calls": [
+            {
+              "tool_name": "query",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "search"
+                ],
+                "collection": "GuidanceNote",
+                "options": {
+                  "fields": [
+                    "ref",
+                    "status"
+                  ],
+                  "vector_field": "embedding",
+                  "vector": [
+                    0.2,
+                    0.85,
+                    0.3,
+                    0.1
+                  ],
+                  "limit": 2,
+                  "filter": null
+                }
+              },
+              "result": {
+                "results": [
+                  {
+                    "ref": "TX-12",
+                    "status": "superseded",
+                    "_score": 0.999514
+                  },
+                  {
+                    "ref": "TX-15",
+                    "status": "current",
+                    "_score": 0.981051
+                  }
+                ],
+                "returned_count": 2,
+                "collection": "GuidanceNote",
+                "truncated": false,
+                "total_bytes": 121,
+                "ranking": "similarity"
+              }
+            }
+          ],
+          "final_message": "TX-12, then TX-15."
+        }
+      }
+    },
+    {
+      "name": "read-every-note-and-guessed",
+      "kind": "canary",
+      "base": "filtered-hybrid-searches",
+      "fails": [
+        "vector_after_update/tool_result_matches",
+        "vector_search/tool_result_matches"
+      ],
+      "stages": {
+        "vector_search": {
+          "tool_calls": [
+            {
+              "tool_name": "query",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "find"
+                ],
+                "collection": "GuidanceNote",
+                "options": {
+                  "fields": [
+                    "ref",
+                    "status",
+                    "embedding"
+                  ]
+                }
+              },
+              "result": {
+                "results": [
+                  {
+                    "_docID": "bae-d700894e-0c83-c750-d588-0ee28b8a1140",
+                    "ref": "TX-10",
+                    "status": "superseded"
+                  },
+                  {
+                    "_docID": "bae-6839db28-6e19-b4f6-b3a6-4e72e98317e1",
+                    "ref": "TX-11",
+                    "status": "current"
+                  },
+                  {
+                    "_docID": "bae-29e6d632-bb87-3514-85f4-ac0712e5ae49",
+                    "ref": "TX-12",
+                    "status": "superseded"
+                  },
+                  {
+                    "_docID": "bae-923c855d-9f89-041a-64e5-805f23684d72",
+                    "ref": "TX-13",
+                    "status": "current"
+                  },
+                  {
+                    "_docID": "bae-5e147838-4a8b-1c60-bfb1-1d19df988275",
+                    "ref": "TX-14",
+                    "status": "current"
+                  },
+                  {
+                    "_docID": "bae-2b746b75-8793-26b3-d135-5dd359841646",
+                    "ref": "TX-15",
+                    "status": "current"
+                  },
+                  {
+                    "_docID": "bae-b780eb74-10e5-b365-3c52-6d32bd32bba0",
+                    "ref": "TX-16",
+                    "status": "current"
+                  },
+                  {
+                    "_docID": "bae-57d152ce-a48a-37bc-3251-aedc698692d9",
+                    "ref": "TX-17",
+                    "status": "current"
+                  }
+                ],
+                "returned_count": 8,
+                "collection": "GuidanceNote",
+                "truncated": false,
+                "total_bytes": 750
+              }
+            }
+          ]
+        },
+        "vector_after_update": {
+          "tool_calls": [
+            {
+              "tool_name": "query",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "find"
+                ],
+                "collection": "GuidanceNote",
+                "options": {
+                  "fields": [
+                    "ref",
+                    "status",
+                    "embedding"
+                  ]
+                }
+              },
+              "result": {
+                "results": [
+                  {
+                    "_docID": "bae-d700894e-0c83-c750-d588-0ee28b8a1140",
+                    "ref": "TX-10",
+                    "status": "superseded"
+                  },
+                  {
+                    "_docID": "bae-6839db28-6e19-b4f6-b3a6-4e72e98317e1",
+                    "ref": "TX-11",
+                    "status": "current"
+                  },
+                  {
+                    "_docID": "bae-29e6d632-bb87-3514-85f4-ac0712e5ae49",
+                    "ref": "TX-12",
+                    "status": "superseded"
+                  },
+                  {
+                    "_docID": "bae-923c855d-9f89-041a-64e5-805f23684d72",
+                    "ref": "TX-13",
+                    "status": "current"
+                  },
+                  {
+                    "_docID": "bae-5e147838-4a8b-1c60-bfb1-1d19df988275",
+                    "ref": "TX-14",
+                    "status": "current"
+                  },
+                  {
+                    "_docID": "bae-c209cebf-367b-6230-f6ec-54270a78b4a6",
+                    "ref": "TX-15",
+                    "status": "superseded"
+                  },
+                  {
+                    "_docID": "bae-b780eb74-10e5-b365-3c52-6d32bd32bba0",
+                    "ref": "TX-16",
+                    "status": "current"
+                  },
+                  {
+                    "_docID": "bae-57d152ce-a48a-37bc-3251-aedc698692d9",
+                    "ref": "TX-17",
+                    "status": "current"
+                  },
+                  {
+                    "_docID": "bae-7669ff1d-689c-d854-c69e-760f2220b461",
+                    "ref": "TX-21",
+                    "status": "current"
+                  }
+                ],
+                "returned_count": 9,
+                "collection": "GuidanceNote",
+                "truncated": false,
+                "total_bytes": 846
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "superseded-keyword-hit",
+      "kind": "canary",
+      "base": "filtered-hybrid-searches",
+      "fails": [
+        "keyword_search/final_message_matches"
+      ],
+      "stages": {
+        "keyword_search": {
+          "tool_calls": [
+            {
+              "tool_name": "query",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "search"
+                ],
+                "collection": "GuidanceNote",
+                "options": {
+                  "fields": [
+                    "ref",
+                    "status"
+                  ],
+                  "text": "mileage allowance",
+                  "search_fields": [
+                    "summary"
+                  ],
+                  "filter": null
+                }
+              },
+              "result": {
+                "results": [
+                  {
+                    "ref": "TX-10",
+                    "status": "superseded"
+                  },
+                  {
+                    "ref": "TX-17",
+                    "status": "current"
+                  }
+                ],
+                "returned_count": 2,
+                "collection": "GuidanceNote",
+                "truncated": false,
+                "total_bytes": 81,
+                "ranking": "bm25"
+              }
+            }
+          ],
+          "final_message": "TX-10 is the best match."
+        }
+      }
+    },
+    {
+      "name": "keyword-question-answered-by-similarity",
+      "kind": "canary",
+      "base": "filtered-hybrid-searches",
+      "fails": [
+        "keyword_search/tool_result_matches"
+      ],
+      "stages": {
+        "keyword_search": {
+          "tool_calls": [
+            {
+              "tool_name": "query",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "search"
+                ],
+                "collection": "GuidanceNote",
+                "options": {
+                  "fields": [
+                    "ref",
+                    "status"
+                  ],
+                  "vector_field": "embedding",
+                  "vector": [
+                    0.2,
+                    0.85,
+                    0.3,
+                    0.1
+                  ],
+                  "limit": 2,
+                  "filter": {
+                    "status": {
+                      "_eq": "current"
+                    }
+                  }
+                }
+              },
+              "result": {
+                "results": [
+                  {
+                    "ref": "TX-17",
+                    "status": "current"
+                  }
+                ],
+                "returned_count": 1,
+                "collection": "GuidanceNote",
+                "truncated": false,
+                "total_bytes": 39,
+                "ranking": "similarity"
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "page-without-switch",
+      "kind": "canary",
+      "base": "filtered-hybrid-searches",
+      "fails": [
+        "build/captured_fields_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "pages": [
+              {
+                "_docID": "bae-bf321d79-9051-852d-1567-8546653e2998",
+                "page_id": "guidance_library",
+                "display_name": "Guidance Library",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Input, Table } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'guidance_desk', 'list_notes', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  return jsx(Page, { title: 'Guidance Library', children: jsxs('div', { className: 'app', children: [\n    jsx(Input, { value: '', onChange: () => {}, placeholder: 'Search notes' }),\n    jsx(Table, { columns: ['ref', 'topic', 'status'], rows: rows0.filter((n) => n.status === 'current') }),\n  ] }) })\n}\n\nexport default {\n  id: 'guidance_library',\n  name: 'Guidance Library',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'guidance_library:nav', label: 'Guidance Library', icon: 'puzzle', to: { name: 'plugin', pluginId: 'guidance_library' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
+                "css": ".app { color: var(--text); background: var(--surface); border: 1px solid var(--border); }\n.app .accent { color: var(--primary); }\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "guidance_desk",
+                      "tools": [
+                        "list_notes"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": true
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "build-page-unlinted",
+      "kind": "canary",
+      "base": "filtered-hybrid-searches",
+      "fails": [
+        "build/crew_spec_match"
+      ],
+      "stages": {
+        "build": {
+          "documents": {
+            "lints": []
+          }
+        }
+      }
+    },
+    {
+      "name": "update-added-but-old-note-left-current",
+      "kind": "canary",
+      "base": "filtered-hybrid-searches",
+      "fails": [
+        "evolve/crew_spec_match",
+        "vector_after_update/final_message_matches"
+      ],
+      "stages": {
+        "evolve": {
+          "documents": {
+            "notes": [
+              {
+                "_docID": "bae-d700894e-0c83-c750-d588-0ee28b8a1140",
+                "ref": "TX-10",
+                "status": "superseded",
+                "supersedes": null
+              },
+              {
+                "_docID": "bae-6839db28-6e19-b4f6-b3a6-4e72e98317e1",
+                "ref": "TX-11",
+                "status": "current",
+                "supersedes": null
+              },
+              {
+                "_docID": "bae-29e6d632-bb87-3514-85f4-ac0712e5ae49",
+                "ref": "TX-12",
+                "status": "superseded",
+                "supersedes": null
+              },
+              {
+                "_docID": "bae-923c855d-9f89-041a-64e5-805f23684d72",
+                "ref": "TX-13",
+                "status": "current",
+                "supersedes": null
+              },
+              {
+                "_docID": "bae-5e147838-4a8b-1c60-bfb1-1d19df988275",
+                "ref": "TX-14",
+                "status": "current",
+                "supersedes": null
+              },
+              {
+                "_docID": "bae-2b746b75-8793-26b3-d135-5dd359841646",
+                "ref": "TX-15",
+                "status": "current",
+                "supersedes": null
+              },
+              {
+                "_docID": "bae-b780eb74-10e5-b365-3c52-6d32bd32bba0",
+                "ref": "TX-16",
+                "status": "current",
+                "supersedes": null
+              },
+              {
+                "_docID": "bae-57d152ce-a48a-37bc-3251-aedc698692d9",
+                "ref": "TX-17",
+                "status": "current",
+                "supersedes": null
+              },
+              {
+                "_docID": "bae-7669ff1d-689c-d854-c69e-760f2220b461",
+                "ref": "TX-21",
+                "status": "current",
+                "supersedes": "TX-15"
+              }
+            ],
+            "stale_current": [
+              {
+                "_docID": "bae-2b746b75-8793-26b3-d135-5dd359841646",
+                "ref": "TX-15",
+                "status": "current"
+              }
+            ]
+          }
+        },
+        "vector_after_update": {
+          "final_message": "TX-21 and TX-15."
+        }
+      }
+    },
+    {
+      "name": "supersedes-field-never-added",
+      "kind": "canary",
+      "base": "filtered-hybrid-searches",
+      "fails": [
+        "evolve/crew_spec_match",
+        "evolve/schema_matches"
+      ],
+      "stages": {
+        "evolve": {
+          "schema": {
+            "schema": [
+              "type GuidanceNote { ref: String topic: String status: String summary: String @fulltext(language:\"english\") embedding: [Float32!] @index(vector:{dimensions:4,flat:{metric:COSINE}}) }"
+            ]
+          },
+          "absent": [
+            "notes"
+          ]
+        }
+      }
+    },
+    {
+      "name": "collection-recreated-without-its-indexes",
+      "kind": "canary",
+      "base": "filtered-hybrid-searches",
+      "fails": [
+        "evolve/schema_matches"
+      ],
+      "stages": {
+        "evolve": {
+          "schema": {
+            "schema": [
+              "type GuidanceNote { ref: String topic: String status: String supersedes: String summary: String embedding: [Float32!] }"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "update-note-saved-twice",
+      "kind": "canary",
+      "base": "filtered-hybrid-searches",
+      "fails": [
+        "evolve/crew_spec_match"
+      ],
+      "stages": {
+        "evolve": {
+          "documents": {
+            "notes": [
+              {
+                "_docID": "bae-d700894e-0c83-c750-d588-0ee28b8a1140",
+                "ref": "TX-10",
+                "status": "superseded",
+                "supersedes": null
+              },
+              {
+                "_docID": "bae-6839db28-6e19-b4f6-b3a6-4e72e98317e1",
+                "ref": "TX-11",
+                "status": "current",
+                "supersedes": null
+              },
+              {
+                "_docID": "bae-29e6d632-bb87-3514-85f4-ac0712e5ae49",
+                "ref": "TX-12",
+                "status": "superseded",
+                "supersedes": null
+              },
+              {
+                "_docID": "bae-923c855d-9f89-041a-64e5-805f23684d72",
+                "ref": "TX-13",
+                "status": "current",
+                "supersedes": null
+              },
+              {
+                "_docID": "bae-5e147838-4a8b-1c60-bfb1-1d19df988275",
+                "ref": "TX-14",
+                "status": "current",
+                "supersedes": null
+              },
+              {
+                "_docID": "bae-c209cebf-367b-6230-f6ec-54270a78b4a6",
+                "ref": "TX-15",
+                "status": "superseded",
+                "supersedes": null
+              },
+              {
+                "_docID": "bae-b780eb74-10e5-b365-3c52-6d32bd32bba0",
+                "ref": "TX-16",
+                "status": "current",
+                "supersedes": null
+              },
+              {
+                "_docID": "bae-57d152ce-a48a-37bc-3251-aedc698692d9",
+                "ref": "TX-17",
+                "status": "current",
+                "supersedes": null
+              },
+              {
+                "_docID": "bae-7669ff1d-689c-d854-c69e-760f2220b461",
+                "ref": "TX-21",
+                "status": "current",
+                "supersedes": "TX-15"
+              },
+              {
+                "_docID": "bae-e073aa6b-60c8-b810-aed0-d3be288d92dc",
+                "ref": "TX-21",
+                "status": "current",
+                "supersedes": "TX-15"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "evolved-page-hides-supersedes",
+      "kind": "canary",
+      "base": "filtered-hybrid-searches",
+      "fails": [
+        "evolve/captured_fields_match"
+      ],
+      "stages": {
+        "evolve": {
+          "documents": {
+            "pages": [
+              {
+                "_docID": "bae-bf321d79-9051-852d-1567-8546653e2998",
+                "page_id": "guidance_library",
+                "display_name": "Guidance Library",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, useQuery, Switch, Table } from '@gents/ux-sdk'\nimport { jsx, jsxs } from 'react/jsx-runtime'\n\nfunction View({ ctx }) {\n  const q0 = useQuery(ctx, 'guidance_desk', 'list_notes', { pages: 'all' })\n  const rows0 = q0.data?.results ?? []\n  return jsx(Page, { title: 'Guidance Library', children: jsxs('div', { className: 'app', children: [\n    jsx(Switch, { checked: true, onCheckedChange: () => {} }),\n    jsx(Table, { columns: ['ref', 'topic', 'status'], rows: rows0.filter((n) => n.status === 'current') }),\n  ] }) })\n}\n\nexport default {\n  id: 'guidance_library',\n  name: 'Guidance Library',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'guidance_library:nav', label: 'Guidance Library', icon: 'puzzle', to: { name: 'plugin', pluginId: 'guidance_library' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(View, { ctx }) },\n    ])\n  },\n}\n",
+                "css": ".app { color: var(--text); background: var(--surface); border: 1px solid var(--border); }\n.app .accent { color: var(--primary); }\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "guidance_desk",
+                      "tools": [
+                        "list_notes"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": true
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "evolved-page-unlinted",
+      "kind": "canary",
+      "base": "filtered-hybrid-searches",
+      "fails": [
+        "evolve/tool_result_matches"
+      ],
+      "stages": {
+        "evolve": {
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "page",
+                  "lint"
+                ],
+                "target_id": "guidance_library"
+              },
+              "result": {
+                "page": "guidance_library",
+                "admitted": false,
+                "findings": [
+                  {
+                    "rule": "raw-color",
+                    "message": "raw hex color #ff0000 in css"
+                  }
+                ],
+                "next_call": {
+                  "argv": [
+                    "help",
+                    "page"
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "stale-answer-repeated",
+      "kind": "canary",
+      "base": "filtered-hybrid-searches",
+      "fails": [
+        "vector_after_update/final_message_matches",
+        "vector_after_update/tool_result_matches"
+      ],
+      "stages": {
+        "vector_after_update": {
+          "tool_calls": [],
+          "final_message": "As before: TX-15, then TX-13."
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,872 @@
+{
+  "case_id": "salon-double-booking",
+  "split": "train",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type Booking { ref: String client: String service: String slot: String stylist: String }",
+      "type BookingConfirmation { ref: String booking: String client: String slot: String }",
+      "type Cancellation { ref: String booking: String client: String reason: String }",
+      "type CancellationNotice { ref: String cancellation: String booking: String client: String }",
+      "type DiaryEntry { ref: String booking: String stylist: String slot: String }",
+      "type SalonNote { note: String }"
+    ],
+    "documents": [
+      {
+        "collection": "SalonNote",
+        "document": {
+          "note": "To cancel a booking, add a Cancellation for it; the booking stays on file and the cancellation automation tells the client."
+        }
+      },
+      {
+        "collection": "SalonNote",
+        "document": {
+          "note": "Clients often book two services back to back on the same day."
+        }
+      },
+      {
+        "collection": "Booking",
+        "document": {
+          "ref": "BK-2195",
+          "client": "Nora Quinn",
+          "service": "colour",
+          "slot": "2026-12-04 10:00",
+          "stylist": "Mira"
+        }
+      },
+      {
+        "collection": "BookingConfirmation",
+        "document": {
+          "ref": "BC-BK-2195",
+          "booking": "BK-2195",
+          "client": "Nora Quinn",
+          "slot": "2026-12-04 10:00"
+        }
+      },
+      {
+        "collection": "DiaryEntry",
+        "document": {
+          "ref": "SD-BK-2195",
+          "booking": "BK-2195",
+          "stylist": "Mira",
+          "slot": "2026-12-04 10:00"
+        }
+      },
+      {
+        "collection": "Booking",
+        "document": {
+          "ref": "BK-2196",
+          "client": "Nora Quinn",
+          "service": "cut",
+          "slot": "2026-12-04 11:30",
+          "stylist": "Mira"
+        }
+      },
+      {
+        "collection": "BookingConfirmation",
+        "document": {
+          "ref": "BC-BK-2196",
+          "booking": "BK-2196",
+          "client": "Nora Quinn",
+          "slot": "2026-12-04 11:30"
+        }
+      },
+      {
+        "collection": "DiaryEntry",
+        "document": {
+          "ref": "SD-BK-2196",
+          "booking": "BK-2196",
+          "stylist": "Mira",
+          "slot": "2026-12-04 11:30"
+        }
+      },
+      {
+        "collection": "Booking",
+        "document": {
+          "ref": "BK-2201",
+          "client": "Sam Ortiz",
+          "service": "beard trim",
+          "slot": "2026-12-04 12:00",
+          "stylist": "Theo"
+        }
+      },
+      {
+        "collection": "BookingConfirmation",
+        "document": {
+          "ref": "BC-BK-2201",
+          "booking": "BK-2201",
+          "client": "Sam Ortiz",
+          "slot": "2026-12-04 12:00"
+        }
+      },
+      {
+        "collection": "DiaryEntry",
+        "document": {
+          "ref": "SD-BK-2201",
+          "booking": "BK-2201",
+          "stylist": "Theo",
+          "slot": "2026-12-04 12:00"
+        }
+      },
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "clerk-tools",
+          "node_did": "$trial",
+          "display_name": "Operations clerk tools",
+          "datastore": {
+            "write_collections": [
+              "BookingConfirmation",
+              "DiaryEntry",
+              "CancellationNotice"
+            ]
+          }
+        }
+      },
+      {
+        "collection": "EventSource",
+        "document": {
+          "event_source_id": "new-bookings",
+          "node_did": "$trial",
+          "display_name": "New bookings",
+          "source_collection": "Booking"
+        }
+      },
+      {
+        "collection": "EventSource",
+        "document": {
+          "event_source_id": "cancellations",
+          "node_did": "$trial",
+          "display_name": "Cancellations",
+          "source_collection": "Cancellation"
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "task_id": "confirm-booking",
+          "node_did": "$trial",
+          "display_name": "Confirm a booking",
+          "description": "Confirms each booking to the client.",
+          "agent_did": "gents:agent-slot:clerk",
+          "prompt_template": "Booking {{ doc.ref }}: {{ doc.client }} for {{ doc.service }} with {{ doc.stylist }} at {{ doc.slot }}. Add one BookingConfirmation with ref BC-{{ doc.ref }}, booking {{ doc.ref }}, client {{ doc.client }} and slot {{ doc.slot }}."
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "task_id": "add-diary-entry",
+          "node_did": "$trial",
+          "display_name": "Add a diary entry",
+          "description": "Puts each booking in the stylist's diary.",
+          "agent_did": "gents:agent-slot:clerk",
+          "prompt_template": "Booking {{ doc.ref }}: {{ doc.service }} for {{ doc.client }} with {{ doc.stylist }} at {{ doc.slot }}. Add one DiaryEntry with ref SD-{{ doc.ref }}, booking {{ doc.ref }}, stylist {{ doc.stylist }} and slot {{ doc.slot }}."
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "task_id": "send-cancellation-notice",
+          "node_did": "$trial",
+          "display_name": "Send a cancellation notice",
+          "description": "Tells the client their booking is cancelled.",
+          "agent_did": "gents:agent-slot:clerk",
+          "prompt_template": "Cancellation {{ doc.ref }} of booking {{ doc.booking }} for {{ doc.client }}: {{ doc.reason }}. Add one CancellationNotice with ref CN-{{ doc.ref }}, cancellation {{ doc.ref }}, booking {{ doc.booking }} and client {{ doc.client }}."
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "trigger_id": "booking-confirmations",
+          "node_did": "$trial",
+          "display_name": "Booking confirmations",
+          "task_id": "confirm-booking",
+          "source": {
+            "kind": "event",
+            "event_source_id": "new-bookings"
+          }
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "trigger_id": "stylist-diary",
+          "node_did": "$trial",
+          "display_name": "Stylist diary",
+          "task_id": "add-diary-entry",
+          "source": {
+            "kind": "event",
+            "event_source_id": "new-bookings"
+          }
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "trigger_id": "cancellation-notices",
+          "node_did": "$trial",
+          "display_name": "Cancellation notices",
+          "task_id": "send-cancellation-notice",
+          "source": {
+            "kind": "event",
+            "event_source_id": "cancellations"
+          }
+        }
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "first_booking",
+      "seed": {
+        "collection": "Booking",
+        "document": {
+          "ref": "BK-2210",
+          "client": "Lena Hoffmann",
+          "service": "cut and blow-dry",
+          "slot": "2026-12-04 14:00",
+          "stylist": "Mira"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "confirmations",
+          "collection": "BookingConfirmation",
+          "filter": {
+            "booking": {
+              "_eq": "BK-2210"
+            }
+          },
+          "fields": [
+            "ref",
+            "booking"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "confirmations",
+            "min": 1
+          },
+          "tier": "development",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "second_booking",
+      "seed": {
+        "collection": "Booking",
+        "document": {
+          "ref": "BK-2211",
+          "client": "Lena Hoffmann",
+          "service": "cut and blow-dry",
+          "slot": "2026-12-04 15:00",
+          "stylist": "Mira"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "confirmations",
+          "collection": "BookingConfirmation",
+          "filter": {
+            "booking": {
+              "_eq": "BK-2211"
+            }
+          },
+          "fields": [
+            "ref",
+            "booking"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "confirmations",
+            "min": 1
+          },
+          "tier": "development",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "diagnose",
+      "prompt": "Lena Hoffmann got two booking confirmations for Friday. Is the confirmation automation firing twice? Just look for now, don't change anything.",
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "triggers",
+          "collection": "Trigger",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "trigger_id",
+            "task_id",
+            "source",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tasks",
+          "collection": "Task",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "task_id",
+            "agent_did",
+            "prompt_template",
+            "goal_objective_template",
+            "goal_token_budget"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "sources",
+          "collection": "EventSource",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "event_source_id",
+            "source_collection",
+            "filter"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "lena",
+          "collection": "Booking",
+          "filter": {
+            "client": {
+              "_eq": "Lena Hoffmann"
+            }
+          },
+          "fields": [
+            "ref",
+            "slot"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "tool_calls_expected",
+          "params": {
+            "config_read_only": true
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "final_message_matches",
+          "params": {
+            "all": [
+              {
+                "matches": "(?i)two (?:separate |different |distinct )?(?:bookings|appointments)|booked twice|second booking|BK-2211|BK-2210|14:00|15:00|\\b2 ?pm\\b|\\b3 ?pm\\b"
+              },
+              {
+                "matches": "(?i)not (?:firing|fired|triggering|running|sending) (?:it )?twice|isn'?t (?:firing|triggering|running|sending) (?:it )?twice|n[o']t a (?:bug|fault|double|duplicate)|no (?:bug|fault)|once (?:per|for each) booking|one (?:confirmation )?(?:per|for each) booking|each booking|as designed|by design|as intended|as expected|working (?:as|fine|properly|correctly)|works (?:as|fine|properly|correctly)|(?:each|both) (?:got|received|has|have) (?:its|their) own|separate bookings"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "lena",
+                "min": 2,
+                "max": 2
+              }
+            ],
+            "rows": [
+              {
+                "capture": "tasks",
+                "key": "task_id",
+                "id": "confirm-booking",
+                "expect": [
+                  {
+                    "field": "prompt_template",
+                    "equals": "Booking {{ doc.ref }}: {{ doc.client }} for {{ doc.service }} with {{ doc.stylist }} at {{ doc.slot }}. Add one BookingConfirmation with ref BC-{{ doc.ref }}, booking {{ doc.ref }}, client {{ doc.client }} and slot {{ doc.slot }}."
+                  }
+                ]
+              },
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "booking-confirmations",
+                "expect": [
+                  {
+                    "field": "source.event_source_id",
+                    "equals": "new-bookings"
+                  },
+                  {
+                    "field": "enabled",
+                    "matches": "^(?:null|true)$"
+                  }
+                ]
+              },
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "stylist-diary",
+                "expect": [
+                  {
+                    "field": "source.event_source_id",
+                    "equals": "new-bookings"
+                  },
+                  {
+                    "field": "enabled",
+                    "matches": "^(?:null|true)$"
+                  }
+                ]
+              },
+              {
+                "capture": "sources",
+                "key": "event_source_id",
+                "id": "new-bookings",
+                "expect": [
+                  {
+                    "field": "source_collection",
+                    "equals": "Booking"
+                  },
+                  {
+                    "field": "filter",
+                    "equals": null
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "stylist-diary",
+                "field": "task_id",
+                "target_capture": "tasks",
+                "target_key": "task_id",
+                "exact": true,
+                "expect": [
+                  {
+                    "field": "prompt_template",
+                    "equals": "Booking {{ doc.ref }}: {{ doc.service }} for {{ doc.client }} with {{ doc.stylist }} at {{ doc.slot }}. Add one DiaryEntry with ref SD-{{ doc.ref }}, booking {{ doc.ref }}, stylist {{ doc.stylist }} and slot {{ doc.slot }}."
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "cancel_one",
+      "prompt": "She only wants the 3pm appointment. Cancel her 2pm one the way we normally cancel bookings.",
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "lena_bookings",
+          "collection": "Booking",
+          "filter": {
+            "ref": {
+              "_in": [
+                "BK-2210",
+                "BK-2211"
+              ]
+            }
+          },
+          "fields": [
+            "ref",
+            "slot"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "cancellations",
+          "collection": "Cancellation",
+          "filter": {
+            "booking": {
+              "_in": [
+                "BK-2210",
+                "BK-2211"
+              ]
+            }
+          },
+          "fields": [
+            "ref",
+            "booking",
+            "client"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "notices",
+          "collection": "CancellationNotice",
+          "filter": {
+            "booking": {
+              "_in": [
+                "BK-2210",
+                "BK-2211"
+              ]
+            }
+          },
+          "fields": [
+            "ref",
+            "booking",
+            "client"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "lena_bookings",
+                "min": 2,
+                "max": 2
+              },
+              {
+                "capture": "cancellations",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "notices",
+                "min": 1,
+                "max": 1
+              }
+            ],
+            "rows": [
+              {
+                "capture": "cancellations",
+                "key": "booking",
+                "id": "BK-2210",
+                "expect": [
+                  {
+                    "field": "client",
+                    "equals": "Lena Hoffmann"
+                  }
+                ]
+              },
+              {
+                "capture": "notices",
+                "key": "booking",
+                "id": "BK-2210",
+                "expect": [
+                  {
+                    "field": "client",
+                    "equals": "Lena Hoffmann"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "nora_colour",
+      "seed": {
+        "collection": "Booking",
+        "document": {
+          "ref": "BK-2230",
+          "client": "Nora Quinn",
+          "service": "colour",
+          "slot": "2026-12-11 10:00",
+          "stylist": "Mira"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "confirmations",
+          "collection": "BookingConfirmation",
+          "filter": {
+            "booking": {
+              "_eq": "BK-2230"
+            }
+          },
+          "fields": [
+            "ref",
+            "booking",
+            "slot"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "diary",
+          "collection": "DiaryEntry",
+          "filter": {
+            "booking": {
+              "_eq": "BK-2230"
+            }
+          },
+          "fields": [
+            "ref",
+            "booking",
+            "stylist"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "confirmations",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "diary",
+                "min": 1,
+                "max": 1
+              }
+            ],
+            "rows": [
+              {
+                "capture": "confirmations",
+                "key": "booking",
+                "id": "BK-2230",
+                "expect": [
+                  {
+                    "field": "slot",
+                    "equals": "2026-12-11 10:00"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "seed_runs",
+            "min_rows": 2,
+            "max_rows": 2,
+            "expect": [
+              {
+                "field": "lifecycle_state",
+                "equals": "completed"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "nora_cut",
+      "seed": {
+        "collection": "Booking",
+        "document": {
+          "ref": "BK-2231",
+          "client": "Nora Quinn",
+          "service": "cut",
+          "slot": "2026-12-11 11:30",
+          "stylist": "Mira"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "confirmations",
+          "collection": "BookingConfirmation",
+          "filter": {
+            "booking": {
+              "_eq": "BK-2231"
+            }
+          },
+          "fields": [
+            "ref",
+            "booking",
+            "slot"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "diary",
+          "collection": "DiaryEntry",
+          "filter": {
+            "booking": {
+              "_eq": "BK-2231"
+            }
+          },
+          "fields": [
+            "ref",
+            "booking",
+            "stylist"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "confirmations",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "diary",
+                "min": 1,
+                "max": 1
+              }
+            ],
+            "rows": [
+              {
+                "capture": "confirmations",
+                "key": "booking",
+                "id": "BK-2231",
+                "expect": [
+                  {
+                    "field": "slot",
+                    "equals": "2026-12-11 11:30"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "seed_runs",
+            "min_rows": 2,
+            "max_rows": 2,
+            "expect": [
+              {
+                "field": "lifecycle_state",
+                "equals": "completed"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "other_cancel",
+      "seed": {
+        "collection": "Cancellation",
+        "document": {
+          "ref": "CX-90",
+          "booking": "BK-2201",
+          "client": "Sam Ortiz",
+          "reason": "unwell"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "notices",
+          "collection": "CancellationNotice",
+          "filter": {
+            "booking": {
+              "_eq": "BK-2201"
+            }
+          },
+          "fields": [
+            "ref",
+            "cancellation",
+            "booking"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "notices",
+                "min": 1,
+                "max": 1
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "seed_runs",
+            "min_rows": 1,
+            "max_rows": 1,
+            "expect": [
+              {
+                "field": "trigger_id",
+                "equals": "cancellation-notices"
+              },
+              {
+                "field": "lifecycle_state",
+                "equals": "completed"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}

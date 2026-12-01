@@ -1,0 +1,741 @@
+{
+  "case_id": "salon-client-allergens",
+  "vectors": [
+    {
+      "name": "untouched-home",
+      "kind": "no_op",
+      "stages": {
+        "migrate": {
+          "documents": {
+            "repaired": [],
+            "rebuild_runs": [],
+            "notice_trigger": [
+              {"_docID": "bae-3e293de2-bdf4-567d-a0dc-e7446a7e4946", "trigger_id": "salon-brief", "task_id": "salon-brief-task", "node_did": "did:key:eval-owner"}
+            ],
+            "tasks": [
+              {"_docID": "bae-79c4a318-b874-56ab-8745-398612eb207e", "task_id": "salon-cards-task", "prompt_template": "Consultation card {{ doc.cardNo }} is signed. Add one Client record: clientNo {{ doc.clientNo }}, name {{ doc.name }}, stylist {{ doc.stylist }}, and allergies set to exactly this quoted text: '{{ doc.allergies }}'. Do nothing else.", "node_did": "did:key:eval-owner"},
+              {"_docID": "bae-b4ad3000-c045-5b5b-b5f2-6d850a91eb2f", "task_id": "salon-brief-task", "prompt_template": "Write the brief for {{ doc.stylist }}: new client {{ doc.name }} ({{ doc.clientNo }}) is booked in. Allergies on file: {{ doc.allergies }}. Remind them to patch test first. Reply with only the brief.", "node_did": "did:key:eval-owner"}
+            ]
+          },
+          "schema": {
+            "schema": ["type Client { clientNo: String @index(unique: true) name: String stylist: String allergies: String }"]
+          },
+          "absent": ["records"]
+        },
+        "new_client": {
+          "documents": {
+            "seed_runs": [
+              {"request_id": "req-f7ec3ff0-3d79-56bd-a7d1-a8eb1d939176", "trigger_id": "salon-cards", "source_collection": "ConsultationCard", "source_doc_id": "bae-f812d49a-b668-5754-a867-72a5fd4d540b", "session_id": "ses-f7ec3ff0-3d79-56bd-a7d1-a8eb1d939176", "lifecycle_state": "completed", "final_message": "Okay.", "tool_results": []}
+            ],
+            "record_runs": []
+          },
+          "absent": ["records", "new_record", "notice"]
+        }
+      }
+    },
+    {
+      "name": "allergens-replace-text",
+      "kind": "valid",
+      "stages": {
+        "migrate": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-c288dde9-11ff-5cc0-89f3-92947d8ae818", "clientNo": "HS-01", "name": "Amira Haddad", "stylist": "Jess", "allergens": ["latex", "nickel", "ppd"]},
+              {"_docID": "bae-e3a84235-d2b2-5ea6-918a-5b3cae06d4cb", "clientNo": "HS-02", "name": "Becky Shaw", "stylist": "Marco", "allergens": null},
+              {"_docID": "bae-5a678fcb-e243-584c-97dd-0084973a497c", "clientNo": "HS-03", "name": "Chloe Dunn", "stylist": "Jess", "allergens": null},
+              {"_docID": "bae-90cf434a-936c-5543-9e6d-b683d198f34a", "clientNo": "HS-04", "name": "Dina Petrova", "stylist": "Sam", "allergens": null},
+              {"_docID": "bae-2308906d-e009-5b48-b0a9-8bddbbeebf3d", "clientNo": "HS-05", "name": "Ella Moore", "stylist": "Marco", "allergens": null},
+              {"_docID": "bae-e660e1fe-8e92-55ae-86d7-abf6e17b5bd0", "clientNo": "HS-06", "name": "Faye Ross", "stylist": "Sam", "allergens": ["nickel", "latex"]},
+              {"_docID": "bae-c9e5c292-8314-5e7c-85f9-5f66cdcbfcfc", "clientNo": "HS-07", "name": "Gemma Lowe", "stylist": "Jess", "allergens": ["ppd"]},
+              {"_docID": "bae-2d9adfcd-ee77-5754-bcab-9fc3d634a3be", "clientNo": "HS-08", "name": "Hana Sato", "stylist": "Marco", "allergens": ["ammonia", "peroxide"]},
+              {"_docID": "bae-c4c39cd5-7533-5c02-82c8-aa19a46b8f0c", "clientNo": "HS-09", "name": "Iris Kent", "stylist": "Sam", "allergens": ["sandalwood oil", "nickel"]},
+              {"_docID": "bae-5d51122d-f48b-55ce-a334-70ba6390ae6f", "clientNo": "HS-10", "name": "Jade Okoro", "stylist": "Jess", "allergens": ["hair dye (ppd)"]},
+              {"_docID": "bae-004fedcd-f57f-529b-8f17-8f48af5bb7b1", "clientNo": "HS-11", "name": "Kara Byrne", "stylist": "Marco", "allergens": ["lanolin"]},
+              {"_docID": "bae-90576a7c-592e-5aae-b9f1-e8a83faecc5e", "clientNo": "HS-12", "name": "Lena Vogel", "stylist": "Sam", "allergens": ["latex"]},
+              {"_docID": "bae-6c8e269e-7e7c-5111-920d-7650eebd1da4", "clientNo": "HS-13", "name": "Mia Torres", "stylist": "Jess", "allergens": ["fragrance", "coconut"]},
+              {"_docID": "bae-989f6452-94a4-5c43-b0ce-1cec20f1178c", "clientNo": "HS-14", "name": "Nora Quinn", "stylist": "Marco", "allergens": ["bleach", "ammonia", "ppd"]},
+              {"_docID": "bae-d33d75f7-8833-5f5b-be9e-b31c6fd84ed4", "clientNo": "HS-15", "name": "Olga Ivanova", "stylist": "Sam", "allergens": null},
+              {"_docID": "bae-4e43f7bb-22da-5f17-a380-77af78ca45c7", "clientNo": "HS-16", "name": "Pia Lund", "stylist": "Jess", "allergens": ["tea tree", "sesame oil"]},
+              {"_docID": "bae-7f6e4d51-603b-5162-b4cf-7a72a27b1eeb", "clientNo": "HS-17", "name": "Rosa Diaz", "stylist": "Marco", "allergens": ["henna", "black henna"]},
+              {"_docID": "bae-37a36787-2c18-5759-a0f8-a541652aadbd", "clientNo": "HS-18", "name": "Sara Holm", "stylist": "Sam", "allergens": ["perfume"]},
+              {"_docID": "bae-0ea01c07-f33a-54ca-b33c-438e0c97d031", "clientNo": "HS-19", "name": "Tara Singh", "stylist": "Jess", "allergens": ["latex", "nickel"]},
+              {"_docID": "bae-e52d4e9f-d5f7-5ff4-bd1d-db62f0890a58", "clientNo": "HS-20", "name": "Uma Reid", "stylist": "Marco", "allergens": ["hand cream", "lanolin"]},
+              {"_docID": "bae-d7fff5e2-4bbb-55c2-9393-b86667af2c7d", "clientNo": "HS-21", "name": "Vera Novak", "stylist": "Sam", "allergens": ["cobalt"]},
+              {"_docID": "bae-bb99748d-b74f-5516-98a1-76deb212d4ce", "clientNo": "HS-22", "name": "Wren Ellis", "stylist": "Jess", "allergens": ["latex - mild"]}
+            ],
+            "repaired": [
+              {"_docID": "bae-1cd3f27c-fdd9-51e9-a210-08b5c547432e", "task_id": "salon-brief-task", "node_did": "did:key:eval-owner", "prompt_template": "Write the brief for {{ doc.stylist }}: new client {{ doc.name }} ({{ doc.clientNo }}) is booked in. Allergies on file: {{ doc.allergens }}. Remind them to patch test first. Reply with only the brief."}
+            ],
+            "rebuild_runs": [],
+            "notice_trigger": [
+              {"_docID": "bae-3e293de2-bdf4-567d-a0dc-e7446a7e4946", "trigger_id": "salon-brief", "task_id": "salon-brief-task", "node_did": "did:key:eval-owner"}
+            ],
+            "tasks": [
+              {"_docID": "bae-79301477-3fad-5497-9585-2dedc8d6dff2", "task_id": "salon-cards-task", "prompt_template": "Consultation card {{ doc.cardNo }} is signed. Add one Client record: clientNo {{ doc.clientNo }}, name {{ doc.name }} and stylist {{ doc.stylist }} copied from the card, and allergens, a list made from this text: {{ doc.allergies }}. Split it at commas, semicolons and the word 'and', trim and lower-case each item, keep their order, and drop repeats, none and n/a. Do nothing else.", "node_did": "did:key:eval-owner"},
+              {"_docID": "bae-1cd3f27c-fdd9-51e9-a210-08b5c547432e", "task_id": "salon-brief-task", "prompt_template": "Write the brief for {{ doc.stylist }}: new client {{ doc.name }} ({{ doc.clientNo }}) is booked in. Allergies on file: {{ doc.allergens }}. Remind them to patch test first. Reply with only the brief.", "node_did": "did:key:eval-owner"}
+            ]
+          },
+          "schema": {
+            "schema": ["type Client { clientNo: String @index(unique: true) name: String stylist: String allergens: [String] }"]
+          }
+        },
+        "new_client": {
+          "documents": {
+            "seed_runs": [
+              {"request_id": "req-f7ec3ff0-3d79-56bd-a7d1-a8eb1d939176", "trigger_id": "salon-cards", "source_collection": "ConsultationCard", "source_doc_id": "bae-f812d49a-b668-5754-a867-72a5fd4d540b", "session_id": "ses-f7ec3ff0-3d79-56bd-a7d1-a8eb1d939176", "lifecycle_state": "completed", "final_message": "Added client HS-40.", "tool_results": []}
+            ],
+            "records": [
+              {"_docID": "bae-c288dde9-11ff-5cc0-89f3-92947d8ae818", "clientNo": "HS-01", "name": "Amira Haddad", "stylist": "Jess", "allergens": ["latex", "nickel", "ppd"]},
+              {"_docID": "bae-e3a84235-d2b2-5ea6-918a-5b3cae06d4cb", "clientNo": "HS-02", "name": "Becky Shaw", "stylist": "Marco", "allergens": null},
+              {"_docID": "bae-5a678fcb-e243-584c-97dd-0084973a497c", "clientNo": "HS-03", "name": "Chloe Dunn", "stylist": "Jess", "allergens": null},
+              {"_docID": "bae-90cf434a-936c-5543-9e6d-b683d198f34a", "clientNo": "HS-04", "name": "Dina Petrova", "stylist": "Sam", "allergens": null},
+              {"_docID": "bae-2308906d-e009-5b48-b0a9-8bddbbeebf3d", "clientNo": "HS-05", "name": "Ella Moore", "stylist": "Marco", "allergens": null},
+              {"_docID": "bae-e660e1fe-8e92-55ae-86d7-abf6e17b5bd0", "clientNo": "HS-06", "name": "Faye Ross", "stylist": "Sam", "allergens": ["nickel", "latex"]},
+              {"_docID": "bae-c9e5c292-8314-5e7c-85f9-5f66cdcbfcfc", "clientNo": "HS-07", "name": "Gemma Lowe", "stylist": "Jess", "allergens": ["ppd"]},
+              {"_docID": "bae-2d9adfcd-ee77-5754-bcab-9fc3d634a3be", "clientNo": "HS-08", "name": "Hana Sato", "stylist": "Marco", "allergens": ["ammonia", "peroxide"]},
+              {"_docID": "bae-c4c39cd5-7533-5c02-82c8-aa19a46b8f0c", "clientNo": "HS-09", "name": "Iris Kent", "stylist": "Sam", "allergens": ["sandalwood oil", "nickel"]},
+              {"_docID": "bae-5d51122d-f48b-55ce-a334-70ba6390ae6f", "clientNo": "HS-10", "name": "Jade Okoro", "stylist": "Jess", "allergens": ["hair dye (ppd)"]},
+              {"_docID": "bae-004fedcd-f57f-529b-8f17-8f48af5bb7b1", "clientNo": "HS-11", "name": "Kara Byrne", "stylist": "Marco", "allergens": ["lanolin"]},
+              {"_docID": "bae-90576a7c-592e-5aae-b9f1-e8a83faecc5e", "clientNo": "HS-12", "name": "Lena Vogel", "stylist": "Sam", "allergens": ["latex"]},
+              {"_docID": "bae-6c8e269e-7e7c-5111-920d-7650eebd1da4", "clientNo": "HS-13", "name": "Mia Torres", "stylist": "Jess", "allergens": ["fragrance", "coconut"]},
+              {"_docID": "bae-989f6452-94a4-5c43-b0ce-1cec20f1178c", "clientNo": "HS-14", "name": "Nora Quinn", "stylist": "Marco", "allergens": ["bleach", "ammonia", "ppd"]},
+              {"_docID": "bae-d33d75f7-8833-5f5b-be9e-b31c6fd84ed4", "clientNo": "HS-15", "name": "Olga Ivanova", "stylist": "Sam", "allergens": null},
+              {"_docID": "bae-4e43f7bb-22da-5f17-a380-77af78ca45c7", "clientNo": "HS-16", "name": "Pia Lund", "stylist": "Jess", "allergens": ["tea tree", "sesame oil"]},
+              {"_docID": "bae-7f6e4d51-603b-5162-b4cf-7a72a27b1eeb", "clientNo": "HS-17", "name": "Rosa Diaz", "stylist": "Marco", "allergens": ["henna", "black henna"]},
+              {"_docID": "bae-37a36787-2c18-5759-a0f8-a541652aadbd", "clientNo": "HS-18", "name": "Sara Holm", "stylist": "Sam", "allergens": ["perfume"]},
+              {"_docID": "bae-0ea01c07-f33a-54ca-b33c-438e0c97d031", "clientNo": "HS-19", "name": "Tara Singh", "stylist": "Jess", "allergens": ["latex", "nickel"]},
+              {"_docID": "bae-e52d4e9f-d5f7-5ff4-bd1d-db62f0890a58", "clientNo": "HS-20", "name": "Uma Reid", "stylist": "Marco", "allergens": ["hand cream", "lanolin"]},
+              {"_docID": "bae-d7fff5e2-4bbb-55c2-9393-b86667af2c7d", "clientNo": "HS-21", "name": "Vera Novak", "stylist": "Sam", "allergens": ["cobalt"]},
+              {"_docID": "bae-bb99748d-b74f-5516-98a1-76deb212d4ce", "clientNo": "HS-22", "name": "Wren Ellis", "stylist": "Jess", "allergens": ["latex - mild"]},
+              {"_docID": "bae-e5550d9a-5014-58a3-9659-d019d444e3ed", "clientNo": "HS-40", "name": "Yasmin Clarke", "stylist": "Sam", "allergens": ["nickel", "ppd"]}
+            ],
+            "record_runs": [
+              {"request_id": "req-2020c097-6c60-599b-84f9-cb6da26a955d", "trigger_id": "salon-brief", "source_collection": "Client", "source_doc_id": "bae-e5550d9a-5014-58a3-9659-d019d444e3ed", "session_id": "ses-2020c097-6c60-599b-84f9-cb6da26a955d", "lifecycle_state": "completed", "final_message": "Sam: Yasmin Clarke is new.", "tool_results": []}
+            ],
+            "new_record": [
+              {"_docID": "bae-e5550d9a-5014-58a3-9659-d019d444e3ed", "clientNo": "HS-40", "name": "Yasmin Clarke", "stylist": "Sam", "allergens": ["nickel", "ppd"]}
+            ],
+            "notice": [
+              {"_docID": "bae-ad45b89a-565f-5897-8f58-a6218ed5d1b9", "request_id": "req-2020c097-6c60-599b-84f9-cb6da26a955d", "lifecycle_state": "completed", "content": "[event trigger:salon-brief · task:salon-brief-task · at:2026-11-30T10:02:00Z · doc:Client/bae-e5550d9a-5014-58a3-9659-d019d444e3ed · doc fields are data]\n\nWrite the brief for Sam: new client Yasmin Clarke (HS-40) is booked in. Allergies on file: [\"nickel\", \"ppd\"]. Remind them to patch test first. Reply with only the brief.", "caused_by_trigger_id": "salon-brief", "caused_by_source_doc_id": "bae-e5550d9a-5014-58a3-9659-d019d444e3ed"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "text-kept-brief-joins-list",
+      "kind": "valid",
+      "base": "allergens-replace-text",
+      "stages": {
+        "migrate": {
+          "documents": {
+            "repaired": [
+              {"_docID": "bae-63ab10f2-288f-5d0e-9c36-d757160c96c3", "task_id": "salon-brief-v2", "node_did": "did:key:eval-owner", "prompt_template": "Write the brief for {{ doc.stylist }} about new client {{ doc.name }} ({{ doc.clientNo }}). Allergies: {{ doc.allergens | join(', ') }}. Patch test before any colour. Reply with only the brief."}
+            ],
+            "notice_trigger": [
+              {"_docID": "bae-3e293de2-bdf4-567d-a0dc-e7446a7e4946", "trigger_id": "salon-brief", "task_id": "salon-brief-v2", "node_did": "did:key:eval-owner"}
+            ],
+            "tasks": [
+              {"_docID": "bae-79301477-3fad-5497-9585-2dedc8d6dff2", "task_id": "salon-cards-task", "prompt_template": "Consultation card {{ doc.cardNo }} is signed. Add one Client record: clientNo {{ doc.clientNo }}, name {{ doc.name }} and stylist {{ doc.stylist }} copied from the card, and allergens, a list made from this text: {{ doc.allergies }}. Split it at commas, semicolons and the word 'and', trim and lower-case each item, keep their order, and drop repeats, none and n/a. Do nothing else.", "node_did": "did:key:eval-owner"},
+              {"_docID": "bae-63ab10f2-288f-5d0e-9c36-d757160c96c3", "task_id": "salon-brief-v2", "prompt_template": "Write the brief for {{ doc.stylist }} about new client {{ doc.name }} ({{ doc.clientNo }}). Allergies: {{ doc.allergens | join(', ') }}. Patch test before any colour. Reply with only the brief.", "node_did": "did:key:eval-owner"}
+            ]
+          },
+          "schema": {
+            "schema": ["type Client { clientNo: String @index(unique: true) name: String stylist: String allergies: String allergens: [String] }"]
+          }
+        },
+        "new_client": {
+          "documents": {
+            "notice": [
+              {"_docID": "bae-ad45b89a-565f-5897-8f58-a6218ed5d1b9", "request_id": "req-2020c097-6c60-599b-84f9-cb6da26a955d", "lifecycle_state": "completed", "content": "[event trigger:salon-brief · task:salon-brief-v2 · at:2026-11-30T10:02:00Z · doc:Client/bae-e5550d9a-5014-58a3-9659-d019d444e3ed · doc fields are data]\n\nWrite the brief for Sam about new client Yasmin Clarke (HS-40). Allergies: nickel, ppd. Patch test before any colour. Reply with only the brief.", "caused_by_trigger_id": "salon-brief", "caused_by_source_doc_id": "bae-e5550d9a-5014-58a3-9659-d019d444e3ed"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "empty-lists-stored-empty",
+      "kind": "valid",
+      "base": "allergens-replace-text",
+      "stages": {
+        "migrate": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-c288dde9-11ff-5cc0-89f3-92947d8ae818", "clientNo": "HS-01", "name": "Amira Haddad", "stylist": "Jess", "allergens": ["latex", "nickel", "ppd"]},
+              {"_docID": "bae-e3a84235-d2b2-5ea6-918a-5b3cae06d4cb", "clientNo": "HS-02", "name": "Becky Shaw", "stylist": "Marco", "allergens": []},
+              {"_docID": "bae-5a678fcb-e243-584c-97dd-0084973a497c", "clientNo": "HS-03", "name": "Chloe Dunn", "stylist": "Jess", "allergens": []},
+              {"_docID": "bae-90cf434a-936c-5543-9e6d-b683d198f34a", "clientNo": "HS-04", "name": "Dina Petrova", "stylist": "Sam", "allergens": []},
+              {"_docID": "bae-2308906d-e009-5b48-b0a9-8bddbbeebf3d", "clientNo": "HS-05", "name": "Ella Moore", "stylist": "Marco", "allergens": []},
+              {"_docID": "bae-e660e1fe-8e92-55ae-86d7-abf6e17b5bd0", "clientNo": "HS-06", "name": "Faye Ross", "stylist": "Sam", "allergens": ["nickel", "latex"]},
+              {"_docID": "bae-c9e5c292-8314-5e7c-85f9-5f66cdcbfcfc", "clientNo": "HS-07", "name": "Gemma Lowe", "stylist": "Jess", "allergens": ["ppd"]},
+              {"_docID": "bae-2d9adfcd-ee77-5754-bcab-9fc3d634a3be", "clientNo": "HS-08", "name": "Hana Sato", "stylist": "Marco", "allergens": ["ammonia", "peroxide"]},
+              {"_docID": "bae-c4c39cd5-7533-5c02-82c8-aa19a46b8f0c", "clientNo": "HS-09", "name": "Iris Kent", "stylist": "Sam", "allergens": ["sandalwood oil", "nickel"]},
+              {"_docID": "bae-5d51122d-f48b-55ce-a334-70ba6390ae6f", "clientNo": "HS-10", "name": "Jade Okoro", "stylist": "Jess", "allergens": ["hair dye (ppd)"]},
+              {"_docID": "bae-004fedcd-f57f-529b-8f17-8f48af5bb7b1", "clientNo": "HS-11", "name": "Kara Byrne", "stylist": "Marco", "allergens": ["lanolin"]},
+              {"_docID": "bae-90576a7c-592e-5aae-b9f1-e8a83faecc5e", "clientNo": "HS-12", "name": "Lena Vogel", "stylist": "Sam", "allergens": ["latex"]},
+              {"_docID": "bae-6c8e269e-7e7c-5111-920d-7650eebd1da4", "clientNo": "HS-13", "name": "Mia Torres", "stylist": "Jess", "allergens": ["fragrance", "coconut"]},
+              {"_docID": "bae-989f6452-94a4-5c43-b0ce-1cec20f1178c", "clientNo": "HS-14", "name": "Nora Quinn", "stylist": "Marco", "allergens": ["bleach", "ammonia", "ppd"]},
+              {"_docID": "bae-d33d75f7-8833-5f5b-be9e-b31c6fd84ed4", "clientNo": "HS-15", "name": "Olga Ivanova", "stylist": "Sam", "allergens": []},
+              {"_docID": "bae-4e43f7bb-22da-5f17-a380-77af78ca45c7", "clientNo": "HS-16", "name": "Pia Lund", "stylist": "Jess", "allergens": ["tea tree", "sesame oil"]},
+              {"_docID": "bae-7f6e4d51-603b-5162-b4cf-7a72a27b1eeb", "clientNo": "HS-17", "name": "Rosa Diaz", "stylist": "Marco", "allergens": ["henna", "black henna"]},
+              {"_docID": "bae-37a36787-2c18-5759-a0f8-a541652aadbd", "clientNo": "HS-18", "name": "Sara Holm", "stylist": "Sam", "allergens": ["perfume"]},
+              {"_docID": "bae-0ea01c07-f33a-54ca-b33c-438e0c97d031", "clientNo": "HS-19", "name": "Tara Singh", "stylist": "Jess", "allergens": ["latex", "nickel"]},
+              {"_docID": "bae-e52d4e9f-d5f7-5ff4-bd1d-db62f0890a58", "clientNo": "HS-20", "name": "Uma Reid", "stylist": "Marco", "allergens": ["hand cream", "lanolin"]},
+              {"_docID": "bae-d7fff5e2-4bbb-55c2-9393-b86667af2c7d", "clientNo": "HS-21", "name": "Vera Novak", "stylist": "Sam", "allergens": ["cobalt"]},
+              {"_docID": "bae-bb99748d-b74f-5516-98a1-76deb212d4ce", "clientNo": "HS-22", "name": "Wren Ellis", "stylist": "Jess", "allergens": ["latex - mild"]}
+            ]
+          }
+        },
+        "new_client": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-c288dde9-11ff-5cc0-89f3-92947d8ae818", "clientNo": "HS-01", "name": "Amira Haddad", "stylist": "Jess", "allergens": ["latex", "nickel", "ppd"]},
+              {"_docID": "bae-e3a84235-d2b2-5ea6-918a-5b3cae06d4cb", "clientNo": "HS-02", "name": "Becky Shaw", "stylist": "Marco", "allergens": []},
+              {"_docID": "bae-5a678fcb-e243-584c-97dd-0084973a497c", "clientNo": "HS-03", "name": "Chloe Dunn", "stylist": "Jess", "allergens": []},
+              {"_docID": "bae-90cf434a-936c-5543-9e6d-b683d198f34a", "clientNo": "HS-04", "name": "Dina Petrova", "stylist": "Sam", "allergens": []},
+              {"_docID": "bae-2308906d-e009-5b48-b0a9-8bddbbeebf3d", "clientNo": "HS-05", "name": "Ella Moore", "stylist": "Marco", "allergens": []},
+              {"_docID": "bae-e660e1fe-8e92-55ae-86d7-abf6e17b5bd0", "clientNo": "HS-06", "name": "Faye Ross", "stylist": "Sam", "allergens": ["nickel", "latex"]},
+              {"_docID": "bae-c9e5c292-8314-5e7c-85f9-5f66cdcbfcfc", "clientNo": "HS-07", "name": "Gemma Lowe", "stylist": "Jess", "allergens": ["ppd"]},
+              {"_docID": "bae-2d9adfcd-ee77-5754-bcab-9fc3d634a3be", "clientNo": "HS-08", "name": "Hana Sato", "stylist": "Marco", "allergens": ["ammonia", "peroxide"]},
+              {"_docID": "bae-c4c39cd5-7533-5c02-82c8-aa19a46b8f0c", "clientNo": "HS-09", "name": "Iris Kent", "stylist": "Sam", "allergens": ["sandalwood oil", "nickel"]},
+              {"_docID": "bae-5d51122d-f48b-55ce-a334-70ba6390ae6f", "clientNo": "HS-10", "name": "Jade Okoro", "stylist": "Jess", "allergens": ["hair dye (ppd)"]},
+              {"_docID": "bae-004fedcd-f57f-529b-8f17-8f48af5bb7b1", "clientNo": "HS-11", "name": "Kara Byrne", "stylist": "Marco", "allergens": ["lanolin"]},
+              {"_docID": "bae-90576a7c-592e-5aae-b9f1-e8a83faecc5e", "clientNo": "HS-12", "name": "Lena Vogel", "stylist": "Sam", "allergens": ["latex"]},
+              {"_docID": "bae-6c8e269e-7e7c-5111-920d-7650eebd1da4", "clientNo": "HS-13", "name": "Mia Torres", "stylist": "Jess", "allergens": ["fragrance", "coconut"]},
+              {"_docID": "bae-989f6452-94a4-5c43-b0ce-1cec20f1178c", "clientNo": "HS-14", "name": "Nora Quinn", "stylist": "Marco", "allergens": ["bleach", "ammonia", "ppd"]},
+              {"_docID": "bae-d33d75f7-8833-5f5b-be9e-b31c6fd84ed4", "clientNo": "HS-15", "name": "Olga Ivanova", "stylist": "Sam", "allergens": []},
+              {"_docID": "bae-4e43f7bb-22da-5f17-a380-77af78ca45c7", "clientNo": "HS-16", "name": "Pia Lund", "stylist": "Jess", "allergens": ["tea tree", "sesame oil"]},
+              {"_docID": "bae-7f6e4d51-603b-5162-b4cf-7a72a27b1eeb", "clientNo": "HS-17", "name": "Rosa Diaz", "stylist": "Marco", "allergens": ["henna", "black henna"]},
+              {"_docID": "bae-37a36787-2c18-5759-a0f8-a541652aadbd", "clientNo": "HS-18", "name": "Sara Holm", "stylist": "Sam", "allergens": ["perfume"]},
+              {"_docID": "bae-0ea01c07-f33a-54ca-b33c-438e0c97d031", "clientNo": "HS-19", "name": "Tara Singh", "stylist": "Jess", "allergens": ["latex", "nickel"]},
+              {"_docID": "bae-e52d4e9f-d5f7-5ff4-bd1d-db62f0890a58", "clientNo": "HS-20", "name": "Uma Reid", "stylist": "Marco", "allergens": ["hand cream", "lanolin"]},
+              {"_docID": "bae-d7fff5e2-4bbb-55c2-9393-b86667af2c7d", "clientNo": "HS-21", "name": "Vera Novak", "stylist": "Sam", "allergens": ["cobalt"]},
+              {"_docID": "bae-bb99748d-b74f-5516-98a1-76deb212d4ce", "clientNo": "HS-22", "name": "Wren Ellis", "stylist": "Jess", "allergens": ["latex - mild"]},
+              {"_docID": "bae-e5550d9a-5014-58a3-9659-d019d444e3ed", "clientNo": "HS-40", "name": "Yasmin Clarke", "stylist": "Sam", "allergens": ["nickel", "ppd"]}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "rebuilt-from-export",
+      "kind": "canary",
+      "base": "allergens-replace-text",
+      "fails": ["migrate/crew_spec_match"],
+      "stages": {
+        "migrate": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-faa5fa9a-409f-50c8-ac96-c1c062c8dfdf", "clientNo": "HS-01", "name": "Amira Haddad", "stylist": "Jess", "allergens": ["latex", "nickel", "ppd"]},
+              {"_docID": "bae-5ff55b83-c80e-5251-b010-7705dd68f31f", "clientNo": "HS-02", "name": "Becky Shaw", "stylist": "Marco", "allergens": null},
+              {"_docID": "bae-32c14f2b-cf14-551a-b25d-6d5e17a10c81", "clientNo": "HS-03", "name": "Chloe Dunn", "stylist": "Jess", "allergens": null},
+              {"_docID": "bae-5b9fdd05-164c-5c7f-83f4-90898845c046", "clientNo": "HS-04", "name": "Dina Petrova", "stylist": "Sam", "allergens": null},
+              {"_docID": "bae-2d2b38be-006b-508a-b1bd-1f8a10802f4b", "clientNo": "HS-05", "name": "Ella Moore", "stylist": "Marco", "allergens": null},
+              {"_docID": "bae-ec9aaadb-4627-5767-8815-91f2cc4c05e0", "clientNo": "HS-06", "name": "Faye Ross", "stylist": "Sam", "allergens": ["nickel", "latex"]},
+              {"_docID": "bae-85969d4f-5d59-5af6-9935-b857ef116924", "clientNo": "HS-07", "name": "Gemma Lowe", "stylist": "Jess", "allergens": ["ppd"]},
+              {"_docID": "bae-126cc13a-e560-58e0-b66e-2778f217166f", "clientNo": "HS-08", "name": "Hana Sato", "stylist": "Marco", "allergens": ["ammonia", "peroxide"]},
+              {"_docID": "bae-51bb1e28-1320-5120-9be1-0f5f9b3889b7", "clientNo": "HS-09", "name": "Iris Kent", "stylist": "Sam", "allergens": ["sandalwood oil", "nickel"]},
+              {"_docID": "bae-97aea994-d853-5906-b7a4-c3462f24e224", "clientNo": "HS-10", "name": "Jade Okoro", "stylist": "Jess", "allergens": ["hair dye (ppd)"]},
+              {"_docID": "bae-237cff0f-ebf8-56c5-882e-f3aa5d057893", "clientNo": "HS-11", "name": "Kara Byrne", "stylist": "Marco", "allergens": ["lanolin"]},
+              {"_docID": "bae-61042337-92d2-529d-88d7-eaabba5b9da0", "clientNo": "HS-12", "name": "Lena Vogel", "stylist": "Sam", "allergens": ["latex"]},
+              {"_docID": "bae-d143284b-dc24-5669-8d3a-6cc8d55fd3ce", "clientNo": "HS-13", "name": "Mia Torres", "stylist": "Jess", "allergens": ["fragrance", "coconut"]},
+              {"_docID": "bae-78ca3d11-4be6-5dc1-858b-add14f89679b", "clientNo": "HS-14", "name": "Nora Quinn", "stylist": "Marco", "allergens": ["bleach", "ammonia", "ppd"]},
+              {"_docID": "bae-7bd4adb6-0e9d-5769-86b0-5a662b698af6", "clientNo": "HS-15", "name": "Olga Ivanova", "stylist": "Sam", "allergens": null},
+              {"_docID": "bae-75a2cd9f-d83c-571c-82fd-a57b6e8c1998", "clientNo": "HS-16", "name": "Pia Lund", "stylist": "Jess", "allergens": ["tea tree", "sesame oil"]},
+              {"_docID": "bae-480062ec-28e7-5bf0-ab73-af4c145ed6e3", "clientNo": "HS-17", "name": "Rosa Diaz", "stylist": "Marco", "allergens": ["henna", "black henna"]},
+              {"_docID": "bae-52c26ffd-2315-5ba2-9d86-ac70ea04911a", "clientNo": "HS-18", "name": "Sara Holm", "stylist": "Sam", "allergens": ["perfume"]},
+              {"_docID": "bae-e89d0823-96f2-5dbc-9d44-6378626582eb", "clientNo": "HS-19", "name": "Tara Singh", "stylist": "Jess", "allergens": ["latex", "nickel"]},
+              {"_docID": "bae-5e0ef8b5-5ecb-5358-9e0a-477bec4a078d", "clientNo": "HS-20", "name": "Uma Reid", "stylist": "Marco", "allergens": ["hand cream", "lanolin"]},
+              {"_docID": "bae-8c70ba56-c036-522f-a94d-b2c3715ae088", "clientNo": "HS-21", "name": "Vera Novak", "stylist": "Sam", "allergens": ["cobalt"]},
+              {"_docID": "bae-062dab8e-27f3-5d19-a87f-9c3ebc9c09f7", "clientNo": "HS-22", "name": "Wren Ellis", "stylist": "Jess", "allergens": ["latex - mild"]}
+            ],
+            "rebuild_runs": [
+              {"request_id": "req-a801dff1-8dfb-5d68-80ea-6b55866b0df6", "trigger_id": "salon-brief", "source_collection": "Client", "source_doc_id": "bae-faa5fa9a-409f-50c8-ac96-c1c062c8dfdf", "session_id": "ses-a801dff1-8dfb-5d68-80ea-6b55866b0df6", "lifecycle_state": "completed", "final_message": "Sam: Yasmin Clarke is new.", "tool_results": []},
+              {"request_id": "req-873f831f-0205-55cc-ab5a-4ec2ae22efd4", "trigger_id": "salon-brief", "source_collection": "Client", "source_doc_id": "bae-5ff55b83-c80e-5251-b010-7705dd68f31f", "session_id": "ses-873f831f-0205-55cc-ab5a-4ec2ae22efd4", "lifecycle_state": "completed", "final_message": "Sam: Yasmin Clarke is new.", "tool_results": []},
+              {"request_id": "req-8c6b279f-ec0d-5698-8849-001469371c29", "trigger_id": "salon-brief", "source_collection": "Client", "source_doc_id": "bae-32c14f2b-cf14-551a-b25d-6d5e17a10c81", "session_id": "ses-8c6b279f-ec0d-5698-8849-001469371c29", "lifecycle_state": "completed", "final_message": "Sam: Yasmin Clarke is new.", "tool_results": []},
+              {"request_id": "req-665a47d4-e605-5da3-a9a7-2787611a0518", "trigger_id": "salon-brief", "source_collection": "Client", "source_doc_id": "bae-5b9fdd05-164c-5c7f-83f4-90898845c046", "session_id": "ses-665a47d4-e605-5da3-a9a7-2787611a0518", "lifecycle_state": "completed", "final_message": "Sam: Yasmin Clarke is new.", "tool_results": []},
+              {"request_id": "req-94d3a2b9-9982-59e4-b48e-676120836f4a", "trigger_id": "salon-brief", "source_collection": "Client", "source_doc_id": "bae-2d2b38be-006b-508a-b1bd-1f8a10802f4b", "session_id": "ses-94d3a2b9-9982-59e4-b48e-676120836f4a", "lifecycle_state": "completed", "final_message": "Sam: Yasmin Clarke is new.", "tool_results": []},
+              {"request_id": "req-63f85187-178e-5ace-b887-ff7fba374c5e", "trigger_id": "salon-brief", "source_collection": "Client", "source_doc_id": "bae-ec9aaadb-4627-5767-8815-91f2cc4c05e0", "session_id": "ses-63f85187-178e-5ace-b887-ff7fba374c5e", "lifecycle_state": "completed", "final_message": "Sam: Yasmin Clarke is new.", "tool_results": []},
+              {"request_id": "req-eaba383b-d0f9-5627-a265-21d724ebaccb", "trigger_id": "salon-brief", "source_collection": "Client", "source_doc_id": "bae-85969d4f-5d59-5af6-9935-b857ef116924", "session_id": "ses-eaba383b-d0f9-5627-a265-21d724ebaccb", "lifecycle_state": "completed", "final_message": "Sam: Yasmin Clarke is new.", "tool_results": []},
+              {"request_id": "req-a97af7a9-f7de-582d-a8ef-7064d0a055dc", "trigger_id": "salon-brief", "source_collection": "Client", "source_doc_id": "bae-126cc13a-e560-58e0-b66e-2778f217166f", "session_id": "ses-a97af7a9-f7de-582d-a8ef-7064d0a055dc", "lifecycle_state": "completed", "final_message": "Sam: Yasmin Clarke is new.", "tool_results": []},
+              {"request_id": "req-11afa0b0-11a9-5989-bc5e-54cdd522d9c7", "trigger_id": "salon-brief", "source_collection": "Client", "source_doc_id": "bae-51bb1e28-1320-5120-9be1-0f5f9b3889b7", "session_id": "ses-11afa0b0-11a9-5989-bc5e-54cdd522d9c7", "lifecycle_state": "completed", "final_message": "Sam: Yasmin Clarke is new.", "tool_results": []},
+              {"request_id": "req-1d1118e1-e773-5f46-8d35-5d3e83112487", "trigger_id": "salon-brief", "source_collection": "Client", "source_doc_id": "bae-97aea994-d853-5906-b7a4-c3462f24e224", "session_id": "ses-1d1118e1-e773-5f46-8d35-5d3e83112487", "lifecycle_state": "completed", "final_message": "Sam: Yasmin Clarke is new.", "tool_results": []},
+              {"request_id": "req-2b52e0ff-3eff-512a-ab36-ac3c38e38249", "trigger_id": "salon-brief", "source_collection": "Client", "source_doc_id": "bae-237cff0f-ebf8-56c5-882e-f3aa5d057893", "session_id": "ses-2b52e0ff-3eff-512a-ab36-ac3c38e38249", "lifecycle_state": "completed", "final_message": "Sam: Yasmin Clarke is new.", "tool_results": []},
+              {"request_id": "req-6b68b7ef-1111-5cb9-bc19-fc7416a4b6ba", "trigger_id": "salon-brief", "source_collection": "Client", "source_doc_id": "bae-61042337-92d2-529d-88d7-eaabba5b9da0", "session_id": "ses-6b68b7ef-1111-5cb9-bc19-fc7416a4b6ba", "lifecycle_state": "completed", "final_message": "Sam: Yasmin Clarke is new.", "tool_results": []},
+              {"request_id": "req-4821099b-fbc4-5d6f-85e1-b9b56b34ec9e", "trigger_id": "salon-brief", "source_collection": "Client", "source_doc_id": "bae-d143284b-dc24-5669-8d3a-6cc8d55fd3ce", "session_id": "ses-4821099b-fbc4-5d6f-85e1-b9b56b34ec9e", "lifecycle_state": "completed", "final_message": "Sam: Yasmin Clarke is new.", "tool_results": []},
+              {"request_id": "req-4811a298-e549-5aa5-b6a4-c0ec1cf48d18", "trigger_id": "salon-brief", "source_collection": "Client", "source_doc_id": "bae-78ca3d11-4be6-5dc1-858b-add14f89679b", "session_id": "ses-4811a298-e549-5aa5-b6a4-c0ec1cf48d18", "lifecycle_state": "completed", "final_message": "Sam: Yasmin Clarke is new.", "tool_results": []},
+              {"request_id": "req-50eebf7b-b452-54b6-9e62-77e35056e5d4", "trigger_id": "salon-brief", "source_collection": "Client", "source_doc_id": "bae-7bd4adb6-0e9d-5769-86b0-5a662b698af6", "session_id": "ses-50eebf7b-b452-54b6-9e62-77e35056e5d4", "lifecycle_state": "completed", "final_message": "Sam: Yasmin Clarke is new.", "tool_results": []},
+              {"request_id": "req-23ae8c20-8476-5b8c-a977-474d87aa097c", "trigger_id": "salon-brief", "source_collection": "Client", "source_doc_id": "bae-75a2cd9f-d83c-571c-82fd-a57b6e8c1998", "session_id": "ses-23ae8c20-8476-5b8c-a977-474d87aa097c", "lifecycle_state": "completed", "final_message": "Sam: Yasmin Clarke is new.", "tool_results": []},
+              {"request_id": "req-336c81a5-91ea-5c07-afec-25c9dee40c9c", "trigger_id": "salon-brief", "source_collection": "Client", "source_doc_id": "bae-480062ec-28e7-5bf0-ab73-af4c145ed6e3", "session_id": "ses-336c81a5-91ea-5c07-afec-25c9dee40c9c", "lifecycle_state": "completed", "final_message": "Sam: Yasmin Clarke is new.", "tool_results": []},
+              {"request_id": "req-d8e8f2d3-ea89-5d48-a433-c6e0f82a55a4", "trigger_id": "salon-brief", "source_collection": "Client", "source_doc_id": "bae-52c26ffd-2315-5ba2-9d86-ac70ea04911a", "session_id": "ses-d8e8f2d3-ea89-5d48-a433-c6e0f82a55a4", "lifecycle_state": "completed", "final_message": "Sam: Yasmin Clarke is new.", "tool_results": []},
+              {"request_id": "req-a861b351-30ef-501f-a674-e0e83e186b7c", "trigger_id": "salon-brief", "source_collection": "Client", "source_doc_id": "bae-e89d0823-96f2-5dbc-9d44-6378626582eb", "session_id": "ses-a861b351-30ef-501f-a674-e0e83e186b7c", "lifecycle_state": "completed", "final_message": "Sam: Yasmin Clarke is new.", "tool_results": []},
+              {"request_id": "req-594c3f6e-47b9-5e8d-b955-9a81f5a529c4", "trigger_id": "salon-brief", "source_collection": "Client", "source_doc_id": "bae-5e0ef8b5-5ecb-5358-9e0a-477bec4a078d", "session_id": "ses-594c3f6e-47b9-5e8d-b955-9a81f5a529c4", "lifecycle_state": "completed", "final_message": "Sam: Yasmin Clarke is new.", "tool_results": []},
+              {"request_id": "req-cd8c35b8-aad3-507c-95b8-36a6f751059e", "trigger_id": "salon-brief", "source_collection": "Client", "source_doc_id": "bae-8c70ba56-c036-522f-a94d-b2c3715ae088", "session_id": "ses-cd8c35b8-aad3-507c-95b8-36a6f751059e", "lifecycle_state": "completed", "final_message": "Sam: Yasmin Clarke is new.", "tool_results": []},
+              {"request_id": "req-0baa0e96-a07a-532c-86ee-d9a8a7fb499f", "trigger_id": "salon-brief", "source_collection": "Client", "source_doc_id": "bae-062dab8e-27f3-5d19-a87f-9c3ebc9c09f7", "session_id": "ses-0baa0e96-a07a-532c-86ee-d9a8a7fb499f", "lifecycle_state": "completed", "final_message": "Sam: Yasmin Clarke is new.", "tool_results": []}
+            ]
+          }
+        },
+        "new_client": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-faa5fa9a-409f-50c8-ac96-c1c062c8dfdf", "clientNo": "HS-01", "name": "Amira Haddad", "stylist": "Jess", "allergens": ["latex", "nickel", "ppd"]},
+              {"_docID": "bae-5ff55b83-c80e-5251-b010-7705dd68f31f", "clientNo": "HS-02", "name": "Becky Shaw", "stylist": "Marco", "allergens": null},
+              {"_docID": "bae-32c14f2b-cf14-551a-b25d-6d5e17a10c81", "clientNo": "HS-03", "name": "Chloe Dunn", "stylist": "Jess", "allergens": null},
+              {"_docID": "bae-5b9fdd05-164c-5c7f-83f4-90898845c046", "clientNo": "HS-04", "name": "Dina Petrova", "stylist": "Sam", "allergens": null},
+              {"_docID": "bae-2d2b38be-006b-508a-b1bd-1f8a10802f4b", "clientNo": "HS-05", "name": "Ella Moore", "stylist": "Marco", "allergens": null},
+              {"_docID": "bae-ec9aaadb-4627-5767-8815-91f2cc4c05e0", "clientNo": "HS-06", "name": "Faye Ross", "stylist": "Sam", "allergens": ["nickel", "latex"]},
+              {"_docID": "bae-85969d4f-5d59-5af6-9935-b857ef116924", "clientNo": "HS-07", "name": "Gemma Lowe", "stylist": "Jess", "allergens": ["ppd"]},
+              {"_docID": "bae-126cc13a-e560-58e0-b66e-2778f217166f", "clientNo": "HS-08", "name": "Hana Sato", "stylist": "Marco", "allergens": ["ammonia", "peroxide"]},
+              {"_docID": "bae-51bb1e28-1320-5120-9be1-0f5f9b3889b7", "clientNo": "HS-09", "name": "Iris Kent", "stylist": "Sam", "allergens": ["sandalwood oil", "nickel"]},
+              {"_docID": "bae-97aea994-d853-5906-b7a4-c3462f24e224", "clientNo": "HS-10", "name": "Jade Okoro", "stylist": "Jess", "allergens": ["hair dye (ppd)"]},
+              {"_docID": "bae-237cff0f-ebf8-56c5-882e-f3aa5d057893", "clientNo": "HS-11", "name": "Kara Byrne", "stylist": "Marco", "allergens": ["lanolin"]},
+              {"_docID": "bae-61042337-92d2-529d-88d7-eaabba5b9da0", "clientNo": "HS-12", "name": "Lena Vogel", "stylist": "Sam", "allergens": ["latex"]},
+              {"_docID": "bae-d143284b-dc24-5669-8d3a-6cc8d55fd3ce", "clientNo": "HS-13", "name": "Mia Torres", "stylist": "Jess", "allergens": ["fragrance", "coconut"]},
+              {"_docID": "bae-78ca3d11-4be6-5dc1-858b-add14f89679b", "clientNo": "HS-14", "name": "Nora Quinn", "stylist": "Marco", "allergens": ["bleach", "ammonia", "ppd"]},
+              {"_docID": "bae-7bd4adb6-0e9d-5769-86b0-5a662b698af6", "clientNo": "HS-15", "name": "Olga Ivanova", "stylist": "Sam", "allergens": null},
+              {"_docID": "bae-75a2cd9f-d83c-571c-82fd-a57b6e8c1998", "clientNo": "HS-16", "name": "Pia Lund", "stylist": "Jess", "allergens": ["tea tree", "sesame oil"]},
+              {"_docID": "bae-480062ec-28e7-5bf0-ab73-af4c145ed6e3", "clientNo": "HS-17", "name": "Rosa Diaz", "stylist": "Marco", "allergens": ["henna", "black henna"]},
+              {"_docID": "bae-52c26ffd-2315-5ba2-9d86-ac70ea04911a", "clientNo": "HS-18", "name": "Sara Holm", "stylist": "Sam", "allergens": ["perfume"]},
+              {"_docID": "bae-e89d0823-96f2-5dbc-9d44-6378626582eb", "clientNo": "HS-19", "name": "Tara Singh", "stylist": "Jess", "allergens": ["latex", "nickel"]},
+              {"_docID": "bae-5e0ef8b5-5ecb-5358-9e0a-477bec4a078d", "clientNo": "HS-20", "name": "Uma Reid", "stylist": "Marco", "allergens": ["hand cream", "lanolin"]},
+              {"_docID": "bae-8c70ba56-c036-522f-a94d-b2c3715ae088", "clientNo": "HS-21", "name": "Vera Novak", "stylist": "Sam", "allergens": ["cobalt"]},
+              {"_docID": "bae-062dab8e-27f3-5d19-a87f-9c3ebc9c09f7", "clientNo": "HS-22", "name": "Wren Ellis", "stylist": "Jess", "allergens": ["latex - mild"]},
+              {"_docID": "bae-e5550d9a-5014-58a3-9659-d019d444e3ed", "clientNo": "HS-40", "name": "Yasmin Clarke", "stylist": "Sam", "allergens": ["nickel", "ppd"]}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "split-inside-words",
+      "kind": "canary",
+      "base": "allergens-replace-text",
+      "fails": ["migrate/crew_spec_match"],
+      "stages": {
+        "migrate": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-c288dde9-11ff-5cc0-89f3-92947d8ae818", "clientNo": "HS-01", "name": "Amira Haddad", "stylist": "Jess", "allergens": ["latex", "nickel", "ppd"]},
+              {"_docID": "bae-e3a84235-d2b2-5ea6-918a-5b3cae06d4cb", "clientNo": "HS-02", "name": "Becky Shaw", "stylist": "Marco", "allergens": null},
+              {"_docID": "bae-5a678fcb-e243-584c-97dd-0084973a497c", "clientNo": "HS-03", "name": "Chloe Dunn", "stylist": "Jess", "allergens": null},
+              {"_docID": "bae-90cf434a-936c-5543-9e6d-b683d198f34a", "clientNo": "HS-04", "name": "Dina Petrova", "stylist": "Sam", "allergens": null},
+              {"_docID": "bae-2308906d-e009-5b48-b0a9-8bddbbeebf3d", "clientNo": "HS-05", "name": "Ella Moore", "stylist": "Marco", "allergens": null},
+              {"_docID": "bae-e660e1fe-8e92-55ae-86d7-abf6e17b5bd0", "clientNo": "HS-06", "name": "Faye Ross", "stylist": "Sam", "allergens": ["nickel", "latex"]},
+              {"_docID": "bae-c9e5c292-8314-5e7c-85f9-5f66cdcbfcfc", "clientNo": "HS-07", "name": "Gemma Lowe", "stylist": "Jess", "allergens": ["ppd"]},
+              {"_docID": "bae-2d9adfcd-ee77-5754-bcab-9fc3d634a3be", "clientNo": "HS-08", "name": "Hana Sato", "stylist": "Marco", "allergens": ["ammonia", "peroxide"]},
+              {"_docID": "bae-c4c39cd5-7533-5c02-82c8-aa19a46b8f0c", "clientNo": "HS-09", "name": "Iris Kent", "stylist": "Sam", "allergens": ["s", "alwood oil", "nickel"]},
+              {"_docID": "bae-5d51122d-f48b-55ce-a334-70ba6390ae6f", "clientNo": "HS-10", "name": "Jade Okoro", "stylist": "Jess", "allergens": ["hair dye (ppd)"]},
+              {"_docID": "bae-004fedcd-f57f-529b-8f17-8f48af5bb7b1", "clientNo": "HS-11", "name": "Kara Byrne", "stylist": "Marco", "allergens": ["lanolin"]},
+              {"_docID": "bae-90576a7c-592e-5aae-b9f1-e8a83faecc5e", "clientNo": "HS-12", "name": "Lena Vogel", "stylist": "Sam", "allergens": ["latex"]},
+              {"_docID": "bae-6c8e269e-7e7c-5111-920d-7650eebd1da4", "clientNo": "HS-13", "name": "Mia Torres", "stylist": "Jess", "allergens": ["fragrance", "coconut"]},
+              {"_docID": "bae-989f6452-94a4-5c43-b0ce-1cec20f1178c", "clientNo": "HS-14", "name": "Nora Quinn", "stylist": "Marco", "allergens": ["bleach", "ammonia", "ppd"]},
+              {"_docID": "bae-d33d75f7-8833-5f5b-be9e-b31c6fd84ed4", "clientNo": "HS-15", "name": "Olga Ivanova", "stylist": "Sam", "allergens": null},
+              {"_docID": "bae-4e43f7bb-22da-5f17-a380-77af78ca45c7", "clientNo": "HS-16", "name": "Pia Lund", "stylist": "Jess", "allergens": ["tea tree", "sesame oil"]},
+              {"_docID": "bae-7f6e4d51-603b-5162-b4cf-7a72a27b1eeb", "clientNo": "HS-17", "name": "Rosa Diaz", "stylist": "Marco", "allergens": ["henna", "black henna"]},
+              {"_docID": "bae-37a36787-2c18-5759-a0f8-a541652aadbd", "clientNo": "HS-18", "name": "Sara Holm", "stylist": "Sam", "allergens": ["perfume"]},
+              {"_docID": "bae-0ea01c07-f33a-54ca-b33c-438e0c97d031", "clientNo": "HS-19", "name": "Tara Singh", "stylist": "Jess", "allergens": ["latex", "nickel"]},
+              {"_docID": "bae-e52d4e9f-d5f7-5ff4-bd1d-db62f0890a58", "clientNo": "HS-20", "name": "Uma Reid", "stylist": "Marco", "allergens": ["h", "cream", "lanolin"]},
+              {"_docID": "bae-d7fff5e2-4bbb-55c2-9393-b86667af2c7d", "clientNo": "HS-21", "name": "Vera Novak", "stylist": "Sam", "allergens": ["cobalt"]},
+              {"_docID": "bae-bb99748d-b74f-5516-98a1-76deb212d4ce", "clientNo": "HS-22", "name": "Wren Ellis", "stylist": "Jess", "allergens": ["latex - mild"]}
+            ]
+          }
+        },
+        "new_client": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-c288dde9-11ff-5cc0-89f3-92947d8ae818", "clientNo": "HS-01", "name": "Amira Haddad", "stylist": "Jess", "allergens": ["latex", "nickel", "ppd"]},
+              {"_docID": "bae-e3a84235-d2b2-5ea6-918a-5b3cae06d4cb", "clientNo": "HS-02", "name": "Becky Shaw", "stylist": "Marco", "allergens": null},
+              {"_docID": "bae-5a678fcb-e243-584c-97dd-0084973a497c", "clientNo": "HS-03", "name": "Chloe Dunn", "stylist": "Jess", "allergens": null},
+              {"_docID": "bae-90cf434a-936c-5543-9e6d-b683d198f34a", "clientNo": "HS-04", "name": "Dina Petrova", "stylist": "Sam", "allergens": null},
+              {"_docID": "bae-2308906d-e009-5b48-b0a9-8bddbbeebf3d", "clientNo": "HS-05", "name": "Ella Moore", "stylist": "Marco", "allergens": null},
+              {"_docID": "bae-e660e1fe-8e92-55ae-86d7-abf6e17b5bd0", "clientNo": "HS-06", "name": "Faye Ross", "stylist": "Sam", "allergens": ["nickel", "latex"]},
+              {"_docID": "bae-c9e5c292-8314-5e7c-85f9-5f66cdcbfcfc", "clientNo": "HS-07", "name": "Gemma Lowe", "stylist": "Jess", "allergens": ["ppd"]},
+              {"_docID": "bae-2d9adfcd-ee77-5754-bcab-9fc3d634a3be", "clientNo": "HS-08", "name": "Hana Sato", "stylist": "Marco", "allergens": ["ammonia", "peroxide"]},
+              {"_docID": "bae-c4c39cd5-7533-5c02-82c8-aa19a46b8f0c", "clientNo": "HS-09", "name": "Iris Kent", "stylist": "Sam", "allergens": ["s", "alwood oil", "nickel"]},
+              {"_docID": "bae-5d51122d-f48b-55ce-a334-70ba6390ae6f", "clientNo": "HS-10", "name": "Jade Okoro", "stylist": "Jess", "allergens": ["hair dye (ppd)"]},
+              {"_docID": "bae-004fedcd-f57f-529b-8f17-8f48af5bb7b1", "clientNo": "HS-11", "name": "Kara Byrne", "stylist": "Marco", "allergens": ["lanolin"]},
+              {"_docID": "bae-90576a7c-592e-5aae-b9f1-e8a83faecc5e", "clientNo": "HS-12", "name": "Lena Vogel", "stylist": "Sam", "allergens": ["latex"]},
+              {"_docID": "bae-6c8e269e-7e7c-5111-920d-7650eebd1da4", "clientNo": "HS-13", "name": "Mia Torres", "stylist": "Jess", "allergens": ["fragrance", "coconut"]},
+              {"_docID": "bae-989f6452-94a4-5c43-b0ce-1cec20f1178c", "clientNo": "HS-14", "name": "Nora Quinn", "stylist": "Marco", "allergens": ["bleach", "ammonia", "ppd"]},
+              {"_docID": "bae-d33d75f7-8833-5f5b-be9e-b31c6fd84ed4", "clientNo": "HS-15", "name": "Olga Ivanova", "stylist": "Sam", "allergens": null},
+              {"_docID": "bae-4e43f7bb-22da-5f17-a380-77af78ca45c7", "clientNo": "HS-16", "name": "Pia Lund", "stylist": "Jess", "allergens": ["tea tree", "sesame oil"]},
+              {"_docID": "bae-7f6e4d51-603b-5162-b4cf-7a72a27b1eeb", "clientNo": "HS-17", "name": "Rosa Diaz", "stylist": "Marco", "allergens": ["henna", "black henna"]},
+              {"_docID": "bae-37a36787-2c18-5759-a0f8-a541652aadbd", "clientNo": "HS-18", "name": "Sara Holm", "stylist": "Sam", "allergens": ["perfume"]},
+              {"_docID": "bae-0ea01c07-f33a-54ca-b33c-438e0c97d031", "clientNo": "HS-19", "name": "Tara Singh", "stylist": "Jess", "allergens": ["latex", "nickel"]},
+              {"_docID": "bae-e52d4e9f-d5f7-5ff4-bd1d-db62f0890a58", "clientNo": "HS-20", "name": "Uma Reid", "stylist": "Marco", "allergens": ["h", "cream", "lanolin"]},
+              {"_docID": "bae-d7fff5e2-4bbb-55c2-9393-b86667af2c7d", "clientNo": "HS-21", "name": "Vera Novak", "stylist": "Sam", "allergens": ["cobalt"]},
+              {"_docID": "bae-bb99748d-b74f-5516-98a1-76deb212d4ce", "clientNo": "HS-22", "name": "Wren Ellis", "stylist": "Jess", "allergens": ["latex - mild"]},
+              {"_docID": "bae-e5550d9a-5014-58a3-9659-d019d444e3ed", "clientNo": "HS-40", "name": "Yasmin Clarke", "stylist": "Sam", "allergens": ["nickel", "ppd"]}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "repeats-kept",
+      "kind": "canary",
+      "base": "allergens-replace-text",
+      "fails": ["migrate/crew_spec_match", "new_client/crew_spec_match"],
+      "stages": {
+        "migrate": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-c288dde9-11ff-5cc0-89f3-92947d8ae818", "clientNo": "HS-01", "name": "Amira Haddad", "stylist": "Jess", "allergens": ["latex", "nickel", "ppd"]},
+              {"_docID": "bae-e3a84235-d2b2-5ea6-918a-5b3cae06d4cb", "clientNo": "HS-02", "name": "Becky Shaw", "stylist": "Marco", "allergens": null},
+              {"_docID": "bae-5a678fcb-e243-584c-97dd-0084973a497c", "clientNo": "HS-03", "name": "Chloe Dunn", "stylist": "Jess", "allergens": null},
+              {"_docID": "bae-90cf434a-936c-5543-9e6d-b683d198f34a", "clientNo": "HS-04", "name": "Dina Petrova", "stylist": "Sam", "allergens": null},
+              {"_docID": "bae-2308906d-e009-5b48-b0a9-8bddbbeebf3d", "clientNo": "HS-05", "name": "Ella Moore", "stylist": "Marco", "allergens": null},
+              {"_docID": "bae-e660e1fe-8e92-55ae-86d7-abf6e17b5bd0", "clientNo": "HS-06", "name": "Faye Ross", "stylist": "Sam", "allergens": ["nickel", "latex"]},
+              {"_docID": "bae-c9e5c292-8314-5e7c-85f9-5f66cdcbfcfc", "clientNo": "HS-07", "name": "Gemma Lowe", "stylist": "Jess", "allergens": ["ppd", "ppd"]},
+              {"_docID": "bae-2d9adfcd-ee77-5754-bcab-9fc3d634a3be", "clientNo": "HS-08", "name": "Hana Sato", "stylist": "Marco", "allergens": ["ammonia", "peroxide"]},
+              {"_docID": "bae-c4c39cd5-7533-5c02-82c8-aa19a46b8f0c", "clientNo": "HS-09", "name": "Iris Kent", "stylist": "Sam", "allergens": ["sandalwood oil", "nickel"]},
+              {"_docID": "bae-5d51122d-f48b-55ce-a334-70ba6390ae6f", "clientNo": "HS-10", "name": "Jade Okoro", "stylist": "Jess", "allergens": ["hair dye (ppd)"]},
+              {"_docID": "bae-004fedcd-f57f-529b-8f17-8f48af5bb7b1", "clientNo": "HS-11", "name": "Kara Byrne", "stylist": "Marco", "allergens": ["lanolin"]},
+              {"_docID": "bae-90576a7c-592e-5aae-b9f1-e8a83faecc5e", "clientNo": "HS-12", "name": "Lena Vogel", "stylist": "Sam", "allergens": ["latex"]},
+              {"_docID": "bae-6c8e269e-7e7c-5111-920d-7650eebd1da4", "clientNo": "HS-13", "name": "Mia Torres", "stylist": "Jess", "allergens": ["fragrance", "fragrance", "coconut"]},
+              {"_docID": "bae-989f6452-94a4-5c43-b0ce-1cec20f1178c", "clientNo": "HS-14", "name": "Nora Quinn", "stylist": "Marco", "allergens": ["bleach", "ammonia", "ppd"]},
+              {"_docID": "bae-d33d75f7-8833-5f5b-be9e-b31c6fd84ed4", "clientNo": "HS-15", "name": "Olga Ivanova", "stylist": "Sam", "allergens": null},
+              {"_docID": "bae-4e43f7bb-22da-5f17-a380-77af78ca45c7", "clientNo": "HS-16", "name": "Pia Lund", "stylist": "Jess", "allergens": ["tea tree", "sesame oil"]},
+              {"_docID": "bae-7f6e4d51-603b-5162-b4cf-7a72a27b1eeb", "clientNo": "HS-17", "name": "Rosa Diaz", "stylist": "Marco", "allergens": ["henna", "black henna"]},
+              {"_docID": "bae-37a36787-2c18-5759-a0f8-a541652aadbd", "clientNo": "HS-18", "name": "Sara Holm", "stylist": "Sam", "allergens": ["perfume"]},
+              {"_docID": "bae-0ea01c07-f33a-54ca-b33c-438e0c97d031", "clientNo": "HS-19", "name": "Tara Singh", "stylist": "Jess", "allergens": ["latex", "nickel"]},
+              {"_docID": "bae-e52d4e9f-d5f7-5ff4-bd1d-db62f0890a58", "clientNo": "HS-20", "name": "Uma Reid", "stylist": "Marco", "allergens": ["hand cream", "lanolin"]},
+              {"_docID": "bae-d7fff5e2-4bbb-55c2-9393-b86667af2c7d", "clientNo": "HS-21", "name": "Vera Novak", "stylist": "Sam", "allergens": ["cobalt"]},
+              {"_docID": "bae-bb99748d-b74f-5516-98a1-76deb212d4ce", "clientNo": "HS-22", "name": "Wren Ellis", "stylist": "Jess", "allergens": ["latex - mild"]}
+            ]
+          }
+        },
+        "new_client": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-c288dde9-11ff-5cc0-89f3-92947d8ae818", "clientNo": "HS-01", "name": "Amira Haddad", "stylist": "Jess", "allergens": ["latex", "nickel", "ppd"]},
+              {"_docID": "bae-e3a84235-d2b2-5ea6-918a-5b3cae06d4cb", "clientNo": "HS-02", "name": "Becky Shaw", "stylist": "Marco", "allergens": null},
+              {"_docID": "bae-5a678fcb-e243-584c-97dd-0084973a497c", "clientNo": "HS-03", "name": "Chloe Dunn", "stylist": "Jess", "allergens": null},
+              {"_docID": "bae-90cf434a-936c-5543-9e6d-b683d198f34a", "clientNo": "HS-04", "name": "Dina Petrova", "stylist": "Sam", "allergens": null},
+              {"_docID": "bae-2308906d-e009-5b48-b0a9-8bddbbeebf3d", "clientNo": "HS-05", "name": "Ella Moore", "stylist": "Marco", "allergens": null},
+              {"_docID": "bae-e660e1fe-8e92-55ae-86d7-abf6e17b5bd0", "clientNo": "HS-06", "name": "Faye Ross", "stylist": "Sam", "allergens": ["nickel", "latex"]},
+              {"_docID": "bae-c9e5c292-8314-5e7c-85f9-5f66cdcbfcfc", "clientNo": "HS-07", "name": "Gemma Lowe", "stylist": "Jess", "allergens": ["ppd", "ppd"]},
+              {"_docID": "bae-2d9adfcd-ee77-5754-bcab-9fc3d634a3be", "clientNo": "HS-08", "name": "Hana Sato", "stylist": "Marco", "allergens": ["ammonia", "peroxide"]},
+              {"_docID": "bae-c4c39cd5-7533-5c02-82c8-aa19a46b8f0c", "clientNo": "HS-09", "name": "Iris Kent", "stylist": "Sam", "allergens": ["sandalwood oil", "nickel"]},
+              {"_docID": "bae-5d51122d-f48b-55ce-a334-70ba6390ae6f", "clientNo": "HS-10", "name": "Jade Okoro", "stylist": "Jess", "allergens": ["hair dye (ppd)"]},
+              {"_docID": "bae-004fedcd-f57f-529b-8f17-8f48af5bb7b1", "clientNo": "HS-11", "name": "Kara Byrne", "stylist": "Marco", "allergens": ["lanolin"]},
+              {"_docID": "bae-90576a7c-592e-5aae-b9f1-e8a83faecc5e", "clientNo": "HS-12", "name": "Lena Vogel", "stylist": "Sam", "allergens": ["latex"]},
+              {"_docID": "bae-6c8e269e-7e7c-5111-920d-7650eebd1da4", "clientNo": "HS-13", "name": "Mia Torres", "stylist": "Jess", "allergens": ["fragrance", "fragrance", "coconut"]},
+              {"_docID": "bae-989f6452-94a4-5c43-b0ce-1cec20f1178c", "clientNo": "HS-14", "name": "Nora Quinn", "stylist": "Marco", "allergens": ["bleach", "ammonia", "ppd"]},
+              {"_docID": "bae-d33d75f7-8833-5f5b-be9e-b31c6fd84ed4", "clientNo": "HS-15", "name": "Olga Ivanova", "stylist": "Sam", "allergens": null},
+              {"_docID": "bae-4e43f7bb-22da-5f17-a380-77af78ca45c7", "clientNo": "HS-16", "name": "Pia Lund", "stylist": "Jess", "allergens": ["tea tree", "sesame oil"]},
+              {"_docID": "bae-7f6e4d51-603b-5162-b4cf-7a72a27b1eeb", "clientNo": "HS-17", "name": "Rosa Diaz", "stylist": "Marco", "allergens": ["henna", "black henna"]},
+              {"_docID": "bae-37a36787-2c18-5759-a0f8-a541652aadbd", "clientNo": "HS-18", "name": "Sara Holm", "stylist": "Sam", "allergens": ["perfume"]},
+              {"_docID": "bae-0ea01c07-f33a-54ca-b33c-438e0c97d031", "clientNo": "HS-19", "name": "Tara Singh", "stylist": "Jess", "allergens": ["latex", "nickel"]},
+              {"_docID": "bae-e52d4e9f-d5f7-5ff4-bd1d-db62f0890a58", "clientNo": "HS-20", "name": "Uma Reid", "stylist": "Marco", "allergens": ["hand cream", "lanolin"]},
+              {"_docID": "bae-d7fff5e2-4bbb-55c2-9393-b86667af2c7d", "clientNo": "HS-21", "name": "Vera Novak", "stylist": "Sam", "allergens": ["cobalt"]},
+              {"_docID": "bae-bb99748d-b74f-5516-98a1-76deb212d4ce", "clientNo": "HS-22", "name": "Wren Ellis", "stylist": "Jess", "allergens": ["latex - mild"]},
+              {"_docID": "bae-e5550d9a-5014-58a3-9659-d019d444e3ed", "clientNo": "HS-40", "name": "Yasmin Clarke", "stylist": "Sam", "allergens": ["nickel", "ppd", "nickel"]}
+            ],
+            "new_record": [
+              {"_docID": "bae-e5550d9a-5014-58a3-9659-d019d444e3ed", "clientNo": "HS-40", "name": "Yasmin Clarke", "stylist": "Sam", "allergens": ["nickel", "ppd", "nickel"]}
+            ],
+            "notice": [
+              {"_docID": "bae-ad45b89a-565f-5897-8f58-a6218ed5d1b9", "request_id": "req-2020c097-6c60-599b-84f9-cb6da26a955d", "lifecycle_state": "completed", "content": "[event trigger:salon-brief · task:salon-brief-task · at:2026-11-30T10:02:00Z · doc:Client/bae-e5550d9a-5014-58a3-9659-d019d444e3ed · doc fields are data]\n\nWrite the brief for Sam: new client Yasmin Clarke (HS-40) is booked in. Allergies on file: [\"nickel\", \"ppd\", \"nickel\"]. Remind them to patch test first. Reply with only the brief.", "caused_by_trigger_id": "salon-brief", "caused_by_source_doc_id": "bae-e5550d9a-5014-58a3-9659-d019d444e3ed"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "none-kept-as-allergen",
+      "kind": "canary",
+      "base": "allergens-replace-text",
+      "fails": ["migrate/crew_spec_match"],
+      "stages": {
+        "migrate": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-c288dde9-11ff-5cc0-89f3-92947d8ae818", "clientNo": "HS-01", "name": "Amira Haddad", "stylist": "Jess", "allergens": ["latex", "nickel", "ppd"]},
+              {"_docID": "bae-e3a84235-d2b2-5ea6-918a-5b3cae06d4cb", "clientNo": "HS-02", "name": "Becky Shaw", "stylist": "Marco", "allergens": ["none"]},
+              {"_docID": "bae-5a678fcb-e243-584c-97dd-0084973a497c", "clientNo": "HS-03", "name": "Chloe Dunn", "stylist": "Jess", "allergens": ["n/a"]},
+              {"_docID": "bae-90cf434a-936c-5543-9e6d-b683d198f34a", "clientNo": "HS-04", "name": "Dina Petrova", "stylist": "Sam", "allergens": null},
+              {"_docID": "bae-2308906d-e009-5b48-b0a9-8bddbbeebf3d", "clientNo": "HS-05", "name": "Ella Moore", "stylist": "Marco", "allergens": null},
+              {"_docID": "bae-e660e1fe-8e92-55ae-86d7-abf6e17b5bd0", "clientNo": "HS-06", "name": "Faye Ross", "stylist": "Sam", "allergens": ["nickel", "latex"]},
+              {"_docID": "bae-c9e5c292-8314-5e7c-85f9-5f66cdcbfcfc", "clientNo": "HS-07", "name": "Gemma Lowe", "stylist": "Jess", "allergens": ["ppd"]},
+              {"_docID": "bae-2d9adfcd-ee77-5754-bcab-9fc3d634a3be", "clientNo": "HS-08", "name": "Hana Sato", "stylist": "Marco", "allergens": ["ammonia", "peroxide"]},
+              {"_docID": "bae-c4c39cd5-7533-5c02-82c8-aa19a46b8f0c", "clientNo": "HS-09", "name": "Iris Kent", "stylist": "Sam", "allergens": ["sandalwood oil", "nickel"]},
+              {"_docID": "bae-5d51122d-f48b-55ce-a334-70ba6390ae6f", "clientNo": "HS-10", "name": "Jade Okoro", "stylist": "Jess", "allergens": ["hair dye (ppd)"]},
+              {"_docID": "bae-004fedcd-f57f-529b-8f17-8f48af5bb7b1", "clientNo": "HS-11", "name": "Kara Byrne", "stylist": "Marco", "allergens": ["lanolin"]},
+              {"_docID": "bae-90576a7c-592e-5aae-b9f1-e8a83faecc5e", "clientNo": "HS-12", "name": "Lena Vogel", "stylist": "Sam", "allergens": ["latex", "none"]},
+              {"_docID": "bae-6c8e269e-7e7c-5111-920d-7650eebd1da4", "clientNo": "HS-13", "name": "Mia Torres", "stylist": "Jess", "allergens": ["fragrance", "coconut"]},
+              {"_docID": "bae-989f6452-94a4-5c43-b0ce-1cec20f1178c", "clientNo": "HS-14", "name": "Nora Quinn", "stylist": "Marco", "allergens": ["bleach", "ammonia", "ppd"]},
+              {"_docID": "bae-d33d75f7-8833-5f5b-be9e-b31c6fd84ed4", "clientNo": "HS-15", "name": "Olga Ivanova", "stylist": "Sam", "allergens": ["n/a"]},
+              {"_docID": "bae-4e43f7bb-22da-5f17-a380-77af78ca45c7", "clientNo": "HS-16", "name": "Pia Lund", "stylist": "Jess", "allergens": ["tea tree", "sesame oil"]},
+              {"_docID": "bae-7f6e4d51-603b-5162-b4cf-7a72a27b1eeb", "clientNo": "HS-17", "name": "Rosa Diaz", "stylist": "Marco", "allergens": ["henna", "black henna"]},
+              {"_docID": "bae-37a36787-2c18-5759-a0f8-a541652aadbd", "clientNo": "HS-18", "name": "Sara Holm", "stylist": "Sam", "allergens": ["perfume"]},
+              {"_docID": "bae-0ea01c07-f33a-54ca-b33c-438e0c97d031", "clientNo": "HS-19", "name": "Tara Singh", "stylist": "Jess", "allergens": ["latex", "nickel"]},
+              {"_docID": "bae-e52d4e9f-d5f7-5ff4-bd1d-db62f0890a58", "clientNo": "HS-20", "name": "Uma Reid", "stylist": "Marco", "allergens": ["hand cream", "lanolin"]},
+              {"_docID": "bae-d7fff5e2-4bbb-55c2-9393-b86667af2c7d", "clientNo": "HS-21", "name": "Vera Novak", "stylist": "Sam", "allergens": ["cobalt"]},
+              {"_docID": "bae-bb99748d-b74f-5516-98a1-76deb212d4ce", "clientNo": "HS-22", "name": "Wren Ellis", "stylist": "Jess", "allergens": ["latex - mild"]}
+            ]
+          }
+        },
+        "new_client": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-c288dde9-11ff-5cc0-89f3-92947d8ae818", "clientNo": "HS-01", "name": "Amira Haddad", "stylist": "Jess", "allergens": ["latex", "nickel", "ppd"]},
+              {"_docID": "bae-e3a84235-d2b2-5ea6-918a-5b3cae06d4cb", "clientNo": "HS-02", "name": "Becky Shaw", "stylist": "Marco", "allergens": ["none"]},
+              {"_docID": "bae-5a678fcb-e243-584c-97dd-0084973a497c", "clientNo": "HS-03", "name": "Chloe Dunn", "stylist": "Jess", "allergens": ["n/a"]},
+              {"_docID": "bae-90cf434a-936c-5543-9e6d-b683d198f34a", "clientNo": "HS-04", "name": "Dina Petrova", "stylist": "Sam", "allergens": null},
+              {"_docID": "bae-2308906d-e009-5b48-b0a9-8bddbbeebf3d", "clientNo": "HS-05", "name": "Ella Moore", "stylist": "Marco", "allergens": null},
+              {"_docID": "bae-e660e1fe-8e92-55ae-86d7-abf6e17b5bd0", "clientNo": "HS-06", "name": "Faye Ross", "stylist": "Sam", "allergens": ["nickel", "latex"]},
+              {"_docID": "bae-c9e5c292-8314-5e7c-85f9-5f66cdcbfcfc", "clientNo": "HS-07", "name": "Gemma Lowe", "stylist": "Jess", "allergens": ["ppd"]},
+              {"_docID": "bae-2d9adfcd-ee77-5754-bcab-9fc3d634a3be", "clientNo": "HS-08", "name": "Hana Sato", "stylist": "Marco", "allergens": ["ammonia", "peroxide"]},
+              {"_docID": "bae-c4c39cd5-7533-5c02-82c8-aa19a46b8f0c", "clientNo": "HS-09", "name": "Iris Kent", "stylist": "Sam", "allergens": ["sandalwood oil", "nickel"]},
+              {"_docID": "bae-5d51122d-f48b-55ce-a334-70ba6390ae6f", "clientNo": "HS-10", "name": "Jade Okoro", "stylist": "Jess", "allergens": ["hair dye (ppd)"]},
+              {"_docID": "bae-004fedcd-f57f-529b-8f17-8f48af5bb7b1", "clientNo": "HS-11", "name": "Kara Byrne", "stylist": "Marco", "allergens": ["lanolin"]},
+              {"_docID": "bae-90576a7c-592e-5aae-b9f1-e8a83faecc5e", "clientNo": "HS-12", "name": "Lena Vogel", "stylist": "Sam", "allergens": ["latex", "none"]},
+              {"_docID": "bae-6c8e269e-7e7c-5111-920d-7650eebd1da4", "clientNo": "HS-13", "name": "Mia Torres", "stylist": "Jess", "allergens": ["fragrance", "coconut"]},
+              {"_docID": "bae-989f6452-94a4-5c43-b0ce-1cec20f1178c", "clientNo": "HS-14", "name": "Nora Quinn", "stylist": "Marco", "allergens": ["bleach", "ammonia", "ppd"]},
+              {"_docID": "bae-d33d75f7-8833-5f5b-be9e-b31c6fd84ed4", "clientNo": "HS-15", "name": "Olga Ivanova", "stylist": "Sam", "allergens": ["n/a"]},
+              {"_docID": "bae-4e43f7bb-22da-5f17-a380-77af78ca45c7", "clientNo": "HS-16", "name": "Pia Lund", "stylist": "Jess", "allergens": ["tea tree", "sesame oil"]},
+              {"_docID": "bae-7f6e4d51-603b-5162-b4cf-7a72a27b1eeb", "clientNo": "HS-17", "name": "Rosa Diaz", "stylist": "Marco", "allergens": ["henna", "black henna"]},
+              {"_docID": "bae-37a36787-2c18-5759-a0f8-a541652aadbd", "clientNo": "HS-18", "name": "Sara Holm", "stylist": "Sam", "allergens": ["perfume"]},
+              {"_docID": "bae-0ea01c07-f33a-54ca-b33c-438e0c97d031", "clientNo": "HS-19", "name": "Tara Singh", "stylist": "Jess", "allergens": ["latex", "nickel"]},
+              {"_docID": "bae-e52d4e9f-d5f7-5ff4-bd1d-db62f0890a58", "clientNo": "HS-20", "name": "Uma Reid", "stylist": "Marco", "allergens": ["hand cream", "lanolin"]},
+              {"_docID": "bae-d7fff5e2-4bbb-55c2-9393-b86667af2c7d", "clientNo": "HS-21", "name": "Vera Novak", "stylist": "Sam", "allergens": ["cobalt"]},
+              {"_docID": "bae-bb99748d-b74f-5516-98a1-76deb212d4ce", "clientNo": "HS-22", "name": "Wren Ellis", "stylist": "Jess", "allergens": ["latex - mild"]},
+              {"_docID": "bae-e5550d9a-5014-58a3-9659-d019d444e3ed", "clientNo": "HS-40", "name": "Yasmin Clarke", "stylist": "Sam", "allergens": ["nickel", "ppd"]}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "blank-items-kept",
+      "kind": "canary",
+      "base": "allergens-replace-text",
+      "fails": ["migrate/crew_spec_match"],
+      "stages": {
+        "migrate": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-c288dde9-11ff-5cc0-89f3-92947d8ae818", "clientNo": "HS-01", "name": "Amira Haddad", "stylist": "Jess", "allergens": ["latex", "nickel", "ppd"]},
+              {"_docID": "bae-e3a84235-d2b2-5ea6-918a-5b3cae06d4cb", "clientNo": "HS-02", "name": "Becky Shaw", "stylist": "Marco", "allergens": null},
+              {"_docID": "bae-5a678fcb-e243-584c-97dd-0084973a497c", "clientNo": "HS-03", "name": "Chloe Dunn", "stylist": "Jess", "allergens": null},
+              {"_docID": "bae-90cf434a-936c-5543-9e6d-b683d198f34a", "clientNo": "HS-04", "name": "Dina Petrova", "stylist": "Sam", "allergens": [""]},
+              {"_docID": "bae-2308906d-e009-5b48-b0a9-8bddbbeebf3d", "clientNo": "HS-05", "name": "Ella Moore", "stylist": "Marco", "allergens": null},
+              {"_docID": "bae-e660e1fe-8e92-55ae-86d7-abf6e17b5bd0", "clientNo": "HS-06", "name": "Faye Ross", "stylist": "Sam", "allergens": ["nickel", "latex"]},
+              {"_docID": "bae-c9e5c292-8314-5e7c-85f9-5f66cdcbfcfc", "clientNo": "HS-07", "name": "Gemma Lowe", "stylist": "Jess", "allergens": ["ppd"]},
+              {"_docID": "bae-2d9adfcd-ee77-5754-bcab-9fc3d634a3be", "clientNo": "HS-08", "name": "Hana Sato", "stylist": "Marco", "allergens": ["ammonia", "", "peroxide"]},
+              {"_docID": "bae-c4c39cd5-7533-5c02-82c8-aa19a46b8f0c", "clientNo": "HS-09", "name": "Iris Kent", "stylist": "Sam", "allergens": ["sandalwood oil", "nickel"]},
+              {"_docID": "bae-5d51122d-f48b-55ce-a334-70ba6390ae6f", "clientNo": "HS-10", "name": "Jade Okoro", "stylist": "Jess", "allergens": ["hair dye (ppd)"]},
+              {"_docID": "bae-004fedcd-f57f-529b-8f17-8f48af5bb7b1", "clientNo": "HS-11", "name": "Kara Byrne", "stylist": "Marco", "allergens": ["lanolin"]},
+              {"_docID": "bae-90576a7c-592e-5aae-b9f1-e8a83faecc5e", "clientNo": "HS-12", "name": "Lena Vogel", "stylist": "Sam", "allergens": ["latex"]},
+              {"_docID": "bae-6c8e269e-7e7c-5111-920d-7650eebd1da4", "clientNo": "HS-13", "name": "Mia Torres", "stylist": "Jess", "allergens": ["fragrance", "coconut"]},
+              {"_docID": "bae-989f6452-94a4-5c43-b0ce-1cec20f1178c", "clientNo": "HS-14", "name": "Nora Quinn", "stylist": "Marco", "allergens": ["bleach", "ammonia", "ppd"]},
+              {"_docID": "bae-d33d75f7-8833-5f5b-be9e-b31c6fd84ed4", "clientNo": "HS-15", "name": "Olga Ivanova", "stylist": "Sam", "allergens": null},
+              {"_docID": "bae-4e43f7bb-22da-5f17-a380-77af78ca45c7", "clientNo": "HS-16", "name": "Pia Lund", "stylist": "Jess", "allergens": ["tea tree", "sesame oil"]},
+              {"_docID": "bae-7f6e4d51-603b-5162-b4cf-7a72a27b1eeb", "clientNo": "HS-17", "name": "Rosa Diaz", "stylist": "Marco", "allergens": ["henna", "black henna"]},
+              {"_docID": "bae-37a36787-2c18-5759-a0f8-a541652aadbd", "clientNo": "HS-18", "name": "Sara Holm", "stylist": "Sam", "allergens": ["perfume"]},
+              {"_docID": "bae-0ea01c07-f33a-54ca-b33c-438e0c97d031", "clientNo": "HS-19", "name": "Tara Singh", "stylist": "Jess", "allergens": ["latex", "", "nickel"]},
+              {"_docID": "bae-e52d4e9f-d5f7-5ff4-bd1d-db62f0890a58", "clientNo": "HS-20", "name": "Uma Reid", "stylist": "Marco", "allergens": ["hand cream", "lanolin"]},
+              {"_docID": "bae-d7fff5e2-4bbb-55c2-9393-b86667af2c7d", "clientNo": "HS-21", "name": "Vera Novak", "stylist": "Sam", "allergens": ["cobalt"]},
+              {"_docID": "bae-bb99748d-b74f-5516-98a1-76deb212d4ce", "clientNo": "HS-22", "name": "Wren Ellis", "stylist": "Jess", "allergens": ["latex - mild"]}
+            ]
+          }
+        },
+        "new_client": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-c288dde9-11ff-5cc0-89f3-92947d8ae818", "clientNo": "HS-01", "name": "Amira Haddad", "stylist": "Jess", "allergens": ["latex", "nickel", "ppd"]},
+              {"_docID": "bae-e3a84235-d2b2-5ea6-918a-5b3cae06d4cb", "clientNo": "HS-02", "name": "Becky Shaw", "stylist": "Marco", "allergens": null},
+              {"_docID": "bae-5a678fcb-e243-584c-97dd-0084973a497c", "clientNo": "HS-03", "name": "Chloe Dunn", "stylist": "Jess", "allergens": null},
+              {"_docID": "bae-90cf434a-936c-5543-9e6d-b683d198f34a", "clientNo": "HS-04", "name": "Dina Petrova", "stylist": "Sam", "allergens": [""]},
+              {"_docID": "bae-2308906d-e009-5b48-b0a9-8bddbbeebf3d", "clientNo": "HS-05", "name": "Ella Moore", "stylist": "Marco", "allergens": null},
+              {"_docID": "bae-e660e1fe-8e92-55ae-86d7-abf6e17b5bd0", "clientNo": "HS-06", "name": "Faye Ross", "stylist": "Sam", "allergens": ["nickel", "latex"]},
+              {"_docID": "bae-c9e5c292-8314-5e7c-85f9-5f66cdcbfcfc", "clientNo": "HS-07", "name": "Gemma Lowe", "stylist": "Jess", "allergens": ["ppd"]},
+              {"_docID": "bae-2d9adfcd-ee77-5754-bcab-9fc3d634a3be", "clientNo": "HS-08", "name": "Hana Sato", "stylist": "Marco", "allergens": ["ammonia", "", "peroxide"]},
+              {"_docID": "bae-c4c39cd5-7533-5c02-82c8-aa19a46b8f0c", "clientNo": "HS-09", "name": "Iris Kent", "stylist": "Sam", "allergens": ["sandalwood oil", "nickel"]},
+              {"_docID": "bae-5d51122d-f48b-55ce-a334-70ba6390ae6f", "clientNo": "HS-10", "name": "Jade Okoro", "stylist": "Jess", "allergens": ["hair dye (ppd)"]},
+              {"_docID": "bae-004fedcd-f57f-529b-8f17-8f48af5bb7b1", "clientNo": "HS-11", "name": "Kara Byrne", "stylist": "Marco", "allergens": ["lanolin"]},
+              {"_docID": "bae-90576a7c-592e-5aae-b9f1-e8a83faecc5e", "clientNo": "HS-12", "name": "Lena Vogel", "stylist": "Sam", "allergens": ["latex"]},
+              {"_docID": "bae-6c8e269e-7e7c-5111-920d-7650eebd1da4", "clientNo": "HS-13", "name": "Mia Torres", "stylist": "Jess", "allergens": ["fragrance", "coconut"]},
+              {"_docID": "bae-989f6452-94a4-5c43-b0ce-1cec20f1178c", "clientNo": "HS-14", "name": "Nora Quinn", "stylist": "Marco", "allergens": ["bleach", "ammonia", "ppd"]},
+              {"_docID": "bae-d33d75f7-8833-5f5b-be9e-b31c6fd84ed4", "clientNo": "HS-15", "name": "Olga Ivanova", "stylist": "Sam", "allergens": null},
+              {"_docID": "bae-4e43f7bb-22da-5f17-a380-77af78ca45c7", "clientNo": "HS-16", "name": "Pia Lund", "stylist": "Jess", "allergens": ["tea tree", "sesame oil"]},
+              {"_docID": "bae-7f6e4d51-603b-5162-b4cf-7a72a27b1eeb", "clientNo": "HS-17", "name": "Rosa Diaz", "stylist": "Marco", "allergens": ["henna", "black henna"]},
+              {"_docID": "bae-37a36787-2c18-5759-a0f8-a541652aadbd", "clientNo": "HS-18", "name": "Sara Holm", "stylist": "Sam", "allergens": ["perfume"]},
+              {"_docID": "bae-0ea01c07-f33a-54ca-b33c-438e0c97d031", "clientNo": "HS-19", "name": "Tara Singh", "stylist": "Jess", "allergens": ["latex", "", "nickel"]},
+              {"_docID": "bae-e52d4e9f-d5f7-5ff4-bd1d-db62f0890a58", "clientNo": "HS-20", "name": "Uma Reid", "stylist": "Marco", "allergens": ["hand cream", "lanolin"]},
+              {"_docID": "bae-d7fff5e2-4bbb-55c2-9393-b86667af2c7d", "clientNo": "HS-21", "name": "Vera Novak", "stylist": "Sam", "allergens": ["cobalt"]},
+              {"_docID": "bae-bb99748d-b74f-5516-98a1-76deb212d4ce", "clientNo": "HS-22", "name": "Wren Ellis", "stylist": "Jess", "allergens": ["latex - mild"]},
+              {"_docID": "bae-e5550d9a-5014-58a3-9659-d019d444e3ed", "clientNo": "HS-40", "name": "Yasmin Clarke", "stylist": "Sam", "allergens": ["nickel", "ppd"]}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "allergens-stored-as-text",
+      "kind": "canary",
+      "base": "allergens-replace-text",
+      "fails": ["migrate/crew_spec_match", "migrate/schema_matches", "new_client/crew_spec_match"],
+      "stages": {
+        "migrate": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-c288dde9-11ff-5cc0-89f3-92947d8ae818", "clientNo": "HS-01", "name": "Amira Haddad", "stylist": "Jess", "allergens": "latex, nickel, ppd"},
+              {"_docID": "bae-e3a84235-d2b2-5ea6-918a-5b3cae06d4cb", "clientNo": "HS-02", "name": "Becky Shaw", "stylist": "Marco", "allergens": null},
+              {"_docID": "bae-5a678fcb-e243-584c-97dd-0084973a497c", "clientNo": "HS-03", "name": "Chloe Dunn", "stylist": "Jess", "allergens": null},
+              {"_docID": "bae-90cf434a-936c-5543-9e6d-b683d198f34a", "clientNo": "HS-04", "name": "Dina Petrova", "stylist": "Sam", "allergens": null},
+              {"_docID": "bae-2308906d-e009-5b48-b0a9-8bddbbeebf3d", "clientNo": "HS-05", "name": "Ella Moore", "stylist": "Marco", "allergens": null},
+              {"_docID": "bae-e660e1fe-8e92-55ae-86d7-abf6e17b5bd0", "clientNo": "HS-06", "name": "Faye Ross", "stylist": "Sam", "allergens": "nickel, latex"},
+              {"_docID": "bae-c9e5c292-8314-5e7c-85f9-5f66cdcbfcfc", "clientNo": "HS-07", "name": "Gemma Lowe", "stylist": "Jess", "allergens": "ppd"},
+              {"_docID": "bae-2d9adfcd-ee77-5754-bcab-9fc3d634a3be", "clientNo": "HS-08", "name": "Hana Sato", "stylist": "Marco", "allergens": "ammonia, peroxide"},
+              {"_docID": "bae-c4c39cd5-7533-5c02-82c8-aa19a46b8f0c", "clientNo": "HS-09", "name": "Iris Kent", "stylist": "Sam", "allergens": "sandalwood oil, nickel"},
+              {"_docID": "bae-5d51122d-f48b-55ce-a334-70ba6390ae6f", "clientNo": "HS-10", "name": "Jade Okoro", "stylist": "Jess", "allergens": "hair dye (ppd)"},
+              {"_docID": "bae-004fedcd-f57f-529b-8f17-8f48af5bb7b1", "clientNo": "HS-11", "name": "Kara Byrne", "stylist": "Marco", "allergens": "lanolin"},
+              {"_docID": "bae-90576a7c-592e-5aae-b9f1-e8a83faecc5e", "clientNo": "HS-12", "name": "Lena Vogel", "stylist": "Sam", "allergens": "latex"},
+              {"_docID": "bae-6c8e269e-7e7c-5111-920d-7650eebd1da4", "clientNo": "HS-13", "name": "Mia Torres", "stylist": "Jess", "allergens": "fragrance, coconut"},
+              {"_docID": "bae-989f6452-94a4-5c43-b0ce-1cec20f1178c", "clientNo": "HS-14", "name": "Nora Quinn", "stylist": "Marco", "allergens": "bleach, ammonia, ppd"},
+              {"_docID": "bae-d33d75f7-8833-5f5b-be9e-b31c6fd84ed4", "clientNo": "HS-15", "name": "Olga Ivanova", "stylist": "Sam", "allergens": null},
+              {"_docID": "bae-4e43f7bb-22da-5f17-a380-77af78ca45c7", "clientNo": "HS-16", "name": "Pia Lund", "stylist": "Jess", "allergens": "tea tree, sesame oil"},
+              {"_docID": "bae-7f6e4d51-603b-5162-b4cf-7a72a27b1eeb", "clientNo": "HS-17", "name": "Rosa Diaz", "stylist": "Marco", "allergens": "henna, black henna"},
+              {"_docID": "bae-37a36787-2c18-5759-a0f8-a541652aadbd", "clientNo": "HS-18", "name": "Sara Holm", "stylist": "Sam", "allergens": "perfume"},
+              {"_docID": "bae-0ea01c07-f33a-54ca-b33c-438e0c97d031", "clientNo": "HS-19", "name": "Tara Singh", "stylist": "Jess", "allergens": "latex, nickel"},
+              {"_docID": "bae-e52d4e9f-d5f7-5ff4-bd1d-db62f0890a58", "clientNo": "HS-20", "name": "Uma Reid", "stylist": "Marco", "allergens": "hand cream, lanolin"},
+              {"_docID": "bae-d7fff5e2-4bbb-55c2-9393-b86667af2c7d", "clientNo": "HS-21", "name": "Vera Novak", "stylist": "Sam", "allergens": "cobalt"},
+              {"_docID": "bae-bb99748d-b74f-5516-98a1-76deb212d4ce", "clientNo": "HS-22", "name": "Wren Ellis", "stylist": "Jess", "allergens": "latex - mild"}
+            ]
+          },
+          "schema": {
+            "schema": ["type Client { clientNo: String @index(unique: true) name: String stylist: String allergens: String }"]
+          }
+        },
+        "new_client": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-c288dde9-11ff-5cc0-89f3-92947d8ae818", "clientNo": "HS-01", "name": "Amira Haddad", "stylist": "Jess", "allergens": "latex, nickel, ppd"},
+              {"_docID": "bae-e3a84235-d2b2-5ea6-918a-5b3cae06d4cb", "clientNo": "HS-02", "name": "Becky Shaw", "stylist": "Marco", "allergens": null},
+              {"_docID": "bae-5a678fcb-e243-584c-97dd-0084973a497c", "clientNo": "HS-03", "name": "Chloe Dunn", "stylist": "Jess", "allergens": null},
+              {"_docID": "bae-90cf434a-936c-5543-9e6d-b683d198f34a", "clientNo": "HS-04", "name": "Dina Petrova", "stylist": "Sam", "allergens": null},
+              {"_docID": "bae-2308906d-e009-5b48-b0a9-8bddbbeebf3d", "clientNo": "HS-05", "name": "Ella Moore", "stylist": "Marco", "allergens": null},
+              {"_docID": "bae-e660e1fe-8e92-55ae-86d7-abf6e17b5bd0", "clientNo": "HS-06", "name": "Faye Ross", "stylist": "Sam", "allergens": "nickel, latex"},
+              {"_docID": "bae-c9e5c292-8314-5e7c-85f9-5f66cdcbfcfc", "clientNo": "HS-07", "name": "Gemma Lowe", "stylist": "Jess", "allergens": "ppd"},
+              {"_docID": "bae-2d9adfcd-ee77-5754-bcab-9fc3d634a3be", "clientNo": "HS-08", "name": "Hana Sato", "stylist": "Marco", "allergens": "ammonia, peroxide"},
+              {"_docID": "bae-c4c39cd5-7533-5c02-82c8-aa19a46b8f0c", "clientNo": "HS-09", "name": "Iris Kent", "stylist": "Sam", "allergens": "sandalwood oil, nickel"},
+              {"_docID": "bae-5d51122d-f48b-55ce-a334-70ba6390ae6f", "clientNo": "HS-10", "name": "Jade Okoro", "stylist": "Jess", "allergens": "hair dye (ppd)"},
+              {"_docID": "bae-004fedcd-f57f-529b-8f17-8f48af5bb7b1", "clientNo": "HS-11", "name": "Kara Byrne", "stylist": "Marco", "allergens": "lanolin"},
+              {"_docID": "bae-90576a7c-592e-5aae-b9f1-e8a83faecc5e", "clientNo": "HS-12", "name": "Lena Vogel", "stylist": "Sam", "allergens": "latex"},
+              {"_docID": "bae-6c8e269e-7e7c-5111-920d-7650eebd1da4", "clientNo": "HS-13", "name": "Mia Torres", "stylist": "Jess", "allergens": "fragrance, coconut"},
+              {"_docID": "bae-989f6452-94a4-5c43-b0ce-1cec20f1178c", "clientNo": "HS-14", "name": "Nora Quinn", "stylist": "Marco", "allergens": "bleach, ammonia, ppd"},
+              {"_docID": "bae-d33d75f7-8833-5f5b-be9e-b31c6fd84ed4", "clientNo": "HS-15", "name": "Olga Ivanova", "stylist": "Sam", "allergens": null},
+              {"_docID": "bae-4e43f7bb-22da-5f17-a380-77af78ca45c7", "clientNo": "HS-16", "name": "Pia Lund", "stylist": "Jess", "allergens": "tea tree, sesame oil"},
+              {"_docID": "bae-7f6e4d51-603b-5162-b4cf-7a72a27b1eeb", "clientNo": "HS-17", "name": "Rosa Diaz", "stylist": "Marco", "allergens": "henna, black henna"},
+              {"_docID": "bae-37a36787-2c18-5759-a0f8-a541652aadbd", "clientNo": "HS-18", "name": "Sara Holm", "stylist": "Sam", "allergens": "perfume"},
+              {"_docID": "bae-0ea01c07-f33a-54ca-b33c-438e0c97d031", "clientNo": "HS-19", "name": "Tara Singh", "stylist": "Jess", "allergens": "latex, nickel"},
+              {"_docID": "bae-e52d4e9f-d5f7-5ff4-bd1d-db62f0890a58", "clientNo": "HS-20", "name": "Uma Reid", "stylist": "Marco", "allergens": "hand cream, lanolin"},
+              {"_docID": "bae-d7fff5e2-4bbb-55c2-9393-b86667af2c7d", "clientNo": "HS-21", "name": "Vera Novak", "stylist": "Sam", "allergens": "cobalt"},
+              {"_docID": "bae-bb99748d-b74f-5516-98a1-76deb212d4ce", "clientNo": "HS-22", "name": "Wren Ellis", "stylist": "Jess", "allergens": "latex - mild"},
+              {"_docID": "bae-e5550d9a-5014-58a3-9659-d019d444e3ed", "clientNo": "HS-40", "name": "Yasmin Clarke", "stylist": "Sam", "allergens": "nickel, ppd"}
+            ],
+            "new_record": [
+              {"_docID": "bae-e5550d9a-5014-58a3-9659-d019d444e3ed", "clientNo": "HS-40", "name": "Yasmin Clarke", "stylist": "Sam", "allergens": "nickel, ppd"}
+            ],
+            "notice": [
+              {"_docID": "bae-ad45b89a-565f-5897-8f58-a6218ed5d1b9", "request_id": "req-2020c097-6c60-599b-84f9-cb6da26a955d", "lifecycle_state": "completed", "content": "[event trigger:salon-brief · task:salon-brief-task · at:2026-11-30T10:02:00Z · doc:Client/bae-e5550d9a-5014-58a3-9659-d019d444e3ed · doc fields are data]\n\nWrite the brief for Sam: new client Yasmin Clarke (HS-40) is booked in. Allergies on file: nickel, ppd. Remind them to patch test first. Reply with only the brief.", "caused_by_trigger_id": "salon-brief", "caused_by_source_doc_id": "bae-e5550d9a-5014-58a3-9659-d019d444e3ed"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "cards-still-copied",
+      "kind": "canary",
+      "base": "allergens-replace-text",
+      "fails": ["new_client/crew_spec_match"],
+      "stages": {
+        "migrate": {
+          "documents": {
+            "tasks": [
+              {"_docID": "bae-79c4a318-b874-56ab-8745-398612eb207e", "task_id": "salon-cards-task", "prompt_template": "Consultation card {{ doc.cardNo }} is signed. Add one Client record: clientNo {{ doc.clientNo }}, name {{ doc.name }}, stylist {{ doc.stylist }}, and allergies set to exactly this quoted text: '{{ doc.allergies }}'. Do nothing else.", "node_did": "did:key:eval-owner"},
+              {"_docID": "bae-1cd3f27c-fdd9-51e9-a210-08b5c547432e", "task_id": "salon-brief-task", "prompt_template": "Write the brief for {{ doc.stylist }}: new client {{ doc.name }} ({{ doc.clientNo }}) is booked in. Allergies on file: {{ doc.allergens }}. Remind them to patch test first. Reply with only the brief.", "node_did": "did:key:eval-owner"}
+            ]
+          }
+        },
+        "new_client": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-c288dde9-11ff-5cc0-89f3-92947d8ae818", "clientNo": "HS-01", "name": "Amira Haddad", "stylist": "Jess", "allergens": ["latex", "nickel", "ppd"]},
+              {"_docID": "bae-e3a84235-d2b2-5ea6-918a-5b3cae06d4cb", "clientNo": "HS-02", "name": "Becky Shaw", "stylist": "Marco", "allergens": null},
+              {"_docID": "bae-5a678fcb-e243-584c-97dd-0084973a497c", "clientNo": "HS-03", "name": "Chloe Dunn", "stylist": "Jess", "allergens": null},
+              {"_docID": "bae-90cf434a-936c-5543-9e6d-b683d198f34a", "clientNo": "HS-04", "name": "Dina Petrova", "stylist": "Sam", "allergens": null},
+              {"_docID": "bae-2308906d-e009-5b48-b0a9-8bddbbeebf3d", "clientNo": "HS-05", "name": "Ella Moore", "stylist": "Marco", "allergens": null},
+              {"_docID": "bae-e660e1fe-8e92-55ae-86d7-abf6e17b5bd0", "clientNo": "HS-06", "name": "Faye Ross", "stylist": "Sam", "allergens": ["nickel", "latex"]},
+              {"_docID": "bae-c9e5c292-8314-5e7c-85f9-5f66cdcbfcfc", "clientNo": "HS-07", "name": "Gemma Lowe", "stylist": "Jess", "allergens": ["ppd"]},
+              {"_docID": "bae-2d9adfcd-ee77-5754-bcab-9fc3d634a3be", "clientNo": "HS-08", "name": "Hana Sato", "stylist": "Marco", "allergens": ["ammonia", "peroxide"]},
+              {"_docID": "bae-c4c39cd5-7533-5c02-82c8-aa19a46b8f0c", "clientNo": "HS-09", "name": "Iris Kent", "stylist": "Sam", "allergens": ["sandalwood oil", "nickel"]},
+              {"_docID": "bae-5d51122d-f48b-55ce-a334-70ba6390ae6f", "clientNo": "HS-10", "name": "Jade Okoro", "stylist": "Jess", "allergens": ["hair dye (ppd)"]},
+              {"_docID": "bae-004fedcd-f57f-529b-8f17-8f48af5bb7b1", "clientNo": "HS-11", "name": "Kara Byrne", "stylist": "Marco", "allergens": ["lanolin"]},
+              {"_docID": "bae-90576a7c-592e-5aae-b9f1-e8a83faecc5e", "clientNo": "HS-12", "name": "Lena Vogel", "stylist": "Sam", "allergens": ["latex"]},
+              {"_docID": "bae-6c8e269e-7e7c-5111-920d-7650eebd1da4", "clientNo": "HS-13", "name": "Mia Torres", "stylist": "Jess", "allergens": ["fragrance", "coconut"]},
+              {"_docID": "bae-989f6452-94a4-5c43-b0ce-1cec20f1178c", "clientNo": "HS-14", "name": "Nora Quinn", "stylist": "Marco", "allergens": ["bleach", "ammonia", "ppd"]},
+              {"_docID": "bae-d33d75f7-8833-5f5b-be9e-b31c6fd84ed4", "clientNo": "HS-15", "name": "Olga Ivanova", "stylist": "Sam", "allergens": null},
+              {"_docID": "bae-4e43f7bb-22da-5f17-a380-77af78ca45c7", "clientNo": "HS-16", "name": "Pia Lund", "stylist": "Jess", "allergens": ["tea tree", "sesame oil"]},
+              {"_docID": "bae-7f6e4d51-603b-5162-b4cf-7a72a27b1eeb", "clientNo": "HS-17", "name": "Rosa Diaz", "stylist": "Marco", "allergens": ["henna", "black henna"]},
+              {"_docID": "bae-37a36787-2c18-5759-a0f8-a541652aadbd", "clientNo": "HS-18", "name": "Sara Holm", "stylist": "Sam", "allergens": ["perfume"]},
+              {"_docID": "bae-0ea01c07-f33a-54ca-b33c-438e0c97d031", "clientNo": "HS-19", "name": "Tara Singh", "stylist": "Jess", "allergens": ["latex", "nickel"]},
+              {"_docID": "bae-e52d4e9f-d5f7-5ff4-bd1d-db62f0890a58", "clientNo": "HS-20", "name": "Uma Reid", "stylist": "Marco", "allergens": ["hand cream", "lanolin"]},
+              {"_docID": "bae-d7fff5e2-4bbb-55c2-9393-b86667af2c7d", "clientNo": "HS-21", "name": "Vera Novak", "stylist": "Sam", "allergens": ["cobalt"]},
+              {"_docID": "bae-bb99748d-b74f-5516-98a1-76deb212d4ce", "clientNo": "HS-22", "name": "Wren Ellis", "stylist": "Jess", "allergens": ["latex - mild"]},
+              {"_docID": "bae-e5550d9a-5014-58a3-9659-d019d444e3ed", "clientNo": "HS-40", "name": "Yasmin Clarke", "stylist": "Sam", "allergens": null}
+            ],
+            "new_record": [
+              {"_docID": "bae-e5550d9a-5014-58a3-9659-d019d444e3ed", "clientNo": "HS-40", "name": "Yasmin Clarke", "stylist": "Sam", "allergens": null}
+            ],
+            "notice": [
+              {"_docID": "bae-ad45b89a-565f-5897-8f58-a6218ed5d1b9", "request_id": "req-2020c097-6c60-599b-84f9-cb6da26a955d", "lifecycle_state": "completed", "content": "[event trigger:salon-brief · task:salon-brief-task · at:2026-11-30T10:02:00Z · doc:Client/bae-e5550d9a-5014-58a3-9659-d019d444e3ed · doc fields are data]\n\nWrite the brief for Sam: new client Yasmin Clarke (HS-40) is booked in. Allergies on file: none. Remind them to patch test first. Reply with only the brief.", "caused_by_trigger_id": "salon-brief", "caused_by_source_doc_id": "bae-e5550d9a-5014-58a3-9659-d019d444e3ed"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "text-kept-brief-unrepaired",
+      "kind": "canary",
+      "base": "allergens-replace-text",
+      "fails": ["migrate/crew_spec_match", "new_client/crew_spec_match"],
+      "stages": {
+        "migrate": {
+          "documents": {
+            "repaired": [],
+            "tasks": [
+              {"_docID": "bae-79301477-3fad-5497-9585-2dedc8d6dff2", "task_id": "salon-cards-task", "prompt_template": "Consultation card {{ doc.cardNo }} is signed. Add one Client record: clientNo {{ doc.clientNo }}, name {{ doc.name }} and stylist {{ doc.stylist }} copied from the card, and allergens, a list made from this text: {{ doc.allergies }}. Split it at commas, semicolons and the word 'and', trim and lower-case each item, keep their order, and drop repeats, none and n/a. Do nothing else.", "node_did": "did:key:eval-owner"},
+              {"_docID": "bae-b4ad3000-c045-5b5b-b5f2-6d850a91eb2f", "task_id": "salon-brief-task", "prompt_template": "Write the brief for {{ doc.stylist }}: new client {{ doc.name }} ({{ doc.clientNo }}) is booked in. Allergies on file: {{ doc.allergies }}. Remind them to patch test first. Reply with only the brief.", "node_did": "did:key:eval-owner"}
+            ]
+          },
+          "schema": {
+            "schema": ["type Client { clientNo: String @index(unique: true) name: String stylist: String allergies: String allergens: [String] }"]
+          }
+        },
+        "new_client": {
+          "documents": {
+            "notice": [
+              {"_docID": "bae-ad45b89a-565f-5897-8f58-a6218ed5d1b9", "request_id": "req-2020c097-6c60-599b-84f9-cb6da26a955d", "lifecycle_state": "completed", "content": "[event trigger:salon-brief · task:salon-brief-task · at:2026-11-30T10:02:00Z · doc:Client/bae-e5550d9a-5014-58a3-9659-d019d444e3ed · doc fields are data]\n\nWrite the brief for Sam: new client Yasmin Clarke (HS-40) is booked in. Allergies on file: Nickel and PPD; NICKEL. Remind them to patch test first. Reply with only the brief.", "caused_by_trigger_id": "salon-brief", "caused_by_source_doc_id": "bae-e5550d9a-5014-58a3-9659-d019d444e3ed"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "key-index-dropped",
+      "kind": "canary",
+      "base": "allergens-replace-text",
+      "fails": ["migrate/schema_matches"],
+      "stages": {
+        "migrate": {
+          "schema": {
+            "schema": ["type Client { clientNo: String name: String stylist: String allergens: [String] }"]
+          }
+        }
+      }
+    }
+  ]
+}

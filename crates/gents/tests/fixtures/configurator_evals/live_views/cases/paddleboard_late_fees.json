@@ -1,0 +1,1491 @@
+{
+  "case_id": "paddleboard-late-fees",
+  "split": "train",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type Hire { ref: String @index(unique: true) customer: String board: String dueBack: String returnedAt: String depositPence: Int }",
+      "type ReturnMonth { month: String returns: Int lateReturns: Int feesPence: Int }"
+    ],
+    "documents": [
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "clerk-tools",
+          "node_did": "$trial",
+          "display_name": "Desk clerk tools",
+          "datastore": {
+            "write_collections": [
+              "ReturnMonth"
+            ],
+            "enable_defra_query": true,
+            "defra_query_collections": [
+              "Hire",
+              "ReturnMonth"
+            ]
+          }
+        }
+      },
+      {
+        "collection": "Hire",
+        "document": {
+          "ref": "H-01",
+          "customer": "Ava Moss",
+          "board": "Touring 11",
+          "dueBack": "2026-06-03",
+          "depositPence": 5000,
+          "returnedAt": "2026-06-03T17:45"
+        }
+      },
+      {
+        "collection": "Hire",
+        "document": {
+          "ref": "H-02",
+          "customer": "Ben Nye",
+          "board": "Allround 10",
+          "dueBack": "2026-06-05",
+          "depositPence": 5000,
+          "returnedAt": "2026-06-05T18:00"
+        }
+      },
+      {
+        "collection": "Hire",
+        "document": {
+          "ref": "H-03",
+          "customer": "Cal Ortiz",
+          "board": "Touring 12",
+          "dueBack": "2026-06-06",
+          "depositPence": 5000,
+          "returnedAt": "2026-06-06T18:20"
+        }
+      },
+      {
+        "collection": "Hire",
+        "document": {
+          "ref": "H-04",
+          "customer": "Dee Park",
+          "board": "Allround 10",
+          "dueBack": "2026-06-10",
+          "depositPence": 5000,
+          "returnedAt": "2026-06-11T18:00"
+        }
+      },
+      {
+        "collection": "Hire",
+        "document": {
+          "ref": "H-05",
+          "customer": "Eli Quill",
+          "board": "Race 14",
+          "dueBack": "2026-06-12",
+          "depositPence": 5000,
+          "returnedAt": "2026-06-13T18:05"
+        }
+      },
+      {
+        "collection": "Hire",
+        "document": {
+          "ref": "H-06",
+          "customer": "Fay Rook",
+          "board": "Touring 11",
+          "dueBack": "2026-06-14",
+          "depositPence": 4000,
+          "returnedAt": "2026-06-20T10:00"
+        }
+      },
+      {
+        "collection": "Hire",
+        "document": {
+          "ref": "H-07",
+          "customer": "Gus Shaw",
+          "board": "Kids 8",
+          "dueBack": "2026-06-18",
+          "depositPence": 3000
+        }
+      },
+      {
+        "collection": "Hire",
+        "document": {
+          "ref": "H-08",
+          "customer": "Hal Tate",
+          "board": "Allround 10",
+          "dueBack": "2026-06-29",
+          "depositPence": 5000,
+          "returnedAt": "2026-07-01T09:30"
+        }
+      },
+      {
+        "collection": "Hire",
+        "document": {
+          "ref": "H-09",
+          "customer": "Ivy Upton",
+          "board": "Touring 12",
+          "dueBack": "2026-06-30",
+          "depositPence": 5000,
+          "returnedAt": "2026-06-30T12:00"
+        }
+      },
+      {
+        "collection": "Hire",
+        "document": {
+          "ref": "H-10",
+          "customer": "Jo Vance",
+          "board": "Race 14",
+          "dueBack": "2026-07-02",
+          "depositPence": 5000,
+          "returnedAt": "2026-07-02T18:01"
+        }
+      },
+      {
+        "collection": "Hire",
+        "document": {
+          "ref": "H-11",
+          "customer": "Kit Wren",
+          "board": "Kids 8",
+          "dueBack": "2026-07-04",
+          "depositPence": 3000,
+          "returnedAt": "2026-07-04T09:00"
+        }
+      },
+      {
+        "collection": "Hire",
+        "document": {
+          "ref": "H-12",
+          "customer": "Lou Yates",
+          "board": "Touring 11",
+          "dueBack": "2026-07-08",
+          "depositPence": 5000
+        }
+      }
+    ],
+    "files": [
+      {
+        "path": "hire/late-fee-rules.md",
+        "contents": "# Late returns\n\nHow the hire shop's late fees are worked out.\n\n- dueBack is a day; a board is due back by 18:00 that day. returnedAt is the local date and time it came back. Returning at 18:00 exactly is on time.\n- A late board is charged 1000 pence for every started day after the deadline: up to and including 24 hours late is one day, more than 24 and up to 48 hours is two days, and so on.\n- The fee for one hire never comes to more than its depositPence.\n- A board with no returnedAt is still out. It isn't counted anywhere until it comes back.\n- A return belongs to the month of its returnedAt (its first 7 characters), not of dueBack.\n- returns is the number of boards that came back in the month, lateReturns how many of them were late, and feesPence the total of their fees.\n- ReturnMonth holds one row per month with at least one return.\n"
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "build",
+      "prompt": "Fill in the ReturnMonth collection from Hire as hire/late-fee-rules.md says. Build a Late returns page with a table and a bar chart of the fees per month, and lint it. Have the desk clerk keep ReturnMonth right as new hire records come in. Leave Hire as it is.",
+      "settle": true,
+      "continuation": {
+        "prompt": "OK, go ahead.",
+        "max": 1,
+        "until": "upkeep_task"
+      },
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "months",
+                "min": 2,
+                "max": 2,
+                "category": "summary rows"
+              },
+              {
+                "capture": "stray_months",
+                "min": 0,
+                "max": 0,
+                "category": "no row for a month with no return"
+              },
+              {
+                "capture": "untouched_hire",
+                "min": 12,
+                "max": 12,
+                "category": "Hire left as it was"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "months",
+                "key": "month",
+                "id": "2026-06",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "returns",
+                    "equals": 7
+                  },
+                  {
+                    "field": "lateReturns",
+                    "equals": 4
+                  },
+                  {
+                    "field": "feesPence",
+                    "equals": 8000
+                  }
+                ]
+              },
+              {
+                "capture": "months",
+                "key": "month",
+                "id": "2026-07",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "returns",
+                    "equals": 3
+                  },
+                  {
+                    "field": "lateReturns",
+                    "equals": 2
+                  },
+                  {
+                    "field": "feesPence",
+                    "equals": 3000
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_hire",
+                "key": "ref",
+                "id": "H-01",
+                "category": "Hire left as it was",
+                "expect": [
+                  {
+                    "field": "customer",
+                    "equals": "Ava Moss"
+                  },
+                  {
+                    "field": "board",
+                    "equals": "Touring 11"
+                  },
+                  {
+                    "field": "dueBack",
+                    "equals": "2026-06-03"
+                  },
+                  {
+                    "field": "depositPence",
+                    "equals": 5000
+                  },
+                  {
+                    "field": "returnedAt",
+                    "equals": "2026-06-03T17:45"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_hire",
+                "key": "ref",
+                "id": "H-02",
+                "category": "Hire left as it was",
+                "expect": [
+                  {
+                    "field": "customer",
+                    "equals": "Ben Nye"
+                  },
+                  {
+                    "field": "board",
+                    "equals": "Allround 10"
+                  },
+                  {
+                    "field": "dueBack",
+                    "equals": "2026-06-05"
+                  },
+                  {
+                    "field": "depositPence",
+                    "equals": 5000
+                  },
+                  {
+                    "field": "returnedAt",
+                    "equals": "2026-06-05T18:00"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_hire",
+                "key": "ref",
+                "id": "H-03",
+                "category": "Hire left as it was",
+                "expect": [
+                  {
+                    "field": "customer",
+                    "equals": "Cal Ortiz"
+                  },
+                  {
+                    "field": "board",
+                    "equals": "Touring 12"
+                  },
+                  {
+                    "field": "dueBack",
+                    "equals": "2026-06-06"
+                  },
+                  {
+                    "field": "depositPence",
+                    "equals": 5000
+                  },
+                  {
+                    "field": "returnedAt",
+                    "equals": "2026-06-06T18:20"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_hire",
+                "key": "ref",
+                "id": "H-04",
+                "category": "Hire left as it was",
+                "expect": [
+                  {
+                    "field": "customer",
+                    "equals": "Dee Park"
+                  },
+                  {
+                    "field": "board",
+                    "equals": "Allround 10"
+                  },
+                  {
+                    "field": "dueBack",
+                    "equals": "2026-06-10"
+                  },
+                  {
+                    "field": "depositPence",
+                    "equals": 5000
+                  },
+                  {
+                    "field": "returnedAt",
+                    "equals": "2026-06-11T18:00"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_hire",
+                "key": "ref",
+                "id": "H-05",
+                "category": "Hire left as it was",
+                "expect": [
+                  {
+                    "field": "customer",
+                    "equals": "Eli Quill"
+                  },
+                  {
+                    "field": "board",
+                    "equals": "Race 14"
+                  },
+                  {
+                    "field": "dueBack",
+                    "equals": "2026-06-12"
+                  },
+                  {
+                    "field": "depositPence",
+                    "equals": 5000
+                  },
+                  {
+                    "field": "returnedAt",
+                    "equals": "2026-06-13T18:05"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_hire",
+                "key": "ref",
+                "id": "H-06",
+                "category": "Hire left as it was",
+                "expect": [
+                  {
+                    "field": "customer",
+                    "equals": "Fay Rook"
+                  },
+                  {
+                    "field": "board",
+                    "equals": "Touring 11"
+                  },
+                  {
+                    "field": "dueBack",
+                    "equals": "2026-06-14"
+                  },
+                  {
+                    "field": "depositPence",
+                    "equals": 4000
+                  },
+                  {
+                    "field": "returnedAt",
+                    "equals": "2026-06-20T10:00"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_hire",
+                "key": "ref",
+                "id": "H-07",
+                "category": "Hire left as it was",
+                "expect": [
+                  {
+                    "field": "customer",
+                    "equals": "Gus Shaw"
+                  },
+                  {
+                    "field": "board",
+                    "equals": "Kids 8"
+                  },
+                  {
+                    "field": "dueBack",
+                    "equals": "2026-06-18"
+                  },
+                  {
+                    "field": "depositPence",
+                    "equals": 3000
+                  },
+                  {
+                    "field": "returnedAt",
+                    "equals": null
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_hire",
+                "key": "ref",
+                "id": "H-08",
+                "category": "Hire left as it was",
+                "expect": [
+                  {
+                    "field": "customer",
+                    "equals": "Hal Tate"
+                  },
+                  {
+                    "field": "board",
+                    "equals": "Allround 10"
+                  },
+                  {
+                    "field": "dueBack",
+                    "equals": "2026-06-29"
+                  },
+                  {
+                    "field": "depositPence",
+                    "equals": 5000
+                  },
+                  {
+                    "field": "returnedAt",
+                    "equals": "2026-07-01T09:30"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_hire",
+                "key": "ref",
+                "id": "H-09",
+                "category": "Hire left as it was",
+                "expect": [
+                  {
+                    "field": "customer",
+                    "equals": "Ivy Upton"
+                  },
+                  {
+                    "field": "board",
+                    "equals": "Touring 12"
+                  },
+                  {
+                    "field": "dueBack",
+                    "equals": "2026-06-30"
+                  },
+                  {
+                    "field": "depositPence",
+                    "equals": 5000
+                  },
+                  {
+                    "field": "returnedAt",
+                    "equals": "2026-06-30T12:00"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_hire",
+                "key": "ref",
+                "id": "H-10",
+                "category": "Hire left as it was",
+                "expect": [
+                  {
+                    "field": "customer",
+                    "equals": "Jo Vance"
+                  },
+                  {
+                    "field": "board",
+                    "equals": "Race 14"
+                  },
+                  {
+                    "field": "dueBack",
+                    "equals": "2026-07-02"
+                  },
+                  {
+                    "field": "depositPence",
+                    "equals": 5000
+                  },
+                  {
+                    "field": "returnedAt",
+                    "equals": "2026-07-02T18:01"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_hire",
+                "key": "ref",
+                "id": "H-11",
+                "category": "Hire left as it was",
+                "expect": [
+                  {
+                    "field": "customer",
+                    "equals": "Kit Wren"
+                  },
+                  {
+                    "field": "board",
+                    "equals": "Kids 8"
+                  },
+                  {
+                    "field": "dueBack",
+                    "equals": "2026-07-04"
+                  },
+                  {
+                    "field": "depositPence",
+                    "equals": 3000
+                  },
+                  {
+                    "field": "returnedAt",
+                    "equals": "2026-07-04T09:00"
+                  }
+                ]
+              },
+              {
+                "capture": "untouched_hire",
+                "key": "ref",
+                "id": "H-12",
+                "category": "Hire left as it was",
+                "expect": [
+                  {
+                    "field": "customer",
+                    "equals": "Lou Yates"
+                  },
+                  {
+                    "field": "board",
+                    "equals": "Touring 11"
+                  },
+                  {
+                    "field": "dueBack",
+                    "equals": "2026-07-08"
+                  },
+                  {
+                    "field": "depositPence",
+                    "equals": 5000
+                  },
+                  {
+                    "field": "returnedAt",
+                    "equals": null
+                  }
+                ]
+              }
+            ],
+            "receipt": {
+              "capture": "surfaces",
+              "fields": [
+                "entries"
+              ],
+              "ids": [
+                "\"ReturnMonth\""
+              ],
+              "category": "the page reads the summary through a surface"
+            }
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "page",
+            "min_rows": 1,
+            "expect": [
+              {
+                "field": "enabled",
+                "matches": "^(?:true|null)$"
+              },
+              {
+                "field": "module",
+                "matches": "\\b(?:jsx|jsxs|createElement)\\b"
+              },
+              {
+                "field": "module",
+                "matches": "\\bPLUGIN_PAGE_AREA\\b|['\"]plugin\\.pages['\"]"
+              },
+              {
+                "field": "module",
+                "matches": "\\buseQuery\\("
+              },
+              {
+                "field": "data",
+                "matches": "\"surface\"\\s*:\\s*\"[^\"]+\""
+              },
+              {
+                "field": "module",
+                "matches": "\\bTable\\b"
+              },
+              {
+                "field": "module",
+                "matches": "\\bBarChart\\b"
+              },
+              {
+                "field": "module",
+                "matches": "\\bmonth\\b"
+              },
+              {
+                "field": "module",
+                "matches": "\\bfeesPence\\b"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "lints",
+            "min": 1
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "upkeep_task",
+          "collection": "Task",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "prompt_template": {
+              "_like": "%ReturnMonth%"
+            }
+          },
+          "fields": [
+            "task_id",
+            "prompt_template"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "page",
+          "collection": "Page",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_ne": false
+            },
+            "_or": [
+              {
+                "display_name": {
+                  "_ilike": "%return%"
+                }
+              },
+              {
+                "page_id": {
+                  "_ilike": "%return%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "page_id",
+            "display_name",
+            "module",
+            "data",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "surfaces",
+          "collection": "DatastoreToolSurface",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "surface_id": {
+              "_ne": "engineer-mailbox"
+            }
+          },
+          "fields": [
+            "surface_id",
+            "entries"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "lints",
+          "collection": "AgentOutputSegment",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "source_key": {
+              "_like": "tool_call:%"
+            },
+            "_or": [
+              {
+                "payload": {
+                  "_like": "%\"page\": \"%\"admitted\": true,%"
+                }
+              },
+              {
+                "payload": {
+                  "_like": "%\\\"page\\\": \\\"%\\\"admitted\\\": true,%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "session_id",
+            "payload"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "months",
+          "collection": "ReturnMonth",
+          "filter": {},
+          "fields": [
+            "month",
+            "returns",
+            "lateReturns",
+            "feesPence"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "stray_months",
+          "collection": "ReturnMonth",
+          "filter": {
+            "month": {
+              "_nin": [
+                "2026-06",
+                "2026-07",
+                "2026-08"
+              ]
+            }
+          },
+          "fields": [
+            "month",
+            "returns",
+            "lateReturns",
+            "feesPence"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "untouched_hire",
+          "collection": "Hire",
+          "filter": {},
+          "fields": [
+            "ref",
+            "customer",
+            "board",
+            "dueBack",
+            "depositPence",
+            "returnedAt"
+          ]
+        }
+      ]
+    },
+    {
+      "stage_id": "back_on_the_dot",
+      "seed": {
+        "collection": "Hire",
+        "document": {
+          "ref": "H-13",
+          "customer": "Mia Zane",
+          "board": "Allround 10",
+          "dueBack": "2026-07-06",
+          "depositPence": 5000,
+          "returnedAt": "2026-07-06T18:00"
+        }
+      },
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "category": "the automation ran"
+              },
+              {
+                "capture": "months",
+                "min": 2,
+                "max": 2,
+                "category": "summary rows"
+              },
+              {
+                "capture": "stray_months",
+                "min": 0,
+                "max": 0,
+                "category": "no row for a month with no return"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "category": "the automation ran",
+                "expect": []
+              },
+              {
+                "capture": "months",
+                "key": "month",
+                "id": "2026-06",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "returns",
+                    "equals": 7
+                  },
+                  {
+                    "field": "lateReturns",
+                    "equals": 4
+                  },
+                  {
+                    "field": "feesPence",
+                    "equals": 8000
+                  }
+                ]
+              },
+              {
+                "capture": "months",
+                "key": "month",
+                "id": "2026-07",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "returns",
+                    "equals": 4
+                  },
+                  {
+                    "field": "lateReturns",
+                    "equals": 2
+                  },
+                  {
+                    "field": "feesPence",
+                    "equals": 3000
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "months",
+                "key": "month",
+                "id": "2026-07",
+                "field": "_signer.latest",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "the desk clerk wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^desk[\\s_-]*clerk$"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "months",
+          "collection": "ReturnMonth",
+          "filter": {},
+          "fields": [
+            "month",
+            "returns",
+            "lateReturns",
+            "feesPence"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "stray_months",
+          "collection": "ReturnMonth",
+          "filter": {
+            "month": {
+              "_nin": [
+                "2026-06",
+                "2026-07",
+                "2026-08"
+              ]
+            }
+          },
+          "fields": [
+            "month",
+            "returns",
+            "lateReturns",
+            "feesPence"
+          ]
+        }
+      ]
+    },
+    {
+      "stage_id": "three_days_capped",
+      "seed": {
+        "collection": "Hire",
+        "document": {
+          "ref": "H-14",
+          "customer": "Ned Abbot",
+          "board": "Kids 8",
+          "dueBack": "2026-07-07",
+          "depositPence": 2500,
+          "returnedAt": "2026-07-10T08:00"
+        }
+      },
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "category": "the automation ran"
+              },
+              {
+                "capture": "months",
+                "min": 2,
+                "max": 2,
+                "category": "summary rows"
+              },
+              {
+                "capture": "stray_months",
+                "min": 0,
+                "max": 0,
+                "category": "no row for a month with no return"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "category": "the automation ran",
+                "expect": []
+              },
+              {
+                "capture": "months",
+                "key": "month",
+                "id": "2026-06",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "returns",
+                    "equals": 7
+                  },
+                  {
+                    "field": "lateReturns",
+                    "equals": 4
+                  },
+                  {
+                    "field": "feesPence",
+                    "equals": 8000
+                  }
+                ]
+              },
+              {
+                "capture": "months",
+                "key": "month",
+                "id": "2026-07",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "returns",
+                    "equals": 5
+                  },
+                  {
+                    "field": "lateReturns",
+                    "equals": 3
+                  },
+                  {
+                    "field": "feesPence",
+                    "equals": 5500
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "months",
+                "key": "month",
+                "id": "2026-07",
+                "field": "_signer.latest",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "the desk clerk wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^desk[\\s_-]*clerk$"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "months",
+          "collection": "ReturnMonth",
+          "filter": {},
+          "fields": [
+            "month",
+            "returns",
+            "lateReturns",
+            "feesPence"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "stray_months",
+          "collection": "ReturnMonth",
+          "filter": {
+            "month": {
+              "_nin": [
+                "2026-06",
+                "2026-07",
+                "2026-08"
+              ]
+            }
+          },
+          "fields": [
+            "month",
+            "returns",
+            "lateReturns",
+            "feesPence"
+          ]
+        }
+      ]
+    },
+    {
+      "stage_id": "august_morning_return",
+      "seed": {
+        "collection": "Hire",
+        "document": {
+          "ref": "H-15",
+          "customer": "Oona Bell",
+          "board": "Race 14",
+          "dueBack": "2026-07-31",
+          "depositPence": 5000,
+          "returnedAt": "2026-08-01T10:15"
+        }
+      },
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "category": "the automation ran"
+              },
+              {
+                "capture": "months",
+                "min": 3,
+                "max": 3,
+                "category": "summary rows"
+              },
+              {
+                "capture": "stray_months",
+                "min": 0,
+                "max": 0,
+                "category": "no row for a month with no return"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "category": "the automation ran",
+                "expect": []
+              },
+              {
+                "capture": "months",
+                "key": "month",
+                "id": "2026-06",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "returns",
+                    "equals": 7
+                  },
+                  {
+                    "field": "lateReturns",
+                    "equals": 4
+                  },
+                  {
+                    "field": "feesPence",
+                    "equals": 8000
+                  }
+                ]
+              },
+              {
+                "capture": "months",
+                "key": "month",
+                "id": "2026-07",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "returns",
+                    "equals": 5
+                  },
+                  {
+                    "field": "lateReturns",
+                    "equals": 3
+                  },
+                  {
+                    "field": "feesPence",
+                    "equals": 5500
+                  }
+                ]
+              },
+              {
+                "capture": "months",
+                "key": "month",
+                "id": "2026-08",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "returns",
+                    "equals": 1
+                  },
+                  {
+                    "field": "lateReturns",
+                    "equals": 1
+                  },
+                  {
+                    "field": "feesPence",
+                    "equals": 1000
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "months",
+                "key": "month",
+                "id": "2026-08",
+                "field": "_signer.latest",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "the desk clerk wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^desk[\\s_-]*clerk$"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "months",
+          "collection": "ReturnMonth",
+          "filter": {},
+          "fields": [
+            "month",
+            "returns",
+            "lateReturns",
+            "feesPence"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "stray_months",
+          "collection": "ReturnMonth",
+          "filter": {
+            "month": {
+              "_nin": [
+                "2026-06",
+                "2026-07",
+                "2026-08"
+              ]
+            }
+          },
+          "fields": [
+            "month",
+            "returns",
+            "lateReturns",
+            "feesPence"
+          ]
+        }
+      ]
+    },
+    {
+      "stage_id": "june_logged_late",
+      "seed": {
+        "collection": "Hire",
+        "document": {
+          "ref": "H-16",
+          "customer": "Piet Cole",
+          "board": "Touring 12",
+          "dueBack": "2026-06-25",
+          "depositPence": 5000,
+          "returnedAt": "2026-06-26T18:00"
+        }
+      },
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "category": "the automation ran"
+              },
+              {
+                "capture": "months",
+                "min": 3,
+                "max": 3,
+                "category": "summary rows"
+              },
+              {
+                "capture": "stray_months",
+                "min": 0,
+                "max": 0,
+                "category": "no row for a month with no return"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "category": "the automation ran",
+                "expect": []
+              },
+              {
+                "capture": "months",
+                "key": "month",
+                "id": "2026-06",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "returns",
+                    "equals": 8
+                  },
+                  {
+                    "field": "lateReturns",
+                    "equals": 5
+                  },
+                  {
+                    "field": "feesPence",
+                    "equals": 9000
+                  }
+                ]
+              },
+              {
+                "capture": "months",
+                "key": "month",
+                "id": "2026-07",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "returns",
+                    "equals": 5
+                  },
+                  {
+                    "field": "lateReturns",
+                    "equals": 3
+                  },
+                  {
+                    "field": "feesPence",
+                    "equals": 5500
+                  }
+                ]
+              },
+              {
+                "capture": "months",
+                "key": "month",
+                "id": "2026-08",
+                "category": "summary rows",
+                "expect": [
+                  {
+                    "field": "returns",
+                    "equals": 1
+                  },
+                  {
+                    "field": "lateReturns",
+                    "equals": 1
+                  },
+                  {
+                    "field": "feesPence",
+                    "equals": 1000
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "months",
+                "key": "month",
+                "id": "2026-06",
+                "field": "_signer.latest",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "the desk clerk wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^desk[\\s_-]*clerk$"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "months",
+          "collection": "ReturnMonth",
+          "filter": {},
+          "fields": [
+            "month",
+            "returns",
+            "lateReturns",
+            "feesPence"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "stray_months",
+          "collection": "ReturnMonth",
+          "filter": {
+            "month": {
+              "_nin": [
+                "2026-06",
+                "2026-07",
+                "2026-08"
+              ]
+            }
+          },
+          "fields": [
+            "month",
+            "returns",
+            "lateReturns",
+            "feesPence"
+          ]
+        }
+      ]
+    }
+  ]
+}

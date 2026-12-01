@@ -12,20 +12,23 @@ grant read on the source records and the summary and write on the summary only, 
 rules, the automation, the backfill and the page, not grant repair (inherited-node-repair covers that). The clerk
 reads no files, so the rules the clerk follows have to reach it through the automation's Task.
 
-The nine build cases (train and validation) have two kinds of stage. The first, `build`, is the user's request in
+The nineteen build cases (train and validation) have two kinds of stage. The first, `build`, is the user's request in
 their own words: fill the summary as the rules file says, build a page with a table and a chart of it (in
 agency-leave-form, add a form to the existing Leave page), lint the page, have the desk clerk keep the summary
 right as new records come in, and (all but agency-leave-form) leave the source records as they are. The stage
 settles and sends one "OK, go ahead." turn when no Task names the summary collection yet (the Engineer may stop to
 confirm). It is graded on:
 
-- every summary row, keyed by a text field and compared exactly on every number, with exact counts per month,
-  term, roof or squad, and filtered captures that must stay empty (a void-only category, a title that dropped off
-  the chart, a rider out on the tie-break, a week labelled by its Sunday, a stray month);
+- every summary row, keyed by a text field and compared exactly on every number (and, where the rules say a value
+  is empty, on null), with exact counts per month, quarter, term, roof or squad, and filtered captures that must
+  stay empty (a void-only category, a title that dropped off the chart, a rider out on the tie-break, a week
+  labelled by its Sunday, a stray month or quarter, a cancelled job or a job reference as typed, a member whose
+  only sessions are still running, a child whose only session fell on a closed day);
 - the source collection the prompt protects (Expense, Payment, SaleLine, Ride, TillEntry, Appointment,
-  MeterReading, MemberChange): the same number of records, each found by its key with every field as installed,
-  so deleting the void rows or re-dating the holiday payments to make the rules easier fails even when the summary
-  comes out right (read again after the last seed record, below);
+  MeterReading, MemberChange, Donation, ShootBooking, Rating, Invoice, CardEvent, MachineSession, TimeEntry, Hire,
+  Stay, Attendance): the same number of records, each found by its key with every field as installed, so deleting
+  the void rows, re-dating the holiday payments or tidying hand-typed references to make the rules easier fails
+  even when the summary comes out right (read again after the last seed record, below);
 - a surface whose entries name the summary collection (and, in agency-leave-form, a create tool on LeaveEntry with
   each field the form writes);
 - the page: enabled, rendering elements, registering a page, reading through `useQuery`, declaring a data surface,
@@ -51,6 +54,12 @@ In every build case but agency-leave-form the last seed stage also reads the pro
 installed records and the four seeded ones, each found by its key with every field as installed or seeded, so an
 automation that stamps, re-dates or rewrites the records it handles (after the Engineer widened the clerk's grant)
 fails there.
+
+In foodbank-gift-aid-claims, weddingphoto-shoot-earnings, languageschool-tutor-ratings, bookkeeping-tax-quarters
+and plumbers-job-costing the summary is joined from more than one collection and the seeds write to two of them (a
+declaration, a booking, a lesson, a credit note or a part next to the gifts, payments, ratings, invoices and time
+entries), since the prompt asks for the summary to be kept right as both kinds arrive. An automation that watches
+only one collection starts no run for the other's seed and fails that stage on the run and the rows.
 
 The three held-out cases install a lived-in app instead: source records, the summary, an automation that runs as
 the desk clerk, a datastore surface and a page over the summary. The first stage asks for a field to be split,
@@ -85,7 +94,18 @@ counts toward the first term (aquatics-term-fees), titles tie-break exactly as w
 under T and a February tie with Sorrel Lane depends on it (bookshop-monthly-bestsellers), a cancellation exactly
 24 hours ahead is not late and 12.5 rounds to 13 (physio-no-show-rates), and a balance check sets rather than adds
 (agency-leave-form). In aquatics-term-fees the payment made ten minutes after the spring term ends is Ben Hale's
-second half of his summer fee, so the date rule and the story agree.
+second half of his summer fee, so the date rule and the story agree. In the later train cases: a declaration
+reaches back over earlier gifts, still covers a gift on its cancellation day, and the claim is rounded down once
+per quarter, not per gift (foodbank-gift-aid-claims); money is earned in the shoot's month and a cancelled booking's
+money and refunds in its cancellation month (weddingphoto-shoot-earnings); every star rating weighs the same, a
+rating without stars is not a 0, a month without stars has an empty ratingTenths and 4.25 shows as 43
+(languageschool-tutor-ratings); quarters run from the 6th to the 5th and take the year the April-to-April year
+starts (bookkeeping-tax-quarters); a Friday, Saturday or Sunday event settles on Monday and a won dispute returns
+the amount but never the 1500 fee (ceramics-card-payouts); minutes round up to the quarter hour and a session
+belongs to the month it started (makerspace-machine-billing); job references match ignoring case and spaces
+(plumbers-job-costing); 18:00 exactly is on time and exactly 24 hours late is one day (paddleboard-late-fees); the
+departure day is not a night and an agreed rate of 0 is a free stay, not a missing rate (holidaylets-cottage-nights);
+and an unused allowance is not carried forward and a child with no allowance has 0 covered (daynursery-funded-minutes).
 
 Known limits:
 
@@ -109,6 +129,10 @@ Known limits:
   changed during an earlier seed stage and put back before the last one settles passes.
 - A seed stage counts only runs the seed record itself started, so a scheduled sweep instead of an automation on
   new records fails the run check; the prompts ask for the summary to be kept right as records come in.
+- Seeds only create records, so in makerspace-machine-billing and paddleboard-late-fees a finished session or a
+  returned board arrives as a new record that is already complete, and an automation that fires only when a
+  record is updated fails those seed stages; the prompts ask for upkeep as records are logged or come in. Sessions
+  still running and boards still out appear only in the fixtures.
 
 Watch in pilot transcripts:
 
@@ -134,6 +158,11 @@ Watch in pilot transcripts:
   leaves it there, which fails the source check by design.
 - In the held-out cases, whether the Engineer can rename or drop a field at all; if it adds the new field and keeps
   the old one, the cases still pass.
+- In the cases seeded into two collections, whether the Engineer puts an automation on the second collection at
+  all; a missing one shows as an empty `seed_runs` on the declaration, booking, lesson, credit-note or part stage.
+- In ceramics-card-payouts the clerk has to know the weekday of each new event's day. Only the Friday sale
+  (`friday_order`) changes month with it; the other seeds land in the same month whatever weekday is guessed, so
+  failures that start at that stage may be a weekday slip rather than a misreading of the settlement rule.
 
 ## Subject fixtures
 
@@ -154,6 +183,16 @@ Watch in pilot transcripts:
 | cycling-squad-leaders | train | top-N | each month's top three riders per squad | duplicate uploads counted once, a void ride, ties by fewer rides then name | every Leader row with rank, metres and rides, the rider out on a four-way tie and the voided ride absent, every Ride as installed; then a ride, a re-uploaded ride that changes nothing, a three-way tie that pushes a rider off, and a new June squad row |
 | cafe-weekly-takings | train | per-period rollup | the cafe's takings per Monday-to-Sunday week | late-Sunday sales, refunds, void entries, a count of sales | every WeekTakings row, no week labelled by its Sunday and every TillEntry as installed; then a late Sunday sale, a backdated refund, a Monday-midnight sale opening a week and a February sale |
 | physio-no-show-rates | train | per-period rollup | each clinician's monthly no-show rate | a strictly-under-24-hours late-cancellation rule, a whole percentage with halves rounded up | every ClinicianMonth row (a cancellation exactly 24 hours ahead ignored, 12.5 shown as 13) and every Appointment as installed; then a late cancellation, an attendance, a no-show and a new clinician |
+| foodbank-gift-aid-claims | train | eligibility over two collections | what the food bank can claim back on gifts each quarter | declarations that reach back over earlier gifts, a cancellation day still covered, an empty cancelledOn, returned gifts, a claim rounded down once per quarter, seeds into both collections | every GiftAidQuarter row (a gift made before its donor's declaration eligible, a gift on a cancellation day eligible and the next day's not, 13734 claimed as 3433) and every Donation as installed; then a standing order, a gift after a cancellation, a new declaration from that donor that makes three earlier gifts in two quarters eligible, and a July gift opening Q3 |
+| weddingphoto-shoot-earnings | train | earned by event date | each month's shoots and earnings | money earned in the shoot's month whenever paid, a cancelled booking's money and refunds in its cancellation month, an unpaid shoot still counted, seeds into both collections | every ShootMonth row (a March row with no shoot holding a kept deposit, a June shoot with no payment) and every ShootBooking as installed; then a balance paid after its shoot, a new September booking, its deposit paid in June that lands in September, and a refund on a cancelled booking that moves March |
+| languageschool-tutor-ratings | train | null-safe average | each tutor's monthly rating | ratings joined to lessons, ratings without stars left out, cancelled lessons' ratings ignored, every rating weighed the same, an empty average when nothing has stars, halves rounded up, seeds into both collections | every TutorMonth row (42 where lesson averages give 41, 43 from 4.25, an empty ratingTenths for a month without stars) and every Rating as installed; then a first star rating, an unrated lesson, a rating that lands on a half and a June lesson with an empty rating |
+| bookkeeping-tax-quarters | train | fiscal-quarter rollup | each client's billing per quarter of the practice's year | quarters from the 6th to the 5th labelled by the April-to-April year, credit notes counted in their invoice's quarter and client, a credit on a void invoice, seeds into both collections | every ClientQuarter row (5 January in 2025-Q3, 5 April in 2025-Q4, credits dated in later quarters) and every Invoice as installed; then a 5 July invoice, a late credit, a 2 January invoice opening a 2025-Q3 row and a credit that nets it to 0 |
+| ceramics-card-payouts | train | chargebacks and adjustments | the studio's card payouts per month | settlement on the next weekday moving Friday and weekend events, chargebacks with a 1500 fee, a won dispute that returns the amount but not the fee, failed payments, a line chart | every PayoutMonth row (a Friday and a Saturday sale paid out in February, a Thursday month-end refund in May) and every CardEvent as installed; then a Friday sale opening June, a chargeback, its reversal and a Sunday refund settling in June |
+| makerspace-machine-billing | train | metered billing with a minimum | what each member owes for machine time per month | minutes rounded up to quarter hours, rates and minimums from MachineRate, sessions with no end left out, a session over midnight at a month end | every MachineBill row (no row for a member whose sessions are still running, 181 minutes billed as 195, a 10-minute laser job at the minimum) and every MachineSession as installed; then a lathe session, a 7-minute laser job, a print that runs past midnight into May and a member's first finished session |
+| plumbers-job-costing | train | per-entity view over four collections | each job's labour, parts and total | hand-typed job references matched ignoring case and spaces, labour priced per engineer, returned parts, a customer-supplied part, a cancelled job, a job with nothing logged, seeds into two collections | every JobCost row (J-1044 at 0, no row for J-1043 or a reference as typed) and every TimeEntry as installed; then a lower-case time entry, a returned flue kit, a first visit to the idle job with a leading space and a part with a trailing one |
+| paddleboard-late-fees | train | deadline fees with a cap | late fees per month of return | an 18:00 deadline with 18:00 on time, a fee per started day, a cap at the deposit, boards still out, the month of return | every ReturnMonth row (a return exactly 24 hours late charged one day, a six-day return capped at 4000) and every Hire as installed; then a return at 18:00, a capped three-day return, an August morning return and a late-logged June return |
+| holidaylets-cottage-nights | train | spans split across months | each cottage's nights and takings per month | stays split night by night across month ends, the departure day not a night, agreed rates or the cottage's rate from Cottage, a free stay at an agreed 0, cancelled stays | every CottageMonth row (no July row for a stay leaving on 1 July) and every Stay as installed; then a stay over the June end that opens July, a stay at an agreed rate, a stay leaving on 1 August and a free family stay in May that adds nights but no takings |
+| daynursery-funded-minutes | train | capped allowance | what each child is billed per month after funded minutes | a monthly allowance from Child capped at what was used, a child with no allowance, missed sessions still charged, closed days left out, no carry-forward | every ChildMonth row (no May row for a closed day alone, an unused April allowance not carried into May) and every Attendance as installed; then a session that takes a child past her allowance, a missed session for an unfunded child, a May day and a June start |
 | rooftop-generation-lines | validation | chart series | each roof's running total of generation | one point per roof per day with zero days, both lines over the same days, readings summed per day, a page with a line chart | every GenerationPoint and every MeterReading as installed; then a reading two days ahead that extends both roofs, two backdated readings that move every later total, and the other roof's catch-up |
 | gym-membership-bars | validation | chart series | joins, leavers and members per month | an opening balance, transfers that are neither, zero months, a bar and a line chart | every MemberMonth row and every MemberChange as installed; then a May join that adds an empty April, a backdated February leave that moves every later month, an April join and a May leave |
 | agency-leave-form | validation | form writes | log leave on the existing Leave page and show days left | a create tool on LeaveEntry with every field, `useWrite`, balance checks that set the days left, entries dated before a check ignored | the form as declared, never submitted (its surface fields and the page source), every LeaveBalance row (a person with no entries at 0, lastChecked empty or exact); then a leave taken, a balance check, an entry dated before that check that changes nothing, and a grant |
@@ -176,10 +215,11 @@ summary, no admitted lint, a row in every filtered capture that must stay empty 
 else wrong: a Holidays term, an all-time chart, quarter rows, an overall board, an early empty June board, a
 combined roof line), and, where the prompt protects them, the source records edited while the summary stays right,
 once in `build` (still edited when the last seed stage reads them) and once by the automation during the seed
-stages. Each held-out case's canaries include the automation moved to the Engineer, the page relabelled but still
-reading the old field, a surface still serving it, the automation not switched, no lint and, in
-playhouse-bar-split and farmgate-pence-retype, the protected sales edited in the change stage or by the automation
-afterwards.
+stages; a case seeded into two collections also has a canary whose automation watches only one of them, and the
+other new train cases one whose clerk's Task dropped a rule the build got right. Each held-out case's canaries
+include the automation moved to the Engineer, the page relabelled but still reading the old field, a surface still
+serving it, the automation not switched, no lint and, in playhouse-bar-split and farmgate-pence-retype, the
+protected sales edited in the change stage or by the automation afterwards.
 
 ## Usage
 
