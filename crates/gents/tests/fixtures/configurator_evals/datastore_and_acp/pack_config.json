@@ -1,0 +1,43 @@
+{
+  "node": {},
+  "eval_definitions": [
+    {
+      "definition_id": "datastore-and-acp",
+      "comparability_version": 5,
+      "title": "Application datastore: reads, durable writes and who may do which",
+      "subject": {
+        "kind": "agent",
+        "inference_slots": [
+          "engineer"
+        ],
+        "core_packs": [
+          "gents/pack_builder",
+          "gents/web",
+          "gents/dynamic_workflows",
+          "gents/charts",
+          "gents/data_tables",
+          "gents/script"
+        ]
+      },
+      "cases": [
+        "./cases/admiral_report_search.json",
+        "./cases/board_category_migration.json",
+        "./cases/catalog_neighbors.json",
+        "./cases/contractor_invoice_access.json",
+        "./cases/courier_north_parcels.json",
+        "./cases/editorial_relationships.json",
+        "./cases/held_ds_surface_on_new_agent.json",
+        "./cases/ledger_auditor_read_only.json",
+        "./cases/orders_analyst_read_only.json",
+        "./cases/private_notes_per_agent.json",
+        "./cases/returns_clerk_scoped_write.json",
+        "./cases/spanish_knowledge_base.json",
+        "./cases/stock_records.json",
+        "./cases/val_ds_automation_seed_to_output.json",
+        "./cases/val_ds_create_only_surface.json",
+        "./cases/val_ds_row_persists_across_stages.json",
+        "./cases/yard_approval_holds.json"
+      ]
+    }
+  ]
+}

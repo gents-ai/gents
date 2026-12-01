@@ -196,6 +196,24 @@ class RelayTests(unittest.IsolatedAsyncioTestCase):
         for index in range(3):
             self.assertIn(b"data: %d" % index, response)
 
+    async def test_responses_requests_check_model_and_content_parts(self):
+        def responses(body):
+            data = json.dumps({"model": "m", **body}).encode()
+            return (b"POST /v1/responses HTTP/1.1\r\nhost: x\r\ncontent-type: application/json\r\n"
+                    b"content-length: %d\r\n\r\n%s" % (len(data), data))
+
+        self.assertEqual(self.status(await self.send(responses({"input": "hi"}))), 200)
+        self.assertEqual(self.status(await self.send(responses({
+            "input": [{"role": "user", "content": [{"type": "input_text", "text": "hi"}]}]
+        }))), 200)
+        self.assertEqual(self.status(await self.send(responses({
+            "model": "other", "input": "hi"
+        }))), 403)
+        self.assertEqual(self.status(await self.send(responses({
+            "input": [{"role": "user", "content": [{"type": "input_image", "image_url": "http://127.0.0.1/x"}]}]
+        }))), 403)
+        self.assertEqual(len(self.upstream.requests), 2)
+
 
 if __name__ == "__main__":
     unittest.main()

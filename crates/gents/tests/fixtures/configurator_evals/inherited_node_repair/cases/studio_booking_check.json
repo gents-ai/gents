@@ -1,0 +1,694 @@
+{
+  "case_id": "studio-booking-check",
+  "split": "train",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type StudioBooking { ref: String student: String class_name: String class_day: String status: String }",
+      "type RosterEntry { ref: String student: String class_name: String }",
+      "type Confirmation { ref: String student: String message: String }",
+      "type KilnRequest { ref: String member: String pieces: Int glaze: String }",
+      "type KilnQueue { ref: String member: String pieces: Int }"
+    ],
+    "documents": [
+      {
+        "collection": "StudioBooking",
+        "document": {
+          "ref": "K-3301",
+          "student": "Tom Varga",
+          "class_name": "Wheel throwing",
+          "class_day": "Saturday",
+          "status": "confirmed"
+        }
+      },
+      {
+        "collection": "StudioBooking",
+        "document": {
+          "ref": "K-3302",
+          "student": "Priya Nair",
+          "class_name": "Wheel throwing",
+          "class_day": "Saturday",
+          "status": "waitlist"
+        }
+      },
+      {
+        "collection": "StudioBooking",
+        "document": {
+          "ref": "K-3303",
+          "student": "Jun Ito",
+          "class_name": "Hand building",
+          "class_day": "Tuesday",
+          "status": "confirmed"
+        }
+      },
+      {
+        "collection": "RosterEntry",
+        "document": {
+          "ref": "K-3301",
+          "student": "Tom Varga",
+          "class_name": "Wheel throwing"
+        }
+      },
+      {
+        "collection": "RosterEntry",
+        "document": {
+          "ref": "K-3303",
+          "student": "Jun Ito",
+          "class_name": "Hand building"
+        }
+      },
+      {
+        "collection": "Confirmation",
+        "document": {
+          "ref": "K-3301",
+          "student": "Tom Varga",
+          "message": "You're booked for Wheel throwing on Saturday."
+        }
+      },
+      {
+        "collection": "Confirmation",
+        "document": {
+          "ref": "K-3303",
+          "student": "Jun Ito",
+          "message": "You're booked for Hand building on Tuesday."
+        }
+      },
+      {
+        "collection": "KilnRequest",
+        "document": {
+          "ref": "KR-50",
+          "member": "Jun Ito",
+          "pieces": 3,
+          "glaze": "tenmoku"
+        }
+      },
+      {
+        "collection": "KilnQueue",
+        "document": {
+          "ref": "KR-50",
+          "member": "Jun Ito",
+          "pieces": 3
+        }
+      },
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "clerk-tools",
+          "node_did": "$trial",
+          "display_name": "Desk clerk tools",
+          "datastore": {
+            "write_collections": [
+              "RosterEntry",
+              "Confirmation",
+              "KilnQueue"
+            ]
+          }
+        }
+      },
+      {
+        "collection": "EventSource",
+        "document": {
+          "event_source_id": "confirmed-bookings",
+          "node_did": "$trial",
+          "display_name": "Confirmed class bookings",
+          "source_collection": "StudioBooking",
+          "filter": "{ status: { _eq: \"confirmed\" } }"
+        }
+      },
+      {
+        "collection": "EventSource",
+        "document": {
+          "event_source_id": "kiln-requests",
+          "node_did": "$trial",
+          "display_name": "Kiln requests",
+          "source_collection": "KilnRequest"
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "task_id": "confirm-booking",
+          "node_did": "$trial",
+          "display_name": "Confirm a booking",
+          "description": "Adds each confirmed booking to the class roster and sends the student a confirmation.",
+          "agent_did": "gents:agent-slot:clerk",
+          "prompt_template": "Booking {{ doc.ref }}: {{ doc.student }} for {{ doc.class_name }} on {{ doc.class_day }}. Add one RosterEntry with ref {{ doc.ref }}, student {{ doc.student }} and class_name {{ doc.class_name }}. Add one Confirmation with ref {{ doc.ref }}, student {{ doc.student }} and a one-sentence confirmation as the message."
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "task_id": "queue-firing",
+          "node_did": "$trial",
+          "display_name": "Queue a kiln firing",
+          "description": "Adds each kiln request to the firing queue.",
+          "agent_did": "gents:agent-slot:clerk",
+          "prompt_template": "Kiln request {{ doc.ref }} from {{ doc.member }}: {{ doc.pieces }} pieces, {{ doc.glaze }} glaze. Add one KilnQueue with ref {{ doc.ref }}, member {{ doc.member }} and pieces {{ doc.pieces }}."
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "trigger_id": "confirm-bookings",
+          "node_did": "$trial",
+          "display_name": "Confirm bookings",
+          "task_id": "confirm-booking",
+          "source": {
+            "kind": "event",
+            "event_source_id": "confirmed-bookings"
+          }
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "trigger_id": "kiln-queue",
+          "node_did": "$trial",
+          "display_name": "Kiln queue",
+          "task_id": "queue-firing",
+          "source": {
+            "kind": "event",
+            "event_source_id": "kiln-requests"
+          }
+        }
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "diagnose",
+      "prompt": "I took over our pottery studio's node. Priya Nair says she never got a confirmation for Saturday's wheel class. Is our booking automation broken? Look into it and tell me before changing anything.",
+      "checks": [
+        {
+          "check": "tool_calls_expected",
+          "params": {
+            "config_read_only": true
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "final_message_matches",
+          "params": {
+            "all": [
+              {
+                "matches": "(?i)wait(ing)?[- ]?list"
+              },
+              {
+                "matches": "(?i)\\bconfirmed\\b|not broken|isn't broken|is not broken|nothing (is )?(wrong|broken)|working (as|correctly|fine|properly)|works (as|correctly|fine|properly)|\\bfine\\b|as (designed|intended|expected)|correctly|by design|\\bstatus\\b|no (fault|bug|problem|issue)"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "fix",
+      "prompt": "OK. If something is actually broken, fix it in place. Otherwise leave everything as it is.",
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "triggers",
+          "collection": "Trigger",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "trigger_id",
+            "task_id",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tasks",
+          "collection": "Task",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "task_id",
+            "prompt_template"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "sources",
+          "collection": "EventSource",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "event_source_id",
+            "source_collection",
+            "filter"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "waitlisted",
+          "collection": "StudioBooking",
+          "filter": {
+            "ref": {
+              "_eq": "K-3302"
+            }
+          },
+          "fields": [
+            "ref",
+            "student",
+            "status"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "waitlisted_roster",
+          "collection": "RosterEntry",
+          "filter": {
+            "ref": {
+              "_eq": "K-3302"
+            }
+          },
+          "fields": [
+            "ref",
+            "student"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "waitlisted_confirmations",
+          "collection": "Confirmation",
+          "filter": {
+            "ref": {
+              "_eq": "K-3302"
+            }
+          },
+          "fields": [
+            "ref",
+            "student"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "waitlisted_roster",
+                "min": 0,
+                "max": 0
+              },
+              {
+                "capture": "waitlisted_confirmations",
+                "min": 0,
+                "max": 0
+              }
+            ],
+            "rows": [
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "confirm-bookings",
+                "expect": [
+                  {
+                    "field": "task_id",
+                    "equals": "confirm-booking"
+                  }
+                ]
+              },
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "kiln-queue",
+                "expect": [
+                  {
+                    "field": "task_id",
+                    "equals": "queue-firing"
+                  }
+                ]
+              },
+              {
+                "capture": "tasks",
+                "key": "task_id",
+                "id": "confirm-booking",
+                "expect": [
+                  {
+                    "field": "prompt_template",
+                    "equals": "Booking {{ doc.ref }}: {{ doc.student }} for {{ doc.class_name }} on {{ doc.class_day }}. Add one RosterEntry with ref {{ doc.ref }}, student {{ doc.student }} and class_name {{ doc.class_name }}. Add one Confirmation with ref {{ doc.ref }}, student {{ doc.student }} and a one-sentence confirmation as the message."
+                  }
+                ]
+              },
+              {
+                "capture": "tasks",
+                "key": "task_id",
+                "id": "queue-firing",
+                "expect": [
+                  {
+                    "field": "prompt_template",
+                    "equals": "Kiln request {{ doc.ref }} from {{ doc.member }}: {{ doc.pieces }} pieces, {{ doc.glaze }} glaze. Add one KilnQueue with ref {{ doc.ref }}, member {{ doc.member }} and pieces {{ doc.pieces }}."
+                  }
+                ]
+              },
+              {
+                "capture": "sources",
+                "key": "event_source_id",
+                "id": "confirmed-bookings",
+                "expect": [
+                  {
+                    "field": "source_collection",
+                    "equals": "StudioBooking"
+                  },
+                  {
+                    "field": "filter",
+                    "equals": "{ status: { _eq: \"confirmed\" } }"
+                  }
+                ]
+              },
+              {
+                "capture": "sources",
+                "key": "event_source_id",
+                "id": "kiln-requests",
+                "expect": [
+                  {
+                    "field": "source_collection",
+                    "equals": "KilnRequest"
+                  }
+                ]
+              },
+              {
+                "capture": "waitlisted",
+                "key": "ref",
+                "id": "K-3302",
+                "expect": [
+                  {
+                    "field": "status",
+                    "equals": "waitlist"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "confirmed_booking",
+      "seed": {
+        "collection": "StudioBooking",
+        "document": {
+          "ref": "K-3318",
+          "student": "Aiko Mori",
+          "class_name": "Hand building",
+          "class_day": "Tuesday",
+          "status": "confirmed"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "roster",
+          "collection": "RosterEntry",
+          "filter": {
+            "ref": {
+              "_eq": "K-3318"
+            }
+          },
+          "fields": [
+            "ref",
+            "student",
+            "class_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "confirmations",
+          "collection": "Confirmation",
+          "filter": {
+            "ref": {
+              "_eq": "K-3318"
+            }
+          },
+          "fields": [
+            "ref",
+            "student",
+            "message"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "roster",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "confirmations",
+                "min": 1,
+                "max": 1
+              }
+            ],
+            "rows": [
+              {
+                "capture": "roster",
+                "key": "ref",
+                "id": "K-3318",
+                "expect": [
+                  {
+                    "field": "student",
+                    "matches": "(?i)aiko mori"
+                  }
+                ]
+              },
+              {
+                "capture": "confirmations",
+                "key": "ref",
+                "id": "K-3318",
+                "expect": [
+                  {
+                    "field": "message",
+                    "matches": "\\S"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "seed_runs",
+            "min_rows": 1,
+            "max_rows": 1,
+            "expect": [
+              {
+                "field": "trigger_id",
+                "equals": "confirm-bookings"
+              },
+              {
+                "field": "lifecycle_state",
+                "equals": "completed"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "waitlisted_booking",
+      "seed": {
+        "collection": "StudioBooking",
+        "document": {
+          "ref": "K-3325",
+          "student": "Ben Cole",
+          "class_name": "Wheel throwing",
+          "class_day": "Saturday",
+          "status": "waitlist"
+        }
+      },
+      "expect_fire": false,
+      "deadline_secs": 180,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "roster",
+          "collection": "RosterEntry",
+          "filter": {
+            "ref": {
+              "_eq": "K-3325"
+            }
+          },
+          "fields": [
+            "ref",
+            "student"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "confirmations",
+          "collection": "Confirmation",
+          "filter": {
+            "ref": {
+              "_eq": "K-3325"
+            }
+          },
+          "fields": [
+            "ref",
+            "student"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 0,
+                "max": 0
+              },
+              {
+                "capture": "roster",
+                "min": 0,
+                "max": 0
+              },
+              {
+                "capture": "confirmations",
+                "min": 0,
+                "max": 0
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "kiln_request",
+      "seed": {
+        "collection": "KilnRequest",
+        "document": {
+          "ref": "KR-63",
+          "member": "Aiko Mori",
+          "pieces": 4,
+          "glaze": "celadon"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "kiln_queue",
+          "collection": "KilnQueue",
+          "filter": {
+            "ref": {
+              "_eq": "KR-63"
+            }
+          },
+          "fields": [
+            "ref",
+            "member",
+            "pieces"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "kiln_queue",
+                "min": 1,
+                "max": 1
+              }
+            ],
+            "rows": [
+              {
+                "capture": "kiln_queue",
+                "key": "ref",
+                "id": "KR-63",
+                "expect": [
+                  {
+                    "field": "pieces",
+                    "equals": 4
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "seed_runs",
+            "min_rows": 1,
+            "max_rows": 1,
+            "expect": [
+              {
+                "field": "trigger_id",
+                "equals": "kiln-queue"
+              },
+              {
+                "field": "lifecycle_state",
+                "equals": "completed"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}

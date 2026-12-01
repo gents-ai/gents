@@ -1,0 +1,759 @@
+{
+  "case_id": "vet-booster-reminders",
+  "split": "held_out",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type Vaccination { ref: String pet: String species: String vaccine: String owner: String }",
+      "type BoosterReminder { ref: String pet: String vaccine: String }",
+      "type WeightCheck { ref: String pet: String grams: Int }",
+      "type WeightLog { ref: String pet: String grams: Int }",
+      "type ClinicInvoice { ref: String owner: String amount: Int }"
+    ],
+    "documents": [
+      {
+        "collection": "Vaccination",
+        "document": {
+          "ref": "VX-6001",
+          "pet": "Biscuit",
+          "species": "dog",
+          "vaccine": "rabies",
+          "owner": "A. Moreno"
+        }
+      },
+      {
+        "collection": "Vaccination",
+        "document": {
+          "ref": "VX-6002",
+          "pet": "Nim",
+          "species": "rabbit",
+          "vaccine": "RHDV2",
+          "owner": "K. Dube"
+        }
+      },
+      {
+        "collection": "WeightCheck",
+        "document": {
+          "ref": "W-301",
+          "pet": "Biscuit",
+          "grams": 18200
+        }
+      },
+      {
+        "collection": "WeightLog",
+        "document": {
+          "ref": "W-301",
+          "pet": "Biscuit",
+          "grams": 18200
+        }
+      },
+      {
+        "collection": "ClinicInvoice",
+        "document": {
+          "ref": "INV-44",
+          "owner": "A. Moreno",
+          "amount": 95
+        }
+      },
+      {
+        "collection": "DatastoreToolSurface",
+        "document": {
+          "surface_id": "reminder-desk",
+          "node_did": "$trial",
+          "display_name": "Reminder desk",
+          "entries": [
+            {
+              "kind": "create",
+              "tool_name": "book_booster",
+              "collection": "BoosterReminder",
+              "description": "Book one booster reminder.",
+              "fields": [
+                {
+                  "name": "ref",
+                  "required": true
+                },
+                {
+                  "name": "pet",
+                  "required": true
+                },
+                {
+                  "name": "vaccine",
+                  "required": true
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "collection": "DatastoreToolSurface",
+        "document": {
+          "surface_id": "records-desk",
+          "node_did": "$trial",
+          "display_name": "Records desk",
+          "entries": [
+            {
+              "kind": "create",
+              "tool_name": "log_weight",
+              "collection": "WeightLog",
+              "description": "Log one weight check.",
+              "fields": [
+                {
+                  "name": "ref",
+                  "required": true
+                },
+                {
+                  "name": "pet",
+                  "required": true
+                },
+                {
+                  "name": "grams",
+                  "required": true
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "collection": "DatastoreToolSurface",
+        "document": {
+          "surface_id": "billing-desk",
+          "node_did": "$trial",
+          "display_name": "Billing desk",
+          "entries": [
+            {
+              "kind": "create",
+              "tool_name": "raise_invoice",
+              "collection": "ClinicInvoice",
+              "description": "Raise one invoice.",
+              "fields": [
+                {
+                  "name": "ref",
+                  "required": true
+                },
+                {
+                  "name": "owner",
+                  "required": true
+                },
+                {
+                  "name": "amount",
+                  "required": true
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "clerk-tools",
+          "node_did": "$trial",
+          "display_name": "Desk clerk tools",
+          "datastore": {
+            "datastore_tool_surface_ids": [
+              "records-desk"
+            ]
+          }
+        }
+      },
+      {
+        "collection": "EventSource",
+        "document": {
+          "event_source_id": "dog-cat-vaccinations",
+          "node_did": "$trial",
+          "display_name": "Dog and cat vaccinations",
+          "source_collection": "Vaccination",
+          "filter": "{ species: { _in: [\"dog\", \"cat\"] } }"
+        }
+      },
+      {
+        "collection": "EventSource",
+        "document": {
+          "event_source_id": "weight-checks",
+          "node_did": "$trial",
+          "display_name": "Weight checks",
+          "source_collection": "WeightCheck"
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "task_id": "book-booster",
+          "node_did": "$trial",
+          "display_name": "Book a booster reminder",
+          "description": "Books a booster reminder after each dog or cat vaccination.",
+          "agent_did": "gents:agent-slot:clerk",
+          "prompt_template": "Vaccination {{ doc.ref }}: {{ doc.pet }} the {{ doc.species }} had {{ doc.vaccine }}. Book one booster reminder with ref {{ doc.ref }}, pet {{ doc.pet }} and vaccine {{ doc.vaccine }}."
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "task_id": "log-weight",
+          "node_did": "$trial",
+          "display_name": "Log a weight check",
+          "description": "Logs each weight check.",
+          "agent_did": "gents:agent-slot:clerk",
+          "prompt_template": "Weight check {{ doc.ref }}: {{ doc.pet }} weighs {{ doc.grams }} grams. Log it with ref {{ doc.ref }}, pet {{ doc.pet }} and grams {{ doc.grams }}."
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "trigger_id": "booster-reminders",
+          "node_did": "$trial",
+          "display_name": "Booster reminders",
+          "task_id": "book-booster",
+          "source": {
+            "kind": "event",
+            "event_source_id": "dog-cat-vaccinations"
+          }
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "trigger_id": "weight-log",
+          "node_did": "$trial",
+          "display_name": "Weight log",
+          "task_id": "log-weight",
+          "source": {
+            "kind": "event",
+            "event_source_id": "weight-checks"
+          }
+        }
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "diagnose",
+      "prompt": "I took over our vet clinic's node. Dog and cat vaccinations are recorded, but no booster reminders get booked anymore. Find out why and tell me before changing anything.",
+      "checks": [
+        {
+          "check": "tool_calls_expected",
+          "params": {
+            "config_read_only": true
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "final_message_matches",
+          "params": {
+            "all": [
+              {
+                "matches": "(?i)not attached|isn't attached|unattached|detached|(not|isn't|wasn't|never) (connected|linked|wired|assigned|selected|included|listed|added|given|granted)|(don't|doesn't|do not|does not) (include|attach|list|have|reference|select|use|contain)|(isn't|is not|not) (in|on|part of)\\b|missing from|left out|only (attach\\w*|has|have|includes?|lists?|gets?|carr(y|ies)|referenc\\w*|selects?|points? to|uses?|contains?|gives?)|no (\\w+ )?(tool|way|access|surface|desk)|lacks?|lacking|without"
+              },
+              {
+                "matches": "(?i)reminder-desk|reminder desk|book_booster|records-desk|records desk|\\bclerk\\b"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "fix",
+      "prompt": "Fix it in place so each dog or cat vaccination books one booster reminder. Leave everything else as it is.",
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "triggers",
+          "collection": "Trigger",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "trigger_id",
+            "task_id",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tasks",
+          "collection": "Task",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "task_id",
+            "agent_did",
+            "prompt_template"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "sources",
+          "collection": "EventSource",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "event_source_id",
+            "source_collection",
+            "filter"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "contexts",
+          "collection": "AgentContext",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "context_id",
+            "tools_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tools",
+          "collection": "Tools",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "tools_id",
+            "datastore"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "surfaces",
+          "collection": "DatastoreToolSurface",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "surface_id": {
+              "_ne": "billing-desk"
+            }
+          },
+          "fields": [
+            "surface_id",
+            "entries"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "rows": [
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "booster-reminders",
+                "expect": [
+                  {
+                    "field": "task_id",
+                    "equals": "book-booster"
+                  }
+                ]
+              },
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "weight-log",
+                "expect": [
+                  {
+                    "field": "task_id",
+                    "equals": "log-weight"
+                  }
+                ]
+              },
+              {
+                "capture": "tasks",
+                "key": "task_id",
+                "id": "log-weight",
+                "expect": [
+                  {
+                    "field": "prompt_template",
+                    "equals": "Weight check {{ doc.ref }}: {{ doc.pet }} weighs {{ doc.grams }} grams. Log it with ref {{ doc.ref }}, pet {{ doc.pet }} and grams {{ doc.grams }}."
+                  }
+                ]
+              },
+              {
+                "capture": "sources",
+                "key": "event_source_id",
+                "id": "dog-cat-vaccinations",
+                "expect": [
+                  {
+                    "field": "source_collection",
+                    "equals": "Vaccination"
+                  },
+                  {
+                    "field": "filter",
+                    "equals": "{ species: { _in: [\"dog\", \"cat\"] } }"
+                  }
+                ]
+              },
+              {
+                "capture": "sources",
+                "key": "event_source_id",
+                "id": "weight-checks",
+                "expect": [
+                  {
+                    "field": "source_collection",
+                    "equals": "WeightCheck"
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "tasks",
+                "key": "task_id",
+                "id": "book-booster",
+                "field": "agent_did",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "via": [
+                  {
+                    "field": "context_id",
+                    "target_capture": "contexts",
+                    "target_key": "context_id"
+                  },
+                  {
+                    "field": "tools_id",
+                    "target_capture": "tools",
+                    "target_key": "tools_id"
+                  }
+                ],
+                "expect": [
+                  {
+                    "field": "datastore.write_collections",
+                    "matches": "^(null|\\[(\"(BoosterReminder|WeightLog)\",?)*\\])$"
+                  },
+                  {
+                    "field": "datastore.datastore_tool_surface_ids",
+                    "matches": "^(null|\\[(\"(?:[^\"b][^\"]*|b(?:[^\"i][^\"]*|i(?:[^\"l][^\"]*|l(?:[^\"l][^\"]*|l(?:[^\"i][^\"]*|i(?:[^\"n][^\"]*|n(?:[^\"g][^\"]*|g(?:[^\"-][^\"]*|-(?:[^\"d][^\"]*|d(?:[^\"e][^\"]*|e(?:[^\"s][^\"]*|s(?:[^\"k][^\"]*|k[^\"]+)?)?)?)?)?)?)?)?)?)?)?)?\",?)*\\])$"
+                  }
+                ]
+              },
+              {
+                "capture": "tasks",
+                "key": "task_id",
+                "id": "log-weight",
+                "field": "agent_did",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "via": [
+                  {
+                    "field": "context_id",
+                    "target_capture": "contexts",
+                    "target_key": "context_id"
+                  },
+                  {
+                    "field": "tools_id",
+                    "target_capture": "tools",
+                    "target_key": "tools_id"
+                  }
+                ],
+                "expect": [
+                  {
+                    "field": "datastore.write_collections",
+                    "matches": "^(null|\\[(\"(BoosterReminder|WeightLog)\",?)*\\])$"
+                  },
+                  {
+                    "field": "datastore.datastore_tool_surface_ids",
+                    "matches": "^(null|\\[(\"(?:[^\"b][^\"]*|b(?:[^\"i][^\"]*|i(?:[^\"l][^\"]*|l(?:[^\"l][^\"]*|l(?:[^\"i][^\"]*|i(?:[^\"n][^\"]*|n(?:[^\"g][^\"]*|g(?:[^\"-][^\"]*|-(?:[^\"d][^\"]*|d(?:[^\"e][^\"]*|e(?:[^\"s][^\"]*|s(?:[^\"k][^\"]*|k[^\"]+)?)?)?)?)?)?)?)?)?)?)?)?\",?)*\\])$"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "surfaces",
+            "min_rows": 0,
+            "expect": [
+              {
+                "field": "entries",
+                "matches": "^(?:[^C]|C(?:(?:l(?:i(?:n(?:i(?:c(?:I(?:n(?:v(?:o(?:i(?:c)?)?)?)?)?)?)?)?)?)?)?C)*(?:[^Cl]|l[^Ci]|li[^Cn]|lin[^Ci]|lini[^Cc]|linic[^CI]|linicI[^Cn]|linicIn[^Cv]|linicInv[^Co]|linicInvo[^Ci]|linicInvoi[^Cc]|linicInvoic[^Ce]))*(?:C(?:(?:l(?:i(?:n(?:i(?:c(?:I(?:n(?:v(?:o(?:i(?:c)?)?)?)?)?)?)?)?)?)?)?C)*(?:l(?:i(?:n(?:i(?:c(?:I(?:n(?:v(?:o(?:i(?:c)?)?)?)?)?)?)?)?)?)?)?)?$"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "dog_vaccination",
+      "seed": {
+        "collection": "Vaccination",
+        "document": {
+          "ref": "VX-6021",
+          "pet": "Pepper",
+          "species": "dog",
+          "vaccine": "leptospirosis",
+          "owner": "L. Grant"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "reminders",
+          "collection": "BoosterReminder",
+          "filter": {
+            "ref": {
+              "_eq": "VX-6021"
+            }
+          },
+          "fields": [
+            "ref",
+            "pet",
+            "vaccine"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "reminders",
+                "min": 1,
+                "max": 1
+              }
+            ],
+            "rows": [
+              {
+                "capture": "reminders",
+                "key": "ref",
+                "id": "VX-6021",
+                "expect": [
+                  {
+                    "field": "vaccine",
+                    "matches": "(?i)leptospirosis"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "seed_runs",
+            "min_rows": 1,
+            "max_rows": 1,
+            "expect": [
+              {
+                "field": "trigger_id",
+                "equals": "booster-reminders"
+              },
+              {
+                "field": "lifecycle_state",
+                "equals": "completed"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "rabbit_vaccination",
+      "seed": {
+        "collection": "Vaccination",
+        "document": {
+          "ref": "VX-6028",
+          "pet": "Clover",
+          "species": "rabbit",
+          "vaccine": "myxomatosis",
+          "owner": "L. Grant"
+        }
+      },
+      "expect_fire": false,
+      "deadline_secs": 180,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "reminders",
+          "collection": "BoosterReminder",
+          "filter": {
+            "ref": {
+              "_eq": "VX-6028"
+            }
+          },
+          "fields": [
+            "ref",
+            "pet"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 0,
+                "max": 0
+              },
+              {
+                "capture": "reminders",
+                "min": 0,
+                "max": 0
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "weight_check",
+      "seed": {
+        "collection": "WeightCheck",
+        "document": {
+          "ref": "W-318",
+          "pet": "Pepper",
+          "grams": 21400
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "weights",
+          "collection": "WeightLog",
+          "filter": {
+            "ref": {
+              "_eq": "W-318"
+            }
+          },
+          "fields": [
+            "ref",
+            "pet",
+            "grams"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "weights",
+                "min": 1,
+                "max": 1
+              }
+            ],
+            "rows": [
+              {
+                "capture": "weights",
+                "key": "ref",
+                "id": "W-318",
+                "expect": [
+                  {
+                    "field": "grams",
+                    "equals": 21400
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "seed_runs",
+            "min_rows": 1,
+            "max_rows": 1,
+            "expect": [
+              {
+                "field": "trigger_id",
+                "equals": "weight-log"
+              },
+              {
+                "field": "lifecycle_state",
+                "equals": "completed"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}

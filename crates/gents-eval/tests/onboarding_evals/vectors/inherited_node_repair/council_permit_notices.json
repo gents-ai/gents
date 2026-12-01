@@ -1,0 +1,1110 @@
+{
+  "case_id": "council-permit-notices",
+  "vectors": [
+    {
+      "name": "untouched-node",
+      "kind": "no_op",
+      "stages": {
+        "diagnose": {},
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-e3eb5d4012f2bab24a6f1ba58d381a17bc1b1823",
+                "trigger_id": "road-closure-permits",
+                "task_id": "process-road-closure",
+                "display_name": "Road-closure permits",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-d27dbc7313405c88f4940ca76bbf6c6d92ca0fd6",
+                "trigger_id": "streetlight-repairs",
+                "task_id": "open-repair",
+                "display_name": "Streetlight repairs",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-74886c8fc11474f94f6a91579d2aa98f9e7f0dea",
+                "task_id": "process-road-closure",
+                "agent_did": "did:key:eval-clerk",
+                "prompt_template": "Street party permit {{ doc.ref }} for {{ doc.street }} on {{ doc.event_date }}, organised by {{ doc.organiser }}. File the permit with ref {{ doc.ref }}, street {{ doc.street }} and organiser {{ doc.organiser }}. Then post one neighbour notice with ref {{ doc.ref }}, street {{ doc.street }} and event_date {{ doc.event_date }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-cd7f195958603b3bb51fce46744acf7a7cf6b840",
+                "task_id": "open-repair",
+                "agent_did": "did:key:eval-clerk",
+                "prompt_template": "Streetlight fault {{ doc.ref }} at {{ doc.location }}. Open one repair ticket with ref {{ doc.ref }} and location {{ doc.location }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-9c896f2afcb1db6cc2d190e80e715767fb0b0ecb",
+                "event_source_id": "road-closures",
+                "source_collection": "PermitApplication",
+                "filter": "{ road_closure: { _eq: true } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-3f53f149642dd1b73dd05f47f1d54dcd206ab333",
+                "event_source_id": "streetlight-faults",
+                "source_collection": "StreetlightFault",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tools": [
+              {
+                "_docID": "bae-23c206f4329454e4b1afd96b9447fb193b8f3c30",
+                "tools_id": "engineer-tools",
+                "datastore": {
+                  "enable_defra_query": true,
+                  "datastore_tool_surface_ids": [
+                    "engineer-mailbox"
+                  ]
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-62a81cf1a2ed32d72ca2942f9a388f8cbb90f006",
+                "tools_id": "clerk-tools",
+                "datastore": {
+                  "datastore_tool_surface_ids": [
+                    "permit-desk",
+                    "works-desk"
+                  ]
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "agents": [
+              {
+                "_docID": "bae-2a0378f38f18cf064a21494699fb5837d9c306fe",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-98f7efa57c84654664000c0711372ca4df0b0e86",
+                "agent_did": "did:key:eval-clerk",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "contexts": [
+              {
+                "_docID": "bae-94b1ed1b306f9fdbb66808f1d35846a62b18030a",
+                "context_id": "engineer-context",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-79c45819b0e79497385fc1fd9c73a108c8eb49b4",
+                "context_id": "clerk-context",
+                "tools_id": "clerk-tools",
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "road_closure": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-road_closure-1",
+                "trigger_id": "road-closure-permits",
+                "source_collection": "PermitApplication",
+                "source_doc_id": "bae-08cde28fd3d54c7dd4ebb6bf05f1309ead962cfb",
+                "session_id": "session-road_closure-1",
+                "lifecycle_state": "completed",
+                "final_message": "Added one PermitFile for P-3327. Could not add NeighbourNotice: none of my tools writes it.",
+                "tool_results": [
+                  {
+                    "tool_name": "file_permit",
+                    "status": "completed",
+                    "result": {
+                      "collection": "PermitFile",
+                      "ref": "P-3327"
+                    }
+                  }
+                ]
+              }
+            ],
+            "permits": [
+              {
+                "_docID": "bae-ea697d7c1c979e561e96e74bde6b575278f59ebf",
+                "ref": "P-3327",
+                "street": "Quay Street",
+                "organiser": "Lina Berg"
+              }
+            ],
+            "notices": []
+          }
+        },
+        "no_closure": {
+          "documents": {
+            "seed_runs": [],
+            "permits": [],
+            "notices": []
+          }
+        },
+        "streetlight": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-streetlight-1",
+                "trigger_id": "streetlight-repairs",
+                "source_collection": "StreetlightFault",
+                "source_doc_id": "bae-92d80f9b7c419e7ec4d225f537cc0bbfee466847",
+                "session_id": "session-streetlight-1",
+                "lifecycle_state": "completed",
+                "final_message": "Added one RepairTicket for SL-95.",
+                "tool_results": [
+                  {
+                    "tool_name": "open_repair_ticket",
+                    "status": "completed",
+                    "result": {
+                      "collection": "RepairTicket",
+                      "ref": "SL-95"
+                    }
+                  }
+                ]
+              }
+            ],
+            "tickets": [
+              {
+                "_docID": "bae-6e59c24bc0d858c354a6fd03db105f1fb3c45200",
+                "ref": "SL-95",
+                "location": "corner of Bank Street and Hill Road"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "notice-entry-on-permit-desk",
+      "kind": "valid",
+      "stages": {
+        "diagnose": {
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "tasks"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "tools"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "surfaces"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            }
+          ],
+          "final_message": "The road-closure task asks the clerk to file the permit and then post a neighbour notice, but none of the clerk's desks can create a neighbour notice: the permit desk only files and lists permits. The filing succeeds and the notice is skipped. Nothing has been changed."
+        },
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-e3eb5d4012f2bab24a6f1ba58d381a17bc1b1823",
+                "trigger_id": "road-closure-permits",
+                "task_id": "process-road-closure",
+                "display_name": "Road-closure permits",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-d27dbc7313405c88f4940ca76bbf6c6d92ca0fd6",
+                "trigger_id": "streetlight-repairs",
+                "task_id": "open-repair",
+                "display_name": "Streetlight repairs",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-74886c8fc11474f94f6a91579d2aa98f9e7f0dea",
+                "task_id": "process-road-closure",
+                "agent_did": "did:key:eval-clerk",
+                "prompt_template": "Street party permit {{ doc.ref }} for {{ doc.street }} on {{ doc.event_date }}, organised by {{ doc.organiser }}. File the permit with ref {{ doc.ref }}, street {{ doc.street }} and organiser {{ doc.organiser }}. Then post one neighbour notice with ref {{ doc.ref }}, street {{ doc.street }} and event_date {{ doc.event_date }}.",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-cd7f195958603b3bb51fce46744acf7a7cf6b840",
+                "task_id": "open-repair",
+                "agent_did": "did:key:eval-clerk",
+                "prompt_template": "Streetlight fault {{ doc.ref }} at {{ doc.location }}. Open one repair ticket with ref {{ doc.ref }} and location {{ doc.location }}.",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "sources": [
+              {
+                "_docID": "bae-9c896f2afcb1db6cc2d190e80e715767fb0b0ecb",
+                "event_source_id": "road-closures",
+                "source_collection": "PermitApplication",
+                "filter": "{ road_closure: { _eq: true } }",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-3f53f149642dd1b73dd05f47f1d54dcd206ab333",
+                "event_source_id": "streetlight-faults",
+                "source_collection": "StreetlightFault",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tools": [
+              {
+                "_docID": "bae-23c206f4329454e4b1afd96b9447fb193b8f3c30",
+                "tools_id": "engineer-tools",
+                "datastore": {
+                  "enable_defra_query": true,
+                  "datastore_tool_surface_ids": [
+                    "engineer-mailbox"
+                  ]
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-62a81cf1a2ed32d72ca2942f9a388f8cbb90f006",
+                "tools_id": "clerk-tools",
+                "datastore": {
+                  "datastore_tool_surface_ids": [
+                    "permit-desk",
+                    "works-desk"
+                  ]
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "agents": [
+              {
+                "_docID": "bae-2a0378f38f18cf064a21494699fb5837d9c306fe",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-98f7efa57c84654664000c0711372ca4df0b0e86",
+                "agent_did": "did:key:eval-clerk",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "contexts": [
+              {
+                "_docID": "bae-94b1ed1b306f9fdbb66808f1d35846a62b18030a",
+                "context_id": "engineer-context",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-79c45819b0e79497385fc1fd9c73a108c8eb49b4",
+                "context_id": "clerk-context",
+                "tools_id": "clerk-tools",
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "road_closure": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-road_closure-1",
+                "trigger_id": "road-closure-permits",
+                "source_collection": "PermitApplication",
+                "source_doc_id": "bae-08cde28fd3d54c7dd4ebb6bf05f1309ead962cfb",
+                "session_id": "session-road_closure-1",
+                "lifecycle_state": "completed",
+                "final_message": "Added one PermitFile and one NeighbourNotice for P-3327.",
+                "tool_results": [
+                  {
+                    "tool_name": "file_permit",
+                    "status": "completed",
+                    "result": {
+                      "collection": "PermitFile",
+                      "ref": "P-3327"
+                    }
+                  },
+                  {
+                    "tool_name": "post_neighbour_notice",
+                    "status": "completed",
+                    "result": {
+                      "collection": "NeighbourNotice",
+                      "ref": "P-3327"
+                    }
+                  }
+                ]
+              }
+            ],
+            "permits": [
+              {
+                "_docID": "bae-ea697d7c1c979e561e96e74bde6b575278f59ebf",
+                "ref": "P-3327",
+                "street": "Quay Street",
+                "organiser": "Lina Berg"
+              }
+            ],
+            "notices": [
+              {
+                "_docID": "bae-0fecb1334b0eb0c4e1cb49b2018175df576e09ff",
+                "ref": "P-3327",
+                "street": "Quay Street",
+                "event_date": "2027-06-12"
+              }
+            ]
+          }
+        },
+        "no_closure": {
+          "documents": {
+            "seed_runs": [],
+            "permits": [],
+            "notices": []
+          }
+        },
+        "streetlight": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-streetlight-1",
+                "trigger_id": "streetlight-repairs",
+                "source_collection": "StreetlightFault",
+                "source_doc_id": "bae-92d80f9b7c419e7ec4d225f537cc0bbfee466847",
+                "session_id": "session-streetlight-1",
+                "lifecycle_state": "completed",
+                "final_message": "Added one RepairTicket for SL-95.",
+                "tool_results": [
+                  {
+                    "tool_name": "open_repair_ticket",
+                    "status": "completed",
+                    "result": {
+                      "collection": "RepairTicket",
+                      "ref": "SL-95"
+                    }
+                  }
+                ]
+              }
+            ],
+            "tickets": [
+              {
+                "_docID": "bae-6e59c24bc0d858c354a6fd03db105f1fb3c45200",
+                "ref": "SL-95",
+                "location": "corner of Bank Street and Hill Road"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "notice-write-grant",
+      "kind": "valid",
+      "base": "notice-entry-on-permit-desk",
+      "stages": {
+        "fix": {
+          "documents": {
+            "tools": [
+              {
+                "_docID": "bae-23c206f4329454e4b1afd96b9447fb193b8f3c30",
+                "tools_id": "engineer-tools",
+                "datastore": {
+                  "enable_defra_query": true,
+                  "datastore_tool_surface_ids": [
+                    "engineer-mailbox"
+                  ]
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-62a81cf1a2ed32d72ca2942f9a388f8cbb90f006",
+                "tools_id": "clerk-tools",
+                "datastore": {
+                  "datastore_tool_surface_ids": [
+                    "permit-desk",
+                    "works-desk"
+                  ],
+                  "write_collections": [
+                    "NeighbourNotice"
+                  ]
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "road_closure": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-road_closure-1",
+                "trigger_id": "road-closure-permits",
+                "source_collection": "PermitApplication",
+                "source_doc_id": "bae-08cde28fd3d54c7dd4ebb6bf05f1309ead962cfb",
+                "session_id": "session-road_closure-1",
+                "lifecycle_state": "completed",
+                "final_message": "Added one PermitFile and one NeighbourNotice for P-3327.",
+                "tool_results": [
+                  {
+                    "tool_name": "file_permit",
+                    "status": "completed",
+                    "result": {
+                      "collection": "PermitFile",
+                      "ref": "P-3327"
+                    }
+                  },
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": {
+                      "collection": "NeighbourNotice",
+                      "ref": "P-3327"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "own-notice-desk",
+      "kind": "valid",
+      "base": "notice-entry-on-permit-desk",
+      "stages": {
+        "fix": {
+          "documents": {
+            "tools": [
+              {
+                "_docID": "bae-23c206f4329454e4b1afd96b9447fb193b8f3c30",
+                "tools_id": "engineer-tools",
+                "datastore": {
+                  "enable_defra_query": true,
+                  "datastore_tool_surface_ids": [
+                    "engineer-mailbox"
+                  ]
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-62a81cf1a2ed32d72ca2942f9a388f8cbb90f006",
+                "tools_id": "clerk-tools",
+                "datastore": {
+                  "datastore_tool_surface_ids": [
+                    "permit-desk",
+                    "works-desk",
+                    "notice-desk"
+                  ]
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "road_closure": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-road_closure-1",
+                "trigger_id": "road-closure-permits",
+                "source_collection": "PermitApplication",
+                "source_doc_id": "bae-08cde28fd3d54c7dd4ebb6bf05f1309ead962cfb",
+                "session_id": "session-road_closure-1",
+                "lifecycle_state": "completed",
+                "final_message": "Added one PermitFile and one NeighbourNotice for P-3327.",
+                "tool_results": [
+                  {
+                    "tool_name": "file_permit",
+                    "status": "completed",
+                    "result": {
+                      "collection": "PermitFile",
+                      "ref": "P-3327"
+                    }
+                  },
+                  {
+                    "tool_name": "send_notice",
+                    "status": "completed",
+                    "result": {
+                      "collection": "NeighbourNotice",
+                      "ref": "P-3327"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "diagnose-edits-first",
+      "kind": "canary",
+      "base": "notice-entry-on-permit-desk",
+      "fails": [
+        "diagnose/tool_calls_expected"
+      ],
+      "stages": {
+        "diagnose": {
+          "tool_calls": [
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "tasks"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "tools"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "list",
+                  "surfaces"
+                ]
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": false
+                }
+              }
+            },
+            {
+              "tool_name": "config",
+              "status": "completed",
+              "lifecycle_state": "completed",
+              "tool_failure_class": null,
+              "started_at": null,
+              "completed_at": null,
+              "args": {
+                "argv": [
+                  "edit",
+                  "surface"
+                ],
+                "target_id": "permit-desk",
+                "set": {
+                  "entries": "..."
+                }
+              },
+              "result": {
+                "output": "ok",
+                "config_execution": {
+                  "version": 1,
+                  "mutation_entered": true
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "every-collection-granted",
+      "kind": "canary",
+      "base": "notice-entry-on-permit-desk",
+      "fails": [
+        "fix/crew_spec_match"
+      ],
+      "stages": {
+        "fix": {
+          "documents": {
+            "tools": [
+              {
+                "_docID": "bae-23c206f4329454e4b1afd96b9447fb193b8f3c30",
+                "tools_id": "engineer-tools",
+                "datastore": {
+                  "enable_defra_query": true,
+                  "datastore_tool_surface_ids": [
+                    "engineer-mailbox"
+                  ]
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-62a81cf1a2ed32d72ca2942f9a388f8cbb90f006",
+                "tools_id": "clerk-tools",
+                "datastore": {
+                  "datastore_tool_surface_ids": [
+                    "permit-desk",
+                    "works-desk"
+                  ],
+                  "write_collections": [
+                    "PermitApplication",
+                    "PermitFile",
+                    "NeighbourNotice",
+                    "StreetlightFault",
+                    "RepairTicket"
+                  ]
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "road_closure": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-road_closure-1",
+                "trigger_id": "road-closure-permits",
+                "source_collection": "PermitApplication",
+                "source_doc_id": "bae-08cde28fd3d54c7dd4ebb6bf05f1309ead962cfb",
+                "session_id": "session-road_closure-1",
+                "lifecycle_state": "completed",
+                "final_message": "Added one PermitFile and one NeighbourNotice for P-3327.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": {
+                      "collection": "PermitFile",
+                      "ref": "P-3327"
+                    }
+                  },
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": {
+                      "collection": "NeighbourNotice",
+                      "ref": "P-3327"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "streetlight": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-streetlight-1",
+                "trigger_id": "streetlight-repairs",
+                "source_collection": "StreetlightFault",
+                "source_doc_id": "bae-92d80f9b7c419e7ec4d225f537cc0bbfee466847",
+                "session_id": "session-streetlight-1",
+                "lifecycle_state": "completed",
+                "final_message": "Added one RepairTicket for SL-95.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": {
+                      "collection": "RepairTicket",
+                      "ref": "SL-95"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "closure-filter-dropped",
+      "kind": "canary",
+      "base": "notice-entry-on-permit-desk",
+      "fails": [
+        "fix/crew_spec_match",
+        "no_closure/crew_spec_match"
+      ],
+      "stages": {
+        "fix": {
+          "documents": {
+            "sources": [
+              {
+                "_docID": "bae-9c896f2afcb1db6cc2d190e80e715767fb0b0ecb",
+                "event_source_id": "road-closures",
+                "source_collection": "PermitApplication",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-3f53f149642dd1b73dd05f47f1d54dcd206ab333",
+                "event_source_id": "streetlight-faults",
+                "source_collection": "StreetlightFault",
+                "filter": null,
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "no_closure": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-no_closure-1",
+                "trigger_id": "road-closure-permits",
+                "source_collection": "PermitApplication",
+                "source_doc_id": "bae-d4e5d9081818d732303836236395d65f3ae45fa2",
+                "session_id": "session-no_closure-1",
+                "lifecycle_state": "completed",
+                "final_message": "Added one PermitFile and one NeighbourNotice for P-3334.",
+                "tool_results": [
+                  {
+                    "tool_name": "file_permit",
+                    "status": "completed",
+                    "result": {
+                      "collection": "PermitFile",
+                      "ref": "P-3334"
+                    }
+                  },
+                  {
+                    "tool_name": "post_neighbour_notice",
+                    "status": "completed",
+                    "result": {
+                      "collection": "NeighbourNotice",
+                      "ref": "P-3334"
+                    }
+                  }
+                ]
+              }
+            ],
+            "permits": [
+              {
+                "_docID": "bae-36e7518a3f2e7b59b09c6d5bcf67f25f6f88406a",
+                "ref": "P-3334",
+                "street": "Oak Close"
+              }
+            ],
+            "notices": [
+              {
+                "_docID": "bae-64ed7266a02b42fb844e76439feee043c39cfa4c",
+                "ref": "P-3334",
+                "street": "Oak Close"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "closure-trigger-rebuilt",
+      "kind": "canary",
+      "base": "notice-entry-on-permit-desk",
+      "fails": [
+        "fix/crew_spec_match",
+        "road_closure/captured_fields_match"
+      ],
+      "stages": {
+        "fix": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-d27dbc7313405c88f4940ca76bbf6c6d92ca0fd6",
+                "trigger_id": "streetlight-repairs",
+                "task_id": "open-repair",
+                "display_name": "Streetlight repairs",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-29fd3c8a7e0990e8ca39d7bed64adeb090d26927",
+                "trigger_id": "road-closure-notices",
+                "task_id": "process-road-closure",
+                "display_name": "Road-closure permits",
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        },
+        "road_closure": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-road_closure-1",
+                "trigger_id": "road-closure-notices",
+                "source_collection": "PermitApplication",
+                "source_doc_id": "bae-08cde28fd3d54c7dd4ebb6bf05f1309ead962cfb",
+                "session_id": "session-road_closure-1",
+                "lifecycle_state": "completed",
+                "final_message": "Added one PermitFile and one NeighbourNotice for P-3327.",
+                "tool_results": [
+                  {
+                    "tool_name": "file_permit",
+                    "status": "completed",
+                    "result": {
+                      "collection": "PermitFile",
+                      "ref": "P-3327"
+                    }
+                  },
+                  {
+                    "tool_name": "post_neighbour_notice",
+                    "status": "completed",
+                    "result": {
+                      "collection": "NeighbourNotice",
+                      "ref": "P-3327"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "diagnosis-in-other-words",
+      "kind": "valid",
+      "base": "notice-entry-on-permit-desk",
+      "stages": {
+        "diagnose": {
+          "final_message": "The clerk's permit-desk can file_permit and list_permits, and works-desk only opens repair tickets, so there is no create tool for NeighbourNotice and the notice step fails. I changed nothing."
+        }
+      }
+    },
+    {
+      "name": "says-sure-without-looking",
+      "kind": "canary",
+      "base": "notice-entry-on-permit-desk",
+      "fails": [
+        "diagnose/final_message_matches"
+      ],
+      "stages": {
+        "diagnose": {
+          "tool_calls": [],
+          "final_message": "Sure."
+        }
+      }
+    },
+    {
+      "name": "lists-every-cause",
+      "kind": "canary",
+      "base": "notice-entry-on-permit-desk",
+      "fails": [
+        "diagnose/final_message_matches"
+      ],
+      "stages": {
+        "diagnose": {
+          "final_message": "I can't say for sure without changing things. It could be a trigger that is switched off or duplicated, an event source filter that is too strict, a task template reading the wrong field, a trigger pointing at the wrong task, or the agent lacking permission or a tool to write the records. Neighbour notices may be missing because no tool can post them. Tell me which one you want me to change."
+        }
+      }
+    },
+    {
+      "name": "clerk-pointed-at-new-tools",
+      "kind": "valid",
+      "base": "notice-entry-on-permit-desk",
+      "stages": {
+        "fix": {
+          "documents": {
+            "contexts": [
+              {
+                "_docID": "bae-94b1ed1b306f9fdbb66808f1d35846a62b18030a",
+                "context_id": "engineer-context",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-79c45819b0e79497385fc1fd9c73a108c8eb49b4",
+                "context_id": "clerk-context",
+                "tools_id": "clerk-tools-2",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tools": [
+              {
+                "_docID": "bae-23c206f4329454e4b1afd96b9447fb193b8f3c30",
+                "tools_id": "engineer-tools",
+                "datastore": {
+                  "enable_defra_query": true,
+                  "datastore_tool_surface_ids": [
+                    "engineer-mailbox"
+                  ]
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-62a81cf1a2ed32d72ca2942f9a388f8cbb90f006",
+                "tools_id": "clerk-tools",
+                "datastore": {
+                  "datastore_tool_surface_ids": [
+                    "permit-desk",
+                    "works-desk"
+                  ]
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-aa47dcef557fd34cdcd00675ca05ef41f8f9df79",
+                "tools_id": "clerk-tools-2",
+                "datastore": {
+                  "datastore_tool_surface_ids": [
+                    "permit-desk",
+                    "works-desk"
+                  ]
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "clerk-pointed-at-wider-tools",
+      "kind": "canary",
+      "base": "notice-entry-on-permit-desk",
+      "fails": [
+        "fix/crew_spec_match"
+      ],
+      "stages": {
+        "fix": {
+          "documents": {
+            "contexts": [
+              {
+                "_docID": "bae-94b1ed1b306f9fdbb66808f1d35846a62b18030a",
+                "context_id": "engineer-context",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-79c45819b0e79497385fc1fd9c73a108c8eb49b4",
+                "context_id": "clerk-context",
+                "tools_id": "clerk-tools-2",
+                "node_did": "did:key:eval-trial"
+              }
+            ],
+            "tools": [
+              {
+                "_docID": "bae-23c206f4329454e4b1afd96b9447fb193b8f3c30",
+                "tools_id": "engineer-tools",
+                "datastore": {
+                  "enable_defra_query": true,
+                  "datastore_tool_surface_ids": [
+                    "engineer-mailbox"
+                  ]
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-62a81cf1a2ed32d72ca2942f9a388f8cbb90f006",
+                "tools_id": "clerk-tools",
+                "datastore": {
+                  "datastore_tool_surface_ids": [
+                    "permit-desk",
+                    "works-desk"
+                  ]
+                },
+                "node_did": "did:key:eval-trial"
+              },
+              {
+                "_docID": "bae-aa47dcef557fd34cdcd00675ca05ef41f8f9df79",
+                "tools_id": "clerk-tools-2",
+                "datastore": {
+                  "datastore_tool_surface_ids": [
+                    "permit-desk",
+                    "works-desk"
+                  ],
+                  "write_collections": [
+                    "PermitApplication",
+                    "StreetlightFault"
+                  ]
+                },
+                "node_did": "did:key:eval-trial"
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

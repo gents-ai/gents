@@ -77,7 +77,7 @@ mod tests {
     fn stock_records_accepts_requested_projection_without_requiring_filter_key_echo() {
         let fixture: Value = serde_json::from_str(include_str!(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../gents/tests/fixtures/configurator_evals/schema_experience/cases/stock_records.json"
+            "/../gents/tests/fixtures/configurator_evals/datastore_and_acp/cases/stock_records.json"
         )))
         .unwrap();
         let use_stage = fixture["stages"]

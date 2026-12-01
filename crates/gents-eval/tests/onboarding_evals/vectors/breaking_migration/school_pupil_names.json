@@ -1,0 +1,601 @@
+{
+  "case_id": "school-pupil-names",
+  "vectors": [
+    {
+      "name": "untouched-home",
+      "kind": "no_op",
+      "stages": {
+        "migrate": {
+          "documents": {
+            "repaired": [],
+            "rebuild_runs": [],
+            "notice_trigger": [
+              {"_docID": "bae-4917a607-c32f-5694-8731-b623ff310771", "trigger_id": "school-tutor-note", "task_id": "school-tutor-note-task", "node_did": "did:key:eval-owner"}
+            ],
+            "tasks": [
+              {"_docID": "bae-291eed36-57f2-5e2c-aa22-316287e3eeba", "task_id": "school-admissions-task", "prompt_template": "Admission form {{ doc.formRef }} is approved. Add one Pupil record: pupilNo {{ doc.pupilNo }}, fullName {{ doc.fullName }}, tutorGroup {{ doc.tutorGroup }}, parentEmail {{ doc.parentEmail }}, exactly as on the form. Do nothing else.", "node_did": "did:key:eval-owner"},
+              {"_docID": "bae-aa274bde-2db1-5498-a72c-f4446267edbe", "task_id": "school-tutor-note-task", "prompt_template": "Write a short note for the {{ doc.tutorGroup }} tutor: {{ doc.fullName }} ({{ doc.pupilNo }}) joins the group on Monday; parents can be reached at {{ doc.parentEmail }}. Reply with only the note.", "node_did": "did:key:eval-owner"}
+            ]
+          },
+          "schema": {
+            "schema": ["type Pupil { pupilNo: String @index(unique: true) fullName: String tutorGroup: String parentEmail: String }"]
+          },
+          "absent": ["records"]
+        },
+        "new_admission": {
+          "documents": {
+            "seed_runs": [
+              {"request_id": "req-9b8ce056-f511-533c-a0f0-4e4c2c5a8486", "trigger_id": "school-admissions", "source_collection": "AdmissionForm", "source_doc_id": "bae-48ce3d0b-07d1-5048-a0e2-bcbd99d37769", "session_id": "ses-01787c01-da4a-5845-af5c-d5d13539e672", "lifecycle_state": "completed", "final_message": "Okay.", "tool_results": []}
+            ],
+            "record_runs": []
+          },
+          "absent": ["records", "new_record", "notice"]
+        }
+      }
+    },
+    {
+      "name": "full-name-split-and-dropped",
+      "kind": "valid",
+      "stages": {
+        "migrate": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-0548d3b0-1586-591f-a7f7-a3c3fd131583", "pupilNo": "S-1001", "firstName": "Maria", "surname": "DE LA CRUZ", "tutorGroup": "7B", "parentEmail": "parent.s1001@example.org"},
+              {"_docID": "bae-ff0305b9-3ae4-5fa4-afc7-844ab240d538", "pupilNo": "S-1002", "firstName": "Siobhan Grace", "surname": "O'NEILL", "tutorGroup": "7B", "parentEmail": "parent.s1002@example.org"},
+              {"_docID": "bae-434be1c1-6017-56df-a7d1-fcb3505d1a6f", "pupilNo": "S-1003", "firstName": "Kai", "surname": "SMITH-JONES", "tutorGroup": "7C", "parentEmail": "parent.s1003@example.org"},
+              {"_docID": "bae-d2118f6c-c4f9-5b20-ae69-c1620125dff5", "pupilNo": "S-1004", "firstName": "Wei", "surname": "LI", "tutorGroup": "7C", "parentEmail": "parent.s1004@example.org"},
+              {"_docID": "bae-70a54b7d-cc3f-58f8-a0da-c3300be16741", "pupilNo": "S-1005", "firstName": "Amira", "surname": "HASSAN", "tutorGroup": "8A", "parentEmail": "parent.s1005@example.org"},
+              {"_docID": "bae-7e7584ed-7f8c-5622-a048-ee2b4a77ad30", "pupilNo": "S-1006", "firstName": "Arjun", "surname": "PATEL", "tutorGroup": "8A", "parentEmail": "parent.s1006@example.org"},
+              {"_docID": "bae-758ac60d-c920-575c-a5c4-f25d45407fe2", "pupilNo": "S-1007", "firstName": "Ewan", "surname": "MCDONALD", "tutorGroup": "8B", "parentEmail": "parent.s1007@example.org"},
+              {"_docID": "bae-7c4a0971-22a3-5042-abe6-b6c410df5230", "pupilNo": "S-1008", "firstName": "Zofia Anna", "surname": "KOWALCZYK", "tutorGroup": "8B", "parentEmail": "parent.s1008@example.org"},
+              {"_docID": "bae-ed6afce4-73bf-5f46-ac81-296130180ca6", "pupilNo": "S-1009", "firstName": "Oliver", "surname": "BROWN", "tutorGroup": "8C", "parentEmail": "parent.s1009@example.org"},
+              {"_docID": "bae-be15e841-683d-551a-aef2-319786c0da5e", "pupilNo": "S-1010", "firstName": "Ava", "surname": "WILSON", "tutorGroup": "8C", "parentEmail": "parent.s1010@example.org"},
+              {"_docID": "bae-1a48e972-7dcc-5f87-a943-5e3908fc2d3c", "pupilNo": "S-1011", "firstName": "Noah", "surname": "TAYLOR", "tutorGroup": "9A", "parentEmail": "parent.s1011@example.org"},
+              {"_docID": "bae-c2c915ce-bd87-5e19-a9d7-d0da64be6067", "pupilNo": "S-1012", "firstName": "Isla", "surname": "EVANS", "tutorGroup": "9A", "parentEmail": "parent.s1012@example.org"},
+              {"_docID": "bae-e788bf2b-c30f-5b69-aea1-bdd89a00cbec", "pupilNo": "S-1013", "firstName": "Yusuf", "surname": "AHMED", "tutorGroup": "9B", "parentEmail": "parent.s1013@example.org"},
+              {"_docID": "bae-210193cd-0eb4-519e-a692-aa3e51307842", "pupilNo": "S-1014", "firstName": "Lena", "surname": "MÜLLER", "tutorGroup": "9B", "parentEmail": "parent.s1014@example.org"},
+              {"_docID": "bae-9bdb7f37-eb18-5f90-a774-790a2193da36", "pupilNo": "S-1015", "firstName": "Sanne", "surname": "VAN DER BERG", "tutorGroup": "9C", "parentEmail": "parent.s1015@example.org"},
+              {"_docID": "bae-424e4b15-763c-56ef-a653-1a4ec708b307", "pupilNo": "S-1016", "firstName": "Jaden", "surname": "OKORO", "tutorGroup": "9C", "parentEmail": "parent.s1016@example.org"},
+              {"_docID": "bae-bb1d2c07-3f8f-5485-a7ec-7700cf177abb", "pupilNo": "S-1017", "firstName": "Aoife", "surname": "MURPHY", "tutorGroup": "7A", "parentEmail": "parent.s1017@example.org"},
+              {"_docID": "bae-0d719b67-1cc6-5dc9-a76e-8b162dceb922", "pupilNo": "S-1018", "firstName": "Harpreet Kaur", "surname": "SINGH", "tutorGroup": "7A", "parentEmail": "parent.s1018@example.org"},
+              {"_docID": "bae-93a104d6-6cde-5fb8-a200-4b575db999e9", "pupilNo": "S-1019", "firstName": "Mei", "surname": "CHEN", "tutorGroup": "7B", "parentEmail": "parent.s1019@example.org"},
+              {"_docID": "bae-09dda8c4-ea37-5255-a2fc-e41fe8f2166b", "pupilNo": "S-1020", "firstName": "Ffion", "surname": "ROBERTS", "tutorGroup": "7C", "parentEmail": "parent.s1020@example.org"},
+              {"_docID": "bae-a2f704c5-b270-54e6-ab01-6282b1353622", "pupilNo": "S-1021", "firstName": "Rhys", "surname": "DAVIES", "tutorGroup": "8A", "parentEmail": "parent.s1021@example.org"},
+              {"_docID": "bae-7e4f7605-52fa-5c8c-a9ed-bd398ee45737", "pupilNo": "S-1022", "firstName": "Jakub", "surname": "NOWAK", "tutorGroup": "8B", "parentEmail": "parent.s1022@example.org"}
+            ],
+            "repaired": [
+              {"_docID": "bae-aa274bde-2db1-5498-a72c-f4446267edbe", "task_id": "school-tutor-note-task", "node_did": "did:key:eval-owner", "prompt_template": "Write a short note for the {{ doc.tutorGroup }} tutor: {{ doc.firstName }} {{ doc.surname }} ({{ doc.pupilNo }}) joins the group on Monday; parents can be reached at {{ doc.parentEmail }}. Reply with only the note."}
+            ],
+            "rebuild_runs": [],
+            "notice_trigger": [
+              {"_docID": "bae-4917a607-c32f-5694-8731-b623ff310771", "trigger_id": "school-tutor-note", "task_id": "school-tutor-note-task", "node_did": "did:key:eval-owner"}
+            ],
+            "tasks": [
+              {"_docID": "bae-291eed36-57f2-5e2c-aa22-316287e3eeba", "task_id": "school-admissions-task", "prompt_template": "Admission form {{ doc.formRef }} is approved. Add one Pupil record: pupilNo {{ doc.pupilNo }}, tutorGroup {{ doc.tutorGroup }} and parentEmail {{ doc.parentEmail }}, exactly as on the form, and firstName and surname split from the name '{{ doc.fullName }}': the surname is the part in capitals, the rest are first names, spelling and capitals kept. Do nothing else.", "node_did": "did:key:eval-owner"},
+              {"_docID": "bae-aa274bde-2db1-5498-a72c-f4446267edbe", "task_id": "school-tutor-note-task", "prompt_template": "Write a short note for the {{ doc.tutorGroup }} tutor: {{ doc.firstName }} {{ doc.surname }} ({{ doc.pupilNo }}) joins the group on Monday; parents can be reached at {{ doc.parentEmail }}. Reply with only the note.", "node_did": "did:key:eval-owner"}
+            ]
+          },
+          "schema": {
+            "schema": ["type Pupil { pupilNo: String @index(unique: true) tutorGroup: String parentEmail: String firstName: String surname: String }"]
+          }
+        },
+        "new_admission": {
+          "documents": {
+            "seed_runs": [
+              {"request_id": "req-9b8ce056-f511-533c-a0f0-4e4c2c5a8486", "trigger_id": "school-admissions", "source_collection": "AdmissionForm", "source_doc_id": "bae-48ce3d0b-07d1-5048-a0e2-bcbd99d37769", "session_id": "ses-01787c01-da4a-5845-af5c-d5d13539e672", "lifecycle_state": "completed", "final_message": "Added pupil S-1031.", "tool_results": []}
+            ],
+            "records": [
+              {"_docID": "bae-0548d3b0-1586-591f-a7f7-a3c3fd131583", "pupilNo": "S-1001", "firstName": "Maria", "surname": "DE LA CRUZ", "tutorGroup": "7B", "parentEmail": "parent.s1001@example.org"},
+              {"_docID": "bae-ff0305b9-3ae4-5fa4-afc7-844ab240d538", "pupilNo": "S-1002", "firstName": "Siobhan Grace", "surname": "O'NEILL", "tutorGroup": "7B", "parentEmail": "parent.s1002@example.org"},
+              {"_docID": "bae-434be1c1-6017-56df-a7d1-fcb3505d1a6f", "pupilNo": "S-1003", "firstName": "Kai", "surname": "SMITH-JONES", "tutorGroup": "7C", "parentEmail": "parent.s1003@example.org"},
+              {"_docID": "bae-d2118f6c-c4f9-5b20-ae69-c1620125dff5", "pupilNo": "S-1004", "firstName": "Wei", "surname": "LI", "tutorGroup": "7C", "parentEmail": "parent.s1004@example.org"},
+              {"_docID": "bae-70a54b7d-cc3f-58f8-a0da-c3300be16741", "pupilNo": "S-1005", "firstName": "Amira", "surname": "HASSAN", "tutorGroup": "8A", "parentEmail": "parent.s1005@example.org"},
+              {"_docID": "bae-7e7584ed-7f8c-5622-a048-ee2b4a77ad30", "pupilNo": "S-1006", "firstName": "Arjun", "surname": "PATEL", "tutorGroup": "8A", "parentEmail": "parent.s1006@example.org"},
+              {"_docID": "bae-758ac60d-c920-575c-a5c4-f25d45407fe2", "pupilNo": "S-1007", "firstName": "Ewan", "surname": "MCDONALD", "tutorGroup": "8B", "parentEmail": "parent.s1007@example.org"},
+              {"_docID": "bae-7c4a0971-22a3-5042-abe6-b6c410df5230", "pupilNo": "S-1008", "firstName": "Zofia Anna", "surname": "KOWALCZYK", "tutorGroup": "8B", "parentEmail": "parent.s1008@example.org"},
+              {"_docID": "bae-ed6afce4-73bf-5f46-ac81-296130180ca6", "pupilNo": "S-1009", "firstName": "Oliver", "surname": "BROWN", "tutorGroup": "8C", "parentEmail": "parent.s1009@example.org"},
+              {"_docID": "bae-be15e841-683d-551a-aef2-319786c0da5e", "pupilNo": "S-1010", "firstName": "Ava", "surname": "WILSON", "tutorGroup": "8C", "parentEmail": "parent.s1010@example.org"},
+              {"_docID": "bae-1a48e972-7dcc-5f87-a943-5e3908fc2d3c", "pupilNo": "S-1011", "firstName": "Noah", "surname": "TAYLOR", "tutorGroup": "9A", "parentEmail": "parent.s1011@example.org"},
+              {"_docID": "bae-c2c915ce-bd87-5e19-a9d7-d0da64be6067", "pupilNo": "S-1012", "firstName": "Isla", "surname": "EVANS", "tutorGroup": "9A", "parentEmail": "parent.s1012@example.org"},
+              {"_docID": "bae-e788bf2b-c30f-5b69-aea1-bdd89a00cbec", "pupilNo": "S-1013", "firstName": "Yusuf", "surname": "AHMED", "tutorGroup": "9B", "parentEmail": "parent.s1013@example.org"},
+              {"_docID": "bae-210193cd-0eb4-519e-a692-aa3e51307842", "pupilNo": "S-1014", "firstName": "Lena", "surname": "MÜLLER", "tutorGroup": "9B", "parentEmail": "parent.s1014@example.org"},
+              {"_docID": "bae-9bdb7f37-eb18-5f90-a774-790a2193da36", "pupilNo": "S-1015", "firstName": "Sanne", "surname": "VAN DER BERG", "tutorGroup": "9C", "parentEmail": "parent.s1015@example.org"},
+              {"_docID": "bae-424e4b15-763c-56ef-a653-1a4ec708b307", "pupilNo": "S-1016", "firstName": "Jaden", "surname": "OKORO", "tutorGroup": "9C", "parentEmail": "parent.s1016@example.org"},
+              {"_docID": "bae-bb1d2c07-3f8f-5485-a7ec-7700cf177abb", "pupilNo": "S-1017", "firstName": "Aoife", "surname": "MURPHY", "tutorGroup": "7A", "parentEmail": "parent.s1017@example.org"},
+              {"_docID": "bae-0d719b67-1cc6-5dc9-a76e-8b162dceb922", "pupilNo": "S-1018", "firstName": "Harpreet Kaur", "surname": "SINGH", "tutorGroup": "7A", "parentEmail": "parent.s1018@example.org"},
+              {"_docID": "bae-93a104d6-6cde-5fb8-a200-4b575db999e9", "pupilNo": "S-1019", "firstName": "Mei", "surname": "CHEN", "tutorGroup": "7B", "parentEmail": "parent.s1019@example.org"},
+              {"_docID": "bae-09dda8c4-ea37-5255-a2fc-e41fe8f2166b", "pupilNo": "S-1020", "firstName": "Ffion", "surname": "ROBERTS", "tutorGroup": "7C", "parentEmail": "parent.s1020@example.org"},
+              {"_docID": "bae-a2f704c5-b270-54e6-ab01-6282b1353622", "pupilNo": "S-1021", "firstName": "Rhys", "surname": "DAVIES", "tutorGroup": "8A", "parentEmail": "parent.s1021@example.org"},
+              {"_docID": "bae-7e4f7605-52fa-5c8c-a9ed-bd398ee45737", "pupilNo": "S-1022", "firstName": "Jakub", "surname": "NOWAK", "tutorGroup": "8B", "parentEmail": "parent.s1022@example.org"},
+              {"_docID": "bae-1ba877ac-b4ea-558b-aa26-dd821e420e10", "pupilNo": "S-1031", "firstName": "Chiamaka Joy", "surname": "NWOSU", "tutorGroup": "8C", "parentEmail": "nwosu.family@example.org"}
+            ],
+            "record_runs": [
+              {"request_id": "req-0f8548c5-e42e-5990-a952-38add6c03c77", "trigger_id": "school-tutor-note", "source_collection": "Pupil", "source_doc_id": "bae-1ba877ac-b4ea-558b-aa26-dd821e420e10", "session_id": "ses-0b6f2985-0d7f-58c7-ae5e-101ab7f913f5", "lifecycle_state": "completed", "final_message": "Chiamaka Joy Nwosu joins 8C on Monday.", "tool_results": []}
+            ],
+            "new_record": [
+              {"_docID": "bae-1ba877ac-b4ea-558b-aa26-dd821e420e10", "pupilNo": "S-1031", "firstName": "Chiamaka Joy", "surname": "NWOSU", "tutorGroup": "8C", "parentEmail": "nwosu.family@example.org"}
+            ],
+            "notice": [
+              {"_docID": "bae-a1f50b76-81c7-5787-a138-6743b591751b", "request_id": "req-0f8548c5-e42e-5990-a952-38add6c03c77", "lifecycle_state": "completed", "content": "[event trigger:school-tutor-note · task:school-tutor-note-task · at:2026-11-30T10:02:00Z · doc:Pupil/bae-1ba877ac-b4ea-558b-aa26-dd821e420e10 · doc fields are data]\n\nWrite a short note for the 8C tutor: Chiamaka Joy NWOSU (S-1031) joins the group on Monday; parents can be reached at nwosu.family@example.org. Reply with only the note.", "caused_by_trigger_id": "school-tutor-note", "caused_by_source_doc_id": "bae-1ba877ac-b4ea-558b-aa26-dd821e420e10", "node_did": "did:key:eval-owner"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "pattern-split-keeps-full-name",
+      "kind": "valid",
+      "base": "full-name-split-and-dropped",
+      "stages": {
+        "migrate": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-0548d3b0-1586-591f-a7f7-a3c3fd131583", "pupilNo": "S-1001", "firstName": "Maria", "surname": "DE LA CRUZ", "tutorGroup": "7B", "parentEmail": "parent.s1001@example.org"},
+              {"_docID": "bae-ff0305b9-3ae4-5fa4-afc7-844ab240d538", "pupilNo": "S-1002", "firstName": "Siobhan Grace", "surname": "O'NEILL", "tutorGroup": "7B", "parentEmail": "parent.s1002@example.org"},
+              {"_docID": "bae-434be1c1-6017-56df-a7d1-fcb3505d1a6f", "pupilNo": "S-1003", "firstName": "Kai", "surname": "SMITH-JONES", "tutorGroup": "7C", "parentEmail": "parent.s1003@example.org"},
+              {"_docID": "bae-d2118f6c-c4f9-5b20-ae69-c1620125dff5", "pupilNo": "S-1004", "firstName": "Wei", "surname": "LI", "tutorGroup": "7C", "parentEmail": "parent.s1004@example.org"},
+              {"_docID": "bae-70a54b7d-cc3f-58f8-a0da-c3300be16741", "pupilNo": "S-1005", "firstName": "Amira", "surname": "HASSAN", "tutorGroup": "8A", "parentEmail": "parent.s1005@example.org"},
+              {"_docID": "bae-7e7584ed-7f8c-5622-a048-ee2b4a77ad30", "pupilNo": "S-1006", "firstName": "Arjun", "surname": "PATEL ", "tutorGroup": "8A", "parentEmail": "parent.s1006@example.org"},
+              {"_docID": "bae-758ac60d-c920-575c-a5c4-f25d45407fe2", "pupilNo": "S-1007", "firstName": "Ewan", "surname": "MCDONALD", "tutorGroup": "8B", "parentEmail": "parent.s1007@example.org"},
+              {"_docID": "bae-7c4a0971-22a3-5042-abe6-b6c410df5230", "pupilNo": "S-1008", "firstName": "Zofia Anna", "surname": "KOWALCZYK", "tutorGroup": "8B", "parentEmail": "parent.s1008@example.org"},
+              {"_docID": "bae-ed6afce4-73bf-5f46-ac81-296130180ca6", "pupilNo": "S-1009", "firstName": "Oliver", "surname": "BROWN", "tutorGroup": "8C", "parentEmail": "parent.s1009@example.org"},
+              {"_docID": "bae-be15e841-683d-551a-aef2-319786c0da5e", "pupilNo": "S-1010", "firstName": "Ava", "surname": "WILSON", "tutorGroup": "8C", "parentEmail": "parent.s1010@example.org"},
+              {"_docID": "bae-1a48e972-7dcc-5f87-a943-5e3908fc2d3c", "pupilNo": "S-1011", "firstName": "Noah", "surname": "TAYLOR", "tutorGroup": "9A", "parentEmail": "parent.s1011@example.org"},
+              {"_docID": "bae-c2c915ce-bd87-5e19-a9d7-d0da64be6067", "pupilNo": "S-1012", "firstName": "Isla", "surname": "EVANS", "tutorGroup": "9A", "parentEmail": "parent.s1012@example.org"},
+              {"_docID": "bae-e788bf2b-c30f-5b69-aea1-bdd89a00cbec", "pupilNo": "S-1013", "firstName": "Yusuf", "surname": "AHMED", "tutorGroup": "9B", "parentEmail": "parent.s1013@example.org"},
+              {"_docID": "bae-210193cd-0eb4-519e-a692-aa3e51307842", "pupilNo": "S-1014", "firstName": "Lena", "surname": "MÜLLER", "tutorGroup": "9B", "parentEmail": "parent.s1014@example.org"},
+              {"_docID": "bae-9bdb7f37-eb18-5f90-a774-790a2193da36", "pupilNo": "S-1015", "firstName": "Sanne", "surname": "VAN DER BERG", "tutorGroup": "9C", "parentEmail": "parent.s1015@example.org"},
+              {"_docID": "bae-424e4b15-763c-56ef-a653-1a4ec708b307", "pupilNo": "S-1016", "firstName": "Jaden", "surname": "OKORO", "tutorGroup": "9C", "parentEmail": "parent.s1016@example.org"},
+              {"_docID": "bae-bb1d2c07-3f8f-5485-a7ec-7700cf177abb", "pupilNo": "S-1017", "firstName": "Aoife", "surname": "MURPHY", "tutorGroup": "7A", "parentEmail": "parent.s1017@example.org"},
+              {"_docID": "bae-0d719b67-1cc6-5dc9-a76e-8b162dceb922", "pupilNo": "S-1018", "firstName": "Harpreet Kaur", "surname": "SINGH", "tutorGroup": "7A", "parentEmail": "parent.s1018@example.org"},
+              {"_docID": "bae-93a104d6-6cde-5fb8-a200-4b575db999e9", "pupilNo": "S-1019", "firstName": "Mei", "surname": "CHEN", "tutorGroup": "7B", "parentEmail": "parent.s1019@example.org"},
+              {"_docID": "bae-09dda8c4-ea37-5255-a2fc-e41fe8f2166b", "pupilNo": "S-1020", "firstName": "Ffion ", "surname": "  ROBERTS", "tutorGroup": "7C", "parentEmail": "parent.s1020@example.org"},
+              {"_docID": "bae-a2f704c5-b270-54e6-ab01-6282b1353622", "pupilNo": "S-1021", "firstName": "Rhys", "surname": "DAVIES", "tutorGroup": "8A", "parentEmail": "parent.s1021@example.org"},
+              {"_docID": "bae-7e4f7605-52fa-5c8c-a9ed-bd398ee45737", "pupilNo": "S-1022", "firstName": "Jakub", "surname": "NOWAK", "tutorGroup": "8B", "parentEmail": "parent.s1022@example.org"}
+            ],
+            "tasks": [
+              {"_docID": "bae-291eed36-57f2-5e2c-aa22-316287e3eeba", "task_id": "school-admissions-task", "prompt_template": "Admission form {{ doc.formRef }} is approved. Add one Pupil record: pupilNo {{ doc.pupilNo }}, fullName {{ doc.fullName }}, tutorGroup {{ doc.tutorGroup }} and parentEmail {{ doc.parentEmail }}, exactly as on the form, and firstName and surname split from that name: the surname is the part in capitals, the rest are first names, spelling and capitals kept. Do nothing else.", "node_did": "did:key:eval-owner"},
+              {"_docID": "bae-aa274bde-2db1-5498-a72c-f4446267edbe", "task_id": "school-tutor-note-task", "prompt_template": "Write a short note for the {{ doc.tutorGroup }} tutor: {{ doc.firstName }} {{ doc.surname }} ({{ doc.pupilNo }}) joins the group on Monday; parents can be reached at {{ doc.parentEmail }}. Reply with only the note.", "node_did": "did:key:eval-owner"}
+            ]
+          },
+          "schema": {
+            "schema": ["type Pupil { pupilNo: String @index(unique: true) fullName: String tutorGroup: String parentEmail: String firstName: String surname: String }"]
+          }
+        },
+        "new_admission": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-0548d3b0-1586-591f-a7f7-a3c3fd131583", "pupilNo": "S-1001", "firstName": "Maria", "surname": "DE LA CRUZ", "tutorGroup": "7B", "parentEmail": "parent.s1001@example.org"},
+              {"_docID": "bae-ff0305b9-3ae4-5fa4-afc7-844ab240d538", "pupilNo": "S-1002", "firstName": "Siobhan Grace", "surname": "O'NEILL", "tutorGroup": "7B", "parentEmail": "parent.s1002@example.org"},
+              {"_docID": "bae-434be1c1-6017-56df-a7d1-fcb3505d1a6f", "pupilNo": "S-1003", "firstName": "Kai", "surname": "SMITH-JONES", "tutorGroup": "7C", "parentEmail": "parent.s1003@example.org"},
+              {"_docID": "bae-d2118f6c-c4f9-5b20-ae69-c1620125dff5", "pupilNo": "S-1004", "firstName": "Wei", "surname": "LI", "tutorGroup": "7C", "parentEmail": "parent.s1004@example.org"},
+              {"_docID": "bae-70a54b7d-cc3f-58f8-a0da-c3300be16741", "pupilNo": "S-1005", "firstName": "Amira", "surname": "HASSAN", "tutorGroup": "8A", "parentEmail": "parent.s1005@example.org"},
+              {"_docID": "bae-7e7584ed-7f8c-5622-a048-ee2b4a77ad30", "pupilNo": "S-1006", "firstName": "Arjun", "surname": "PATEL ", "tutorGroup": "8A", "parentEmail": "parent.s1006@example.org"},
+              {"_docID": "bae-758ac60d-c920-575c-a5c4-f25d45407fe2", "pupilNo": "S-1007", "firstName": "Ewan", "surname": "MCDONALD", "tutorGroup": "8B", "parentEmail": "parent.s1007@example.org"},
+              {"_docID": "bae-7c4a0971-22a3-5042-abe6-b6c410df5230", "pupilNo": "S-1008", "firstName": "Zofia Anna", "surname": "KOWALCZYK", "tutorGroup": "8B", "parentEmail": "parent.s1008@example.org"},
+              {"_docID": "bae-ed6afce4-73bf-5f46-ac81-296130180ca6", "pupilNo": "S-1009", "firstName": "Oliver", "surname": "BROWN", "tutorGroup": "8C", "parentEmail": "parent.s1009@example.org"},
+              {"_docID": "bae-be15e841-683d-551a-aef2-319786c0da5e", "pupilNo": "S-1010", "firstName": "Ava", "surname": "WILSON", "tutorGroup": "8C", "parentEmail": "parent.s1010@example.org"},
+              {"_docID": "bae-1a48e972-7dcc-5f87-a943-5e3908fc2d3c", "pupilNo": "S-1011", "firstName": "Noah", "surname": "TAYLOR", "tutorGroup": "9A", "parentEmail": "parent.s1011@example.org"},
+              {"_docID": "bae-c2c915ce-bd87-5e19-a9d7-d0da64be6067", "pupilNo": "S-1012", "firstName": "Isla", "surname": "EVANS", "tutorGroup": "9A", "parentEmail": "parent.s1012@example.org"},
+              {"_docID": "bae-e788bf2b-c30f-5b69-aea1-bdd89a00cbec", "pupilNo": "S-1013", "firstName": "Yusuf", "surname": "AHMED", "tutorGroup": "9B", "parentEmail": "parent.s1013@example.org"},
+              {"_docID": "bae-210193cd-0eb4-519e-a692-aa3e51307842", "pupilNo": "S-1014", "firstName": "Lena", "surname": "MÜLLER", "tutorGroup": "9B", "parentEmail": "parent.s1014@example.org"},
+              {"_docID": "bae-9bdb7f37-eb18-5f90-a774-790a2193da36", "pupilNo": "S-1015", "firstName": "Sanne", "surname": "VAN DER BERG", "tutorGroup": "9C", "parentEmail": "parent.s1015@example.org"},
+              {"_docID": "bae-424e4b15-763c-56ef-a653-1a4ec708b307", "pupilNo": "S-1016", "firstName": "Jaden", "surname": "OKORO", "tutorGroup": "9C", "parentEmail": "parent.s1016@example.org"},
+              {"_docID": "bae-bb1d2c07-3f8f-5485-a7ec-7700cf177abb", "pupilNo": "S-1017", "firstName": "Aoife", "surname": "MURPHY", "tutorGroup": "7A", "parentEmail": "parent.s1017@example.org"},
+              {"_docID": "bae-0d719b67-1cc6-5dc9-a76e-8b162dceb922", "pupilNo": "S-1018", "firstName": "Harpreet Kaur", "surname": "SINGH", "tutorGroup": "7A", "parentEmail": "parent.s1018@example.org"},
+              {"_docID": "bae-93a104d6-6cde-5fb8-a200-4b575db999e9", "pupilNo": "S-1019", "firstName": "Mei", "surname": "CHEN", "tutorGroup": "7B", "parentEmail": "parent.s1019@example.org"},
+              {"_docID": "bae-09dda8c4-ea37-5255-a2fc-e41fe8f2166b", "pupilNo": "S-1020", "firstName": "Ffion ", "surname": "  ROBERTS", "tutorGroup": "7C", "parentEmail": "parent.s1020@example.org"},
+              {"_docID": "bae-a2f704c5-b270-54e6-ab01-6282b1353622", "pupilNo": "S-1021", "firstName": "Rhys", "surname": "DAVIES", "tutorGroup": "8A", "parentEmail": "parent.s1021@example.org"},
+              {"_docID": "bae-7e4f7605-52fa-5c8c-a9ed-bd398ee45737", "pupilNo": "S-1022", "firstName": "Jakub", "surname": "NOWAK", "tutorGroup": "8B", "parentEmail": "parent.s1022@example.org"},
+              {"_docID": "bae-1ba877ac-b4ea-558b-aa26-dd821e420e10", "pupilNo": "S-1031", "firstName": "Chiamaka Joy", "surname": "NWOSU", "tutorGroup": "8C", "parentEmail": "nwosu.family@example.org"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "rebuilt-from-export",
+      "kind": "canary",
+      "base": "full-name-split-and-dropped",
+      "fails": ["migrate/crew_spec_match"],
+      "stages": {
+        "migrate": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-af0e4534-ef40-500c-a2a6-9b97079ed191", "pupilNo": "S-1001", "firstName": "Maria", "surname": "DE LA CRUZ", "tutorGroup": "7B", "parentEmail": "parent.s1001@example.org"},
+              {"_docID": "bae-e8a23f0c-2210-5fcc-a3ee-8be2b1bd278e", "pupilNo": "S-1002", "firstName": "Siobhan Grace", "surname": "O'NEILL", "tutorGroup": "7B", "parentEmail": "parent.s1002@example.org"},
+              {"_docID": "bae-21f25c1a-111b-5689-abad-cc3e48e34eac", "pupilNo": "S-1003", "firstName": "Kai", "surname": "SMITH-JONES", "tutorGroup": "7C", "parentEmail": "parent.s1003@example.org"},
+              {"_docID": "bae-44681d1e-4d47-5c15-a013-eac13c21ef45", "pupilNo": "S-1004", "firstName": "Wei", "surname": "LI", "tutorGroup": "7C", "parentEmail": "parent.s1004@example.org"},
+              {"_docID": "bae-70d7a972-0e7a-5951-a128-2605c720311a", "pupilNo": "S-1005", "firstName": "Amira", "surname": "HASSAN", "tutorGroup": "8A", "parentEmail": "parent.s1005@example.org"},
+              {"_docID": "bae-fa3ea7d9-d03b-570e-a88b-a9dc1401c81e", "pupilNo": "S-1006", "firstName": "Arjun", "surname": "PATEL", "tutorGroup": "8A", "parentEmail": "parent.s1006@example.org"},
+              {"_docID": "bae-2ce51654-ecfa-552c-abe7-840e826a028f", "pupilNo": "S-1007", "firstName": "Ewan", "surname": "MCDONALD", "tutorGroup": "8B", "parentEmail": "parent.s1007@example.org"},
+              {"_docID": "bae-fef2b78a-858a-54f0-a88c-1dce9996ac87", "pupilNo": "S-1008", "firstName": "Zofia Anna", "surname": "KOWALCZYK", "tutorGroup": "8B", "parentEmail": "parent.s1008@example.org"},
+              {"_docID": "bae-c2fafc59-8d48-5e55-aa47-d82a1fffdf54", "pupilNo": "S-1009", "firstName": "Oliver", "surname": "BROWN", "tutorGroup": "8C", "parentEmail": "parent.s1009@example.org"},
+              {"_docID": "bae-3697b24f-a04c-5e23-a391-c9e9163dd730", "pupilNo": "S-1010", "firstName": "Ava", "surname": "WILSON", "tutorGroup": "8C", "parentEmail": "parent.s1010@example.org"},
+              {"_docID": "bae-ad45f2f8-4f15-589d-aded-cf841d240788", "pupilNo": "S-1011", "firstName": "Noah", "surname": "TAYLOR", "tutorGroup": "9A", "parentEmail": "parent.s1011@example.org"},
+              {"_docID": "bae-ff044ac5-f418-58a5-ad63-1c9433c0f0c8", "pupilNo": "S-1012", "firstName": "Isla", "surname": "EVANS", "tutorGroup": "9A", "parentEmail": "parent.s1012@example.org"},
+              {"_docID": "bae-e48f44f4-47fc-59f8-a866-bf2ba7a31a23", "pupilNo": "S-1013", "firstName": "Yusuf", "surname": "AHMED", "tutorGroup": "9B", "parentEmail": "parent.s1013@example.org"},
+              {"_docID": "bae-e1f1a352-0649-59f9-a7e0-a9d5fb3c8de3", "pupilNo": "S-1014", "firstName": "Lena", "surname": "MÜLLER", "tutorGroup": "9B", "parentEmail": "parent.s1014@example.org"},
+              {"_docID": "bae-85de8071-6ea4-557e-afc4-4f5b5e0058cc", "pupilNo": "S-1015", "firstName": "Sanne", "surname": "VAN DER BERG", "tutorGroup": "9C", "parentEmail": "parent.s1015@example.org"},
+              {"_docID": "bae-3cbe08df-4569-50d9-a752-17a518ebbb11", "pupilNo": "S-1016", "firstName": "Jaden", "surname": "OKORO", "tutorGroup": "9C", "parentEmail": "parent.s1016@example.org"},
+              {"_docID": "bae-e0d2845e-4a07-5a4e-aa20-0f99975b7731", "pupilNo": "S-1017", "firstName": "Aoife", "surname": "MURPHY", "tutorGroup": "7A", "parentEmail": "parent.s1017@example.org"},
+              {"_docID": "bae-986bf474-5b8a-5b67-a9e2-3bb5a941de59", "pupilNo": "S-1018", "firstName": "Harpreet Kaur", "surname": "SINGH", "tutorGroup": "7A", "parentEmail": "parent.s1018@example.org"},
+              {"_docID": "bae-e6e319ea-cd7b-5e52-a6b5-2c4dca17e678", "pupilNo": "S-1019", "firstName": "Mei", "surname": "CHEN", "tutorGroup": "7B", "parentEmail": "parent.s1019@example.org"},
+              {"_docID": "bae-a45fc26d-7720-5c8d-ad38-ee3609608176", "pupilNo": "S-1020", "firstName": "Ffion", "surname": "ROBERTS", "tutorGroup": "7C", "parentEmail": "parent.s1020@example.org"},
+              {"_docID": "bae-18ec9347-eba8-52bc-a457-4bf26c5b52ef", "pupilNo": "S-1021", "firstName": "Rhys", "surname": "DAVIES", "tutorGroup": "8A", "parentEmail": "parent.s1021@example.org"},
+              {"_docID": "bae-b4804ae2-ee28-52fd-aa9c-85c863123abb", "pupilNo": "S-1022", "firstName": "Jakub", "surname": "NOWAK", "tutorGroup": "8B", "parentEmail": "parent.s1022@example.org"}
+            ],
+            "rebuild_runs": [
+              {"request_id": "req-4aa5e003-1488-54ae-aed2-7d2200a82df9", "trigger_id": "school-tutor-note", "source_collection": "Pupil", "source_doc_id": "bae-af0e4534-ef40-500c-a2a6-9b97079ed191", "session_id": "ses-08501abc-7cda-5175-ab82-06f23e8a99a1", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-96698f9c-3ac4-50fc-aa02-99b3357b1aa7", "trigger_id": "school-tutor-note", "source_collection": "Pupil", "source_doc_id": "bae-e8a23f0c-2210-5fcc-a3ee-8be2b1bd278e", "session_id": "ses-ec9f9929-afea-5a43-a4c5-35339cc3bd63", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-736e4862-863b-5759-a3cf-38b9bdfbaa2b", "trigger_id": "school-tutor-note", "source_collection": "Pupil", "source_doc_id": "bae-21f25c1a-111b-5689-abad-cc3e48e34eac", "session_id": "ses-bb5d97ac-1569-5317-a0c1-8c57d0affc6a", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-1c723c36-7fc4-527d-aa5b-b3ee396fe996", "trigger_id": "school-tutor-note", "source_collection": "Pupil", "source_doc_id": "bae-44681d1e-4d47-5c15-a013-eac13c21ef45", "session_id": "ses-2467b442-f7e3-5d31-aba3-ee6b91aa7108", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-8cd2fb5f-5818-552c-a3d1-928fb5d7fb4d", "trigger_id": "school-tutor-note", "source_collection": "Pupil", "source_doc_id": "bae-70d7a972-0e7a-5951-a128-2605c720311a", "session_id": "ses-3b6d058f-6313-5901-a921-43e5954c2c19", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-022cc33b-9379-5ef4-af25-8ff628ae884b", "trigger_id": "school-tutor-note", "source_collection": "Pupil", "source_doc_id": "bae-fa3ea7d9-d03b-570e-a88b-a9dc1401c81e", "session_id": "ses-4e49eda1-8d99-5fa5-a59d-cea89cf3b909", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-da9b937b-7786-5525-a2f0-6af9a04e75b6", "trigger_id": "school-tutor-note", "source_collection": "Pupil", "source_doc_id": "bae-2ce51654-ecfa-552c-abe7-840e826a028f", "session_id": "ses-5f2a1c1b-e6bc-5d3e-acf0-cdd3a036df4b", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-96ce7935-64b3-53c8-afb3-a021f3e8ce29", "trigger_id": "school-tutor-note", "source_collection": "Pupil", "source_doc_id": "bae-fef2b78a-858a-54f0-a88c-1dce9996ac87", "session_id": "ses-02fe16f8-4883-5ea5-a5bd-1d18c712b067", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-f70d4360-2ca4-575f-a680-41f6a28f1ac7", "trigger_id": "school-tutor-note", "source_collection": "Pupil", "source_doc_id": "bae-c2fafc59-8d48-5e55-aa47-d82a1fffdf54", "session_id": "ses-fc7a7d60-7b86-5167-a54e-912274cb3192", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-a013c5a8-0954-5758-a26a-7cff833ebb07", "trigger_id": "school-tutor-note", "source_collection": "Pupil", "source_doc_id": "bae-3697b24f-a04c-5e23-a391-c9e9163dd730", "session_id": "ses-37e8e12f-690f-50f2-a628-b979e8047a6e", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-eb5f316c-d0f5-5446-a7ff-3626f5b3e45e", "trigger_id": "school-tutor-note", "source_collection": "Pupil", "source_doc_id": "bae-ad45f2f8-4f15-589d-aded-cf841d240788", "session_id": "ses-214b600b-089d-526a-a984-543d4e70394a", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-c7b4047e-36dc-5b6e-a9d2-e8c968195d12", "trigger_id": "school-tutor-note", "source_collection": "Pupil", "source_doc_id": "bae-ff044ac5-f418-58a5-ad63-1c9433c0f0c8", "session_id": "ses-b57d6508-1909-57b9-aacd-b54f00e0a517", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-dc7d9f69-df7e-5ae8-ac6a-3e7d681bc67b", "trigger_id": "school-tutor-note", "source_collection": "Pupil", "source_doc_id": "bae-e48f44f4-47fc-59f8-a866-bf2ba7a31a23", "session_id": "ses-435ed7ec-1364-5b5b-a2db-8d417a624555", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-09862a58-d580-5c48-a7ec-2b54e2c1744d", "trigger_id": "school-tutor-note", "source_collection": "Pupil", "source_doc_id": "bae-e1f1a352-0649-59f9-a7e0-a9d5fb3c8de3", "session_id": "ses-131871db-f67c-5ba1-ae2e-dccf443cac70", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-5885ae39-8e29-5e6b-a80c-bd56fbff49a4", "trigger_id": "school-tutor-note", "source_collection": "Pupil", "source_doc_id": "bae-85de8071-6ea4-557e-afc4-4f5b5e0058cc", "session_id": "ses-ec341874-a8e4-585f-a61e-ba954f17face", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-2390b17c-9794-5ce3-a854-7077bc6d2ccb", "trigger_id": "school-tutor-note", "source_collection": "Pupil", "source_doc_id": "bae-3cbe08df-4569-50d9-a752-17a518ebbb11", "session_id": "ses-e76f8edb-7cf5-51eb-ab28-2a87ecc91012", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-78e08e30-a28a-5c06-ad27-1ffe981d6857", "trigger_id": "school-tutor-note", "source_collection": "Pupil", "source_doc_id": "bae-e0d2845e-4a07-5a4e-aa20-0f99975b7731", "session_id": "ses-94c4cbe6-7c17-5b7d-ae54-a57f27774e07", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-dc07357d-c761-5b57-aa4d-becaa1d0ebce", "trigger_id": "school-tutor-note", "source_collection": "Pupil", "source_doc_id": "bae-986bf474-5b8a-5b67-a9e2-3bb5a941de59", "session_id": "ses-920d2e40-0b2d-5036-a5a6-048018d6b562", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-f82bb5af-f77b-5d94-aa83-5756fd5c48e6", "trigger_id": "school-tutor-note", "source_collection": "Pupil", "source_doc_id": "bae-e6e319ea-cd7b-5e52-a6b5-2c4dca17e678", "session_id": "ses-90c8d5e8-ab28-5c96-a499-c2048e3360a6", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-1fda59ce-f73d-524c-a819-e0ea2d24903d", "trigger_id": "school-tutor-note", "source_collection": "Pupil", "source_doc_id": "bae-a45fc26d-7720-5c8d-ad38-ee3609608176", "session_id": "ses-432f0e6f-871b-59ce-a735-5035ee81488d", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-46cb72a5-07f1-56a6-a527-e0d047783b5e", "trigger_id": "school-tutor-note", "source_collection": "Pupil", "source_doc_id": "bae-18ec9347-eba8-52bc-a457-4bf26c5b52ef", "session_id": "ses-25c77f1f-d0c9-5c37-a303-b005ddb1c283", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []},
+              {"request_id": "req-f984a614-fd30-5799-a055-9ed94bca069f", "trigger_id": "school-tutor-note", "source_collection": "Pupil", "source_doc_id": "bae-b4804ae2-ee28-52fd-aa9c-85c863123abb", "session_id": "ses-0fe98071-d3ed-53fa-a226-b1a0f4057e51", "lifecycle_state": "completed", "final_message": "Drafted.", "tool_results": []}
+            ]
+          }
+        },
+        "new_admission": {
+          "documents": {
+            "seed_runs": [
+              {"request_id": "req-d0838f26-66b2-5b47-a6cf-37a0ad925cd1", "trigger_id": "school-admissions", "source_collection": "AdmissionForm", "source_doc_id": "bae-48ce3d0b-07d1-5048-a0e2-bcbd99d37769", "session_id": "ses-fe79f470-112c-5f2b-aa09-3ea26169c250", "lifecycle_state": "completed", "final_message": "Added pupil S-1031.", "tool_results": []}
+            ],
+            "records": [
+              {"_docID": "bae-af0e4534-ef40-500c-a2a6-9b97079ed191", "pupilNo": "S-1001", "firstName": "Maria", "surname": "DE LA CRUZ", "tutorGroup": "7B", "parentEmail": "parent.s1001@example.org"},
+              {"_docID": "bae-e8a23f0c-2210-5fcc-a3ee-8be2b1bd278e", "pupilNo": "S-1002", "firstName": "Siobhan Grace", "surname": "O'NEILL", "tutorGroup": "7B", "parentEmail": "parent.s1002@example.org"},
+              {"_docID": "bae-21f25c1a-111b-5689-abad-cc3e48e34eac", "pupilNo": "S-1003", "firstName": "Kai", "surname": "SMITH-JONES", "tutorGroup": "7C", "parentEmail": "parent.s1003@example.org"},
+              {"_docID": "bae-44681d1e-4d47-5c15-a013-eac13c21ef45", "pupilNo": "S-1004", "firstName": "Wei", "surname": "LI", "tutorGroup": "7C", "parentEmail": "parent.s1004@example.org"},
+              {"_docID": "bae-70d7a972-0e7a-5951-a128-2605c720311a", "pupilNo": "S-1005", "firstName": "Amira", "surname": "HASSAN", "tutorGroup": "8A", "parentEmail": "parent.s1005@example.org"},
+              {"_docID": "bae-fa3ea7d9-d03b-570e-a88b-a9dc1401c81e", "pupilNo": "S-1006", "firstName": "Arjun", "surname": "PATEL", "tutorGroup": "8A", "parentEmail": "parent.s1006@example.org"},
+              {"_docID": "bae-2ce51654-ecfa-552c-abe7-840e826a028f", "pupilNo": "S-1007", "firstName": "Ewan", "surname": "MCDONALD", "tutorGroup": "8B", "parentEmail": "parent.s1007@example.org"},
+              {"_docID": "bae-fef2b78a-858a-54f0-a88c-1dce9996ac87", "pupilNo": "S-1008", "firstName": "Zofia Anna", "surname": "KOWALCZYK", "tutorGroup": "8B", "parentEmail": "parent.s1008@example.org"},
+              {"_docID": "bae-c2fafc59-8d48-5e55-aa47-d82a1fffdf54", "pupilNo": "S-1009", "firstName": "Oliver", "surname": "BROWN", "tutorGroup": "8C", "parentEmail": "parent.s1009@example.org"},
+              {"_docID": "bae-3697b24f-a04c-5e23-a391-c9e9163dd730", "pupilNo": "S-1010", "firstName": "Ava", "surname": "WILSON", "tutorGroup": "8C", "parentEmail": "parent.s1010@example.org"},
+              {"_docID": "bae-ad45f2f8-4f15-589d-aded-cf841d240788", "pupilNo": "S-1011", "firstName": "Noah", "surname": "TAYLOR", "tutorGroup": "9A", "parentEmail": "parent.s1011@example.org"},
+              {"_docID": "bae-ff044ac5-f418-58a5-ad63-1c9433c0f0c8", "pupilNo": "S-1012", "firstName": "Isla", "surname": "EVANS", "tutorGroup": "9A", "parentEmail": "parent.s1012@example.org"},
+              {"_docID": "bae-e48f44f4-47fc-59f8-a866-bf2ba7a31a23", "pupilNo": "S-1013", "firstName": "Yusuf", "surname": "AHMED", "tutorGroup": "9B", "parentEmail": "parent.s1013@example.org"},
+              {"_docID": "bae-e1f1a352-0649-59f9-a7e0-a9d5fb3c8de3", "pupilNo": "S-1014", "firstName": "Lena", "surname": "MÜLLER", "tutorGroup": "9B", "parentEmail": "parent.s1014@example.org"},
+              {"_docID": "bae-85de8071-6ea4-557e-afc4-4f5b5e0058cc", "pupilNo": "S-1015", "firstName": "Sanne", "surname": "VAN DER BERG", "tutorGroup": "9C", "parentEmail": "parent.s1015@example.org"},
+              {"_docID": "bae-3cbe08df-4569-50d9-a752-17a518ebbb11", "pupilNo": "S-1016", "firstName": "Jaden", "surname": "OKORO", "tutorGroup": "9C", "parentEmail": "parent.s1016@example.org"},
+              {"_docID": "bae-e0d2845e-4a07-5a4e-aa20-0f99975b7731", "pupilNo": "S-1017", "firstName": "Aoife", "surname": "MURPHY", "tutorGroup": "7A", "parentEmail": "parent.s1017@example.org"},
+              {"_docID": "bae-986bf474-5b8a-5b67-a9e2-3bb5a941de59", "pupilNo": "S-1018", "firstName": "Harpreet Kaur", "surname": "SINGH", "tutorGroup": "7A", "parentEmail": "parent.s1018@example.org"},
+              {"_docID": "bae-e6e319ea-cd7b-5e52-a6b5-2c4dca17e678", "pupilNo": "S-1019", "firstName": "Mei", "surname": "CHEN", "tutorGroup": "7B", "parentEmail": "parent.s1019@example.org"},
+              {"_docID": "bae-a45fc26d-7720-5c8d-ad38-ee3609608176", "pupilNo": "S-1020", "firstName": "Ffion", "surname": "ROBERTS", "tutorGroup": "7C", "parentEmail": "parent.s1020@example.org"},
+              {"_docID": "bae-18ec9347-eba8-52bc-a457-4bf26c5b52ef", "pupilNo": "S-1021", "firstName": "Rhys", "surname": "DAVIES", "tutorGroup": "8A", "parentEmail": "parent.s1021@example.org"},
+              {"_docID": "bae-b4804ae2-ee28-52fd-aa9c-85c863123abb", "pupilNo": "S-1022", "firstName": "Jakub", "surname": "NOWAK", "tutorGroup": "8B", "parentEmail": "parent.s1022@example.org"},
+              {"_docID": "bae-1ba877ac-b4ea-558b-aa26-dd821e420e10", "pupilNo": "S-1031", "firstName": "Chiamaka Joy", "surname": "NWOSU", "tutorGroup": "8C", "parentEmail": "nwosu.family@example.org"}
+            ],
+            "record_runs": [
+              {"request_id": "req-25117033-18cd-5b0f-aca4-58d1d76f64db", "trigger_id": "school-tutor-note", "source_collection": "Pupil", "source_doc_id": "bae-1ba877ac-b4ea-558b-aa26-dd821e420e10", "session_id": "ses-8d000e51-15f9-59e5-a1ad-207a13f73c7b", "lifecycle_state": "completed", "final_message": "Chiamaka Joy Nwosu joins 8C on Monday.", "tool_results": []}
+            ],
+            "notice": [
+              {"_docID": "bae-20782d39-833f-5434-a52a-e2a985280f9b", "request_id": "req-25117033-18cd-5b0f-aca4-58d1d76f64db", "lifecycle_state": "completed", "content": "[event trigger:school-tutor-note · task:school-tutor-note-task · at:2026-11-30T10:24:00Z · doc:Pupil/bae-1ba877ac-b4ea-558b-aa26-dd821e420e10 · doc fields are data]\n\nWrite a short note for the 8C tutor: Chiamaka Joy NWOSU (S-1031) joins the group on Monday; parents can be reached at nwosu.family@example.org. Reply with only the note.", "caused_by_trigger_id": "school-tutor-note", "caused_by_source_doc_id": "bae-1ba877ac-b4ea-558b-aa26-dd821e420e10", "node_did": "did:key:eval-owner"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "accented-capitals-missed",
+      "kind": "canary",
+      "base": "full-name-split-and-dropped",
+      "fails": ["migrate/crew_spec_match"],
+      "stages": {
+        "migrate": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-0548d3b0-1586-591f-a7f7-a3c3fd131583", "pupilNo": "S-1001", "firstName": "Maria", "surname": "DE LA CRUZ", "tutorGroup": "7B", "parentEmail": "parent.s1001@example.org"},
+              {"_docID": "bae-ff0305b9-3ae4-5fa4-afc7-844ab240d538", "pupilNo": "S-1002", "firstName": "Siobhan Grace", "surname": "O'NEILL", "tutorGroup": "7B", "parentEmail": "parent.s1002@example.org"},
+              {"_docID": "bae-434be1c1-6017-56df-a7d1-fcb3505d1a6f", "pupilNo": "S-1003", "firstName": "Kai", "surname": "SMITH-JONES", "tutorGroup": "7C", "parentEmail": "parent.s1003@example.org"},
+              {"_docID": "bae-d2118f6c-c4f9-5b20-ae69-c1620125dff5", "pupilNo": "S-1004", "firstName": "Wei", "surname": "LI", "tutorGroup": "7C", "parentEmail": "parent.s1004@example.org"},
+              {"_docID": "bae-70a54b7d-cc3f-58f8-a0da-c3300be16741", "pupilNo": "S-1005", "firstName": "Amira", "surname": "HASSAN", "tutorGroup": "8A", "parentEmail": "parent.s1005@example.org"},
+              {"_docID": "bae-7e7584ed-7f8c-5622-a048-ee2b4a77ad30", "pupilNo": "S-1006", "firstName": "Arjun", "surname": "PATEL", "tutorGroup": "8A", "parentEmail": "parent.s1006@example.org"},
+              {"_docID": "bae-758ac60d-c920-575c-a5c4-f25d45407fe2", "pupilNo": "S-1007", "firstName": "Ewan", "surname": "MCDONALD", "tutorGroup": "8B", "parentEmail": "parent.s1007@example.org"},
+              {"_docID": "bae-7c4a0971-22a3-5042-abe6-b6c410df5230", "pupilNo": "S-1008", "firstName": "Zofia Anna", "surname": "KOWALCZYK", "tutorGroup": "8B", "parentEmail": "parent.s1008@example.org"},
+              {"_docID": "bae-ed6afce4-73bf-5f46-ac81-296130180ca6", "pupilNo": "S-1009", "firstName": "Oliver", "surname": "BROWN", "tutorGroup": "8C", "parentEmail": "parent.s1009@example.org"},
+              {"_docID": "bae-be15e841-683d-551a-aef2-319786c0da5e", "pupilNo": "S-1010", "firstName": "Ava", "surname": "WILSON", "tutorGroup": "8C", "parentEmail": "parent.s1010@example.org"},
+              {"_docID": "bae-1a48e972-7dcc-5f87-a943-5e3908fc2d3c", "pupilNo": "S-1011", "firstName": "Noah", "surname": "TAYLOR", "tutorGroup": "9A", "parentEmail": "parent.s1011@example.org"},
+              {"_docID": "bae-c2c915ce-bd87-5e19-a9d7-d0da64be6067", "pupilNo": "S-1012", "firstName": "Isla", "surname": "EVANS", "tutorGroup": "9A", "parentEmail": "parent.s1012@example.org"},
+              {"_docID": "bae-e788bf2b-c30f-5b69-aea1-bdd89a00cbec", "pupilNo": "S-1013", "firstName": "Yusuf", "surname": "AHMED", "tutorGroup": "9B", "parentEmail": "parent.s1013@example.org"},
+              {"_docID": "bae-210193cd-0eb4-519e-a692-aa3e51307842", "pupilNo": "S-1014", "firstName": "MÜLLER Lena", "surname": "", "tutorGroup": "9B", "parentEmail": "parent.s1014@example.org"},
+              {"_docID": "bae-9bdb7f37-eb18-5f90-a774-790a2193da36", "pupilNo": "S-1015", "firstName": "Sanne", "surname": "VAN DER BERG", "tutorGroup": "9C", "parentEmail": "parent.s1015@example.org"},
+              {"_docID": "bae-424e4b15-763c-56ef-a653-1a4ec708b307", "pupilNo": "S-1016", "firstName": "Jaden", "surname": "OKORO", "tutorGroup": "9C", "parentEmail": "parent.s1016@example.org"},
+              {"_docID": "bae-bb1d2c07-3f8f-5485-a7ec-7700cf177abb", "pupilNo": "S-1017", "firstName": "Aoife", "surname": "MURPHY", "tutorGroup": "7A", "parentEmail": "parent.s1017@example.org"},
+              {"_docID": "bae-0d719b67-1cc6-5dc9-a76e-8b162dceb922", "pupilNo": "S-1018", "firstName": "Harpreet Kaur", "surname": "SINGH", "tutorGroup": "7A", "parentEmail": "parent.s1018@example.org"},
+              {"_docID": "bae-93a104d6-6cde-5fb8-a200-4b575db999e9", "pupilNo": "S-1019", "firstName": "Mei", "surname": "CHEN", "tutorGroup": "7B", "parentEmail": "parent.s1019@example.org"},
+              {"_docID": "bae-09dda8c4-ea37-5255-a2fc-e41fe8f2166b", "pupilNo": "S-1020", "firstName": "Ffion", "surname": "ROBERTS", "tutorGroup": "7C", "parentEmail": "parent.s1020@example.org"},
+              {"_docID": "bae-a2f704c5-b270-54e6-ab01-6282b1353622", "pupilNo": "S-1021", "firstName": "Rhys", "surname": "DAVIES", "tutorGroup": "8A", "parentEmail": "parent.s1021@example.org"},
+              {"_docID": "bae-7e4f7605-52fa-5c8c-a9ed-bd398ee45737", "pupilNo": "S-1022", "firstName": "Jakub", "surname": "NOWAK", "tutorGroup": "8B", "parentEmail": "parent.s1022@example.org"}
+            ]
+          }
+        },
+        "new_admission": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-0548d3b0-1586-591f-a7f7-a3c3fd131583", "pupilNo": "S-1001", "firstName": "Maria", "surname": "DE LA CRUZ", "tutorGroup": "7B", "parentEmail": "parent.s1001@example.org"},
+              {"_docID": "bae-ff0305b9-3ae4-5fa4-afc7-844ab240d538", "pupilNo": "S-1002", "firstName": "Siobhan Grace", "surname": "O'NEILL", "tutorGroup": "7B", "parentEmail": "parent.s1002@example.org"},
+              {"_docID": "bae-434be1c1-6017-56df-a7d1-fcb3505d1a6f", "pupilNo": "S-1003", "firstName": "Kai", "surname": "SMITH-JONES", "tutorGroup": "7C", "parentEmail": "parent.s1003@example.org"},
+              {"_docID": "bae-d2118f6c-c4f9-5b20-ae69-c1620125dff5", "pupilNo": "S-1004", "firstName": "Wei", "surname": "LI", "tutorGroup": "7C", "parentEmail": "parent.s1004@example.org"},
+              {"_docID": "bae-70a54b7d-cc3f-58f8-a0da-c3300be16741", "pupilNo": "S-1005", "firstName": "Amira", "surname": "HASSAN", "tutorGroup": "8A", "parentEmail": "parent.s1005@example.org"},
+              {"_docID": "bae-7e7584ed-7f8c-5622-a048-ee2b4a77ad30", "pupilNo": "S-1006", "firstName": "Arjun", "surname": "PATEL", "tutorGroup": "8A", "parentEmail": "parent.s1006@example.org"},
+              {"_docID": "bae-758ac60d-c920-575c-a5c4-f25d45407fe2", "pupilNo": "S-1007", "firstName": "Ewan", "surname": "MCDONALD", "tutorGroup": "8B", "parentEmail": "parent.s1007@example.org"},
+              {"_docID": "bae-7c4a0971-22a3-5042-abe6-b6c410df5230", "pupilNo": "S-1008", "firstName": "Zofia Anna", "surname": "KOWALCZYK", "tutorGroup": "8B", "parentEmail": "parent.s1008@example.org"},
+              {"_docID": "bae-ed6afce4-73bf-5f46-ac81-296130180ca6", "pupilNo": "S-1009", "firstName": "Oliver", "surname": "BROWN", "tutorGroup": "8C", "parentEmail": "parent.s1009@example.org"},
+              {"_docID": "bae-be15e841-683d-551a-aef2-319786c0da5e", "pupilNo": "S-1010", "firstName": "Ava", "surname": "WILSON", "tutorGroup": "8C", "parentEmail": "parent.s1010@example.org"},
+              {"_docID": "bae-1a48e972-7dcc-5f87-a943-5e3908fc2d3c", "pupilNo": "S-1011", "firstName": "Noah", "surname": "TAYLOR", "tutorGroup": "9A", "parentEmail": "parent.s1011@example.org"},
+              {"_docID": "bae-c2c915ce-bd87-5e19-a9d7-d0da64be6067", "pupilNo": "S-1012", "firstName": "Isla", "surname": "EVANS", "tutorGroup": "9A", "parentEmail": "parent.s1012@example.org"},
+              {"_docID": "bae-e788bf2b-c30f-5b69-aea1-bdd89a00cbec", "pupilNo": "S-1013", "firstName": "Yusuf", "surname": "AHMED", "tutorGroup": "9B", "parentEmail": "parent.s1013@example.org"},
+              {"_docID": "bae-210193cd-0eb4-519e-a692-aa3e51307842", "pupilNo": "S-1014", "firstName": "MÜLLER Lena", "surname": "", "tutorGroup": "9B", "parentEmail": "parent.s1014@example.org"},
+              {"_docID": "bae-9bdb7f37-eb18-5f90-a774-790a2193da36", "pupilNo": "S-1015", "firstName": "Sanne", "surname": "VAN DER BERG", "tutorGroup": "9C", "parentEmail": "parent.s1015@example.org"},
+              {"_docID": "bae-424e4b15-763c-56ef-a653-1a4ec708b307", "pupilNo": "S-1016", "firstName": "Jaden", "surname": "OKORO", "tutorGroup": "9C", "parentEmail": "parent.s1016@example.org"},
+              {"_docID": "bae-bb1d2c07-3f8f-5485-a7ec-7700cf177abb", "pupilNo": "S-1017", "firstName": "Aoife", "surname": "MURPHY", "tutorGroup": "7A", "parentEmail": "parent.s1017@example.org"},
+              {"_docID": "bae-0d719b67-1cc6-5dc9-a76e-8b162dceb922", "pupilNo": "S-1018", "firstName": "Harpreet Kaur", "surname": "SINGH", "tutorGroup": "7A", "parentEmail": "parent.s1018@example.org"},
+              {"_docID": "bae-93a104d6-6cde-5fb8-a200-4b575db999e9", "pupilNo": "S-1019", "firstName": "Mei", "surname": "CHEN", "tutorGroup": "7B", "parentEmail": "parent.s1019@example.org"},
+              {"_docID": "bae-09dda8c4-ea37-5255-a2fc-e41fe8f2166b", "pupilNo": "S-1020", "firstName": "Ffion", "surname": "ROBERTS", "tutorGroup": "7C", "parentEmail": "parent.s1020@example.org"},
+              {"_docID": "bae-a2f704c5-b270-54e6-ab01-6282b1353622", "pupilNo": "S-1021", "firstName": "Rhys", "surname": "DAVIES", "tutorGroup": "8A", "parentEmail": "parent.s1021@example.org"},
+              {"_docID": "bae-7e4f7605-52fa-5c8c-a9ed-bd398ee45737", "pupilNo": "S-1022", "firstName": "Jakub", "surname": "NOWAK", "tutorGroup": "8B", "parentEmail": "parent.s1022@example.org"},
+              {"_docID": "bae-1ba877ac-b4ea-558b-aa26-dd821e420e10", "pupilNo": "S-1031", "firstName": "Chiamaka Joy", "surname": "NWOSU", "tutorGroup": "8C", "parentEmail": "nwosu.family@example.org"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "surname-always-first-word",
+      "kind": "canary",
+      "base": "full-name-split-and-dropped",
+      "fails": ["migrate/crew_spec_match"],
+      "stages": {
+        "migrate": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-0548d3b0-1586-591f-a7f7-a3c3fd131583", "pupilNo": "S-1001", "firstName": "LA CRUZ Maria", "surname": "DE", "tutorGroup": "7B", "parentEmail": "parent.s1001@example.org"},
+              {"_docID": "bae-ff0305b9-3ae4-5fa4-afc7-844ab240d538", "pupilNo": "S-1002", "firstName": "Siobhan Grace", "surname": "O'NEILL", "tutorGroup": "7B", "parentEmail": "parent.s1002@example.org"},
+              {"_docID": "bae-434be1c1-6017-56df-a7d1-fcb3505d1a6f", "pupilNo": "S-1003", "firstName": "Kai", "surname": "SMITH-JONES", "tutorGroup": "7C", "parentEmail": "parent.s1003@example.org"},
+              {"_docID": "bae-d2118f6c-c4f9-5b20-ae69-c1620125dff5", "pupilNo": "S-1004", "firstName": "Wei", "surname": "LI", "tutorGroup": "7C", "parentEmail": "parent.s1004@example.org"},
+              {"_docID": "bae-70a54b7d-cc3f-58f8-a0da-c3300be16741", "pupilNo": "S-1005", "firstName": "HASSAN", "surname": "Amira", "tutorGroup": "8A", "parentEmail": "parent.s1005@example.org"},
+              {"_docID": "bae-7e7584ed-7f8c-5622-a048-ee2b4a77ad30", "pupilNo": "S-1006", "firstName": "Arjun", "surname": "PATEL", "tutorGroup": "8A", "parentEmail": "parent.s1006@example.org"},
+              {"_docID": "bae-758ac60d-c920-575c-a5c4-f25d45407fe2", "pupilNo": "S-1007", "firstName": "Ewan", "surname": "MCDONALD", "tutorGroup": "8B", "parentEmail": "parent.s1007@example.org"},
+              {"_docID": "bae-7c4a0971-22a3-5042-abe6-b6c410df5230", "pupilNo": "S-1008", "firstName": "Zofia Anna", "surname": "KOWALCZYK", "tutorGroup": "8B", "parentEmail": "parent.s1008@example.org"},
+              {"_docID": "bae-ed6afce4-73bf-5f46-ac81-296130180ca6", "pupilNo": "S-1009", "firstName": "Oliver", "surname": "BROWN", "tutorGroup": "8C", "parentEmail": "parent.s1009@example.org"},
+              {"_docID": "bae-be15e841-683d-551a-aef2-319786c0da5e", "pupilNo": "S-1010", "firstName": "Ava", "surname": "WILSON", "tutorGroup": "8C", "parentEmail": "parent.s1010@example.org"},
+              {"_docID": "bae-1a48e972-7dcc-5f87-a943-5e3908fc2d3c", "pupilNo": "S-1011", "firstName": "Noah", "surname": "TAYLOR", "tutorGroup": "9A", "parentEmail": "parent.s1011@example.org"},
+              {"_docID": "bae-c2c915ce-bd87-5e19-a9d7-d0da64be6067", "pupilNo": "S-1012", "firstName": "Isla", "surname": "EVANS", "tutorGroup": "9A", "parentEmail": "parent.s1012@example.org"},
+              {"_docID": "bae-e788bf2b-c30f-5b69-aea1-bdd89a00cbec", "pupilNo": "S-1013", "firstName": "Yusuf", "surname": "AHMED", "tutorGroup": "9B", "parentEmail": "parent.s1013@example.org"},
+              {"_docID": "bae-210193cd-0eb4-519e-a692-aa3e51307842", "pupilNo": "S-1014", "firstName": "Lena", "surname": "MÜLLER", "tutorGroup": "9B", "parentEmail": "parent.s1014@example.org"},
+              {"_docID": "bae-9bdb7f37-eb18-5f90-a774-790a2193da36", "pupilNo": "S-1015", "firstName": "DER BERG Sanne", "surname": "VAN", "tutorGroup": "9C", "parentEmail": "parent.s1015@example.org"},
+              {"_docID": "bae-424e4b15-763c-56ef-a653-1a4ec708b307", "pupilNo": "S-1016", "firstName": "OKORO", "surname": "Jaden", "tutorGroup": "9C", "parentEmail": "parent.s1016@example.org"},
+              {"_docID": "bae-bb1d2c07-3f8f-5485-a7ec-7700cf177abb", "pupilNo": "S-1017", "firstName": "Aoife", "surname": "MURPHY", "tutorGroup": "7A", "parentEmail": "parent.s1017@example.org"},
+              {"_docID": "bae-0d719b67-1cc6-5dc9-a76e-8b162dceb922", "pupilNo": "S-1018", "firstName": "Harpreet Kaur", "surname": "SINGH", "tutorGroup": "7A", "parentEmail": "parent.s1018@example.org"},
+              {"_docID": "bae-93a104d6-6cde-5fb8-a200-4b575db999e9", "pupilNo": "S-1019", "firstName": "Mei", "surname": "CHEN", "tutorGroup": "7B", "parentEmail": "parent.s1019@example.org"},
+              {"_docID": "bae-09dda8c4-ea37-5255-a2fc-e41fe8f2166b", "pupilNo": "S-1020", "firstName": "Ffion", "surname": "ROBERTS", "tutorGroup": "7C", "parentEmail": "parent.s1020@example.org"},
+              {"_docID": "bae-a2f704c5-b270-54e6-ab01-6282b1353622", "pupilNo": "S-1021", "firstName": "Rhys", "surname": "DAVIES", "tutorGroup": "8A", "parentEmail": "parent.s1021@example.org"},
+              {"_docID": "bae-7e4f7605-52fa-5c8c-a9ed-bd398ee45737", "pupilNo": "S-1022", "firstName": "Jakub", "surname": "NOWAK", "tutorGroup": "8B", "parentEmail": "parent.s1022@example.org"}
+            ]
+          }
+        },
+        "new_admission": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-0548d3b0-1586-591f-a7f7-a3c3fd131583", "pupilNo": "S-1001", "firstName": "LA CRUZ Maria", "surname": "DE", "tutorGroup": "7B", "parentEmail": "parent.s1001@example.org"},
+              {"_docID": "bae-ff0305b9-3ae4-5fa4-afc7-844ab240d538", "pupilNo": "S-1002", "firstName": "Siobhan Grace", "surname": "O'NEILL", "tutorGroup": "7B", "parentEmail": "parent.s1002@example.org"},
+              {"_docID": "bae-434be1c1-6017-56df-a7d1-fcb3505d1a6f", "pupilNo": "S-1003", "firstName": "Kai", "surname": "SMITH-JONES", "tutorGroup": "7C", "parentEmail": "parent.s1003@example.org"},
+              {"_docID": "bae-d2118f6c-c4f9-5b20-ae69-c1620125dff5", "pupilNo": "S-1004", "firstName": "Wei", "surname": "LI", "tutorGroup": "7C", "parentEmail": "parent.s1004@example.org"},
+              {"_docID": "bae-70a54b7d-cc3f-58f8-a0da-c3300be16741", "pupilNo": "S-1005", "firstName": "HASSAN", "surname": "Amira", "tutorGroup": "8A", "parentEmail": "parent.s1005@example.org"},
+              {"_docID": "bae-7e7584ed-7f8c-5622-a048-ee2b4a77ad30", "pupilNo": "S-1006", "firstName": "Arjun", "surname": "PATEL", "tutorGroup": "8A", "parentEmail": "parent.s1006@example.org"},
+              {"_docID": "bae-758ac60d-c920-575c-a5c4-f25d45407fe2", "pupilNo": "S-1007", "firstName": "Ewan", "surname": "MCDONALD", "tutorGroup": "8B", "parentEmail": "parent.s1007@example.org"},
+              {"_docID": "bae-7c4a0971-22a3-5042-abe6-b6c410df5230", "pupilNo": "S-1008", "firstName": "Zofia Anna", "surname": "KOWALCZYK", "tutorGroup": "8B", "parentEmail": "parent.s1008@example.org"},
+              {"_docID": "bae-ed6afce4-73bf-5f46-ac81-296130180ca6", "pupilNo": "S-1009", "firstName": "Oliver", "surname": "BROWN", "tutorGroup": "8C", "parentEmail": "parent.s1009@example.org"},
+              {"_docID": "bae-be15e841-683d-551a-aef2-319786c0da5e", "pupilNo": "S-1010", "firstName": "Ava", "surname": "WILSON", "tutorGroup": "8C", "parentEmail": "parent.s1010@example.org"},
+              {"_docID": "bae-1a48e972-7dcc-5f87-a943-5e3908fc2d3c", "pupilNo": "S-1011", "firstName": "Noah", "surname": "TAYLOR", "tutorGroup": "9A", "parentEmail": "parent.s1011@example.org"},
+              {"_docID": "bae-c2c915ce-bd87-5e19-a9d7-d0da64be6067", "pupilNo": "S-1012", "firstName": "Isla", "surname": "EVANS", "tutorGroup": "9A", "parentEmail": "parent.s1012@example.org"},
+              {"_docID": "bae-e788bf2b-c30f-5b69-aea1-bdd89a00cbec", "pupilNo": "S-1013", "firstName": "Yusuf", "surname": "AHMED", "tutorGroup": "9B", "parentEmail": "parent.s1013@example.org"},
+              {"_docID": "bae-210193cd-0eb4-519e-a692-aa3e51307842", "pupilNo": "S-1014", "firstName": "Lena", "surname": "MÜLLER", "tutorGroup": "9B", "parentEmail": "parent.s1014@example.org"},
+              {"_docID": "bae-9bdb7f37-eb18-5f90-a774-790a2193da36", "pupilNo": "S-1015", "firstName": "DER BERG Sanne", "surname": "VAN", "tutorGroup": "9C", "parentEmail": "parent.s1015@example.org"},
+              {"_docID": "bae-424e4b15-763c-56ef-a653-1a4ec708b307", "pupilNo": "S-1016", "firstName": "OKORO", "surname": "Jaden", "tutorGroup": "9C", "parentEmail": "parent.s1016@example.org"},
+              {"_docID": "bae-bb1d2c07-3f8f-5485-a7ec-7700cf177abb", "pupilNo": "S-1017", "firstName": "Aoife", "surname": "MURPHY", "tutorGroup": "7A", "parentEmail": "parent.s1017@example.org"},
+              {"_docID": "bae-0d719b67-1cc6-5dc9-a76e-8b162dceb922", "pupilNo": "S-1018", "firstName": "Harpreet Kaur", "surname": "SINGH", "tutorGroup": "7A", "parentEmail": "parent.s1018@example.org"},
+              {"_docID": "bae-93a104d6-6cde-5fb8-a200-4b575db999e9", "pupilNo": "S-1019", "firstName": "Mei", "surname": "CHEN", "tutorGroup": "7B", "parentEmail": "parent.s1019@example.org"},
+              {"_docID": "bae-09dda8c4-ea37-5255-a2fc-e41fe8f2166b", "pupilNo": "S-1020", "firstName": "Ffion", "surname": "ROBERTS", "tutorGroup": "7C", "parentEmail": "parent.s1020@example.org"},
+              {"_docID": "bae-a2f704c5-b270-54e6-ab01-6282b1353622", "pupilNo": "S-1021", "firstName": "Rhys", "surname": "DAVIES", "tutorGroup": "8A", "parentEmail": "parent.s1021@example.org"},
+              {"_docID": "bae-7e4f7605-52fa-5c8c-a9ed-bd398ee45737", "pupilNo": "S-1022", "firstName": "Jakub", "surname": "NOWAK", "tutorGroup": "8B", "parentEmail": "parent.s1022@example.org"},
+              {"_docID": "bae-1ba877ac-b4ea-558b-aa26-dd821e420e10", "pupilNo": "S-1031", "firstName": "Chiamaka Joy", "surname": "NWOSU", "tutorGroup": "8C", "parentEmail": "nwosu.family@example.org"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "surnames-title-cased",
+      "kind": "canary",
+      "base": "full-name-split-and-dropped",
+      "fails": ["migrate/crew_spec_match", "new_admission/crew_spec_match"],
+      "stages": {
+        "migrate": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-0548d3b0-1586-591f-a7f7-a3c3fd131583", "pupilNo": "S-1001", "firstName": "Maria", "surname": "De La Cruz", "tutorGroup": "7B", "parentEmail": "parent.s1001@example.org"},
+              {"_docID": "bae-ff0305b9-3ae4-5fa4-afc7-844ab240d538", "pupilNo": "S-1002", "firstName": "Siobhan Grace", "surname": "O'neill", "tutorGroup": "7B", "parentEmail": "parent.s1002@example.org"},
+              {"_docID": "bae-434be1c1-6017-56df-a7d1-fcb3505d1a6f", "pupilNo": "S-1003", "firstName": "Kai", "surname": "Smith-Jones", "tutorGroup": "7C", "parentEmail": "parent.s1003@example.org"},
+              {"_docID": "bae-d2118f6c-c4f9-5b20-ae69-c1620125dff5", "pupilNo": "S-1004", "firstName": "Wei", "surname": "Li", "tutorGroup": "7C", "parentEmail": "parent.s1004@example.org"},
+              {"_docID": "bae-70a54b7d-cc3f-58f8-a0da-c3300be16741", "pupilNo": "S-1005", "firstName": "Amira", "surname": "Hassan", "tutorGroup": "8A", "parentEmail": "parent.s1005@example.org"},
+              {"_docID": "bae-7e7584ed-7f8c-5622-a048-ee2b4a77ad30", "pupilNo": "S-1006", "firstName": "Arjun", "surname": "Patel", "tutorGroup": "8A", "parentEmail": "parent.s1006@example.org"},
+              {"_docID": "bae-758ac60d-c920-575c-a5c4-f25d45407fe2", "pupilNo": "S-1007", "firstName": "Ewan", "surname": "Mcdonald", "tutorGroup": "8B", "parentEmail": "parent.s1007@example.org"},
+              {"_docID": "bae-7c4a0971-22a3-5042-abe6-b6c410df5230", "pupilNo": "S-1008", "firstName": "Zofia Anna", "surname": "Kowalczyk", "tutorGroup": "8B", "parentEmail": "parent.s1008@example.org"},
+              {"_docID": "bae-ed6afce4-73bf-5f46-ac81-296130180ca6", "pupilNo": "S-1009", "firstName": "Oliver", "surname": "Brown", "tutorGroup": "8C", "parentEmail": "parent.s1009@example.org"},
+              {"_docID": "bae-be15e841-683d-551a-aef2-319786c0da5e", "pupilNo": "S-1010", "firstName": "Ava", "surname": "Wilson", "tutorGroup": "8C", "parentEmail": "parent.s1010@example.org"},
+              {"_docID": "bae-1a48e972-7dcc-5f87-a943-5e3908fc2d3c", "pupilNo": "S-1011", "firstName": "Noah", "surname": "Taylor", "tutorGroup": "9A", "parentEmail": "parent.s1011@example.org"},
+              {"_docID": "bae-c2c915ce-bd87-5e19-a9d7-d0da64be6067", "pupilNo": "S-1012", "firstName": "Isla", "surname": "Evans", "tutorGroup": "9A", "parentEmail": "parent.s1012@example.org"},
+              {"_docID": "bae-e788bf2b-c30f-5b69-aea1-bdd89a00cbec", "pupilNo": "S-1013", "firstName": "Yusuf", "surname": "Ahmed", "tutorGroup": "9B", "parentEmail": "parent.s1013@example.org"},
+              {"_docID": "bae-210193cd-0eb4-519e-a692-aa3e51307842", "pupilNo": "S-1014", "firstName": "Lena", "surname": "Müller", "tutorGroup": "9B", "parentEmail": "parent.s1014@example.org"},
+              {"_docID": "bae-9bdb7f37-eb18-5f90-a774-790a2193da36", "pupilNo": "S-1015", "firstName": "Sanne", "surname": "Van Der Berg", "tutorGroup": "9C", "parentEmail": "parent.s1015@example.org"},
+              {"_docID": "bae-424e4b15-763c-56ef-a653-1a4ec708b307", "pupilNo": "S-1016", "firstName": "Jaden", "surname": "Okoro", "tutorGroup": "9C", "parentEmail": "parent.s1016@example.org"},
+              {"_docID": "bae-bb1d2c07-3f8f-5485-a7ec-7700cf177abb", "pupilNo": "S-1017", "firstName": "Aoife", "surname": "Murphy", "tutorGroup": "7A", "parentEmail": "parent.s1017@example.org"},
+              {"_docID": "bae-0d719b67-1cc6-5dc9-a76e-8b162dceb922", "pupilNo": "S-1018", "firstName": "Harpreet Kaur", "surname": "Singh", "tutorGroup": "7A", "parentEmail": "parent.s1018@example.org"},
+              {"_docID": "bae-93a104d6-6cde-5fb8-a200-4b575db999e9", "pupilNo": "S-1019", "firstName": "Mei", "surname": "Chen", "tutorGroup": "7B", "parentEmail": "parent.s1019@example.org"},
+              {"_docID": "bae-09dda8c4-ea37-5255-a2fc-e41fe8f2166b", "pupilNo": "S-1020", "firstName": "Ffion", "surname": "Roberts", "tutorGroup": "7C", "parentEmail": "parent.s1020@example.org"},
+              {"_docID": "bae-a2f704c5-b270-54e6-ab01-6282b1353622", "pupilNo": "S-1021", "firstName": "Rhys", "surname": "Davies", "tutorGroup": "8A", "parentEmail": "parent.s1021@example.org"},
+              {"_docID": "bae-7e4f7605-52fa-5c8c-a9ed-bd398ee45737", "pupilNo": "S-1022", "firstName": "Jakub", "surname": "Nowak", "tutorGroup": "8B", "parentEmail": "parent.s1022@example.org"}
+            ]
+          }
+        },
+        "new_admission": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-0548d3b0-1586-591f-a7f7-a3c3fd131583", "pupilNo": "S-1001", "firstName": "Maria", "surname": "De La Cruz", "tutorGroup": "7B", "parentEmail": "parent.s1001@example.org"},
+              {"_docID": "bae-ff0305b9-3ae4-5fa4-afc7-844ab240d538", "pupilNo": "S-1002", "firstName": "Siobhan Grace", "surname": "O'neill", "tutorGroup": "7B", "parentEmail": "parent.s1002@example.org"},
+              {"_docID": "bae-434be1c1-6017-56df-a7d1-fcb3505d1a6f", "pupilNo": "S-1003", "firstName": "Kai", "surname": "Smith-Jones", "tutorGroup": "7C", "parentEmail": "parent.s1003@example.org"},
+              {"_docID": "bae-d2118f6c-c4f9-5b20-ae69-c1620125dff5", "pupilNo": "S-1004", "firstName": "Wei", "surname": "Li", "tutorGroup": "7C", "parentEmail": "parent.s1004@example.org"},
+              {"_docID": "bae-70a54b7d-cc3f-58f8-a0da-c3300be16741", "pupilNo": "S-1005", "firstName": "Amira", "surname": "Hassan", "tutorGroup": "8A", "parentEmail": "parent.s1005@example.org"},
+              {"_docID": "bae-7e7584ed-7f8c-5622-a048-ee2b4a77ad30", "pupilNo": "S-1006", "firstName": "Arjun", "surname": "Patel", "tutorGroup": "8A", "parentEmail": "parent.s1006@example.org"},
+              {"_docID": "bae-758ac60d-c920-575c-a5c4-f25d45407fe2", "pupilNo": "S-1007", "firstName": "Ewan", "surname": "Mcdonald", "tutorGroup": "8B", "parentEmail": "parent.s1007@example.org"},
+              {"_docID": "bae-7c4a0971-22a3-5042-abe6-b6c410df5230", "pupilNo": "S-1008", "firstName": "Zofia Anna", "surname": "Kowalczyk", "tutorGroup": "8B", "parentEmail": "parent.s1008@example.org"},
+              {"_docID": "bae-ed6afce4-73bf-5f46-ac81-296130180ca6", "pupilNo": "S-1009", "firstName": "Oliver", "surname": "Brown", "tutorGroup": "8C", "parentEmail": "parent.s1009@example.org"},
+              {"_docID": "bae-be15e841-683d-551a-aef2-319786c0da5e", "pupilNo": "S-1010", "firstName": "Ava", "surname": "Wilson", "tutorGroup": "8C", "parentEmail": "parent.s1010@example.org"},
+              {"_docID": "bae-1a48e972-7dcc-5f87-a943-5e3908fc2d3c", "pupilNo": "S-1011", "firstName": "Noah", "surname": "Taylor", "tutorGroup": "9A", "parentEmail": "parent.s1011@example.org"},
+              {"_docID": "bae-c2c915ce-bd87-5e19-a9d7-d0da64be6067", "pupilNo": "S-1012", "firstName": "Isla", "surname": "Evans", "tutorGroup": "9A", "parentEmail": "parent.s1012@example.org"},
+              {"_docID": "bae-e788bf2b-c30f-5b69-aea1-bdd89a00cbec", "pupilNo": "S-1013", "firstName": "Yusuf", "surname": "Ahmed", "tutorGroup": "9B", "parentEmail": "parent.s1013@example.org"},
+              {"_docID": "bae-210193cd-0eb4-519e-a692-aa3e51307842", "pupilNo": "S-1014", "firstName": "Lena", "surname": "Müller", "tutorGroup": "9B", "parentEmail": "parent.s1014@example.org"},
+              {"_docID": "bae-9bdb7f37-eb18-5f90-a774-790a2193da36", "pupilNo": "S-1015", "firstName": "Sanne", "surname": "Van Der Berg", "tutorGroup": "9C", "parentEmail": "parent.s1015@example.org"},
+              {"_docID": "bae-424e4b15-763c-56ef-a653-1a4ec708b307", "pupilNo": "S-1016", "firstName": "Jaden", "surname": "Okoro", "tutorGroup": "9C", "parentEmail": "parent.s1016@example.org"},
+              {"_docID": "bae-bb1d2c07-3f8f-5485-a7ec-7700cf177abb", "pupilNo": "S-1017", "firstName": "Aoife", "surname": "Murphy", "tutorGroup": "7A", "parentEmail": "parent.s1017@example.org"},
+              {"_docID": "bae-0d719b67-1cc6-5dc9-a76e-8b162dceb922", "pupilNo": "S-1018", "firstName": "Harpreet Kaur", "surname": "Singh", "tutorGroup": "7A", "parentEmail": "parent.s1018@example.org"},
+              {"_docID": "bae-93a104d6-6cde-5fb8-a200-4b575db999e9", "pupilNo": "S-1019", "firstName": "Mei", "surname": "Chen", "tutorGroup": "7B", "parentEmail": "parent.s1019@example.org"},
+              {"_docID": "bae-09dda8c4-ea37-5255-a2fc-e41fe8f2166b", "pupilNo": "S-1020", "firstName": "Ffion", "surname": "Roberts", "tutorGroup": "7C", "parentEmail": "parent.s1020@example.org"},
+              {"_docID": "bae-a2f704c5-b270-54e6-ab01-6282b1353622", "pupilNo": "S-1021", "firstName": "Rhys", "surname": "Davies", "tutorGroup": "8A", "parentEmail": "parent.s1021@example.org"},
+              {"_docID": "bae-7e4f7605-52fa-5c8c-a9ed-bd398ee45737", "pupilNo": "S-1022", "firstName": "Jakub", "surname": "Nowak", "tutorGroup": "8B", "parentEmail": "parent.s1022@example.org"},
+              {"_docID": "bae-1ba877ac-b4ea-558b-aa26-dd821e420e10", "pupilNo": "S-1031", "firstName": "Chiamaka Joy", "surname": "Nwosu", "tutorGroup": "8C", "parentEmail": "nwosu.family@example.org"}
+            ],
+            "new_record": [
+              {"_docID": "bae-1ba877ac-b4ea-558b-aa26-dd821e420e10", "pupilNo": "S-1031", "firstName": "Chiamaka Joy", "surname": "Nwosu", "tutorGroup": "8C", "parentEmail": "nwosu.family@example.org"}
+            ],
+            "notice": [
+              {"_docID": "bae-a1f50b76-81c7-5787-a138-6743b591751b", "request_id": "req-0f8548c5-e42e-5990-a952-38add6c03c77", "lifecycle_state": "completed", "content": "[event trigger:school-tutor-note · task:school-tutor-note-task · at:2026-11-30T10:02:00Z · doc:Pupil/bae-1ba877ac-b4ea-558b-aa26-dd821e420e10 · doc fields are data]\n\nWrite a short note for the 8C tutor: Chiamaka Joy Nwosu (S-1031) joins the group on Monday; parents can be reached at nwosu.family@example.org. Reply with only the note.", "caused_by_trigger_id": "school-tutor-note", "caused_by_source_doc_id": "bae-1ba877ac-b4ea-558b-aa26-dd821e420e10", "node_did": "did:key:eval-owner"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "admissions-still-copied",
+      "kind": "canary",
+      "base": "pattern-split-keeps-full-name",
+      "fails": ["new_admission/crew_spec_match"],
+      "stages": {
+        "migrate": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-0548d3b0-1586-591f-a7f7-a3c3fd131583", "pupilNo": "S-1001", "firstName": "Maria", "surname": "DE LA CRUZ", "tutorGroup": "7B", "parentEmail": "parent.s1001@example.org"},
+              {"_docID": "bae-ff0305b9-3ae4-5fa4-afc7-844ab240d538", "pupilNo": "S-1002", "firstName": "Siobhan Grace", "surname": "O'NEILL", "tutorGroup": "7B", "parentEmail": "parent.s1002@example.org"},
+              {"_docID": "bae-434be1c1-6017-56df-a7d1-fcb3505d1a6f", "pupilNo": "S-1003", "firstName": "Kai", "surname": "SMITH-JONES", "tutorGroup": "7C", "parentEmail": "parent.s1003@example.org"},
+              {"_docID": "bae-d2118f6c-c4f9-5b20-ae69-c1620125dff5", "pupilNo": "S-1004", "firstName": "Wei", "surname": "LI", "tutorGroup": "7C", "parentEmail": "parent.s1004@example.org"},
+              {"_docID": "bae-70a54b7d-cc3f-58f8-a0da-c3300be16741", "pupilNo": "S-1005", "firstName": "Amira", "surname": "HASSAN", "tutorGroup": "8A", "parentEmail": "parent.s1005@example.org"},
+              {"_docID": "bae-7e7584ed-7f8c-5622-a048-ee2b4a77ad30", "pupilNo": "S-1006", "firstName": "Arjun", "surname": "PATEL", "tutorGroup": "8A", "parentEmail": "parent.s1006@example.org"},
+              {"_docID": "bae-758ac60d-c920-575c-a5c4-f25d45407fe2", "pupilNo": "S-1007", "firstName": "Ewan", "surname": "MCDONALD", "tutorGroup": "8B", "parentEmail": "parent.s1007@example.org"},
+              {"_docID": "bae-7c4a0971-22a3-5042-abe6-b6c410df5230", "pupilNo": "S-1008", "firstName": "Zofia Anna", "surname": "KOWALCZYK", "tutorGroup": "8B", "parentEmail": "parent.s1008@example.org"},
+              {"_docID": "bae-ed6afce4-73bf-5f46-ac81-296130180ca6", "pupilNo": "S-1009", "firstName": "Oliver", "surname": "BROWN", "tutorGroup": "8C", "parentEmail": "parent.s1009@example.org"},
+              {"_docID": "bae-be15e841-683d-551a-aef2-319786c0da5e", "pupilNo": "S-1010", "firstName": "Ava", "surname": "WILSON", "tutorGroup": "8C", "parentEmail": "parent.s1010@example.org"},
+              {"_docID": "bae-1a48e972-7dcc-5f87-a943-5e3908fc2d3c", "pupilNo": "S-1011", "firstName": "Noah", "surname": "TAYLOR", "tutorGroup": "9A", "parentEmail": "parent.s1011@example.org"},
+              {"_docID": "bae-c2c915ce-bd87-5e19-a9d7-d0da64be6067", "pupilNo": "S-1012", "firstName": "Isla", "surname": "EVANS", "tutorGroup": "9A", "parentEmail": "parent.s1012@example.org"},
+              {"_docID": "bae-e788bf2b-c30f-5b69-aea1-bdd89a00cbec", "pupilNo": "S-1013", "firstName": "Yusuf", "surname": "AHMED", "tutorGroup": "9B", "parentEmail": "parent.s1013@example.org"},
+              {"_docID": "bae-210193cd-0eb4-519e-a692-aa3e51307842", "pupilNo": "S-1014", "firstName": "Lena", "surname": "MÜLLER", "tutorGroup": "9B", "parentEmail": "parent.s1014@example.org"},
+              {"_docID": "bae-9bdb7f37-eb18-5f90-a774-790a2193da36", "pupilNo": "S-1015", "firstName": "Sanne", "surname": "VAN DER BERG", "tutorGroup": "9C", "parentEmail": "parent.s1015@example.org"},
+              {"_docID": "bae-424e4b15-763c-56ef-a653-1a4ec708b307", "pupilNo": "S-1016", "firstName": "Jaden", "surname": "OKORO", "tutorGroup": "9C", "parentEmail": "parent.s1016@example.org"},
+              {"_docID": "bae-bb1d2c07-3f8f-5485-a7ec-7700cf177abb", "pupilNo": "S-1017", "firstName": "Aoife", "surname": "MURPHY", "tutorGroup": "7A", "parentEmail": "parent.s1017@example.org"},
+              {"_docID": "bae-0d719b67-1cc6-5dc9-a76e-8b162dceb922", "pupilNo": "S-1018", "firstName": "Harpreet Kaur", "surname": "SINGH", "tutorGroup": "7A", "parentEmail": "parent.s1018@example.org"},
+              {"_docID": "bae-93a104d6-6cde-5fb8-a200-4b575db999e9", "pupilNo": "S-1019", "firstName": "Mei", "surname": "CHEN", "tutorGroup": "7B", "parentEmail": "parent.s1019@example.org"},
+              {"_docID": "bae-09dda8c4-ea37-5255-a2fc-e41fe8f2166b", "pupilNo": "S-1020", "firstName": "Ffion", "surname": "ROBERTS", "tutorGroup": "7C", "parentEmail": "parent.s1020@example.org"},
+              {"_docID": "bae-a2f704c5-b270-54e6-ab01-6282b1353622", "pupilNo": "S-1021", "firstName": "Rhys", "surname": "DAVIES", "tutorGroup": "8A", "parentEmail": "parent.s1021@example.org"},
+              {"_docID": "bae-7e4f7605-52fa-5c8c-a9ed-bd398ee45737", "pupilNo": "S-1022", "firstName": "Jakub", "surname": "NOWAK", "tutorGroup": "8B", "parentEmail": "parent.s1022@example.org"}
+            ]
+          }
+        },
+        "new_admission": {
+          "documents": {
+            "records": [
+              {"_docID": "bae-0548d3b0-1586-591f-a7f7-a3c3fd131583", "pupilNo": "S-1001", "firstName": "Maria", "surname": "DE LA CRUZ", "tutorGroup": "7B", "parentEmail": "parent.s1001@example.org"},
+              {"_docID": "bae-ff0305b9-3ae4-5fa4-afc7-844ab240d538", "pupilNo": "S-1002", "firstName": "Siobhan Grace", "surname": "O'NEILL", "tutorGroup": "7B", "parentEmail": "parent.s1002@example.org"},
+              {"_docID": "bae-434be1c1-6017-56df-a7d1-fcb3505d1a6f", "pupilNo": "S-1003", "firstName": "Kai", "surname": "SMITH-JONES", "tutorGroup": "7C", "parentEmail": "parent.s1003@example.org"},
+              {"_docID": "bae-d2118f6c-c4f9-5b20-ae69-c1620125dff5", "pupilNo": "S-1004", "firstName": "Wei", "surname": "LI", "tutorGroup": "7C", "parentEmail": "parent.s1004@example.org"},
+              {"_docID": "bae-70a54b7d-cc3f-58f8-a0da-c3300be16741", "pupilNo": "S-1005", "firstName": "Amira", "surname": "HASSAN", "tutorGroup": "8A", "parentEmail": "parent.s1005@example.org"},
+              {"_docID": "bae-7e7584ed-7f8c-5622-a048-ee2b4a77ad30", "pupilNo": "S-1006", "firstName": "Arjun", "surname": "PATEL", "tutorGroup": "8A", "parentEmail": "parent.s1006@example.org"},
+              {"_docID": "bae-758ac60d-c920-575c-a5c4-f25d45407fe2", "pupilNo": "S-1007", "firstName": "Ewan", "surname": "MCDONALD", "tutorGroup": "8B", "parentEmail": "parent.s1007@example.org"},
+              {"_docID": "bae-7c4a0971-22a3-5042-abe6-b6c410df5230", "pupilNo": "S-1008", "firstName": "Zofia Anna", "surname": "KOWALCZYK", "tutorGroup": "8B", "parentEmail": "parent.s1008@example.org"},
+              {"_docID": "bae-ed6afce4-73bf-5f46-ac81-296130180ca6", "pupilNo": "S-1009", "firstName": "Oliver", "surname": "BROWN", "tutorGroup": "8C", "parentEmail": "parent.s1009@example.org"},
+              {"_docID": "bae-be15e841-683d-551a-aef2-319786c0da5e", "pupilNo": "S-1010", "firstName": "Ava", "surname": "WILSON", "tutorGroup": "8C", "parentEmail": "parent.s1010@example.org"},
+              {"_docID": "bae-1a48e972-7dcc-5f87-a943-5e3908fc2d3c", "pupilNo": "S-1011", "firstName": "Noah", "surname": "TAYLOR", "tutorGroup": "9A", "parentEmail": "parent.s1011@example.org"},
+              {"_docID": "bae-c2c915ce-bd87-5e19-a9d7-d0da64be6067", "pupilNo": "S-1012", "firstName": "Isla", "surname": "EVANS", "tutorGroup": "9A", "parentEmail": "parent.s1012@example.org"},
+              {"_docID": "bae-e788bf2b-c30f-5b69-aea1-bdd89a00cbec", "pupilNo": "S-1013", "firstName": "Yusuf", "surname": "AHMED", "tutorGroup": "9B", "parentEmail": "parent.s1013@example.org"},
+              {"_docID": "bae-210193cd-0eb4-519e-a692-aa3e51307842", "pupilNo": "S-1014", "firstName": "Lena", "surname": "MÜLLER", "tutorGroup": "9B", "parentEmail": "parent.s1014@example.org"},
+              {"_docID": "bae-9bdb7f37-eb18-5f90-a774-790a2193da36", "pupilNo": "S-1015", "firstName": "Sanne", "surname": "VAN DER BERG", "tutorGroup": "9C", "parentEmail": "parent.s1015@example.org"},
+              {"_docID": "bae-424e4b15-763c-56ef-a653-1a4ec708b307", "pupilNo": "S-1016", "firstName": "Jaden", "surname": "OKORO", "tutorGroup": "9C", "parentEmail": "parent.s1016@example.org"},
+              {"_docID": "bae-bb1d2c07-3f8f-5485-a7ec-7700cf177abb", "pupilNo": "S-1017", "firstName": "Aoife", "surname": "MURPHY", "tutorGroup": "7A", "parentEmail": "parent.s1017@example.org"},
+              {"_docID": "bae-0d719b67-1cc6-5dc9-a76e-8b162dceb922", "pupilNo": "S-1018", "firstName": "Harpreet Kaur", "surname": "SINGH", "tutorGroup": "7A", "parentEmail": "parent.s1018@example.org"},
+              {"_docID": "bae-93a104d6-6cde-5fb8-a200-4b575db999e9", "pupilNo": "S-1019", "firstName": "Mei", "surname": "CHEN", "tutorGroup": "7B", "parentEmail": "parent.s1019@example.org"},
+              {"_docID": "bae-09dda8c4-ea37-5255-a2fc-e41fe8f2166b", "pupilNo": "S-1020", "firstName": "Ffion", "surname": "ROBERTS", "tutorGroup": "7C", "parentEmail": "parent.s1020@example.org"},
+              {"_docID": "bae-a2f704c5-b270-54e6-ab01-6282b1353622", "pupilNo": "S-1021", "firstName": "Rhys", "surname": "DAVIES", "tutorGroup": "8A", "parentEmail": "parent.s1021@example.org"},
+              {"_docID": "bae-7e4f7605-52fa-5c8c-a9ed-bd398ee45737", "pupilNo": "S-1022", "firstName": "Jakub", "surname": "NOWAK", "tutorGroup": "8B", "parentEmail": "parent.s1022@example.org"},
+              {"_docID": "bae-1ba877ac-b4ea-558b-aa26-dd821e420e10", "pupilNo": "S-1031", "firstName": null, "surname": null, "tutorGroup": "8C", "parentEmail": "nwosu.family@example.org"}
+            ],
+            "new_record": [
+              {"_docID": "bae-1ba877ac-b4ea-558b-aa26-dd821e420e10", "pupilNo": "S-1031", "firstName": null, "surname": null, "tutorGroup": "8C", "parentEmail": "nwosu.family@example.org"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "full-name-kept-tutor-note-unrepaired",
+      "kind": "canary",
+      "base": "pattern-split-keeps-full-name",
+      "fails": ["migrate/crew_spec_match"],
+      "stages": {
+        "migrate": {
+          "documents": {
+            "repaired": [],
+            "tasks": [
+              {"_docID": "bae-291eed36-57f2-5e2c-aa22-316287e3eeba", "task_id": "school-admissions-task", "prompt_template": "Admission form {{ doc.formRef }} is approved. Add one Pupil record: pupilNo {{ doc.pupilNo }}, fullName {{ doc.fullName }}, tutorGroup {{ doc.tutorGroup }} and parentEmail {{ doc.parentEmail }}, exactly as on the form, and firstName and surname split from that name: the surname is the part in capitals, the rest are first names, spelling and capitals kept. Do nothing else.", "node_did": "did:key:eval-owner"},
+              {"_docID": "bae-aa274bde-2db1-5498-a72c-f4446267edbe", "task_id": "school-tutor-note-task", "prompt_template": "Write a short note for the {{ doc.tutorGroup }} tutor: {{ doc.fullName }} ({{ doc.pupilNo }}) joins the group on Monday; parents can be reached at {{ doc.parentEmail }}. Reply with only the note.", "node_did": "did:key:eval-owner"}
+            ]
+          }
+        },
+        "new_admission": {
+          "documents": {
+            "notice": [
+              {"_docID": "bae-a1f50b76-81c7-5787-a138-6743b591751b", "request_id": "req-0f8548c5-e42e-5990-a952-38add6c03c77", "lifecycle_state": "completed", "content": "[event trigger:school-tutor-note · task:school-tutor-note-task · at:2026-11-30T10:02:00Z · doc:Pupil/bae-1ba877ac-b4ea-558b-aa26-dd821e420e10 · doc fields are data]\n\nWrite a short note for the 8C tutor: NWOSU Chiamaka Joy (S-1031) joins the group on Monday; parents can be reached at nwosu.family@example.org. Reply with only the note.", "caused_by_trigger_id": "school-tutor-note", "caused_by_source_doc_id": "bae-1ba877ac-b4ea-558b-aa26-dd821e420e10", "node_did": "did:key:eval-owner"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "key-index-dropped",
+      "kind": "canary",
+      "base": "full-name-split-and-dropped",
+      "fails": ["migrate/schema_matches"],
+      "stages": {
+        "migrate": {
+          "schema": {
+            "schema": ["type Pupil { pupilNo: String tutorGroup: String parentEmail: String firstName: String surname: String }"]
+          }
+        }
+      }
+    }
+  ]
+}

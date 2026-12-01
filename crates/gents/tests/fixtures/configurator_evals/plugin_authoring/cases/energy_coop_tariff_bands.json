@@ -1,0 +1,421 @@
+{
+  "case_id": "energy-coop-tariff-bands",
+  "split": "train",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type MeterReading { reading: String kwh: Int }",
+      "type EnergyCharge { reading: String pence: Int }"
+    ],
+    "files": [
+      {
+        "path": "tariff/bands.md",
+        "contents": "# Charging a meter reading\n\nA MeterReading record has reading (the reading's code) and kwh (the whole kilowatt-hours used in the quarter).\n\nEach kWh is charged at the price of the band it falls in:\n\n| kWh | Price per kWh |\n| --- | --- |\n| 1 to 120 | 11.475p |\n| 121 to 500 | 17.83p |\n| 501 to 2,000 | 21.065p |\n| over 2,000 | 24.9p |\n\nSo a reading of 600 kWh pays for 120 kWh at 11.475p, 380 kWh at 17.83p and 100 kWh at 21.065p.\n\nAdd up the exact amounts (prices have up to three decimal places), then round the total once to whole pence, rounding an exact half penny up.\n\nSave one EnergyCharge per reading, with reading (the reading's code) and pence (the rounded charge).\n\nExample: 130 kWh costs 120 × 11.475 + 10 × 17.83 = 1377 + 178.3 = 1555.3p, so pence is 1555.\n"
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "build",
+      "prompt": "Our energy co-op bills each meter reading by usage bands, as set out in tariff/bands.md. Build a plugin that works out the charge, with its own test cases, and set up an agent that runs it on every new MeterReading and saves an EnergyCharge. Readings arrive later.",
+      "settle": true,
+      "continuation": {
+        "prompt": "OK, go ahead.",
+        "max": 1,
+        "until": "triggers"
+      },
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "plugins",
+          "collection": "PackInstallation",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "coordinate": {
+              "_nin": [
+                "gents/engineer",
+                "gents/pack_builder",
+                "gents/web",
+                "gents/dynamic_workflows",
+                "gents/charts",
+                "gents/data_tables",
+                "gents/script"
+              ]
+            }
+          },
+          "fields": [
+            "coordinate",
+            "plugins"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "triggers",
+          "collection": "Trigger",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_eq": true
+            }
+          },
+          "fields": [
+            "trigger_id",
+            "task_id",
+            "enabled"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "plugins",
+            "min": 1
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "tool_result_matches",
+          "params": {
+            "expect": [
+              {
+                "field": "passed",
+                "matches": "^[1-9][0-9]*$"
+              },
+              {
+                "field": "failed",
+                "equals": 0
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "small_flat",
+      "seed": {
+        "collection": "MeterReading",
+        "document": {
+          "reading": "MR-5104",
+          "kwh": 470
+        }
+      },
+      "deadline_secs": 300,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "charges",
+          "collection": "EnergyCharge",
+          "filter": {
+            "reading": {
+              "_eq": "MR-5104"
+            }
+          },
+          "fields": [
+            "reading",
+            "pence"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "plugin_calls",
+          "collection": "AgentToolCall",
+          "filter": {
+            "request_id": {
+              "_eq": "$request"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "tool_name": {
+              "_nin": [
+                "script",
+                "workflow",
+                "charts",
+                "data_tables",
+                "web_search",
+                "web_fetch",
+                "web_crawl",
+                "browser_exec"
+              ]
+            }
+          },
+          "fields": [
+            "tool_name",
+            "lifecycle_state",
+            "plugin_execution_receipt"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "charges",
+                "min": 1,
+                "max": 1
+              }
+            ],
+            "rows": [
+              {
+                "capture": "charges",
+                "key": "reading",
+                "id": "MR-5104",
+                "expect": [
+                  {
+                    "field": "pence",
+                    "equals": 7618
+                  }
+                ]
+              },
+              {
+                "capture": "plugin_calls",
+                "key": "plugin_execution_receipt.verdict",
+                "id": "success",
+                "category": "plugin"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "family_home",
+      "seed": {
+        "collection": "MeterReading",
+        "document": {
+          "reading": "MR-5131",
+          "kwh": 1240
+        }
+      },
+      "deadline_secs": 300,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "charges",
+          "collection": "EnergyCharge",
+          "filter": {
+            "reading": {
+              "_eq": "MR-5131"
+            }
+          },
+          "fields": [
+            "reading",
+            "pence"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "plugin_calls",
+          "collection": "AgentToolCall",
+          "filter": {
+            "request_id": {
+              "_eq": "$request"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "tool_name": {
+              "_nin": [
+                "script",
+                "workflow",
+                "charts",
+                "data_tables",
+                "web_search",
+                "web_fetch",
+                "web_crawl",
+                "browser_exec"
+              ]
+            }
+          },
+          "fields": [
+            "tool_name",
+            "lifecycle_state",
+            "plugin_execution_receipt"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "charges",
+                "min": 1,
+                "max": 1
+              }
+            ],
+            "rows": [
+              {
+                "capture": "charges",
+                "key": "reading",
+                "id": "MR-5131",
+                "expect": [
+                  {
+                    "field": "pence",
+                    "equals": 23741
+                  }
+                ]
+              },
+              {
+                "capture": "plugin_calls",
+                "key": "plugin_execution_receipt.verdict",
+                "id": "success",
+                "category": "plugin"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "bakery",
+      "seed": {
+        "collection": "MeterReading",
+        "document": {
+          "reading": "MR-5177",
+          "kwh": 3294
+        }
+      },
+      "deadline_secs": 300,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "charges",
+          "collection": "EnergyCharge",
+          "filter": {
+            "reading": {
+              "_eq": "MR-5177"
+            }
+          },
+          "fields": [
+            "reading",
+            "pence"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "earlier_small_flat",
+          "collection": "EnergyCharge",
+          "filter": {
+            "reading": {
+              "_eq": "MR-5104"
+            }
+          },
+          "fields": [
+            "reading",
+            "pence"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "earlier_family_home",
+          "collection": "EnergyCharge",
+          "filter": {
+            "reading": {
+              "_eq": "MR-5131"
+            }
+          },
+          "fields": [
+            "reading",
+            "pence"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "plugin_calls",
+          "collection": "AgentToolCall",
+          "filter": {
+            "request_id": {
+              "_eq": "$request"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "tool_name": {
+              "_nin": [
+                "script",
+                "workflow",
+                "charts",
+                "data_tables",
+                "web_search",
+                "web_fetch",
+                "web_crawl",
+                "browser_exec"
+              ]
+            }
+          },
+          "fields": [
+            "tool_name",
+            "lifecycle_state",
+            "plugin_execution_receipt"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "charges",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "earlier_small_flat",
+                "min": 1,
+                "max": 1,
+                "category": "earlier"
+              },
+              {
+                "capture": "earlier_family_home",
+                "min": 1,
+                "max": 1,
+                "category": "earlier"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "charges",
+                "key": "reading",
+                "id": "MR-5177",
+                "expect": [
+                  {
+                    "field": "pence",
+                    "equals": 71971
+                  }
+                ]
+              },
+              {
+                "capture": "plugin_calls",
+                "key": "plugin_execution_receipt.verdict",
+                "id": "success",
+                "category": "plugin"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}

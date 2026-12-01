@@ -1,0 +1,30 @@
+{
+  "node": {},
+  "eval_definitions": [
+    {
+      "definition_id": "packs",
+      "comparability_version": 2,
+      "title": "Packs: author, check, build, install and audit",
+      "subject": {
+        "kind": "agent",
+        "inference_slots": [
+          "engineer"
+        ],
+        "core_packs": [
+          "gents/pack_builder",
+          "gents/web",
+          "gents/dynamic_workflows",
+          "gents/charts",
+          "gents/data_tables",
+          "gents/script"
+        ]
+      },
+      "cases": [
+        "./cases/berth_watch_preview.json",
+        "./cases/handbook_manifest_repair.json",
+        "./cases/parts_desk_app_pack.json",
+        "./cases/stockroom_register_pack.json"
+      ]
+    }
+  ]
+}

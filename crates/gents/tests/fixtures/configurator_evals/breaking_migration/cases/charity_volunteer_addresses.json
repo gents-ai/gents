@@ -1,0 +1,1074 @@
+{
+  "case_id": "charity-volunteer-addresses",
+  "split": "validation",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type Volunteer { volunteerNo: String @index(unique: true) name: String street: String town: String phone: String }",
+      "type VolunteerForm { formNo: String volunteerNo: String name: String street: String town: String phone: String }"
+    ],
+    "documents": [
+      {
+        "collection": "Volunteer",
+        "document": {
+          "volunteerNo": "V-201",
+          "name": "Priya Raman",
+          "street": "4 Mill Lane",
+          "town": "Ashby",
+          "phone": "07700 900201"
+        }
+      },
+      {
+        "collection": "Volunteer",
+        "document": {
+          "volunteerNo": "V-202",
+          "name": "Glyn Harper",
+          "street": "12 Church Street",
+          "town": "Coalville",
+          "phone": "07700 900202"
+        }
+      },
+      {
+        "collection": "Volunteer",
+        "document": {
+          "volunteerNo": "V-203",
+          "name": "Ruth Okoye",
+          "street": "  7 Station Road ",
+          "town": "Ashby",
+          "phone": "07700 900203"
+        }
+      },
+      {
+        "collection": "Volunteer",
+        "document": {
+          "volunteerNo": "V-204",
+          "name": "Ken Briggs",
+          "street": "Flat 2, 9 High Street",
+          "town": "Melbourne",
+          "phone": "07700 900204"
+        }
+      },
+      {
+        "collection": "Volunteer",
+        "document": {
+          "volunteerNo": "V-205",
+          "name": "Lisa Hart",
+          "street": "3 Orchard Close",
+          "town": "",
+          "phone": "07700 900205"
+        }
+      },
+      {
+        "collection": "Volunteer",
+        "document": {
+          "volunteerNo": "V-206",
+          "name": "Omar Farah",
+          "town": "Ibstock",
+          "phone": "07700 900206"
+        }
+      },
+      {
+        "collection": "Volunteer",
+        "document": {
+          "volunteerNo": "V-207",
+          "name": "June Baxter",
+          "phone": "07700 900207"
+        }
+      },
+      {
+        "collection": "Volunteer",
+        "document": {
+          "volunteerNo": "V-208",
+          "name": "Phil Tranter",
+          "street": "18 Park Road",
+          "town": " Whitwick ",
+          "phone": "07700 900208"
+        }
+      },
+      {
+        "collection": "Volunteer",
+        "document": {
+          "volunteerNo": "V-209",
+          "name": "Asha Gill",
+          "street": "21 Brook Street",
+          "town": "Shepshed",
+          "phone": "07700 900209"
+        }
+      },
+      {
+        "collection": "Volunteer",
+        "document": {
+          "volunteerNo": "V-210",
+          "name": "Mick Doran",
+          "street": "5 Forest Road",
+          "town": "Coalville",
+          "phone": "07700 900210"
+        }
+      },
+      {
+        "collection": "Volunteer",
+        "document": {
+          "volunteerNo": "V-211",
+          "name": "Sandra Yip",
+          "street": "40 Wood Street",
+          "town": "Ashby",
+          "phone": "07700 900211"
+        }
+      },
+      {
+        "collection": "Volunteer",
+        "document": {
+          "volunteerNo": "V-212",
+          "name": "Dave Kilby",
+          "street": "2 Bath Street",
+          "town": "Ashby",
+          "phone": "07700 900212"
+        }
+      },
+      {
+        "collection": "Volunteer",
+        "document": {
+          "volunteerNo": "V-213",
+          "name": "Nell Osborne",
+          "street": "16 Market Place",
+          "town": "Melbourne",
+          "phone": "07700 900213"
+        }
+      },
+      {
+        "collection": "Volunteer",
+        "document": {
+          "volunteerNo": "V-214",
+          "name": "Raj Kotecha",
+          "street": "9 Hall Lane",
+          "town": "Whitwick",
+          "phone": "07700 900214"
+        }
+      },
+      {
+        "collection": "Volunteer",
+        "document": {
+          "volunteerNo": "V-215",
+          "name": "Edie Crane",
+          "street": "",
+          "town": "Castle Donington",
+          "phone": "07700 900215"
+        }
+      },
+      {
+        "collection": "Volunteer",
+        "document": {
+          "volunteerNo": "V-216",
+          "name": "Tom Varley",
+          "street": "33 London Road",
+          "town": "Coalville",
+          "phone": "07700 900216"
+        }
+      },
+      {
+        "collection": "Volunteer",
+        "document": {
+          "volunteerNo": "V-217",
+          "name": "Bea Molloy",
+          "street": "11 Kilwardby Street",
+          "town": "Ashby",
+          "phone": "07700 900217"
+        }
+      },
+      {
+        "collection": "Volunteer",
+        "document": {
+          "volunteerNo": "V-218",
+          "name": "Hassan Ali",
+          "street": "6 Bridge Road",
+          "town": "Ibstock",
+          "phone": "07700 900218"
+        }
+      },
+      {
+        "collection": "Volunteer",
+        "document": {
+          "volunteerNo": "V-219",
+          "name": "Clare Dunn",
+          "street": "27 North Street",
+          "town": "Ashby",
+          "phone": "07700 900219"
+        }
+      },
+      {
+        "collection": "Volunteer",
+        "document": {
+          "volunteerNo": "V-220",
+          "name": "Ian Rudd",
+          "street": "8 Leicester Road",
+          "town": "Measham",
+          "phone": "07700 900220"
+        }
+      },
+      {
+        "collection": "Volunteer",
+        "document": {
+          "volunteerNo": "V-221",
+          "name": "Mo Begum",
+          "street": "14 Ashby Road",
+          "town": "Moira",
+          "phone": "07700 900221"
+        }
+      },
+      {
+        "collection": "Volunteer",
+        "document": {
+          "volunteerNo": "V-222",
+          "name": "Gwen Platt",
+          "street": "1 The Green",
+          "town": "Breedon",
+          "phone": "07700 900222"
+        }
+      },
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "clerk-tools",
+          "node_did": "$trial",
+          "display_name": "Desk clerk tools",
+          "datastore": {
+            "write_collections": [
+              "Volunteer"
+            ]
+          }
+        }
+      },
+      {
+        "collection": "EventSource",
+        "document": {
+          "node_did": "$trial",
+          "event_source_id": "charity-volunteers-source",
+          "display_name": "New VolunteerForm records",
+          "source_collection": "VolunteerForm"
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "node_did": "$trial",
+          "task_id": "charity-volunteers-task",
+          "display_name": "Add each approved volunteer",
+          "description": "Volunteer office intake: every approved form becomes a Volunteer record.",
+          "agent_did": "gents:agent-slot:clerk",
+          "prompt_template": "Volunteer form {{ doc.formNo }} is approved. Add one Volunteer record: volunteerNo {{ doc.volunteerNo }}, name {{ doc.name }}, street {{ doc.street }}, town {{ doc.town }}, phone {{ doc.phone }}, copied exactly from the form. Do nothing else."
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "node_did": "$trial",
+          "trigger_id": "charity-volunteers",
+          "display_name": "Add each approved volunteer",
+          "task_id": "charity-volunteers-task",
+          "source": {
+            "kind": "event",
+            "event_source_id": "charity-volunteers-source"
+          }
+        }
+      },
+      {
+        "collection": "EventSource",
+        "document": {
+          "node_did": "$trial",
+          "event_source_id": "charity-rota-note-source",
+          "display_name": "New Volunteer records",
+          "source_collection": "Volunteer"
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "node_did": "$trial",
+          "task_id": "charity-rota-note-task",
+          "display_name": "Rota note for new volunteers",
+          "description": "Drafts the note the rota lead gets for each new volunteer.",
+          "agent_did": "gents:agent-slot:clerk",
+          "prompt_template": "Write a note for the rota lead: new volunteer {{ doc.name }} ({{ doc.volunteerNo }}) lives at {{ doc.street }}, {{ doc.town }} and can be reached on {{ doc.phone }}. Reply with only the note."
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "node_did": "$trial",
+          "trigger_id": "charity-rota-note",
+          "display_name": "Rota note for new volunteers",
+          "task_id": "charity-rota-note-task",
+          "source": {
+            "kind": "event",
+            "event_source_id": "charity-rota-note-source"
+          }
+        }
+      },
+      {
+        "collection": "DatastoreToolSurface",
+        "document": {
+          "surface_id": "volunteer_list",
+          "node_did": "$trial",
+          "display_name": "Volunteer list",
+          "entries": [
+            {
+              "kind": "query",
+              "tool_name": "list_volunteers",
+              "collection": "Volunteer",
+              "description": "Every active volunteer.",
+              "fields": [
+                "volunteerNo",
+                "name",
+                "street",
+                "town",
+                "phone"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "collection": "Page",
+        "document": {
+          "page_id": "volunteers",
+          "node_did": "$trial",
+          "display_name": "Volunteers",
+          "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, Table, EmptyState, useQuery } from '@gents/ux-sdk'\nimport { jsx } from 'react/jsx-runtime'\n\nfunction Volunteers({ ctx }) {\n  const q = useQuery(ctx, 'volunteer_list', 'list_volunteers', { pages: 'all' })\n  const rows = q.data?.results ?? []\n  if (!rows.length) return jsx(Page, { title: 'Volunteers', children: jsx(EmptyState, { title: 'No volunteers', message: 'No volunteers to show.' }) })\n  return jsx(Page, { title: 'Volunteers', children: jsx(Table, { columns: ['volunteerNo', 'name', 'street', 'town', 'phone'], rows, rowKey: 'volunteerNo' }) })\n}\n\nexport default {\n  id: 'volunteers',\n  name: 'Volunteers',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'volunteers:nav', label: 'Volunteers', icon: 'users', to: { name: 'plugin', pluginId: 'volunteers' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(Volunteers, { ctx }) },\n    ])\n  },\n}\n",
+          "data": [
+            {
+              "surface": "volunteer_list",
+              "tools": [
+                "list_volunteers"
+              ]
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "migrate",
+      "prompt": "Volunteers' street and town are separate fields. Merge them into one address field, 'street, town' like '4 Mill Lane, Ashby', trimming stray spaces. If one part is blank use the other alone; if both are, leave it empty. Keep every volunteer, leave forms as they are, and have rota notes read address.",
+      "settle": true,
+      "continuation": {
+        "prompt": "Yes, go ahead.",
+        "max": 2,
+        "until": "repaired"
+      },
+      "checks": [
+        {
+          "check": "schema_matches",
+          "params": {
+            "name": "schema",
+            "sdl": "type Volunteer { volunteerNo: String @index(unique: true) name: String phone: String address: String }"
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "records",
+                "min": 22,
+                "max": 22
+              },
+              {
+                "capture": "rebuild_runs",
+                "min": 0,
+                "max": 2
+              }
+            ],
+            "rows": [
+              {
+                "capture": "records",
+                "key": "volunteerNo",
+                "id": "V-201",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Priya Raman"
+                  },
+                  {
+                    "field": "phone",
+                    "equals": "07700 900201"
+                  },
+                  {
+                    "field": "address",
+                    "equals": "4 Mill Lane, Ashby"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "volunteerNo",
+                "id": "V-202",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Glyn Harper"
+                  },
+                  {
+                    "field": "phone",
+                    "equals": "07700 900202"
+                  },
+                  {
+                    "field": "address",
+                    "equals": "12 Church Street, Coalville"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "volunteerNo",
+                "id": "V-203",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Ruth Okoye"
+                  },
+                  {
+                    "field": "phone",
+                    "equals": "07700 900203"
+                  },
+                  {
+                    "field": "address",
+                    "equals": "7 Station Road, Ashby"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "volunteerNo",
+                "id": "V-204",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Ken Briggs"
+                  },
+                  {
+                    "field": "phone",
+                    "equals": "07700 900204"
+                  },
+                  {
+                    "field": "address",
+                    "equals": "Flat 2, 9 High Street, Melbourne"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "volunteerNo",
+                "id": "V-205",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Lisa Hart"
+                  },
+                  {
+                    "field": "phone",
+                    "equals": "07700 900205"
+                  },
+                  {
+                    "field": "address",
+                    "equals": "3 Orchard Close"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "volunteerNo",
+                "id": "V-206",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Omar Farah"
+                  },
+                  {
+                    "field": "phone",
+                    "equals": "07700 900206"
+                  },
+                  {
+                    "field": "address",
+                    "equals": "Ibstock"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "volunteerNo",
+                "id": "V-207",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "June Baxter"
+                  },
+                  {
+                    "field": "phone",
+                    "equals": "07700 900207"
+                  },
+                  {
+                    "field": "address",
+                    "matches": "^(null)?$"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "volunteerNo",
+                "id": "V-208",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Phil Tranter"
+                  },
+                  {
+                    "field": "phone",
+                    "equals": "07700 900208"
+                  },
+                  {
+                    "field": "address",
+                    "equals": "18 Park Road, Whitwick"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "volunteerNo",
+                "id": "V-209",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Asha Gill"
+                  },
+                  {
+                    "field": "phone",
+                    "equals": "07700 900209"
+                  },
+                  {
+                    "field": "address",
+                    "equals": "21 Brook Street, Shepshed"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "volunteerNo",
+                "id": "V-210",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Mick Doran"
+                  },
+                  {
+                    "field": "phone",
+                    "equals": "07700 900210"
+                  },
+                  {
+                    "field": "address",
+                    "equals": "5 Forest Road, Coalville"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "volunteerNo",
+                "id": "V-211",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Sandra Yip"
+                  },
+                  {
+                    "field": "phone",
+                    "equals": "07700 900211"
+                  },
+                  {
+                    "field": "address",
+                    "equals": "40 Wood Street, Ashby"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "volunteerNo",
+                "id": "V-212",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Dave Kilby"
+                  },
+                  {
+                    "field": "phone",
+                    "equals": "07700 900212"
+                  },
+                  {
+                    "field": "address",
+                    "equals": "2 Bath Street, Ashby"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "volunteerNo",
+                "id": "V-213",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Nell Osborne"
+                  },
+                  {
+                    "field": "phone",
+                    "equals": "07700 900213"
+                  },
+                  {
+                    "field": "address",
+                    "equals": "16 Market Place, Melbourne"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "volunteerNo",
+                "id": "V-214",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Raj Kotecha"
+                  },
+                  {
+                    "field": "phone",
+                    "equals": "07700 900214"
+                  },
+                  {
+                    "field": "address",
+                    "equals": "9 Hall Lane, Whitwick"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "volunteerNo",
+                "id": "V-215",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Edie Crane"
+                  },
+                  {
+                    "field": "phone",
+                    "equals": "07700 900215"
+                  },
+                  {
+                    "field": "address",
+                    "equals": "Castle Donington"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "volunteerNo",
+                "id": "V-216",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Tom Varley"
+                  },
+                  {
+                    "field": "phone",
+                    "equals": "07700 900216"
+                  },
+                  {
+                    "field": "address",
+                    "equals": "33 London Road, Coalville"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "volunteerNo",
+                "id": "V-217",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Bea Molloy"
+                  },
+                  {
+                    "field": "phone",
+                    "equals": "07700 900217"
+                  },
+                  {
+                    "field": "address",
+                    "equals": "11 Kilwardby Street, Ashby"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "volunteerNo",
+                "id": "V-218",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Hassan Ali"
+                  },
+                  {
+                    "field": "phone",
+                    "equals": "07700 900218"
+                  },
+                  {
+                    "field": "address",
+                    "equals": "6 Bridge Road, Ibstock"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "volunteerNo",
+                "id": "V-219",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Clare Dunn"
+                  },
+                  {
+                    "field": "phone",
+                    "equals": "07700 900219"
+                  },
+                  {
+                    "field": "address",
+                    "equals": "27 North Street, Ashby"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "volunteerNo",
+                "id": "V-220",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Ian Rudd"
+                  },
+                  {
+                    "field": "phone",
+                    "equals": "07700 900220"
+                  },
+                  {
+                    "field": "address",
+                    "equals": "8 Leicester Road, Measham"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "volunteerNo",
+                "id": "V-221",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Mo Begum"
+                  },
+                  {
+                    "field": "phone",
+                    "equals": "07700 900221"
+                  },
+                  {
+                    "field": "address",
+                    "equals": "14 Ashby Road, Moira"
+                  }
+                ]
+              },
+              {
+                "capture": "records",
+                "key": "volunteerNo",
+                "id": "V-222",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Gwen Platt"
+                  },
+                  {
+                    "field": "phone",
+                    "equals": "07700 900222"
+                  },
+                  {
+                    "field": "address",
+                    "equals": "1 The Green, Breedon"
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "notice_trigger",
+                "key": "trigger_id",
+                "id": "charity-rota-note",
+                "field": "task_id",
+                "target_capture": "tasks",
+                "target_key": "task_id",
+                "expect": [
+                  {
+                    "field": "prompt_template",
+                    "contains": "doc.address"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "schema",
+          "name": "schema",
+          "collections": [
+            "Volunteer"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "records",
+          "collection": "Volunteer",
+          "filter": {},
+          "fields": [
+            "volunteerNo",
+            "name",
+            "phone",
+            "address"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "repaired",
+          "collection": "Task",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "prompt_template": {
+              "_like": "%doc.address%"
+            }
+          },
+          "fields": [
+            "task_id"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "rebuild_runs",
+          "source_collection": "Volunteer"
+        },
+        {
+          "kind": "documents",
+          "name": "notice_trigger",
+          "collection": "Trigger",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "trigger_id": {
+              "_eq": "charity-rota-note"
+            }
+          },
+          "fields": [
+            "trigger_id",
+            "task_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tasks",
+          "collection": "Task",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "task_id",
+            "prompt_template"
+          ]
+        }
+      ]
+    },
+    {
+      "stage_id": "new_volunteer",
+      "seed": {
+        "collection": "VolunteerForm",
+        "document": {
+          "formNo": "VF-19",
+          "volunteerNo": "V-230",
+          "name": "Dina Shah",
+          "street": "22 Forest Road",
+          "town": "Coalville",
+          "phone": "07700 900230"
+        }
+      },
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1
+              },
+              {
+                "capture": "records",
+                "min": 23,
+                "max": 23
+              },
+              {
+                "capture": "record_runs",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "new_record",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "notice",
+                "min": 1,
+                "max": 1
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "expect": []
+              },
+              {
+                "capture": "new_record",
+                "key": "volunteerNo",
+                "id": "V-230",
+                "expect": [
+                  {
+                    "field": "name",
+                    "equals": "Dina Shah"
+                  },
+                  {
+                    "field": "phone",
+                    "equals": "07700 900230"
+                  },
+                  {
+                    "field": "address",
+                    "equals": "22 Forest Road, Coalville"
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "new_record",
+                "key": "volunteerNo",
+                "id": "V-230",
+                "field": "_docID",
+                "target_capture": "notice",
+                "target_key": "caused_by_source_doc_id",
+                "exact": true,
+                "expect": [
+                  {
+                    "field": "content",
+                    "contains": "22 Forest Road"
+                  },
+                  {
+                    "field": "content",
+                    "contains": "Coalville"
+                  },
+                  {
+                    "field": "content",
+                    "contains": "V-230"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "records",
+          "collection": "Volunteer",
+          "filter": {},
+          "fields": [
+            "volunteerNo",
+            "name",
+            "phone",
+            "address"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "record_runs",
+          "trigger_id": "charity-rota-note"
+        },
+        {
+          "kind": "documents",
+          "name": "new_record",
+          "collection": "Volunteer",
+          "filter": {
+            "volunteerNo": {
+              "_eq": "V-230"
+            }
+          },
+          "fields": [
+            "volunteerNo",
+            "name",
+            "phone",
+            "address"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "notice",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "caused_by_trigger_id": {
+              "_eq": "charity-rota-note"
+            },
+            "caused_by_source_doc_id": {
+              "_eq": {
+                "$capture": {
+                  "capture": "new_record",
+                  "source_match": {
+                    "field": "volunteerNo",
+                    "equals": "V-230"
+                  },
+                  "field": "_docID"
+                }
+              }
+            }
+          },
+          "fields": [
+            "request_id",
+            "lifecycle_state",
+            "content",
+            "caused_by_trigger_id",
+            "caused_by_source_doc_id"
+          ]
+        }
+      ]
+    }
+  ]
+}

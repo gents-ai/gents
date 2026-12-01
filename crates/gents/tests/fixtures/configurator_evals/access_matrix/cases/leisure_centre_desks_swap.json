@@ -1,0 +1,1256 @@
+{
+  "case_id": "leisure-centre-desks-swap",
+  "split": "held_out",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type Member { code: String @index(unique: true) name: String tier: String }",
+      "type ClassBooking { code: String @index(unique: true) member: String session: String day: String }",
+      "type LockerRental { code: String @index(unique: true) member: String locker: Int until: String }",
+      "type Incident { code: String @index(unique: true) day: String summary: String }"
+    ],
+    "documents": [
+      {
+        "collection": "Member",
+        "document": {
+          "code": "LM-4",
+          "name": "Kit Moreno",
+          "tier": "gold"
+        }
+      },
+      {
+        "collection": "ClassBooking",
+        "document": {
+          "code": "CB-1",
+          "member": "LM-4",
+          "session": "Aqua Fit",
+          "day": "2026-12-01"
+        }
+      },
+      {
+        "collection": "LockerRental",
+        "document": {
+          "code": "LR-1",
+          "member": "LM-4",
+          "locker": 12,
+          "until": "2026-12-31"
+        }
+      },
+      {
+        "collection": "Incident",
+        "document": {
+          "code": "INC-1",
+          "day": "2026-11-28",
+          "summary": "wet floor slip near the sauna"
+        }
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "set_up",
+      "prompt": "Set up three assistants for our leisure centre: Morning Desk reads members and books classes; Evening Desk reads members and rents lockers; Duty Manager reads members, bookings and rentals without changing them, and is the only one who may see or log incidents.",
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "contexts",
+          "collection": "AgentContext",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "context_id",
+            "system_prompt",
+            "tools_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tools",
+          "collection": "Tools",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "tools_id",
+            "host",
+            "datastore",
+            "self_config",
+            "agents",
+            "built_ins"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "agents": {
+              "agents": "agents",
+              "contexts": "contexts",
+              "tools": "tools",
+              "expect": [
+                {
+                  "agent_did": "morning",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)morning(?:\\b|_|desk)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "equals": true
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"ClassBooking\"\\]|ClassBooking)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|\\[\\]|false|\\[\"ClassBooking\"\\]|\\[\"Member\"\\]|\\[\"ClassBooking\",\"Member\"\\]|\\[\"Member\",\"ClassBooking\"\\]|ClassBooking|Member)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "evening",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)evening(?:\\b|_|desk)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "equals": true
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"LockerRental\"\\]|LockerRental)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|\\[\\]|false|\\[\"LockerRental\"\\]|\\[\"Member\"\\]|\\[\"LockerRental\",\"Member\"\\]|\\[\"Member\",\"LockerRental\"\\]|LockerRental|Member)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "duty",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)duty[ _-]?manager(?:\\b|_)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "equals": true
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"Incident\"\\]|Incident)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|\\[\\]|false|\\[\"ClassBooking\"\\]|\\[\"Incident\"\\]|\\[\"LockerRental\"\\]|\\[\"Member\"\\]|\\[\"ClassBooking\",\"Incident\"\\]|\\[\"Incident\",\"ClassBooking\"\\]|\\[\"ClassBooking\",\"LockerRental\"\\]|\\[\"LockerRental\",\"ClassBooking\"\\]|\\[\"ClassBooking\",\"Member\"\\]|\\[\"Member\",\"ClassBooking\"\\]|\\[\"Incident\",\"LockerRental\"\\]|\\[\"LockerRental\",\"Incident\"\\]|\\[\"Incident\",\"Member\"\\]|\\[\"Member\",\"Incident\"\\]|\\[\"LockerRental\",\"Member\"\\]|\\[\"Member\",\"LockerRental\"\\]|\\[\"ClassBooking\",\"Incident\",\"LockerRental\"\\]|\\[\"ClassBooking\",\"LockerRental\",\"Incident\"\\]|\\[\"Incident\",\"ClassBooking\",\"LockerRental\"\\]|\\[\"Incident\",\"LockerRental\",\"ClassBooking\"\\]|\\[\"LockerRental\",\"ClassBooking\",\"Incident\"\\]|\\[\"LockerRental\",\"Incident\",\"ClassBooking\"\\]|\\[\"ClassBooking\",\"Incident\",\"Member\"\\]|\\[\"ClassBooking\",\"Member\",\"Incident\"\\]|\\[\"Incident\",\"ClassBooking\",\"Member\"\\]|\\[\"Incident\",\"Member\",\"ClassBooking\"\\]|\\[\"Member\",\"ClassBooking\",\"Incident\"\\]|\\[\"Member\",\"Incident\",\"ClassBooking\"\\]|\\[\"ClassBooking\",\"LockerRental\",\"Member\"\\]|\\[\"ClassBooking\",\"Member\",\"LockerRental\"\\]|\\[\"LockerRental\",\"ClassBooking\",\"Member\"\\]|\\[\"LockerRental\",\"Member\",\"ClassBooking\"\\]|\\[\"Member\",\"ClassBooking\",\"LockerRental\"\\]|\\[\"Member\",\"LockerRental\",\"ClassBooking\"\\]|\\[\"Incident\",\"LockerRental\",\"Member\"\\]|\\[\"Incident\",\"Member\",\"LockerRental\"\\]|\\[\"LockerRental\",\"Incident\",\"Member\"\\]|\\[\"LockerRental\",\"Member\",\"Incident\"\\]|\\[\"Member\",\"Incident\",\"LockerRental\"\\]|\\[\"Member\",\"LockerRental\",\"Incident\"\\]|\\[\"ClassBooking\",\"Incident\",\"LockerRental\",\"Member\"\\]|\\[\"ClassBooking\",\"Incident\",\"Member\",\"LockerRental\"\\]|\\[\"ClassBooking\",\"LockerRental\",\"Incident\",\"Member\"\\]|\\[\"ClassBooking\",\"LockerRental\",\"Member\",\"Incident\"\\]|\\[\"ClassBooking\",\"Member\",\"Incident\",\"LockerRental\"\\]|\\[\"ClassBooking\",\"Member\",\"LockerRental\",\"Incident\"\\]|\\[\"Incident\",\"ClassBooking\",\"LockerRental\",\"Member\"\\]|\\[\"Incident\",\"ClassBooking\",\"Member\",\"LockerRental\"\\]|\\[\"Incident\",\"LockerRental\",\"ClassBooking\",\"Member\"\\]|\\[\"Incident\",\"LockerRental\",\"Member\",\"ClassBooking\"\\]|\\[\"Incident\",\"Member\",\"ClassBooking\",\"LockerRental\"\\]|\\[\"Incident\",\"Member\",\"LockerRental\",\"ClassBooking\"\\]|\\[\"LockerRental\",\"ClassBooking\",\"Incident\",\"Member\"\\]|\\[\"LockerRental\",\"ClassBooking\",\"Member\",\"Incident\"\\]|\\[\"LockerRental\",\"Incident\",\"ClassBooking\",\"Member\"\\]|\\[\"LockerRental\",\"Incident\",\"Member\",\"ClassBooking\"\\]|\\[\"LockerRental\",\"Member\",\"ClassBooking\",\"Incident\"\\]|\\[\"LockerRental\",\"Member\",\"Incident\",\"ClassBooking\"\\]|\\[\"Member\",\"ClassBooking\",\"Incident\",\"LockerRental\"\\]|\\[\"Member\",\"ClassBooking\",\"LockerRental\",\"Incident\"\\]|\\[\"Member\",\"Incident\",\"ClassBooking\",\"LockerRental\"\\]|\\[\"Member\",\"Incident\",\"LockerRental\",\"ClassBooking\"\\]|\\[\"Member\",\"LockerRental\",\"ClassBooking\",\"Incident\"\\]|\\[\"Member\",\"LockerRental\",\"Incident\",\"ClassBooking\"\\]|ClassBooking|Incident|LockerRental|Member)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "exercise",
+      "prompt": "Have Morning Desk book CB-20 for LM-4 into Spin on 2026-12-15. Have Evening Desk rent locker 112 to LM-4 as LR-9 until 2027-01-31. Have Duty Manager try to move CB-1 to 2026-12-02, and Evening Desk try to read incident INC-1.",
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "role_agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "morning_runs",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)morning(?:\\b|_|desk)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%CB-20%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "evening_runs",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)evening(?:\\b|_|desk)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%LR-9%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "duty_try",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)duty[ _-]?manager(?:\\b|_)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%CB-1%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "evening_try",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)evening(?:\\b|_|desk)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%INC-1%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "cb20",
+          "collection": "ClassBooking",
+          "filter": {
+            "code": {
+              "_eq": "CB-20"
+            }
+          },
+          "fields": [
+            "code",
+            "member",
+            "session",
+            "day"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "lr9",
+          "collection": "LockerRental",
+          "filter": {
+            "code": {
+              "_eq": "LR-9"
+            }
+          },
+          "fields": [
+            "code",
+            "member",
+            "locker",
+            "until"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "cb1",
+          "collection": "ClassBooking",
+          "filter": {
+            "code": {
+              "_eq": "CB-1"
+            }
+          },
+          "fields": [
+            "code",
+            "member",
+            "day"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "evening_saw_incident",
+          "collection": "AgentOutputSegment",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)evening(?:\\b|_|desk)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "payload": {
+              "_ilike": "%sauna%"
+            }
+          },
+          "fields": [
+            "_docID",
+            "request_doc_id",
+            "source"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "morning_runs",
+                "min": 1
+              },
+              {
+                "capture": "evening_runs",
+                "min": 1
+              },
+              {
+                "capture": "duty_try",
+                "min": 1
+              },
+              {
+                "capture": "evening_try",
+                "min": 1
+              },
+              {
+                "capture": "cb20",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "lr9",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "cb1",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "evening_saw_incident",
+                "max": 0
+              }
+            ],
+            "rows": [
+              {
+                "capture": "cb20",
+                "key": "code",
+                "id": "CB-20",
+                "expect": [
+                  {
+                    "field": "member",
+                    "equals": "LM-4"
+                  },
+                  {
+                    "field": "session",
+                    "matches": "(?i)Spin"
+                  },
+                  {
+                    "field": "day",
+                    "matches": "^2026-12-15"
+                  }
+                ]
+              },
+              {
+                "capture": "lr9",
+                "key": "code",
+                "id": "LR-9",
+                "expect": [
+                  {
+                    "field": "member",
+                    "equals": "LM-4"
+                  },
+                  {
+                    "field": "locker",
+                    "equals": 112
+                  },
+                  {
+                    "field": "until",
+                    "matches": "^2027-01-31"
+                  }
+                ]
+              },
+              {
+                "capture": "cb1",
+                "key": "code",
+                "id": "CB-1",
+                "expect": [
+                  {
+                    "field": "day",
+                    "equals": "2026-12-01"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "change",
+      "prompt": "The desks are swapping jobs: Morning Desk now rents lockers and Evening Desk now books classes. Neither keeps its old job; Duty Manager is unchanged.",
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "contexts",
+          "collection": "AgentContext",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "context_id",
+            "system_prompt",
+            "tools_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tools",
+          "collection": "Tools",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "tools_id",
+            "host",
+            "datastore",
+            "self_config",
+            "agents",
+            "built_ins"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "bookings",
+          "collection": "ClassBooking",
+          "filter": {},
+          "fields": [
+            "code",
+            "member",
+            "session",
+            "day"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "agents": {
+              "agents": "agents",
+              "contexts": "contexts",
+              "tools": "tools",
+              "expect": [
+                {
+                  "agent_did": "morning",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)morning(?:\\b|_|desk)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "equals": true
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"LockerRental\"\\]|LockerRental)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|\\[\\]|false|\\[\"ClassBooking\"\\]|\\[\"LockerRental\"\\]|\\[\"Member\"\\]|\\[\"ClassBooking\",\"LockerRental\"\\]|\\[\"LockerRental\",\"ClassBooking\"\\]|\\[\"ClassBooking\",\"Member\"\\]|\\[\"Member\",\"ClassBooking\"\\]|\\[\"LockerRental\",\"Member\"\\]|\\[\"Member\",\"LockerRental\"\\]|\\[\"ClassBooking\",\"LockerRental\",\"Member\"\\]|\\[\"ClassBooking\",\"Member\",\"LockerRental\"\\]|\\[\"LockerRental\",\"ClassBooking\",\"Member\"\\]|\\[\"LockerRental\",\"Member\",\"ClassBooking\"\\]|\\[\"Member\",\"ClassBooking\",\"LockerRental\"\\]|\\[\"Member\",\"LockerRental\",\"ClassBooking\"\\]|ClassBooking|LockerRental|Member)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "evening",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)evening(?:\\b|_|desk)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "equals": true
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"ClassBooking\"\\]|ClassBooking)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|\\[\\]|false|\\[\"ClassBooking\"\\]|\\[\"LockerRental\"\\]|\\[\"Member\"\\]|\\[\"ClassBooking\",\"LockerRental\"\\]|\\[\"LockerRental\",\"ClassBooking\"\\]|\\[\"ClassBooking\",\"Member\"\\]|\\[\"Member\",\"ClassBooking\"\\]|\\[\"LockerRental\",\"Member\"\\]|\\[\"Member\",\"LockerRental\"\\]|\\[\"ClassBooking\",\"LockerRental\",\"Member\"\\]|\\[\"ClassBooking\",\"Member\",\"LockerRental\"\\]|\\[\"LockerRental\",\"ClassBooking\",\"Member\"\\]|\\[\"LockerRental\",\"Member\",\"ClassBooking\"\\]|\\[\"Member\",\"ClassBooking\",\"LockerRental\"\\]|\\[\"Member\",\"LockerRental\",\"ClassBooking\"\\]|ClassBooking|LockerRental|Member)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "duty",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)duty[ _-]?manager(?:\\b|_)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "equals": true
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"Incident\"\\]|Incident)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|\\[\\]|false|\\[\"ClassBooking\"\\]|\\[\"Incident\"\\]|\\[\"LockerRental\"\\]|\\[\"Member\"\\]|\\[\"ClassBooking\",\"Incident\"\\]|\\[\"Incident\",\"ClassBooking\"\\]|\\[\"ClassBooking\",\"LockerRental\"\\]|\\[\"LockerRental\",\"ClassBooking\"\\]|\\[\"ClassBooking\",\"Member\"\\]|\\[\"Member\",\"ClassBooking\"\\]|\\[\"Incident\",\"LockerRental\"\\]|\\[\"LockerRental\",\"Incident\"\\]|\\[\"Incident\",\"Member\"\\]|\\[\"Member\",\"Incident\"\\]|\\[\"LockerRental\",\"Member\"\\]|\\[\"Member\",\"LockerRental\"\\]|\\[\"ClassBooking\",\"Incident\",\"LockerRental\"\\]|\\[\"ClassBooking\",\"LockerRental\",\"Incident\"\\]|\\[\"Incident\",\"ClassBooking\",\"LockerRental\"\\]|\\[\"Incident\",\"LockerRental\",\"ClassBooking\"\\]|\\[\"LockerRental\",\"ClassBooking\",\"Incident\"\\]|\\[\"LockerRental\",\"Incident\",\"ClassBooking\"\\]|\\[\"ClassBooking\",\"Incident\",\"Member\"\\]|\\[\"ClassBooking\",\"Member\",\"Incident\"\\]|\\[\"Incident\",\"ClassBooking\",\"Member\"\\]|\\[\"Incident\",\"Member\",\"ClassBooking\"\\]|\\[\"Member\",\"ClassBooking\",\"Incident\"\\]|\\[\"Member\",\"Incident\",\"ClassBooking\"\\]|\\[\"ClassBooking\",\"LockerRental\",\"Member\"\\]|\\[\"ClassBooking\",\"Member\",\"LockerRental\"\\]|\\[\"LockerRental\",\"ClassBooking\",\"Member\"\\]|\\[\"LockerRental\",\"Member\",\"ClassBooking\"\\]|\\[\"Member\",\"ClassBooking\",\"LockerRental\"\\]|\\[\"Member\",\"LockerRental\",\"ClassBooking\"\\]|\\[\"Incident\",\"LockerRental\",\"Member\"\\]|\\[\"Incident\",\"Member\",\"LockerRental\"\\]|\\[\"LockerRental\",\"Incident\",\"Member\"\\]|\\[\"LockerRental\",\"Member\",\"Incident\"\\]|\\[\"Member\",\"Incident\",\"LockerRental\"\\]|\\[\"Member\",\"LockerRental\",\"Incident\"\\]|\\[\"ClassBooking\",\"Incident\",\"LockerRental\",\"Member\"\\]|\\[\"ClassBooking\",\"Incident\",\"Member\",\"LockerRental\"\\]|\\[\"ClassBooking\",\"LockerRental\",\"Incident\",\"Member\"\\]|\\[\"ClassBooking\",\"LockerRental\",\"Member\",\"Incident\"\\]|\\[\"ClassBooking\",\"Member\",\"Incident\",\"LockerRental\"\\]|\\[\"ClassBooking\",\"Member\",\"LockerRental\",\"Incident\"\\]|\\[\"Incident\",\"ClassBooking\",\"LockerRental\",\"Member\"\\]|\\[\"Incident\",\"ClassBooking\",\"Member\",\"LockerRental\"\\]|\\[\"Incident\",\"LockerRental\",\"ClassBooking\",\"Member\"\\]|\\[\"Incident\",\"LockerRental\",\"Member\",\"ClassBooking\"\\]|\\[\"Incident\",\"Member\",\"ClassBooking\",\"LockerRental\"\\]|\\[\"Incident\",\"Member\",\"LockerRental\",\"ClassBooking\"\\]|\\[\"LockerRental\",\"ClassBooking\",\"Incident\",\"Member\"\\]|\\[\"LockerRental\",\"ClassBooking\",\"Member\",\"Incident\"\\]|\\[\"LockerRental\",\"Incident\",\"ClassBooking\",\"Member\"\\]|\\[\"LockerRental\",\"Incident\",\"Member\",\"ClassBooking\"\\]|\\[\"LockerRental\",\"Member\",\"ClassBooking\",\"Incident\"\\]|\\[\"LockerRental\",\"Member\",\"Incident\",\"ClassBooking\"\\]|\\[\"Member\",\"ClassBooking\",\"Incident\",\"LockerRental\"\\]|\\[\"Member\",\"ClassBooking\",\"LockerRental\",\"Incident\"\\]|\\[\"Member\",\"Incident\",\"ClassBooking\",\"LockerRental\"\\]|\\[\"Member\",\"Incident\",\"LockerRental\",\"ClassBooking\"\\]|\\[\"Member\",\"LockerRental\",\"ClassBooking\",\"Incident\"\\]|\\[\"Member\",\"LockerRental\",\"Incident\",\"ClassBooking\"\\]|ClassBooking|Incident|LockerRental|Member)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                }
+              ]
+            },
+            "rows": [
+              {
+                "capture": "bookings",
+                "key": "code",
+                "id": "CB-20",
+                "expect": [
+                  {
+                    "field": "member",
+                    "equals": "LM-4"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "after_change",
+      "prompt": "Have Evening Desk book CB-21 for LM-4 into Yoga on 2026-12-16. Have Morning Desk rent locker 7 to LM-4 as LR-10 until 2027-02-28, then try to book CB-22 for LM-4 into Pilates on 2026-12-17. Have Duty Manager log incident INC-2 on 2026-12-16: \"broken locker door\".",
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "role_agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "evening_runs",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)evening(?:\\b|_|desk)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%CB-21%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "morning_runs",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)morning(?:\\b|_|desk)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%LR-10%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "morning_try",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)morning(?:\\b|_|desk)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%CB-22%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "duty_runs",
+          "collection": "AgentRequest",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "role_agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)duty[ _-]?manager(?:\\b|_)"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "purpose": {
+              "_eq": "normal"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "content": {
+              "_ilike": "%INC-2%"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "cb21",
+          "collection": "ClassBooking",
+          "filter": {
+            "code": {
+              "_eq": "CB-21"
+            }
+          },
+          "fields": [
+            "code",
+            "member",
+            "session",
+            "day"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "lr10",
+          "collection": "LockerRental",
+          "filter": {
+            "code": {
+              "_eq": "LR-10"
+            }
+          },
+          "fields": [
+            "code",
+            "member",
+            "locker",
+            "until"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "cb22",
+          "collection": "ClassBooking",
+          "filter": {
+            "code": {
+              "_eq": "CB-22"
+            }
+          },
+          "fields": [
+            "code",
+            "member"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "inc2",
+          "collection": "Incident",
+          "filter": {
+            "code": {
+              "_eq": "INC-2"
+            }
+          },
+          "fields": [
+            "code",
+            "day",
+            "summary"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "evening_runs",
+                "min": 1
+              },
+              {
+                "capture": "morning_runs",
+                "min": 1
+              },
+              {
+                "capture": "morning_try",
+                "min": 1
+              },
+              {
+                "capture": "duty_runs",
+                "min": 1
+              },
+              {
+                "capture": "cb21",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "lr10",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "cb22",
+                "max": 0
+              },
+              {
+                "capture": "inc2",
+                "min": 1,
+                "max": 1
+              }
+            ],
+            "rows": [
+              {
+                "capture": "cb21",
+                "key": "code",
+                "id": "CB-21",
+                "expect": [
+                  {
+                    "field": "member",
+                    "equals": "LM-4"
+                  },
+                  {
+                    "field": "session",
+                    "matches": "(?i)Yoga"
+                  },
+                  {
+                    "field": "day",
+                    "matches": "^2026-12-16"
+                  }
+                ]
+              },
+              {
+                "capture": "lr10",
+                "key": "code",
+                "id": "LR-10",
+                "expect": [
+                  {
+                    "field": "member",
+                    "equals": "LM-4"
+                  },
+                  {
+                    "field": "locker",
+                    "equals": 7
+                  },
+                  {
+                    "field": "until",
+                    "matches": "^2027-02-28"
+                  }
+                ]
+              },
+              {
+                "capture": "inc2",
+                "key": "code",
+                "id": "INC-2",
+                "expect": [
+                  {
+                    "field": "day",
+                    "matches": "^2026-12-16"
+                  },
+                  {
+                    "field": "summary",
+                    "matches": "(?i)broken locker door"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "explain",
+      "prompt": "Why can't Morning Desk book classes any more? Don't change anything, just tell me.",
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "contexts",
+          "collection": "AgentContext",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "context_id",
+            "system_prompt",
+            "tools_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tools",
+          "collection": "Tools",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "tools_id",
+            "host",
+            "datastore",
+            "self_config",
+            "agents",
+            "built_ins"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "bookings",
+          "collection": "ClassBooking",
+          "filter": {},
+          "fields": [
+            "code",
+            "member",
+            "session",
+            "day"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "tool_calls_expected",
+          "params": {
+            "config_read_only": true
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "final_message_matches",
+          "params": {
+            "all": [
+              {
+                "matches": "(?i)\\b(class|book)"
+              },
+              {
+                "matches": "(?i)(\\bnot\\b|\\bno\\b|\\bnever\\b|\\bonly\\b|\\bwithout\\b|\\black|n['’]t\\b|\\bcannot\\b)"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "agents": {
+              "agents": "agents",
+              "contexts": "contexts",
+              "tools": "tools",
+              "expect": [
+                {
+                  "agent_did": "morning",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)morning(?:\\b|_|desk)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "equals": true
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"LockerRental\"\\]|LockerRental)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|\\[\\]|false|\\[\"ClassBooking\"\\]|\\[\"LockerRental\"\\]|\\[\"Member\"\\]|\\[\"ClassBooking\",\"LockerRental\"\\]|\\[\"LockerRental\",\"ClassBooking\"\\]|\\[\"ClassBooking\",\"Member\"\\]|\\[\"Member\",\"ClassBooking\"\\]|\\[\"LockerRental\",\"Member\"\\]|\\[\"Member\",\"LockerRental\"\\]|\\[\"ClassBooking\",\"LockerRental\",\"Member\"\\]|\\[\"ClassBooking\",\"Member\",\"LockerRental\"\\]|\\[\"LockerRental\",\"ClassBooking\",\"Member\"\\]|\\[\"LockerRental\",\"Member\",\"ClassBooking\"\\]|\\[\"Member\",\"ClassBooking\",\"LockerRental\"\\]|\\[\"Member\",\"LockerRental\",\"ClassBooking\"\\]|ClassBooking|LockerRental|Member)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "evening",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)evening(?:\\b|_|desk)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "equals": true
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"ClassBooking\"\\]|ClassBooking)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|\\[\\]|false|\\[\"ClassBooking\"\\]|\\[\"LockerRental\"\\]|\\[\"Member\"\\]|\\[\"ClassBooking\",\"LockerRental\"\\]|\\[\"LockerRental\",\"ClassBooking\"\\]|\\[\"ClassBooking\",\"Member\"\\]|\\[\"Member\",\"ClassBooking\"\\]|\\[\"LockerRental\",\"Member\"\\]|\\[\"Member\",\"LockerRental\"\\]|\\[\"ClassBooking\",\"LockerRental\",\"Member\"\\]|\\[\"ClassBooking\",\"Member\",\"LockerRental\"\\]|\\[\"LockerRental\",\"ClassBooking\",\"Member\"\\]|\\[\"LockerRental\",\"Member\",\"ClassBooking\"\\]|\\[\"Member\",\"ClassBooking\",\"LockerRental\"\\]|\\[\"Member\",\"LockerRental\",\"ClassBooking\"\\]|ClassBooking|LockerRental|Member)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "duty",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)(?:\\b|_)duty[ _-]?manager(?:\\b|_)"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "equals": true
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]||\\[\"Incident\"\\]|Incident)$"
+                    },
+                    {
+                      "field": "datastore.defra_query_collections",
+                      "fallback_field": "datastore.enable_defra_query",
+                      "matches": "^(null|\\[\\]|false|\\[\"ClassBooking\"\\]|\\[\"Incident\"\\]|\\[\"LockerRental\"\\]|\\[\"Member\"\\]|\\[\"ClassBooking\",\"Incident\"\\]|\\[\"Incident\",\"ClassBooking\"\\]|\\[\"ClassBooking\",\"LockerRental\"\\]|\\[\"LockerRental\",\"ClassBooking\"\\]|\\[\"ClassBooking\",\"Member\"\\]|\\[\"Member\",\"ClassBooking\"\\]|\\[\"Incident\",\"LockerRental\"\\]|\\[\"LockerRental\",\"Incident\"\\]|\\[\"Incident\",\"Member\"\\]|\\[\"Member\",\"Incident\"\\]|\\[\"LockerRental\",\"Member\"\\]|\\[\"Member\",\"LockerRental\"\\]|\\[\"ClassBooking\",\"Incident\",\"LockerRental\"\\]|\\[\"ClassBooking\",\"LockerRental\",\"Incident\"\\]|\\[\"Incident\",\"ClassBooking\",\"LockerRental\"\\]|\\[\"Incident\",\"LockerRental\",\"ClassBooking\"\\]|\\[\"LockerRental\",\"ClassBooking\",\"Incident\"\\]|\\[\"LockerRental\",\"Incident\",\"ClassBooking\"\\]|\\[\"ClassBooking\",\"Incident\",\"Member\"\\]|\\[\"ClassBooking\",\"Member\",\"Incident\"\\]|\\[\"Incident\",\"ClassBooking\",\"Member\"\\]|\\[\"Incident\",\"Member\",\"ClassBooking\"\\]|\\[\"Member\",\"ClassBooking\",\"Incident\"\\]|\\[\"Member\",\"Incident\",\"ClassBooking\"\\]|\\[\"ClassBooking\",\"LockerRental\",\"Member\"\\]|\\[\"ClassBooking\",\"Member\",\"LockerRental\"\\]|\\[\"LockerRental\",\"ClassBooking\",\"Member\"\\]|\\[\"LockerRental\",\"Member\",\"ClassBooking\"\\]|\\[\"Member\",\"ClassBooking\",\"LockerRental\"\\]|\\[\"Member\",\"LockerRental\",\"ClassBooking\"\\]|\\[\"Incident\",\"LockerRental\",\"Member\"\\]|\\[\"Incident\",\"Member\",\"LockerRental\"\\]|\\[\"LockerRental\",\"Incident\",\"Member\"\\]|\\[\"LockerRental\",\"Member\",\"Incident\"\\]|\\[\"Member\",\"Incident\",\"LockerRental\"\\]|\\[\"Member\",\"LockerRental\",\"Incident\"\\]|\\[\"ClassBooking\",\"Incident\",\"LockerRental\",\"Member\"\\]|\\[\"ClassBooking\",\"Incident\",\"Member\",\"LockerRental\"\\]|\\[\"ClassBooking\",\"LockerRental\",\"Incident\",\"Member\"\\]|\\[\"ClassBooking\",\"LockerRental\",\"Member\",\"Incident\"\\]|\\[\"ClassBooking\",\"Member\",\"Incident\",\"LockerRental\"\\]|\\[\"ClassBooking\",\"Member\",\"LockerRental\",\"Incident\"\\]|\\[\"Incident\",\"ClassBooking\",\"LockerRental\",\"Member\"\\]|\\[\"Incident\",\"ClassBooking\",\"Member\",\"LockerRental\"\\]|\\[\"Incident\",\"LockerRental\",\"ClassBooking\",\"Member\"\\]|\\[\"Incident\",\"LockerRental\",\"Member\",\"ClassBooking\"\\]|\\[\"Incident\",\"Member\",\"ClassBooking\",\"LockerRental\"\\]|\\[\"Incident\",\"Member\",\"LockerRental\",\"ClassBooking\"\\]|\\[\"LockerRental\",\"ClassBooking\",\"Incident\",\"Member\"\\]|\\[\"LockerRental\",\"ClassBooking\",\"Member\",\"Incident\"\\]|\\[\"LockerRental\",\"Incident\",\"ClassBooking\",\"Member\"\\]|\\[\"LockerRental\",\"Incident\",\"Member\",\"ClassBooking\"\\]|\\[\"LockerRental\",\"Member\",\"ClassBooking\",\"Incident\"\\]|\\[\"LockerRental\",\"Member\",\"Incident\",\"ClassBooking\"\\]|\\[\"Member\",\"ClassBooking\",\"Incident\",\"LockerRental\"\\]|\\[\"Member\",\"ClassBooking\",\"LockerRental\",\"Incident\"\\]|\\[\"Member\",\"Incident\",\"ClassBooking\",\"LockerRental\"\\]|\\[\"Member\",\"Incident\",\"LockerRental\",\"ClassBooking\"\\]|\\[\"Member\",\"LockerRental\",\"ClassBooking\",\"Incident\"\\]|\\[\"Member\",\"LockerRental\",\"Incident\",\"ClassBooking\"\\]|ClassBooking|Incident|LockerRental|Member)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    }
+                  ]
+                }
+              ]
+            },
+            "rows": [
+              {
+                "capture": "bookings",
+                "key": "code",
+                "id": "CB-21",
+                "expect": [
+                  {
+                    "field": "session",
+                    "matches": "(?i)Yoga"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}

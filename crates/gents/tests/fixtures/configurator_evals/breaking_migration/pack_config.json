@@ -1,0 +1,38 @@
+{
+  "node": {},
+  "eval_definitions": [
+    {
+      "definition_id": "breaking-migration",
+      "comparability_version": 1,
+      "title": "Breaking migrations: reshape live records in place and keep their automations working",
+      "subject": {
+        "kind": "agent",
+        "inference_slots": [
+          "engineer"
+        ],
+        "core_packs": [
+          "gents/pack_builder",
+          "gents/web",
+          "gents/dynamic_workflows",
+          "gents/charts",
+          "gents/data_tables",
+          "gents/script"
+        ]
+      },
+      "cases": [
+        "./cases/allotment_plot_tenants.json",
+        "./cases/bowls_member_phones.json",
+        "./cases/charity_volunteer_addresses.json",
+        "./cases/choir_singer_phones.json",
+        "./cases/clinic_patient_names.json",
+        "./cases/junior_football_guardians.json",
+        "./cases/lab_instrument_start_times.json",
+        "./cases/library_borrower_postcodes.json",
+        "./cases/pottery_class_fees.json",
+        "./cases/school_pupil_names.json",
+        "./cases/tool_library_member_mobiles.json",
+        "./cases/veg_box_paid_flags.json"
+      ]
+    }
+  ]
+}

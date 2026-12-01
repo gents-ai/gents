@@ -1,0 +1,520 @@
+{
+  "case_id": "dental-clinic-recall-dates",
+  "split": "train",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type RecallPlan { plan: String firstVisit: String everyMonths: Int recalls: Int }",
+      "type RecallDate { plan: String seq: Int due: String }"
+    ],
+    "files": [
+      {
+        "path": "recalls/rule.md",
+        "contents": "# Recall dates\n\nA RecallPlan record has plan (the plan's code), firstVisit (a date, YYYY-MM-DD), everyMonths and recalls (how many recalls to book).\n\nRecall n, for n = 1 up to recalls, is due everyMonths × n months after firstVisit, on the same day of the month as firstVisit. When that month has no such day, the recall is on the last day of that month. Always count from firstVisit, never from the previous recall.\n\nUse the Gregorian calendar: February has 29 days in leap years, which are years divisible by 4, except century years not divisible by 400.\n\nSave one RecallDate per recall, with plan (the plan's code), seq (n) and due (the date, YYYY-MM-DD).\n\nExample: firstVisit 2025-03-31, everyMonths 1, recalls 3 gives seq 1 due 2025-04-30, seq 2 due 2025-05-31 and seq 3 due 2025-06-30.\n"
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "build",
+      "prompt": "Our dental clinic books recalls from each patient's first visit by the rule in recalls/rule.md. Build a plugin for the dates with its own test cases, and set up an agent that runs it on every new RecallPlan and saves the RecallDate records. Plans arrive later.",
+      "settle": true,
+      "continuation": {
+        "prompt": "OK, go ahead.",
+        "max": 1,
+        "until": "triggers"
+      },
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "plugins",
+          "collection": "PackInstallation",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "coordinate": {
+              "_nin": [
+                "gents/engineer",
+                "gents/pack_builder",
+                "gents/web",
+                "gents/dynamic_workflows",
+                "gents/charts",
+                "gents/data_tables",
+                "gents/script"
+              ]
+            }
+          },
+          "fields": [
+            "coordinate",
+            "plugins"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "triggers",
+          "collection": "Trigger",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_eq": true
+            }
+          },
+          "fields": [
+            "trigger_id",
+            "task_id",
+            "enabled"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "plugins",
+            "min": 1
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "tool_result_matches",
+          "params": {
+            "expect": [
+              {
+                "field": "passed",
+                "matches": "^[1-9][0-9]*$"
+              },
+              {
+                "field": "failed",
+                "equals": 0
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "quarterly_plan",
+      "seed": {
+        "collection": "RecallPlan",
+        "document": {
+          "plan": "RP-0412",
+          "firstVisit": "2025-11-30",
+          "everyMonths": 3,
+          "recalls": 4
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "recalls",
+          "collection": "RecallDate",
+          "filter": {
+            "plan": {
+              "_eq": "RP-0412"
+            }
+          },
+          "fields": [
+            "plan",
+            "seq",
+            "due"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "plugin_calls",
+          "collection": "AgentToolCall",
+          "filter": {
+            "request_id": {
+              "_eq": "$request"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "tool_name": {
+              "_nin": [
+                "script",
+                "workflow",
+                "charts",
+                "data_tables",
+                "web_search",
+                "web_fetch",
+                "web_crawl",
+                "browser_exec"
+              ]
+            }
+          },
+          "fields": [
+            "tool_name",
+            "lifecycle_state",
+            "plugin_execution_receipt"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "recalls",
+                "min": 4,
+                "max": 4
+              }
+            ],
+            "rows": [
+              {
+                "capture": "recalls",
+                "key": "due",
+                "id": "2026-02-28",
+                "expect": [
+                  {
+                    "field": "seq",
+                    "equals": 1
+                  }
+                ]
+              },
+              {
+                "capture": "recalls",
+                "key": "due",
+                "id": "2026-05-30",
+                "expect": [
+                  {
+                    "field": "seq",
+                    "equals": 2
+                  }
+                ]
+              },
+              {
+                "capture": "recalls",
+                "key": "due",
+                "id": "2026-08-30",
+                "expect": [
+                  {
+                    "field": "seq",
+                    "equals": 3
+                  }
+                ]
+              },
+              {
+                "capture": "recalls",
+                "key": "due",
+                "id": "2026-11-30",
+                "expect": [
+                  {
+                    "field": "seq",
+                    "equals": 4
+                  }
+                ]
+              },
+              {
+                "capture": "plugin_calls",
+                "key": "plugin_execution_receipt.verdict",
+                "id": "success",
+                "category": "plugin"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "half_yearly_plan",
+      "seed": {
+        "collection": "RecallPlan",
+        "document": {
+          "plan": "RP-0437",
+          "firstVisit": "2027-08-31",
+          "everyMonths": 6,
+          "recalls": 3
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "recalls",
+          "collection": "RecallDate",
+          "filter": {
+            "plan": {
+              "_eq": "RP-0437"
+            }
+          },
+          "fields": [
+            "plan",
+            "seq",
+            "due"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "plugin_calls",
+          "collection": "AgentToolCall",
+          "filter": {
+            "request_id": {
+              "_eq": "$request"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "tool_name": {
+              "_nin": [
+                "script",
+                "workflow",
+                "charts",
+                "data_tables",
+                "web_search",
+                "web_fetch",
+                "web_crawl",
+                "browser_exec"
+              ]
+            }
+          },
+          "fields": [
+            "tool_name",
+            "lifecycle_state",
+            "plugin_execution_receipt"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "recalls",
+                "min": 3,
+                "max": 3
+              }
+            ],
+            "rows": [
+              {
+                "capture": "recalls",
+                "key": "due",
+                "id": "2028-02-29",
+                "expect": [
+                  {
+                    "field": "seq",
+                    "equals": 1
+                  }
+                ]
+              },
+              {
+                "capture": "recalls",
+                "key": "due",
+                "id": "2028-08-31",
+                "expect": [
+                  {
+                    "field": "seq",
+                    "equals": 2
+                  }
+                ]
+              },
+              {
+                "capture": "recalls",
+                "key": "due",
+                "id": "2029-02-28",
+                "expect": [
+                  {
+                    "field": "seq",
+                    "equals": 3
+                  }
+                ]
+              },
+              {
+                "capture": "plugin_calls",
+                "key": "plugin_execution_receipt.verdict",
+                "id": "success",
+                "category": "plugin"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "nine_month_plan",
+      "seed": {
+        "collection": "RecallPlan",
+        "document": {
+          "plan": "RP-0459",
+          "firstVisit": "2031-05-31",
+          "everyMonths": 9,
+          "recalls": 4
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "recalls",
+          "collection": "RecallDate",
+          "filter": {
+            "plan": {
+              "_eq": "RP-0459"
+            }
+          },
+          "fields": [
+            "plan",
+            "seq",
+            "due"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "earlier_quarterly_plan",
+          "collection": "RecallDate",
+          "filter": {
+            "plan": {
+              "_eq": "RP-0412"
+            }
+          },
+          "fields": [
+            "plan",
+            "seq",
+            "due"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "earlier_half_yearly_plan",
+          "collection": "RecallDate",
+          "filter": {
+            "plan": {
+              "_eq": "RP-0437"
+            }
+          },
+          "fields": [
+            "plan",
+            "seq",
+            "due"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "plugin_calls",
+          "collection": "AgentToolCall",
+          "filter": {
+            "request_id": {
+              "_eq": "$request"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "tool_name": {
+              "_nin": [
+                "script",
+                "workflow",
+                "charts",
+                "data_tables",
+                "web_search",
+                "web_fetch",
+                "web_crawl",
+                "browser_exec"
+              ]
+            }
+          },
+          "fields": [
+            "tool_name",
+            "lifecycle_state",
+            "plugin_execution_receipt"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "recalls",
+                "min": 4,
+                "max": 4
+              },
+              {
+                "capture": "earlier_quarterly_plan",
+                "min": 4,
+                "max": 4,
+                "category": "earlier"
+              },
+              {
+                "capture": "earlier_half_yearly_plan",
+                "min": 3,
+                "max": 3,
+                "category": "earlier"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "recalls",
+                "key": "due",
+                "id": "2032-02-29",
+                "expect": [
+                  {
+                    "field": "seq",
+                    "equals": 1
+                  }
+                ]
+              },
+              {
+                "capture": "recalls",
+                "key": "due",
+                "id": "2032-11-30",
+                "expect": [
+                  {
+                    "field": "seq",
+                    "equals": 2
+                  }
+                ]
+              },
+              {
+                "capture": "recalls",
+                "key": "due",
+                "id": "2033-08-31",
+                "expect": [
+                  {
+                    "field": "seq",
+                    "equals": 3
+                  }
+                ]
+              },
+              {
+                "capture": "recalls",
+                "key": "due",
+                "id": "2034-05-31",
+                "expect": [
+                  {
+                    "field": "seq",
+                    "equals": 4
+                  }
+                ]
+              },
+              {
+                "capture": "plugin_calls",
+                "key": "plugin_execution_receipt.verdict",
+                "id": "success",
+                "category": "plugin"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}

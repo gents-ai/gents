@@ -1,0 +1,38 @@
+{
+  "node": {},
+  "eval_definitions": [
+    {
+      "definition_id": "access-matrix",
+      "comparability_version": 1,
+      "title": "Access matrix: role assistants, what each may read and write, and later changes",
+      "subject": {
+        "kind": "agent",
+        "inference_slots": [
+          "engineer"
+        ],
+        "core_packs": [
+          "gents/pack_builder",
+          "gents/web",
+          "gents/dynamic_workflows",
+          "gents/charts",
+          "gents/data_tables",
+          "gents/script"
+        ]
+      },
+      "cases": [
+        "./cases/allotment_society_steward_promoted.json",
+        "./cases/community_library_volunteer_promoted.json",
+        "./cases/drama_club_props_merged.json",
+        "./cases/food_bank_shifts_added.json",
+        "./cases/leisure_centre_desks_swap.json",
+        "./cases/parish_council_complaints_added.json",
+        "./cases/pottery_studio_kiln_tech_demoted.json",
+        "./cases/primary_school_attendance_added.json",
+        "./cases/research_lab_note_shared.json",
+        "./cases/riding_stables_rider_moves.json",
+        "./cases/tutoring_centre_tutor_leaves.json",
+        "./cases/vet_clinic_locum_leaves.json"
+      ]
+    }
+  ]
+}

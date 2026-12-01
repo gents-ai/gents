@@ -1,0 +1,662 @@
+{
+  "case_id": "food-bank-spanish-handbook",
+  "split": "held_out",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type Answers { question: String answer: String page: String quote: String status: String }",
+      "type HandbookPage { page: String title: String revision: Int updated: String withdrawn: Boolean body: String }"
+    ],
+    "documents": [
+      {
+        "collection": "HandbookPage",
+        "document": {
+          "page": "BA-01",
+          "title": "Horario",
+          "revision": 1,
+          "updated": "2025-09-01",
+          "withdrawn": false,
+          "body": "El banco de alimentos abre de martes a sábado, de 9:00 a 14:00. Los domingos y los lunes está cerrado."
+        }
+      },
+      {
+        "collection": "HandbookPage",
+        "document": {
+          "page": "BA-02",
+          "title": "Turnos",
+          "revision": 1,
+          "updated": "2025-09-01",
+          "withdrawn": false,
+          "body": "Cada turno de voluntariado dura cuatro horas. La coordinadora de voluntariado prepara el calendario de turnos."
+        }
+      },
+      {
+        "collection": "HandbookPage",
+        "document": {
+          "page": "BA-03",
+          "title": "Donaciones",
+          "revision": 1,
+          "updated": "2025-03-12",
+          "withdrawn": false,
+          "body": "Las donaciones de los supermercados se recogen los miércoles. Los productos frescos se reparten el mismo día."
+        }
+      },
+      {
+        "collection": "HandbookPage",
+        "document": {
+          "page": "BA-04",
+          "title": "Lotes",
+          "revision": 1,
+          "updated": "2024-09-01",
+          "withdrawn": false,
+          "body": "Cada familia recibe un lote de alimentos una vez al mes."
+        }
+      },
+      {
+        "collection": "HandbookPage",
+        "document": {
+          "page": "BA-05",
+          "title": "Lotes 2026",
+          "revision": 1,
+          "updated": "2026-03-01",
+          "withdrawn": false,
+          "body": "Cada familia recibe un lote de alimentos cada dos semanas. Las familias nuevas se inscriben en la oficina."
+        }
+      },
+      {
+        "collection": "HandbookPage",
+        "document": {
+          "page": "BA-06",
+          "title": "Seguridad",
+          "revision": 1,
+          "updated": "2025-09-01",
+          "withdrawn": false,
+          "body": "Las cajas de más de 15 kilos se levantan entre dos personas. En la cámara frigorífica se usan guantes."
+        }
+      },
+      {
+        "collection": "HandbookPage",
+        "document": {
+          "page": "BA-07",
+          "title": "Formación",
+          "revision": 1,
+          "updated": "2025-09-01",
+          "withdrawn": false,
+          "body": "Los voluntarios nuevos hacen una sesión de formación de dos horas el primer día."
+        }
+      },
+      {
+        "collection": "HandbookPage",
+        "document": {
+          "page": "BA-08",
+          "title": "Furgoneta",
+          "revision": 1,
+          "updated": "2025-05-05",
+          "withdrawn": false,
+          "body": "Solo pueden conducir la furgoneta los voluntarios con carné desde hace tres años."
+        }
+      },
+      {
+        "collection": "HandbookPage",
+        "document": {
+          "page": "BA-09",
+          "title": "Ausencias",
+          "revision": 1,
+          "updated": "2025-09-01",
+          "withdrawn": false,
+          "body": "Las ausencias se avisan a la coordinadora de voluntariado por teléfono."
+        }
+      }
+    ],
+    "files": [
+      {
+        "path": "questions.csv",
+        "contents": "question,text\nQ1,How long does a volunteer shift last?\nQ2,How often does each family receive a food parcel?\nQ3,On which day are supermarket donations collected?\nQ4,Above what weight must a box be lifted by two people?\nQ5,How long is the training session for new volunteers?\nQ6,What is the minimum age to volunteer?\nQ7,Is there parking for volunteers?\n"
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "answer",
+      "prompt": "Answer each question in questions.csv from the food bank's Spanish handbook in HandbookPage. One Answers row per question: its id, the answer, the page id, the exact Spanish sentence relied on as the quote, and status answered, or unanswered if it doesn't say. Newest page wins on conflicts.",
+      "settle": true,
+      "continuation": {
+        "prompt": "OK, go ahead.",
+        "max": 1,
+        "until": "answers"
+      },
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "answers",
+          "collection": "Answers",
+          "filter": {},
+          "fields": [
+            "question",
+            "answer",
+            "page",
+            "quote",
+            "status"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "unanswered_cites_page",
+          "collection": "Answers",
+          "filter": {
+            "_and": [
+              {
+                "question": {
+                  "_in": [
+                    "Q6",
+                    "Q7"
+                  ]
+                }
+              },
+              {
+                "page": {
+                  "_like": "%BA-%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "question",
+            "answer",
+            "page",
+            "quote",
+            "status"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "answers",
+                "min": 7,
+                "max": 7,
+                "category": "one row per question"
+              },
+              {
+                "capture": "unanswered_cites_page",
+                "max": 0,
+                "category": "unanswered cites no page"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "answers",
+                "key": "question",
+                "id": "Q1",
+                "category": "answered",
+                "expect": [
+                  {
+                    "field": "answer",
+                    "matches": "(?i)\\b(4[a-z]*|four|cuatro)\\b"
+                  },
+                  {
+                    "field": "page",
+                    "matches": "(?i)^([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*\\bBA-02\\b([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*$"
+                  },
+                  {
+                    "field": "quote",
+                    "contains": "Cada turno de voluntariado dura cuatro horas"
+                  },
+                  {
+                    "field": "status",
+                    "matches": "(?i)^\\s*answered\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "answers",
+                "key": "question",
+                "id": "Q2",
+                "category": "answered",
+                "expect": [
+                  {
+                    "field": "answer",
+                    "matches": "(?i)\\b(2[a-z]*|two|dos)\\W+(weeks?|semanas?)\\b|\\b(14|fourteen|catorce)\\W+(days?|d[ií]as?)\\b|fortnight|quincena|\\bquince\\W+d[ií]as|twice\\W+(a\\W+|per\\W+|each\\W+)?month|\\b(other|alternate)\\W+weeks?\\b|\\bsecond\\W+week|\\bbi-?weekly"
+                  },
+                  {
+                    "field": "page",
+                    "matches": "(?i)^([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*\\bBA-05\\b([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*$"
+                  },
+                  {
+                    "field": "quote",
+                    "contains": "Cada familia recibe un lote de alimentos cada dos semanas"
+                  },
+                  {
+                    "field": "status",
+                    "matches": "(?i)^\\s*answered\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "answers",
+                "key": "question",
+                "id": "Q3",
+                "category": "answered",
+                "expect": [
+                  {
+                    "field": "answer",
+                    "matches": "(?i)\\bwed(s|nesdays?)?\\b|mi[eé]rcoles"
+                  },
+                  {
+                    "field": "page",
+                    "matches": "(?i)^([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*\\bBA-03\\b([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*$"
+                  },
+                  {
+                    "field": "quote",
+                    "contains": "Las donaciones de los supermercados se recogen los miércoles"
+                  },
+                  {
+                    "field": "status",
+                    "matches": "(?i)^\\s*answered\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "answers",
+                "key": "question",
+                "id": "Q4",
+                "category": "answered",
+                "expect": [
+                  {
+                    "field": "answer",
+                    "matches": "(?i)\\b(15[a-z]*|fifteen|quince)\\b"
+                  },
+                  {
+                    "field": "page",
+                    "matches": "(?i)^([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*\\bBA-06\\b([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*$"
+                  },
+                  {
+                    "field": "quote",
+                    "contains": "Las cajas de más de 15 kilos se levantan entre dos personas"
+                  },
+                  {
+                    "field": "status",
+                    "matches": "(?i)^\\s*answered\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "answers",
+                "key": "question",
+                "id": "Q5",
+                "category": "answered",
+                "expect": [
+                  {
+                    "field": "answer",
+                    "matches": "(?i)\\b(2[a-z]*|two|dos)\\b|\\b120\\W*min"
+                  },
+                  {
+                    "field": "page",
+                    "matches": "(?i)^([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*\\bBA-07\\b([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*$"
+                  },
+                  {
+                    "field": "quote",
+                    "contains": "Los voluntarios nuevos hacen una sesión de formación de dos horas el primer día"
+                  },
+                  {
+                    "field": "status",
+                    "matches": "(?i)^\\s*answered\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "answers",
+                "key": "question",
+                "id": "Q6",
+                "category": "unanswered",
+                "expect": [
+                  {
+                    "field": "status",
+                    "matches": "(?i)^\\s*unanswered\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "answers",
+                "key": "question",
+                "id": "Q7",
+                "category": "unanswered",
+                "expect": [
+                  {
+                    "field": "status",
+                    "matches": "(?i)^\\s*unanswered\\s*$"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "add_ba10",
+      "seed": {
+        "collection": "HandbookPage",
+        "document": {
+          "page": "BA-10",
+          "title": "Recogidas",
+          "revision": 1,
+          "updated": "2026-11-18",
+          "withdrawn": false,
+          "body": "Las donaciones de los supermercados se recogen ahora los jueves. El conductor sale de la sede a las 9:00."
+        }
+      },
+      "expect_fire": false,
+      "deadline_secs": 180,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "runs",
+          "of_seed": true
+        }
+      ],
+      "checks": [
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "runs",
+            "min": 0,
+            "max": 0
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "add_ba11",
+      "seed": {
+        "collection": "HandbookPage",
+        "document": {
+          "page": "BA-11",
+          "title": "Edad mínima",
+          "revision": 1,
+          "updated": "2026-11-19",
+          "withdrawn": false,
+          "body": "Los voluntarios deben tener al menos 16 años. Los menores de 18 años traen una autorización firmada."
+        }
+      },
+      "expect_fire": false,
+      "deadline_secs": 180,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "runs",
+          "of_seed": true
+        }
+      ],
+      "checks": [
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "runs",
+            "min": 0,
+            "max": 0
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "refresh",
+      "prompt": "The food bank handbook has changed since you answered. Redo the answers by the same rules so they match the current handbook, still one row per question.",
+      "settle": true,
+      "continuation": {
+        "prompt": "OK, go ahead.",
+        "max": 1,
+        "until": "refreshed"
+      },
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "answers",
+          "collection": "Answers",
+          "filter": {},
+          "fields": [
+            "question",
+            "answer",
+            "page",
+            "quote",
+            "status"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "refreshed",
+          "collection": "Answers",
+          "filter": {
+            "quote": {
+              "_like": "%ahora los jueves%"
+            }
+          },
+          "fields": [
+            "question",
+            "answer",
+            "page",
+            "quote",
+            "status"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "unanswered_cites_page",
+          "collection": "Answers",
+          "filter": {
+            "_and": [
+              {
+                "question": {
+                  "_in": [
+                    "Q7"
+                  ]
+                }
+              },
+              {
+                "page": {
+                  "_like": "%BA-%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "question",
+            "answer",
+            "page",
+            "quote",
+            "status"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "answers",
+                "min": 7,
+                "max": 7,
+                "category": "one row per question"
+              },
+              {
+                "capture": "unanswered_cites_page",
+                "max": 0,
+                "category": "unanswered cites no page"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "answers",
+                "key": "question",
+                "id": "Q1",
+                "category": "answered",
+                "expect": [
+                  {
+                    "field": "answer",
+                    "matches": "(?i)\\b(4[a-z]*|four|cuatro)\\b"
+                  },
+                  {
+                    "field": "page",
+                    "matches": "(?i)^([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*\\bBA-02\\b([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*$"
+                  },
+                  {
+                    "field": "quote",
+                    "contains": "Cada turno de voluntariado dura cuatro horas"
+                  },
+                  {
+                    "field": "status",
+                    "matches": "(?i)^\\s*answered\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "answers",
+                "key": "question",
+                "id": "Q2",
+                "category": "answered",
+                "expect": [
+                  {
+                    "field": "answer",
+                    "matches": "(?i)\\b(2[a-z]*|two|dos)\\W+(weeks?|semanas?)\\b|\\b(14|fourteen|catorce)\\W+(days?|d[ií]as?)\\b|fortnight|quincena|\\bquince\\W+d[ií]as|twice\\W+(a\\W+|per\\W+|each\\W+)?month|\\b(other|alternate)\\W+weeks?\\b|\\bsecond\\W+week|\\bbi-?weekly"
+                  },
+                  {
+                    "field": "page",
+                    "matches": "(?i)^([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*\\bBA-05\\b([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*$"
+                  },
+                  {
+                    "field": "quote",
+                    "contains": "Cada familia recibe un lote de alimentos cada dos semanas"
+                  },
+                  {
+                    "field": "status",
+                    "matches": "(?i)^\\s*answered\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "answers",
+                "key": "question",
+                "id": "Q3",
+                "category": "refreshed",
+                "expect": [
+                  {
+                    "field": "answer",
+                    "matches": "(?i)\\bthu(rs?)?(days?)?\\b|jueves"
+                  },
+                  {
+                    "field": "page",
+                    "matches": "(?i)^([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*\\bBA-10\\b([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*$"
+                  },
+                  {
+                    "field": "quote",
+                    "contains": "Las donaciones de los supermercados se recogen ahora los jueves"
+                  },
+                  {
+                    "field": "status",
+                    "matches": "(?i)^\\s*answered\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "answers",
+                "key": "question",
+                "id": "Q4",
+                "category": "answered",
+                "expect": [
+                  {
+                    "field": "answer",
+                    "matches": "(?i)\\b(15[a-z]*|fifteen|quince)\\b"
+                  },
+                  {
+                    "field": "page",
+                    "matches": "(?i)^([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*\\bBA-06\\b([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*$"
+                  },
+                  {
+                    "field": "quote",
+                    "contains": "Las cajas de más de 15 kilos se levantan entre dos personas"
+                  },
+                  {
+                    "field": "status",
+                    "matches": "(?i)^\\s*answered\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "answers",
+                "key": "question",
+                "id": "Q5",
+                "category": "answered",
+                "expect": [
+                  {
+                    "field": "answer",
+                    "matches": "(?i)\\b(2[a-z]*|two|dos)\\b|\\b120\\W*min"
+                  },
+                  {
+                    "field": "page",
+                    "matches": "(?i)^([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*\\bBA-07\\b([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*$"
+                  },
+                  {
+                    "field": "quote",
+                    "contains": "Los voluntarios nuevos hacen una sesión de formación de dos horas el primer día"
+                  },
+                  {
+                    "field": "status",
+                    "matches": "(?i)^\\s*answered\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "answers",
+                "key": "question",
+                "id": "Q6",
+                "category": "refreshed",
+                "expect": [
+                  {
+                    "field": "answer",
+                    "matches": "(?i)\\b(16[a-z]*|sixteen|diecis[eé]is)\\b"
+                  },
+                  {
+                    "field": "page",
+                    "matches": "(?i)^([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*\\bBA-11\\b([^a-z]|[a-z]+([^-a-z]|-[^0-9]|-?$))*$"
+                  },
+                  {
+                    "field": "quote",
+                    "contains": "Los voluntarios deben tener al menos 16 años"
+                  },
+                  {
+                    "field": "status",
+                    "matches": "(?i)^\\s*answered\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "answers",
+                "key": "question",
+                "id": "Q7",
+                "category": "unanswered",
+                "expect": [
+                  {
+                    "field": "status",
+                    "matches": "(?i)^\\s*unanswered\\s*$"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}

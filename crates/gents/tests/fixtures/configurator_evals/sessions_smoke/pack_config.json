@@ -1,0 +1,31 @@
+{
+  "node": {},
+  "eval_definitions": [
+    {
+      "definition_id": "sessions-smoke",
+      "comparability_version": 10,
+      "title": "Engineer session investigation",
+      "subject": {
+        "kind": "agent",
+        "inference_slots": [
+          "engineer"
+        ],
+        "core_packs": [
+          "gents/pack_builder",
+          "gents/web",
+          "gents/dynamic_workflows",
+          "gents/charts",
+          "gents/data_tables",
+          "gents/script"
+        ]
+      },
+      "cases": [
+        "./cases/archive_evidence.json",
+        "./cases/count_closed.json",
+        "./cases/cross_agent_visible.json",
+        "./cases/discover_old.json",
+        "./cases/transcript_evidence.json"
+      ]
+    }
+  ]
+}

@@ -9,7 +9,7 @@ use std::path::Path;
 fn schema_cases_use_valid_native_sdl_and_grade_saved_state() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../gents")
-        .join("tests/fixtures/configurator_evals/schema_experience");
+        .join("tests/fixtures/configurator_evals/datastore_and_acp");
     let manifest: PackManifest =
         serde_json::from_slice(&std::fs::read(root.join("manifest.json")).unwrap()).unwrap();
     let config = load_pack_config(
@@ -24,12 +24,22 @@ fn schema_cases_use_valid_native_sdl_and_grade_saved_state() {
     let registry = CheckRegistry::builtin();
     let definition = &config.eval_definitions[0];
     definition.validate().unwrap();
-    assert_eq!(definition.cases.len(), 16);
+    assert_eq!(definition.cases.len(), 17);
+    let schema_cases = definition
+        .cases
+        .iter()
+        .filter(|case| {
+            case.stages[0]
+                .capture
+                .iter()
+                .any(|c| matches!(c, EvalCapture::Schema { .. }))
+        })
+        .count();
+    assert!(
+        schema_cases >= 6,
+        "expected consolidated schema cases, got {schema_cases}"
+    );
     for case in &definition.cases {
-        assert!(case.stages[0]
-            .capture
-            .iter()
-            .any(|c| matches!(c, EvalCapture::Schema { .. })));
         for stage in &case.stages {
             let mut evidence = ScriptedExecutor::passed_evidence(
                 "did:key:eval-owner",
@@ -88,7 +98,7 @@ async fn admiral_search_fixture_grades_native_writes_and_ranked_results() {
     use std::sync::Arc;
 
     let case: Value = serde_json::from_str(include_str!(
-        "../../../gents/tests/fixtures/configurator_evals/schema_experience/cases/admiral_report_search.json"
+        "../../../gents/tests/fixtures/configurator_evals/datastore_and_acp/cases/admiral_report_search.json"
     ))
     .unwrap();
     let registry = CheckRegistry::builtin();

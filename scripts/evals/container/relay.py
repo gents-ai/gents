@@ -23,12 +23,13 @@ import sys
 import time
 
 CHUNK = 64 * 1024
-DEFAULT_ALLOW = [("POST", "/v1/chat/completions"), ("GET", "/v1/models")]
+DEFAULT_ALLOW = [("POST", "/v1/chat/completions"), ("POST", "/v1/responses"), ("GET", "/v1/models")]
 HOP_HEADERS = {b"connection", b"keep-alive", b"proxy-connection", b"te", b"upgrade", b"expect", b"host"}
 TOKEN = re.compile(rb"^[!#$%&'*+.^_`|~0-9A-Za-z-]+$")
 TARGET = re.compile(rb"^/[\x21-\x7e]*$")
 VALUE = re.compile(rb"^[\t\x20-\x7e\x80-\xff]*$")
 TEXT_PARTS = {"text"}
+RESPONSES_TEXT_PARTS = {"text", "input_text", "output_text", "summary_text", "reasoning_text"}
 LOGGED_CHARS = 120
 
 
@@ -134,6 +135,35 @@ def checked_chat(body, model):
                 raise Refused(403, "Forbidden", f"denied-content-{clipped(str(kind))}")
 
 
+def checked_responses(body, model):
+    """Refuse a Responses API request for another model than `model`, or with any
+    non-text content part."""
+    try:
+        request = json.loads(body)
+    except (ValueError, UnicodeDecodeError):
+        raise Refused(400, "Bad Request", "denied-json") from None
+    if not isinstance(request, dict) or not isinstance(request.get("input"), (str, list)):
+        raise Refused(400, "Bad Request", "denied-json")
+    if model is not None and request.get("model") != model:
+        raise Refused(403, "Forbidden", f"denied-model-{clipped(str(request.get('model')))}")
+    items = request["input"]
+    if isinstance(items, str):
+        return
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        for field in ("content", "output"):
+            parts = item.get(field)
+            if parts is None or isinstance(parts, str):
+                continue
+            if not isinstance(parts, list):
+                raise Refused(400, "Bad Request", "denied-json")
+            for part in parts:
+                kind = part.get("type") if isinstance(part, dict) else None
+                if kind not in RESPONSES_TEXT_PARTS:
+                    raise Refused(403, "Forbidden", f"denied-content-{clipped(str(kind))}")
+
+
 def parse_head(head, allow):
     lines = head[:-4].split(b"\r\n")
     parts = lines[0].split(b" ")
@@ -222,6 +252,8 @@ class Filter:
                 return
             if path == b"/v1/chat/completions":
                 checked_chat(body, self.model)
+            elif path == b"/v1/responses":
+                checked_responses(body, self.model)
             try:
                 upstream_reader, upstream_writer = await asyncio.wait_for(
                     asyncio.open_connection("127.0.0.1", self.port), self.limits.connect_secs

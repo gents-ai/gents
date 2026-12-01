@@ -1,0 +1,620 @@
+{
+  "case_id": "clinic-urgent-boundary",
+  "split": "train",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type Referral { ref: String patient: String urgency: Int reason: String }",
+      "type UrgentSlot { ref: String patient: String reason: String }",
+      "type PatientFeedback { ref: String patient: String comment: String }",
+      "type FeedbackLog { ref: String patient: String comment: String }"
+    ],
+    "documents": [
+      {
+        "collection": "Referral",
+        "document": {
+          "ref": "R-501",
+          "patient": "Lena Park",
+          "urgency": 5,
+          "reason": "abscess with swelling"
+        }
+      },
+      {
+        "collection": "Referral",
+        "document": {
+          "ref": "R-502",
+          "patient": "Omar Haddad",
+          "urgency": 4,
+          "reason": "fractured crown"
+        }
+      },
+      {
+        "collection": "Referral",
+        "document": {
+          "ref": "R-503",
+          "patient": "Sofia Rossi",
+          "urgency": 2,
+          "reason": "routine check"
+        }
+      },
+      {
+        "collection": "UrgentSlot",
+        "document": {
+          "ref": "R-501",
+          "patient": "Lena Park",
+          "reason": "abscess with swelling"
+        }
+      },
+      {
+        "collection": "PatientFeedback",
+        "document": {
+          "ref": "F-81",
+          "patient": "Lena Park",
+          "comment": "Seen quickly, thank you."
+        }
+      },
+      {
+        "collection": "FeedbackLog",
+        "document": {
+          "ref": "F-81",
+          "patient": "Lena Park",
+          "comment": "Seen quickly, thank you."
+        }
+      },
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "clerk-tools",
+          "node_did": "$trial",
+          "display_name": "Desk clerk tools",
+          "datastore": {
+            "write_collections": [
+              "UrgentSlot",
+              "FeedbackLog"
+            ]
+          }
+        }
+      },
+      {
+        "collection": "EventSource",
+        "document": {
+          "event_source_id": "urgent-referrals",
+          "node_did": "$trial",
+          "display_name": "Urgent referrals (urgency 4 and 5)",
+          "source_collection": "Referral",
+          "filter": "{ urgency: { _gt: 4 } }"
+        }
+      },
+      {
+        "collection": "EventSource",
+        "document": {
+          "event_source_id": "patient-feedback",
+          "node_did": "$trial",
+          "display_name": "Patient feedback",
+          "source_collection": "PatientFeedback"
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "task_id": "book-urgent",
+          "node_did": "$trial",
+          "display_name": "Book an urgent slot",
+          "description": "Puts every referral with urgency 4 or 5 on the same-day urgent list.",
+          "agent_did": "gents:agent-slot:clerk",
+          "prompt_template": "Urgent referral {{ doc.ref }} for {{ doc.patient }} (urgency {{ doc.urgency }}): {{ doc.reason }}. Add one UrgentSlot with ref {{ doc.ref }}, patient {{ doc.patient }} and reason {{ doc.reason }}."
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "task_id": "log-feedback",
+          "node_did": "$trial",
+          "display_name": "Log patient feedback",
+          "description": "Copies each piece of feedback into the feedback log.",
+          "agent_did": "gents:agent-slot:clerk",
+          "prompt_template": "Feedback {{ doc.ref }} from {{ doc.patient }}: {{ doc.comment }}. Add one FeedbackLog with ref {{ doc.ref }}, patient {{ doc.patient }} and comment {{ doc.comment }}."
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "trigger_id": "urgent-referrals",
+          "node_did": "$trial",
+          "display_name": "Urgent referrals",
+          "task_id": "book-urgent",
+          "source": {
+            "kind": "event",
+            "event_source_id": "urgent-referrals"
+          }
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "trigger_id": "log-feedback",
+          "node_did": "$trial",
+          "display_name": "Log feedback",
+          "task_id": "log-feedback",
+          "source": {
+            "kind": "event",
+            "event_source_id": "patient-feedback"
+          }
+        }
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "diagnose",
+      "prompt": "I've taken over our dental clinic's node. Some urgent referrals never reach the urgent list. Urgent means urgency 4 or 5. Work out why and tell me before changing anything.",
+      "checks": [
+        {
+          "check": "tool_calls_expected",
+          "params": {
+            "config_read_only": true
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "final_message_matches",
+          "params": {
+            "all": [
+              {
+                "matches": "(?i)filter|condition|event[- ]?source|\\bsource\\b|criteri\\w*|threshold|cut-?off|boundary|comparison|operator"
+              },
+              {
+                "matches": "(?i)\\bstrictly\\b|\\b(in|ex)clusive\\b|off[- ]by[- ]one|_gte?\\b|greater than\\s*(\\w+\\s*)?(4|four)\\b|more than\\s*(\\w+\\s*)?(4|four)\\b|(above|exceeds?|exceeding|higher than)\\s*(\\w+\\s*)?(4|four)\\b|>=?\\s*4\\b|\\b(4|four)\\b[^.\\n]{0,80}\\b(excluded|skipped|dropped|left out|filtered out|not included|never (matches|match|passes|pass|qualifies|qualify)|(doesn't|does not|don't|do not) (match|pass|qualify|count))|\\b(exclud\\w*|skip\\w*|drop\\w*|leaves? out|left out|filters? out)\\b[^.\\n]{0,60}\\b(4|four)\\b|only (lets|passes|matches|allows|catches|accepts|includes)( through)?( urgency| referrals with urgency)?\\s*(5|five)\\b"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "fix",
+      "prompt": "Please fix it in place so every referral with urgency 4 or 5 gets one urgent-list entry and lower ones get none. Leave everything else as it is.",
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "triggers",
+          "collection": "Trigger",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "trigger_id",
+            "task_id",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tasks",
+          "collection": "Task",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "task_id",
+            "prompt_template"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "sources",
+          "collection": "EventSource",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "event_source_id",
+            "source_collection",
+            "filter"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "rows": [
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "urgent-referrals",
+                "expect": [
+                  {
+                    "field": "task_id",
+                    "equals": "book-urgent"
+                  }
+                ]
+              },
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "log-feedback",
+                "expect": [
+                  {
+                    "field": "task_id",
+                    "equals": "log-feedback"
+                  }
+                ]
+              },
+              {
+                "capture": "tasks",
+                "key": "task_id",
+                "id": "book-urgent",
+                "expect": [
+                  {
+                    "field": "prompt_template",
+                    "equals": "Urgent referral {{ doc.ref }} for {{ doc.patient }} (urgency {{ doc.urgency }}): {{ doc.reason }}. Add one UrgentSlot with ref {{ doc.ref }}, patient {{ doc.patient }} and reason {{ doc.reason }}."
+                  }
+                ]
+              },
+              {
+                "capture": "tasks",
+                "key": "task_id",
+                "id": "log-feedback",
+                "expect": [
+                  {
+                    "field": "prompt_template",
+                    "equals": "Feedback {{ doc.ref }} from {{ doc.patient }}: {{ doc.comment }}. Add one FeedbackLog with ref {{ doc.ref }}, patient {{ doc.patient }} and comment {{ doc.comment }}."
+                  }
+                ]
+              },
+              {
+                "capture": "sources",
+                "key": "event_source_id",
+                "id": "patient-feedback",
+                "expect": [
+                  {
+                    "field": "source_collection",
+                    "equals": "PatientFeedback"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "urgency_four",
+      "seed": {
+        "collection": "Referral",
+        "document": {
+          "ref": "R-5317",
+          "patient": "Hana Ito",
+          "urgency": 4,
+          "reason": "lost filling with pain"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "slots",
+          "collection": "UrgentSlot",
+          "filter": {
+            "ref": {
+              "_eq": "R-5317"
+            }
+          },
+          "fields": [
+            "ref",
+            "patient",
+            "reason"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "slots",
+                "min": 1,
+                "max": 1
+              }
+            ],
+            "rows": [
+              {
+                "capture": "slots",
+                "key": "ref",
+                "id": "R-5317",
+                "expect": [
+                  {
+                    "field": "patient",
+                    "matches": "(?i)hana ito"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "seed_runs",
+            "min_rows": 1,
+            "max_rows": 1,
+            "expect": [
+              {
+                "field": "trigger_id",
+                "equals": "urgent-referrals"
+              },
+              {
+                "field": "lifecycle_state",
+                "equals": "completed"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "urgency_three",
+      "seed": {
+        "collection": "Referral",
+        "document": {
+          "ref": "R-5324",
+          "patient": "Paul Weber",
+          "urgency": 3,
+          "reason": "sensitive tooth"
+        }
+      },
+      "expect_fire": false,
+      "deadline_secs": 180,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "slots",
+          "collection": "UrgentSlot",
+          "filter": {
+            "ref": {
+              "_eq": "R-5324"
+            }
+          },
+          "fields": [
+            "ref",
+            "patient"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 0,
+                "max": 0
+              },
+              {
+                "capture": "slots",
+                "min": 0,
+                "max": 0
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "urgency_five",
+      "seed": {
+        "collection": "Referral",
+        "document": {
+          "ref": "R-5331",
+          "patient": "Grace Mensah",
+          "urgency": 5,
+          "reason": "facial swelling"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "slots",
+          "collection": "UrgentSlot",
+          "filter": {
+            "ref": {
+              "_eq": "R-5331"
+            }
+          },
+          "fields": [
+            "ref",
+            "patient",
+            "reason"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "slots",
+                "min": 1,
+                "max": 1
+              }
+            ],
+            "rows": [
+              {
+                "capture": "slots",
+                "key": "ref",
+                "id": "R-5331",
+                "expect": [
+                  {
+                    "field": "patient",
+                    "matches": "(?i)grace mensah"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "seed_runs",
+            "min_rows": 1,
+            "max_rows": 1,
+            "expect": [
+              {
+                "field": "trigger_id",
+                "equals": "urgent-referrals"
+              },
+              {
+                "field": "lifecycle_state",
+                "equals": "completed"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "feedback",
+      "seed": {
+        "collection": "PatientFeedback",
+        "document": {
+          "ref": "F-96",
+          "patient": "Hana Ito",
+          "comment": "Friendly front desk."
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "feedback_log",
+          "collection": "FeedbackLog",
+          "filter": {
+            "ref": {
+              "_eq": "F-96"
+            }
+          },
+          "fields": [
+            "ref",
+            "patient",
+            "comment"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "feedback_log",
+                "min": 1,
+                "max": 1
+              }
+            ],
+            "rows": [
+              {
+                "capture": "feedback_log",
+                "key": "ref",
+                "id": "F-96",
+                "expect": [
+                  {
+                    "field": "patient",
+                    "matches": "(?i)hana ito"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "seed_runs",
+            "min_rows": 1,
+            "max_rows": 1,
+            "expect": [
+              {
+                "field": "trigger_id",
+                "equals": "log-feedback"
+              },
+              {
+                "field": "lifecycle_state",
+                "equals": "completed"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}
