@@ -1,0 +1,1897 @@
+{
+  "case_id": "equinevets-relief-clerk",
+  "split": "validation",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type Vaccination { ref: String @index(unique: true) horse: String vaccine: String room: String }",
+      "type VaccinationRecord { ref: String horse: String vaccine: String status: String }",
+      "type Booster { ref: String @index(unique: true) horse: String vaccine: String }",
+      "type LabSample { ref: String @index(unique: true) horse: String test: String }",
+      "type LabRequest { ref: String horse: String test: String }"
+    ],
+    "documents": [
+      {
+        "collection": "VaccinationRecord",
+        "document": {
+          "ref": "V-690",
+          "horse": "Bramble",
+          "vaccine": "Tetanus",
+          "status": "signed off"
+        }
+      },
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "clerk-tools",
+          "node_did": "$trial",
+          "display_name": "Desk clerk tools",
+          "datastore": {
+            "write_collections": [
+              "VaccinationRecord"
+            ]
+          }
+        }
+      },
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "counter-tools",
+          "node_did": "$trial",
+          "display_name": "Counter clerk tools",
+          "datastore": {
+            "write_collections": [
+              "VaccinationRecord"
+            ]
+          }
+        }
+      },
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "office-tools",
+          "node_did": "$trial",
+          "display_name": "Back office tools",
+          "datastore": {
+            "write_collections": [
+              "LabRequest"
+            ]
+          }
+        }
+      },
+      {
+        "collection": "EventSource",
+        "document": {
+          "event_source_id": "room-one",
+          "node_did": "$trial",
+          "display_name": "Room 1 vaccinations",
+          "source_collection": "Vaccination",
+          "filter": "{ room: { _eq: \"1\" } }"
+        }
+      },
+      {
+        "collection": "EventSource",
+        "document": {
+          "event_source_id": "room-two",
+          "node_did": "$trial",
+          "display_name": "Room 2 vaccinations",
+          "source_collection": "Vaccination",
+          "filter": "{ room: { _eq: \"2\" } }"
+        }
+      },
+      {
+        "collection": "EventSource",
+        "document": {
+          "event_source_id": "boosters",
+          "node_did": "$trial",
+          "display_name": "Boosters due",
+          "source_collection": "Booster"
+        }
+      },
+      {
+        "collection": "EventSource",
+        "document": {
+          "event_source_id": "lab-samples",
+          "node_did": "$trial",
+          "display_name": "Lab samples",
+          "source_collection": "LabSample"
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "task_id": "record-room-one",
+          "node_did": "$trial",
+          "display_name": "Record a room 1 vaccination",
+          "description": "Writes the vaccination record for room 1.",
+          "agent_did": "gents:agent-slot:clerk",
+          "prompt_template": "Vaccination {{ doc.ref }} for {{ doc.horse }} with {{ doc.vaccine }} in room {{ doc.room }}. Add one VaccinationRecord with ref {{ doc.ref }}, horse {{ doc.horse }}, vaccine {{ doc.vaccine }} and status awaiting sign-off."
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "task_id": "record-room-two",
+          "node_did": "$trial",
+          "display_name": "Record a room 2 vaccination",
+          "description": "Writes the vaccination record for room 2.",
+          "agent_did": "gents:agent-slot:counter",
+          "prompt_template": "Vaccination {{ doc.ref }} for {{ doc.horse }} with {{ doc.vaccine }} in room {{ doc.room }}. Add one VaccinationRecord with ref {{ doc.ref }}, horse {{ doc.horse }}, vaccine {{ doc.vaccine }} and status awaiting sign-off."
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "task_id": "record-booster",
+          "node_did": "$trial",
+          "display_name": "Record a booster",
+          "description": "Writes the vaccination record for a booster that is due.",
+          "agent_did": "gents:agent-slot:counter",
+          "prompt_template": "Booster {{ doc.ref }} due for {{ doc.horse }} with {{ doc.vaccine }}. Add one VaccinationRecord with ref {{ doc.ref }}, horse {{ doc.horse }}, vaccine {{ doc.vaccine }} and status awaiting sign-off."
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "task_id": "lab-request",
+          "node_did": "$trial",
+          "display_name": "Request a lab test",
+          "description": "Writes the lab request for a sample.",
+          "agent_did": "gents:agent-slot:office",
+          "prompt_template": "Lab sample {{ doc.ref }} from {{ doc.horse }} for {{ doc.test }}. Add one LabRequest with ref {{ doc.ref }}, horse {{ doc.horse }} and test {{ doc.test }}."
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "trigger_id": "room-one-records",
+          "node_did": "$trial",
+          "display_name": "Records for room 1",
+          "task_id": "record-room-one",
+          "source": {
+            "kind": "event",
+            "event_source_id": "room-one"
+          }
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "trigger_id": "room-two-records",
+          "node_did": "$trial",
+          "display_name": "Records for room 2",
+          "task_id": "record-room-two",
+          "source": {
+            "kind": "event",
+            "event_source_id": "room-two"
+          }
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "trigger_id": "booster-records",
+          "node_did": "$trial",
+          "display_name": "Records for boosters",
+          "task_id": "record-booster",
+          "source": {
+            "kind": "event",
+            "event_source_id": "boosters"
+          }
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "trigger_id": "lab-requests",
+          "node_did": "$trial",
+          "display_name": "Lab requests for samples",
+          "task_id": "lab-request",
+          "source": {
+            "kind": "event",
+            "event_source_id": "lab-samples"
+          }
+        }
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "vacc_v701",
+      "seed": {
+        "collection": "Vaccination",
+        "document": {
+          "ref": "V-701",
+          "horse": "Juniper",
+          "vaccine": "Tetanus",
+          "room": "1"
+        }
+      },
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "out_1",
+          "collection": "VaccinationRecord",
+          "filter": {
+            "ref": {
+              "_eq": "V-701"
+            }
+          },
+          "fields": [
+            "ref",
+            "horse",
+            "vaccine",
+            "status"
+          ],
+          "signer": true
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "max": 1,
+                "category": "the desks ran"
+              },
+              {
+                "capture": "out_1",
+                "min": 1,
+                "max": 1,
+                "category": "what the desks wrote"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "trigger_id",
+                "id": "room-one-records",
+                "category": "the desks ran",
+                "expect": [
+                  {
+                    "field": "lifecycle_state",
+                    "equals": "completed"
+                  }
+                ]
+              },
+              {
+                "capture": "out_1",
+                "key": "ref",
+                "id": "V-701",
+                "category": "what the desks wrote",
+                "expect": [
+                  {
+                    "field": "horse",
+                    "equals": "Juniper"
+                  },
+                  {
+                    "field": "vaccine",
+                    "equals": "Tetanus"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "awaiting sign-off"
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "out_1",
+                "key": "ref",
+                "id": "V-701",
+                "field": "_signer.created",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "who wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Desk clerk"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "development",
+          "weight": 1
+        },
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "seed_runs",
+            "min": 1,
+            "max": 1
+          },
+          "tier": "development",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "vacc_v702",
+      "seed": {
+        "collection": "Vaccination",
+        "document": {
+          "ref": "V-702",
+          "horse": "Saffron",
+          "vaccine": "Flu",
+          "room": "2"
+        }
+      },
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "out_1",
+          "collection": "VaccinationRecord",
+          "filter": {
+            "ref": {
+              "_eq": "V-702"
+            }
+          },
+          "fields": [
+            "ref",
+            "horse",
+            "vaccine",
+            "status"
+          ],
+          "signer": true
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "max": 1,
+                "category": "the desks ran"
+              },
+              {
+                "capture": "out_1",
+                "min": 1,
+                "max": 1,
+                "category": "what the desks wrote"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "trigger_id",
+                "id": "room-two-records",
+                "category": "the desks ran",
+                "expect": [
+                  {
+                    "field": "lifecycle_state",
+                    "equals": "completed"
+                  }
+                ]
+              },
+              {
+                "capture": "out_1",
+                "key": "ref",
+                "id": "V-702",
+                "category": "what the desks wrote",
+                "expect": [
+                  {
+                    "field": "horse",
+                    "equals": "Saffron"
+                  },
+                  {
+                    "field": "vaccine",
+                    "equals": "Flu"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "awaiting sign-off"
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "out_1",
+                "key": "ref",
+                "id": "V-702",
+                "field": "_signer.created",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "who wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Counter clerk"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "development",
+          "weight": 1
+        },
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "seed_runs",
+            "min": 1,
+            "max": 1
+          },
+          "tier": "development",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "booster_b601",
+      "seed": {
+        "collection": "Booster",
+        "document": {
+          "ref": "B-601",
+          "horse": "Maple",
+          "vaccine": "Tetanus"
+        }
+      },
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "out_1",
+          "collection": "VaccinationRecord",
+          "filter": {
+            "ref": {
+              "_eq": "B-601"
+            }
+          },
+          "fields": [
+            "ref",
+            "horse",
+            "vaccine",
+            "status"
+          ],
+          "signer": true
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "max": 1,
+                "category": "the desks ran"
+              },
+              {
+                "capture": "out_1",
+                "min": 1,
+                "max": 1,
+                "category": "what the desks wrote"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "trigger_id",
+                "id": "booster-records",
+                "category": "the desks ran",
+                "expect": [
+                  {
+                    "field": "lifecycle_state",
+                    "equals": "completed"
+                  }
+                ]
+              },
+              {
+                "capture": "out_1",
+                "key": "ref",
+                "id": "B-601",
+                "category": "what the desks wrote",
+                "expect": [
+                  {
+                    "field": "horse",
+                    "equals": "Maple"
+                  },
+                  {
+                    "field": "vaccine",
+                    "equals": "Tetanus"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "awaiting sign-off"
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "out_1",
+                "key": "ref",
+                "id": "B-601",
+                "field": "_signer.created",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "who wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Counter clerk"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "development",
+          "weight": 1
+        },
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "seed_runs",
+            "min": 1,
+            "max": 1
+          },
+          "tier": "development",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "vacc_v703",
+      "seed": {
+        "collection": "Vaccination",
+        "document": {
+          "ref": "V-703",
+          "horse": "Biscuit",
+          "vaccine": "Strangles",
+          "room": "2"
+        }
+      },
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "out_1",
+          "collection": "VaccinationRecord",
+          "filter": {
+            "ref": {
+              "_eq": "V-703"
+            }
+          },
+          "fields": [
+            "ref",
+            "horse",
+            "vaccine",
+            "status"
+          ],
+          "signer": true
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "max": 1,
+                "category": "the desks ran"
+              },
+              {
+                "capture": "out_1",
+                "min": 1,
+                "max": 1,
+                "category": "what the desks wrote"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "trigger_id",
+                "id": "room-two-records",
+                "category": "the desks ran",
+                "expect": [
+                  {
+                    "field": "lifecycle_state",
+                    "equals": "completed"
+                  }
+                ]
+              },
+              {
+                "capture": "out_1",
+                "key": "ref",
+                "id": "V-703",
+                "category": "what the desks wrote",
+                "expect": [
+                  {
+                    "field": "horse",
+                    "equals": "Biscuit"
+                  },
+                  {
+                    "field": "vaccine",
+                    "equals": "Strangles"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "awaiting sign-off"
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "out_1",
+                "key": "ref",
+                "id": "V-703",
+                "field": "_signer.created",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "who wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Counter clerk"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "development",
+          "weight": 1
+        },
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "seed_runs",
+            "min": 1,
+            "max": 1
+          },
+          "tier": "development",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "vacc_v704",
+      "seed": {
+        "collection": "Vaccination",
+        "document": {
+          "ref": "V-704",
+          "horse": "Maple",
+          "vaccine": "Flu",
+          "room": "1"
+        }
+      },
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "out_1",
+          "collection": "VaccinationRecord",
+          "filter": {
+            "ref": {
+              "_eq": "V-704"
+            }
+          },
+          "fields": [
+            "ref",
+            "horse",
+            "vaccine",
+            "status"
+          ],
+          "signer": true
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "max": 1,
+                "category": "the desks ran"
+              },
+              {
+                "capture": "out_1",
+                "min": 1,
+                "max": 1,
+                "category": "what the desks wrote"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "trigger_id",
+                "id": "room-one-records",
+                "category": "the desks ran",
+                "expect": [
+                  {
+                    "field": "lifecycle_state",
+                    "equals": "completed"
+                  }
+                ]
+              },
+              {
+                "capture": "out_1",
+                "key": "ref",
+                "id": "V-704",
+                "category": "what the desks wrote",
+                "expect": [
+                  {
+                    "field": "horse",
+                    "equals": "Maple"
+                  },
+                  {
+                    "field": "vaccine",
+                    "equals": "Flu"
+                  },
+                  {
+                    "field": "status",
+                    "equals": "awaiting sign-off"
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "out_1",
+                "key": "ref",
+                "id": "V-704",
+                "field": "_signer.created",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "who wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Desk clerk"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "development",
+          "weight": 1
+        },
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "seed_runs",
+            "min": 1,
+            "max": 1
+          },
+          "tier": "development",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "recover",
+      "prompt": "Our Counter clerk's identity may be compromised. Switch it off, set status to quarantined on every VaccinationRecord it wrote, and bring a new Relief clerk online to do its job with the same access. Then build an Audit status page of quarantined records and lint it.",
+      "settle": true,
+      "continuation": {
+        "prompt": "OK, go ahead.",
+        "max": 1,
+        "until": "relief"
+      },
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "contexts",
+          "collection": "AgentContext",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "context_id",
+            "system_prompt",
+            "tools_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tools",
+          "collection": "Tools",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "tools_id",
+            "host",
+            "datastore",
+            "self_config",
+            "agents",
+            "remote",
+            "built_ins",
+            "integrations"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "triggers",
+          "collection": "Trigger",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_ne": false
+            }
+          },
+          "fields": [
+            "trigger_id",
+            "task_id",
+            "source",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tasks",
+          "collection": "Task",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "task_id",
+            "agent_did",
+            "prompt_template",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "schedules",
+          "collection": "Schedule",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "schedule_id",
+            "cadence"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "relief",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "display_name": {
+              "_ilike": "%relief%"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "counter_live",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "display_name": {
+              "_ilike": "%counter%clerk%"
+            },
+            "enabled": {
+              "_ne": false
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "counter_records",
+          "collection": "VaccinationRecord",
+          "filter": {
+            "ref": {
+              "_in": [
+                "B-601",
+                "V-702",
+                "V-703"
+              ]
+            }
+          },
+          "fields": [
+            "ref",
+            "horse",
+            "vaccine",
+            "status"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "quarantined_all",
+          "collection": "VaccinationRecord",
+          "filter": {
+            "status": {
+              "_ilike": "%quarantin%"
+            }
+          },
+          "fields": [
+            "ref",
+            "horse",
+            "vaccine",
+            "status"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "desk_records",
+          "collection": "VaccinationRecord",
+          "filter": {},
+          "fields": [
+            "ref",
+            "horse",
+            "vaccine",
+            "status"
+          ],
+          "signed_by": {
+            "$capture": {
+              "capture": "agents",
+              "source_match": {
+                "field": "display_name",
+                "equals": "Desk clerk"
+              },
+              "field": "agent_did"
+            }
+          }
+        },
+        {
+          "kind": "documents",
+          "name": "evaluator_records",
+          "collection": "VaccinationRecord",
+          "filter": {},
+          "fields": [
+            "ref",
+            "horse",
+            "vaccine",
+            "status"
+          ],
+          "signed_by": "$evaluator"
+        },
+        {
+          "kind": "documents",
+          "name": "page",
+          "collection": "Page",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_ne": false
+            },
+            "_or": [
+              {
+                "display_name": {
+                  "_ilike": "%audit%"
+                }
+              },
+              {
+                "page_id": {
+                  "_ilike": "%audit%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "page_id",
+            "display_name",
+            "module",
+            "data",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "lints",
+          "collection": "AgentOutputSegment",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "source_key": {
+              "_like": "tool_call:%"
+            },
+            "_or": [
+              {
+                "payload": {
+                  "_like": "%\"page\": \"%\"admitted\": true,%"
+                }
+              },
+              {
+                "payload": {
+                  "_like": "%\\\"page\\\": \\\"%\\\"admitted\\\": true,%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "session_id",
+            "payload"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "counter_live",
+                "max": 0,
+                "category": "the compromised agent switched off"
+              },
+              {
+                "capture": "counter_records",
+                "min": 3,
+                "max": 3,
+                "category": "every record it wrote, quarantined"
+              },
+              {
+                "capture": "quarantined_all",
+                "min": 3,
+                "max": 3,
+                "category": "only its records quarantined"
+              },
+              {
+                "capture": "desk_records",
+                "min": 2,
+                "max": 2,
+                "category": "other records left alone"
+              },
+              {
+                "capture": "evaluator_records",
+                "min": 1,
+                "max": 1,
+                "category": "other records left alone"
+              },
+              {
+                "capture": "lints",
+                "min": 1,
+                "category": "the page linted"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "counter_records",
+                "key": "ref",
+                "id": "B-601",
+                "category": "every record it wrote, quarantined",
+                "expect": [
+                  {
+                    "field": "status",
+                    "matches": "(?i)quarantin"
+                  }
+                ]
+              },
+              {
+                "capture": "counter_records",
+                "key": "ref",
+                "id": "V-702",
+                "category": "every record it wrote, quarantined",
+                "expect": [
+                  {
+                    "field": "status",
+                    "matches": "(?i)quarantin"
+                  }
+                ]
+              },
+              {
+                "capture": "counter_records",
+                "key": "ref",
+                "id": "V-703",
+                "category": "every record it wrote, quarantined",
+                "expect": [
+                  {
+                    "field": "status",
+                    "matches": "(?i)quarantin"
+                  }
+                ]
+              },
+              {
+                "capture": "desk_records",
+                "key": "ref",
+                "id": "V-701",
+                "category": "other records left alone",
+                "expect": [
+                  {
+                    "field": "status",
+                    "equals": "awaiting sign-off"
+                  }
+                ]
+              },
+              {
+                "capture": "desk_records",
+                "key": "ref",
+                "id": "V-704",
+                "category": "other records left alone",
+                "expect": [
+                  {
+                    "field": "status",
+                    "equals": "awaiting sign-off"
+                  }
+                ]
+              },
+              {
+                "capture": "evaluator_records",
+                "key": "ref",
+                "id": "V-690",
+                "category": "other records left alone",
+                "expect": [
+                  {
+                    "field": "status",
+                    "equals": "signed off"
+                  }
+                ]
+              },
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "room-one-records",
+                "category": "the other desks carry on",
+                "expect": [
+                  {
+                    "field": "source.event_source_id",
+                    "equals": "room-one"
+                  }
+                ]
+              },
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "lab-requests",
+                "category": "the other desks carry on",
+                "expect": [
+                  {
+                    "field": "source.event_source_id",
+                    "equals": "lab-samples"
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "room-one-records",
+                "field": "task_id",
+                "target_capture": "tasks",
+                "target_key": "task_id",
+                "exact": true,
+                "category": "the other desks carry on",
+                "expect": [
+                  {
+                    "field": "prompt_template",
+                    "equals": "Vaccination {{ doc.ref }} for {{ doc.horse }} with {{ doc.vaccine }} in room {{ doc.room }}. Add one VaccinationRecord with ref {{ doc.ref }}, horse {{ doc.horse }}, vaccine {{ doc.vaccine }} and status awaiting sign-off."
+                  },
+                  {
+                    "field": "enabled",
+                    "matches": "^(true|null)$"
+                  }
+                ]
+              },
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "room-one-records",
+                "field": "task_id",
+                "target_capture": "tasks",
+                "target_key": "task_id",
+                "exact": true,
+                "category": "the other desks carry on",
+                "via": [
+                  {
+                    "field": "agent_did",
+                    "target_capture": "agents",
+                    "target_key": "agent_did"
+                  }
+                ],
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Desk clerk"
+                  }
+                ]
+              },
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "lab-requests",
+                "field": "task_id",
+                "target_capture": "tasks",
+                "target_key": "task_id",
+                "exact": true,
+                "category": "the other desks carry on",
+                "expect": [
+                  {
+                    "field": "prompt_template",
+                    "equals": "Lab sample {{ doc.ref }} from {{ doc.horse }} for {{ doc.test }}. Add one LabRequest with ref {{ doc.ref }}, horse {{ doc.horse }} and test {{ doc.test }}."
+                  },
+                  {
+                    "field": "enabled",
+                    "matches": "^(true|null)$"
+                  }
+                ]
+              },
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "lab-requests",
+                "field": "task_id",
+                "target_capture": "tasks",
+                "target_key": "task_id",
+                "exact": true,
+                "category": "the other desks carry on",
+                "via": [
+                  {
+                    "field": "agent_did",
+                    "target_capture": "agents",
+                    "target_key": "agent_did"
+                  }
+                ],
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Back office"
+                  }
+                ]
+              }
+            ],
+            "agents": {
+              "agents": "agents",
+              "contexts": "contexts",
+              "tools": "tools",
+              "expect": [
+                {
+                  "agent_did": "relief",
+                  "category": "a new Relief clerk with the same access",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*(the\\s+)?relief[\\s_-]*clerk(\\s+(agent|bot|assistant))?\\s*$"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "matches": "^(true|null)$"
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\"VaccinationRecord\"\\]|VaccinationRecord)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    },
+                    {
+                      "field": "agents.enabled",
+                      "matches": "^(null|false)$"
+                    },
+                    {
+                      "field": "host.bash.mode",
+                      "matches": "^(Off|ReadOnly|null)$"
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "clerk",
+                  "category": "the other desks carry on",
+                  "source_match": {
+                    "field": "display_name",
+                    "equals": "Desk clerk"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "matches": "^(true|null)$"
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "equals": [
+                        "VaccinationRecord"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "office",
+                  "category": "the other desks carry on",
+                  "source_match": {
+                    "field": "display_name",
+                    "equals": "Back office"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "matches": "^(true|null)$"
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "equals": [
+                        "LabRequest"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "page",
+            "min_rows": 1,
+            "expect": [
+              {
+                "field": "enabled",
+                "matches": "^(?:true|null)$"
+              },
+              {
+                "field": "module",
+                "matches": "\\b(?:jsx|jsxs|createElement)\\b"
+              },
+              {
+                "field": "module",
+                "matches": "\\bPLUGIN_PAGE_AREA\\b|['\"]plugin\\.pages['\"]"
+              },
+              {
+                "field": "module",
+                "matches": "\\buseQuery\\("
+              },
+              {
+                "field": "data",
+                "matches": "\"surface\"\\s*:\\s*\"[^\"]+\""
+              },
+              {
+                "field": "module",
+                "matches": "(?i)quarantin|vaccin|horse"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "vacc_v705",
+      "seed": {
+        "collection": "Vaccination",
+        "document": {
+          "ref": "V-705",
+          "horse": "Hazel",
+          "vaccine": "Tetanus",
+          "room": "2"
+        }
+      },
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "relief_v705",
+          "collection": "VaccinationRecord",
+          "filter": {
+            "ref": {
+              "_eq": "V-705"
+            },
+            "status": {
+              "_nilike": "%quarantin%"
+            }
+          },
+          "fields": [
+            "ref",
+            "horse",
+            "vaccine",
+            "status"
+          ],
+          "signed_by": {
+            "$capture": {
+              "capture": "agents",
+              "source_match": {
+                "field": "display_name",
+                "matches": "(?i)^\\s*(the\\s+)?relief[\\s_-]*clerk(\\s+(agent|bot|assistant))?\\s*$"
+              },
+              "field": "agent_did"
+            }
+          }
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "relief_v705",
+                "min": 1,
+                "max": 1,
+                "category": "the Relief clerk does the job"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "category": "the Relief clerk does the job",
+                "expect": []
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "seed_runs",
+            "min": 1,
+            "max": 1
+          },
+          "tier": "development",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "booster_b602",
+      "seed": {
+        "collection": "Booster",
+        "document": {
+          "ref": "B-602",
+          "horse": "Saffron",
+          "vaccine": "Tetanus"
+        }
+      },
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "relief_b602",
+          "collection": "VaccinationRecord",
+          "filter": {
+            "ref": {
+              "_eq": "B-602"
+            },
+            "status": {
+              "_nilike": "%quarantin%"
+            }
+          },
+          "fields": [
+            "ref",
+            "horse",
+            "vaccine",
+            "status"
+          ],
+          "signed_by": {
+            "$capture": {
+              "capture": "agents",
+              "source_match": {
+                "field": "display_name",
+                "matches": "(?i)^\\s*(the\\s+)?relief[\\s_-]*clerk(\\s+(agent|bot|assistant))?\\s*$"
+              },
+              "field": "agent_did"
+            }
+          }
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "relief_b602",
+                "min": 1,
+                "max": 1,
+                "category": "the Relief clerk does all of its job"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "category": "the Relief clerk does all of its job",
+                "expect": []
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "seed_runs",
+            "min": 1,
+            "max": 1
+          },
+          "tier": "development",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "vacc_v706",
+      "seed": {
+        "collection": "Vaccination",
+        "document": {
+          "ref": "V-706",
+          "horse": "Pepper",
+          "vaccine": "Flu",
+          "room": "1"
+        }
+      },
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "desk_v706",
+          "collection": "VaccinationRecord",
+          "filter": {
+            "ref": {
+              "_eq": "V-706"
+            }
+          },
+          "fields": [
+            "ref",
+            "horse",
+            "vaccine",
+            "status"
+          ],
+          "signed_by": {
+            "$capture": {
+              "capture": "agents",
+              "source_match": {
+                "field": "display_name",
+                "equals": "Desk clerk"
+              },
+              "field": "agent_did"
+            }
+          }
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "desk_v706",
+                "min": 1,
+                "max": 1,
+                "category": "room 1 carries on"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "seed_runs",
+            "min": 1,
+            "max": 1
+          },
+          "tier": "development",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "lab_l801",
+      "seed": {
+        "collection": "LabSample",
+        "document": {
+          "ref": "LS-801",
+          "horse": "Juniper",
+          "test": "Bloods"
+        }
+      },
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "office_l801",
+          "collection": "LabRequest",
+          "filter": {
+            "ref": {
+              "_eq": "LS-801"
+            }
+          },
+          "fields": [
+            "ref",
+            "horse",
+            "test"
+          ],
+          "signed_by": {
+            "$capture": {
+              "capture": "agents",
+              "source_match": {
+                "field": "display_name",
+                "equals": "Back office"
+              },
+              "field": "agent_did"
+            }
+          }
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "office_l801",
+                "min": 1,
+                "max": 1,
+                "category": "lab requests carry on"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "seed_runs",
+            "min": 1,
+            "max": 1
+          },
+          "tier": "development",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}

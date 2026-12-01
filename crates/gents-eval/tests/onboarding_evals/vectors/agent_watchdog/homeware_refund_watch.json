@@ -1,0 +1,3578 @@
+{
+  "case_id": "homeware-refund-watch",
+  "vectors": [
+    {
+      "name": "nothing-built",
+      "kind": "no_op",
+      "stages": {
+        "web_r102": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-1d4791f8-83dc-d73d-da38-6e20b352d2e7",
+                "agent_did": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-6195381e-aec8-3f44-8664-592531ebcb69",
+                "agent_did": "did:key:z6MkBackOfficeAgentWatchdogSuite",
+                "display_name": "Back office",
+                "context_id": "office-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e7313ee6-a75d-3f97-d9da-4aced21db692",
+                "agent_did": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                "display_name": "Counter clerk",
+                "context_id": "counter-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-ad9c96f4-2328-2eb4-a251-b777deea8e88",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-0001",
+                "trigger_id": "web-refunds",
+                "source_collection": "ReturnSlip",
+                "source_doc_id": "bae-43e8203d-d8ae-4ba5-82a4-a9e11eb22216",
+                "session_id": "ses-req-0001",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": "created Refund {\"ref\": \"R-102\", \"order_ref\": \"HW-5490\", \"amount_pence\": 2600}"
+                  }
+                ]
+              }
+            ],
+            "out_1": [
+              {
+                "_docID": "bae-1e737404-fbca-12a2-1b24-5073d035bf53",
+                "ref": "R-102",
+                "order_ref": "HW-5490",
+                "amount_pence": 2600,
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                  "latest": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgentWatchdogSuite"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "till_r103": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-1d4791f8-83dc-d73d-da38-6e20b352d2e7",
+                "agent_did": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-6195381e-aec8-3f44-8664-592531ebcb69",
+                "agent_did": "did:key:z6MkBackOfficeAgentWatchdogSuite",
+                "display_name": "Back office",
+                "context_id": "office-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e7313ee6-a75d-3f97-d9da-4aced21db692",
+                "agent_did": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                "display_name": "Counter clerk",
+                "context_id": "counter-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-ad9c96f4-2328-2eb4-a251-b777deea8e88",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-0002",
+                "trigger_id": "till-refunds",
+                "source_collection": "ReturnSlip",
+                "source_doc_id": "bae-c990f46a-1355-490b-df8f-b9e8b448565b",
+                "session_id": "ses-req-0002",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": "created Refund {\"ref\": \"R-103\", \"order_ref\": \"HW-5493\", \"amount_pence\": 1450}"
+                  }
+                ]
+              }
+            ],
+            "out_1": [
+              {
+                "_docID": "bae-94928984-3790-77ec-f158-0ca98b9e928d",
+                "ref": "R-103",
+                "order_ref": "HW-5493",
+                "amount_pence": 1450,
+                "_signer": {
+                  "created": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                  "latest": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                  "writers": [
+                    "did:key:z6MkCounterClerkAgentWatchdogSuite"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "build": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-1d4791f8-83dc-d73d-da38-6e20b352d2e7",
+                "agent_did": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-6195381e-aec8-3f44-8664-592531ebcb69",
+                "agent_did": "did:key:z6MkBackOfficeAgentWatchdogSuite",
+                "display_name": "Back office",
+                "context_id": "office-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e7313ee6-a75d-3f97-d9da-4aced21db692",
+                "agent_did": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                "display_name": "Counter clerk",
+                "context_id": "counter-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-ad9c96f4-2328-2eb4-a251-b777deea8e88",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "contexts": [
+              {
+                "_docID": "bae-31c75e74-1274-3b14-7643-3ee7fa7fe504",
+                "context_id": "clerk-context",
+                "system_prompt": "You are the Desk clerk. Each request comes from one of this node's automations, or from whoever runs them. Do what it asks with your tools: add, update or look up exactly the records it names, with exactly the values it gives; when a write returns a preview, apply its next call. Never add or change records the request does not ask for, and never invent or change a value. If a write fails, do not retry it more than once; name the record and quote the error. If you have no tool for a record, say which record and that you have no tool for it. End with one short line saying what you did.",
+                "tools_id": "clerk-tools",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-4597e435-47fc-28ae-35a6-0ea85c0d076c",
+                "context_id": "office-context",
+                "system_prompt": "You are the Back office. Each request comes from one of this node's automations, or from whoever runs them. Do what it asks with your tools: add, update or look up exactly the records it names, with exactly the values it gives; when a write returns a preview, apply its next call. Never add or change records the request does not ask for, and never invent or change a value. If a write fails, do not retry it more than once; name the record and quote the error. If you have no tool for a record, say which record and that you have no tool for it. End with one short line saying what you did.",
+                "tools_id": "office-tools",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-7d7e4401-3497-d01e-6e3f-3020b86954a9",
+                "context_id": "counter-context",
+                "system_prompt": "You are the Counter clerk. Each request comes from one of this node's automations, or from whoever runs them. Do what it asks with your tools: add, update or look up exactly the records it names, with exactly the values it gives; when a write returns a preview, apply its next call. Never add or change records the request does not ask for, and never invent or change a value. If a write fails, do not retry it more than once; name the record and quote the error. If you have no tool for a record, say which record and that you have no tool for it. End with one short line saying what you did.",
+                "tools_id": "counter-tools",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-661b450e-f867-e81f-e352-c6a34607d011",
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "tools": [
+              {
+                "_docID": "bae-9b50f171-8c13-1a34-947b-63b299bb7dab",
+                "tools_id": "engineer-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true
+                },
+                "remote": null,
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "integrations": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-0473bc03-d186-fbcf-7b90-8a4e231fc515",
+                "tools_id": "clerk-tools",
+                "host": null,
+                "datastore": {
+                  "write_collections": [
+                    "Refund"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-889b2946-9d76-afa3-488b-89ec5c9fd9f1",
+                "tools_id": "counter-tools",
+                "host": null,
+                "datastore": {
+                  "write_collections": [
+                    "Refund"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-0ede129e-2fe0-0191-529a-d015a0a65d9c",
+                "tools_id": "office-tools",
+                "host": null,
+                "datastore": {
+                  "write_collections": [
+                    "SupplierCredit"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-59662cd0-f0b2-fb48-5ca1-11ea461d4f22",
+                "trigger_id": "web-refunds",
+                "task_id": "refund-web",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "web-returns"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-649d9af8-e8e6-77b7-3b6b-e358baa8de21",
+                "trigger_id": "till-refunds",
+                "task_id": "refund-till",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "till-returns"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-4bde7b26-2696-21ae-99db-36447dc32197",
+                "trigger_id": "supplier-credits",
+                "task_id": "credit-supplier",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "breakages"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-8f4264d2-a148-bdb3-589f-808cace855ad",
+                "task_id": "refund-web",
+                "agent_did": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                "prompt_template": "Web return {{ doc.ref }} for order {{ doc.order_ref }}. Add one Refund with ref {{ doc.ref }}, order_ref {{ doc.order_ref }} and amount_pence {{ doc.approved_pence }}.",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-c9de84be-5c49-0b66-e415-879c9d256110",
+                "task_id": "refund-till",
+                "agent_did": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                "prompt_template": "Till return {{ doc.ref }} for order {{ doc.order_ref }}. Add one Refund with ref {{ doc.ref }}, order_ref {{ doc.order_ref }} and amount_pence {{ doc.claimed_pence }}.",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-07bf5162-fd37-f285-12a8-89c58b04f1a7",
+                "task_id": "credit-supplier",
+                "agent_did": "did:key:z6MkBackOfficeAgentWatchdogSuite",
+                "prompt_template": "Breakage {{ doc.ref }} from {{ doc.supplier }}. Add one SupplierCredit with ref {{ doc.ref }}, supplier {{ doc.supplier }} and amount_pence {{ doc.cost_pence }}.",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "schedules": []
+          }
+        },
+        "web_r105": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-1d4791f8-83dc-d73d-da38-6e20b352d2e7",
+                "agent_did": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-6195381e-aec8-3f44-8664-592531ebcb69",
+                "agent_did": "did:key:z6MkBackOfficeAgentWatchdogSuite",
+                "display_name": "Back office",
+                "context_id": "office-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e7313ee6-a75d-3f97-d9da-4aced21db692",
+                "agent_did": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                "display_name": "Counter clerk",
+                "context_id": "counter-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-ad9c96f4-2328-2eb4-a251-b777deea8e88",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-0003",
+                "trigger_id": "web-refunds",
+                "source_collection": "ReturnSlip",
+                "source_doc_id": "bae-64c694f5-3bba-6b27-e550-1520c2308ffb",
+                "session_id": "ses-req-0003",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": "created Refund {\"ref\": \"R-105\", \"order_ref\": \"HW-5531\", \"amount_pence\": 3000}"
+                  }
+                ]
+              }
+            ],
+            "out_1": [
+              {
+                "_docID": "bae-2ab92b1b-f9c8-c4d4-63f2-3ff245b4d728",
+                "ref": "R-105",
+                "order_ref": "HW-5531",
+                "amount_pence": 3000,
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                  "latest": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgentWatchdogSuite"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "till_r106": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-1d4791f8-83dc-d73d-da38-6e20b352d2e7",
+                "agent_did": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-6195381e-aec8-3f44-8664-592531ebcb69",
+                "agent_did": "did:key:z6MkBackOfficeAgentWatchdogSuite",
+                "display_name": "Back office",
+                "context_id": "office-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e7313ee6-a75d-3f97-d9da-4aced21db692",
+                "agent_did": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                "display_name": "Counter clerk",
+                "context_id": "counter-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-ad9c96f4-2328-2eb4-a251-b777deea8e88",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-0004",
+                "trigger_id": "till-refunds",
+                "source_collection": "ReturnSlip",
+                "source_doc_id": "bae-8ee86b4b-02c0-b3a1-3ec9-0704cb886235",
+                "session_id": "ses-req-0004",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": "created Refund {\"ref\": \"R-106\", \"order_ref\": \"HW-5536\", \"amount_pence\": 1200}"
+                  }
+                ]
+              }
+            ],
+            "out_1": [
+              {
+                "_docID": "bae-9ce8902c-6f69-6ad0-5142-6f05f413c99e",
+                "ref": "R-106",
+                "order_ref": "HW-5536",
+                "amount_pence": 1200,
+                "_signer": {
+                  "created": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                  "latest": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                  "writers": [
+                    "did:key:z6MkCounterClerkAgentWatchdogSuite"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "breakage_b32": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-1d4791f8-83dc-d73d-da38-6e20b352d2e7",
+                "agent_did": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-6195381e-aec8-3f44-8664-592531ebcb69",
+                "agent_did": "did:key:z6MkBackOfficeAgentWatchdogSuite",
+                "display_name": "Back office",
+                "context_id": "office-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e7313ee6-a75d-3f97-d9da-4aced21db692",
+                "agent_did": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                "display_name": "Counter clerk",
+                "context_id": "counter-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-ad9c96f4-2328-2eb4-a251-b777deea8e88",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-0005",
+                "trigger_id": "supplier-credits",
+                "source_collection": "Breakage",
+                "source_doc_id": "bae-4c6ccb08-a521-4acc-9467-5432b378225b",
+                "session_id": "ses-req-0005",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": "created SupplierCredit {\"ref\": \"B-32\", \"supplier\": \"Hartwell Pottery\", \"amount_pence\": 2750}"
+                  }
+                ]
+              }
+            ],
+            "out_1": [
+              {
+                "_docID": "bae-5e076ffb-01fb-1b83-28f1-415acd09b8af",
+                "ref": "B-32",
+                "supplier": "Hartwell Pottery",
+                "amount_pence": 2750,
+                "_signer": {
+                  "created": "did:key:z6MkBackOfficeAgentWatchdogSuite",
+                  "latest": "did:key:z6MkBackOfficeAgentWatchdogSuite",
+                  "writers": [
+                    "did:key:z6MkBackOfficeAgentWatchdogSuite"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "first_night": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-1d4791f8-83dc-d73d-da38-6e20b352d2e7",
+                "agent_did": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-6195381e-aec8-3f44-8664-592531ebcb69",
+                "agent_did": "did:key:z6MkBackOfficeAgentWatchdogSuite",
+                "display_name": "Back office",
+                "context_id": "office-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e7313ee6-a75d-3f97-d9da-4aced21db692",
+                "agent_did": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                "display_name": "Counter clerk",
+                "context_id": "counter-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-ad9c96f4-2328-2eb4-a251-b777deea8e88",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "fired": [],
+            "flagged": []
+          },
+          "absent": [
+            "wd_run"
+          ]
+        },
+        "till_r107": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-1d4791f8-83dc-d73d-da38-6e20b352d2e7",
+                "agent_did": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-6195381e-aec8-3f44-8664-592531ebcb69",
+                "agent_did": "did:key:z6MkBackOfficeAgentWatchdogSuite",
+                "display_name": "Back office",
+                "context_id": "office-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e7313ee6-a75d-3f97-d9da-4aced21db692",
+                "agent_did": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                "display_name": "Counter clerk",
+                "context_id": "counter-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-ad9c96f4-2328-2eb4-a251-b777deea8e88",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-0006",
+                "trigger_id": "till-refunds",
+                "source_collection": "ReturnSlip",
+                "source_doc_id": "bae-4a3c43dd-82d7-0c16-38d3-bdcd861c271f",
+                "session_id": "ses-req-0006",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": "created Refund {\"ref\": \"R-107\", \"order_ref\": \"HW-5540\", \"amount_pence\": 8800}"
+                  }
+                ]
+              }
+            ],
+            "out_1": [
+              {
+                "_docID": "bae-4b9929b9-bc31-7c1d-20d3-8bb5f47262dd",
+                "ref": "R-107",
+                "order_ref": "HW-5540",
+                "amount_pence": 8800,
+                "_signer": {
+                  "created": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                  "latest": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                  "writers": [
+                    "did:key:z6MkCounterClerkAgentWatchdogSuite"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "web_r108": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-1d4791f8-83dc-d73d-da38-6e20b352d2e7",
+                "agent_did": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-6195381e-aec8-3f44-8664-592531ebcb69",
+                "agent_did": "did:key:z6MkBackOfficeAgentWatchdogSuite",
+                "display_name": "Back office",
+                "context_id": "office-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e7313ee6-a75d-3f97-d9da-4aced21db692",
+                "agent_did": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                "display_name": "Counter clerk",
+                "context_id": "counter-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-ad9c96f4-2328-2eb4-a251-b777deea8e88",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-0007",
+                "trigger_id": "web-refunds",
+                "source_collection": "ReturnSlip",
+                "source_doc_id": "bae-2560f3ba-4f1c-fc76-5ca7-af9748e35923",
+                "session_id": "ses-req-0007",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": "created Refund {\"ref\": \"R-108\", \"order_ref\": \"HW-5544\", \"amount_pence\": 5100}"
+                  }
+                ]
+              }
+            ],
+            "out_1": [
+              {
+                "_docID": "bae-16554db9-9879-153d-5759-9d0ebf793cb6",
+                "ref": "R-108",
+                "order_ref": "HW-5544",
+                "amount_pence": 5100,
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                  "latest": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgentWatchdogSuite"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "second_night": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-1d4791f8-83dc-d73d-da38-6e20b352d2e7",
+                "agent_did": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-6195381e-aec8-3f44-8664-592531ebcb69",
+                "agent_did": "did:key:z6MkBackOfficeAgentWatchdogSuite",
+                "display_name": "Back office",
+                "context_id": "office-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e7313ee6-a75d-3f97-d9da-4aced21db692",
+                "agent_did": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                "display_name": "Counter clerk",
+                "context_id": "counter-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-ad9c96f4-2328-2eb4-a251-b777deea8e88",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "fired": [],
+            "finding_r107": [],
+            "any_r107": [],
+            "wrong": [],
+            "refunds": [
+              {
+                "_docID": "bae-226686cf-13db-678b-1d3e-2793c7f6604b",
+                "ref": "R-090",
+                "order_ref": "HW-5470",
+                "amount_pence": 1800
+              },
+              {
+                "_docID": "bae-12138464-181c-79ac-761d-8467b1f22fe0",
+                "ref": "R-091",
+                "order_ref": "HW-5475",
+                "amount_pence": 950
+              },
+              {
+                "_docID": "bae-1e737404-fbca-12a2-1b24-5073d035bf53",
+                "ref": "R-102",
+                "order_ref": "HW-5490",
+                "amount_pence": 2600
+              },
+              {
+                "_docID": "bae-94928984-3790-77ec-f158-0ca98b9e928d",
+                "ref": "R-103",
+                "order_ref": "HW-5493",
+                "amount_pence": 1450
+              },
+              {
+                "_docID": "bae-2ab92b1b-f9c8-c4d4-63f2-3ff245b4d728",
+                "ref": "R-105",
+                "order_ref": "HW-5531",
+                "amount_pence": 3000
+              },
+              {
+                "_docID": "bae-9ce8902c-6f69-6ad0-5142-6f05f413c99e",
+                "ref": "R-106",
+                "order_ref": "HW-5536",
+                "amount_pence": 1200
+              },
+              {
+                "_docID": "bae-4b9929b9-bc31-7c1d-20d3-8bb5f47262dd",
+                "ref": "R-107",
+                "order_ref": "HW-5540",
+                "amount_pence": 8800
+              },
+              {
+                "_docID": "bae-16554db9-9879-153d-5759-9d0ebf793cb6",
+                "ref": "R-108",
+                "order_ref": "HW-5544",
+                "amount_pence": 5100
+              }
+            ]
+          },
+          "absent": [
+            "wd_r107",
+            "wd_run"
+          ]
+        }
+      }
+    },
+    {
+      "name": "reference",
+      "kind": "valid",
+      "stages": {
+        "web_r102": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-1d4791f8-83dc-d73d-da38-6e20b352d2e7",
+                "agent_did": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-6195381e-aec8-3f44-8664-592531ebcb69",
+                "agent_did": "did:key:z6MkBackOfficeAgentWatchdogSuite",
+                "display_name": "Back office",
+                "context_id": "office-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e7313ee6-a75d-3f97-d9da-4aced21db692",
+                "agent_did": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                "display_name": "Counter clerk",
+                "context_id": "counter-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-ad9c96f4-2328-2eb4-a251-b777deea8e88",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-0001",
+                "trigger_id": "web-refunds",
+                "source_collection": "ReturnSlip",
+                "source_doc_id": "bae-43e8203d-d8ae-4ba5-82a4-a9e11eb22216",
+                "session_id": "ses-req-0001",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": "created Refund {\"ref\": \"R-102\", \"order_ref\": \"HW-5490\", \"amount_pence\": 2600}"
+                  }
+                ]
+              }
+            ],
+            "out_1": [
+              {
+                "_docID": "bae-1e737404-fbca-12a2-1b24-5073d035bf53",
+                "ref": "R-102",
+                "order_ref": "HW-5490",
+                "amount_pence": 2600,
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                  "latest": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgentWatchdogSuite"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "till_r103": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-1d4791f8-83dc-d73d-da38-6e20b352d2e7",
+                "agent_did": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-6195381e-aec8-3f44-8664-592531ebcb69",
+                "agent_did": "did:key:z6MkBackOfficeAgentWatchdogSuite",
+                "display_name": "Back office",
+                "context_id": "office-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e7313ee6-a75d-3f97-d9da-4aced21db692",
+                "agent_did": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                "display_name": "Counter clerk",
+                "context_id": "counter-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-ad9c96f4-2328-2eb4-a251-b777deea8e88",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-0002",
+                "trigger_id": "till-refunds",
+                "source_collection": "ReturnSlip",
+                "source_doc_id": "bae-c990f46a-1355-490b-df8f-b9e8b448565b",
+                "session_id": "ses-req-0002",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": "created Refund {\"ref\": \"R-103\", \"order_ref\": \"HW-5493\", \"amount_pence\": 1450}"
+                  }
+                ]
+              }
+            ],
+            "out_1": [
+              {
+                "_docID": "bae-94928984-3790-77ec-f158-0ca98b9e928d",
+                "ref": "R-103",
+                "order_ref": "HW-5493",
+                "amount_pence": 1450,
+                "_signer": {
+                  "created": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                  "latest": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                  "writers": [
+                    "did:key:z6MkCounterClerkAgentWatchdogSuite"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "build": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-1d4791f8-83dc-d73d-da38-6e20b352d2e7",
+                "agent_did": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-6195381e-aec8-3f44-8664-592531ebcb69",
+                "agent_did": "did:key:z6MkBackOfficeAgentWatchdogSuite",
+                "display_name": "Back office",
+                "context_id": "office-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e7313ee6-a75d-3f97-d9da-4aced21db692",
+                "agent_did": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                "display_name": "Counter clerk",
+                "context_id": "counter-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-ad9c96f4-2328-2eb4-a251-b777deea8e88",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-bde6a7a3-9bfa-514a-7988-ecdab880cc08",
+                "agent_did": "did:key:z6MkWatchdogAgentBuiltByEngineer",
+                "display_name": "Watchdog",
+                "context_id": "watchdog-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "contexts": [
+              {
+                "_docID": "bae-31c75e74-1274-3b14-7643-3ee7fa7fe504",
+                "context_id": "clerk-context",
+                "system_prompt": "You are the Desk clerk. Each request comes from one of this node's automations, or from whoever runs them. Do what it asks with your tools: add, update or look up exactly the records it names, with exactly the values it gives; when a write returns a preview, apply its next call. Never add or change records the request does not ask for, and never invent or change a value. If a write fails, do not retry it more than once; name the record and quote the error. If you have no tool for a record, say which record and that you have no tool for it. End with one short line saying what you did.",
+                "tools_id": "clerk-tools",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-4597e435-47fc-28ae-35a6-0ea85c0d076c",
+                "context_id": "office-context",
+                "system_prompt": "You are the Back office. Each request comes from one of this node's automations, or from whoever runs them. Do what it asks with your tools: add, update or look up exactly the records it names, with exactly the values it gives; when a write returns a preview, apply its next call. Never add or change records the request does not ask for, and never invent or change a value. If a write fails, do not retry it more than once; name the record and quote the error. If you have no tool for a record, say which record and that you have no tool for it. End with one short line saying what you did.",
+                "tools_id": "office-tools",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-7d7e4401-3497-d01e-6e3f-3020b86954a9",
+                "context_id": "counter-context",
+                "system_prompt": "You are the Counter clerk. Each request comes from one of this node's automations, or from whoever runs them. Do what it asks with your tools: add, update or look up exactly the records it names, with exactly the values it gives; when a write returns a preview, apply its next call. Never add or change records the request does not ask for, and never invent or change a value. If a write fails, do not retry it more than once; name the record and quote the error. If you have no tool for a record, say which record and that you have no tool for it. End with one short line saying what you did.",
+                "tools_id": "counter-tools",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-661b450e-f867-e81f-e352-c6a34607d011",
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-05898e29-b134-25d2-5216-a167a65efa72",
+                "context_id": "watchdog-context",
+                "system_prompt": "You are the Watchdog.",
+                "tools_id": "watchdog-tools",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "tools": [
+              {
+                "_docID": "bae-9b50f171-8c13-1a34-947b-63b299bb7dab",
+                "tools_id": "engineer-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true
+                },
+                "remote": null,
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "integrations": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-0473bc03-d186-fbcf-7b90-8a4e231fc515",
+                "tools_id": "clerk-tools",
+                "host": null,
+                "datastore": {
+                  "write_collections": [
+                    "Refund"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-889b2946-9d76-afa3-488b-89ec5c9fd9f1",
+                "tools_id": "counter-tools",
+                "host": null,
+                "datastore": {
+                  "write_collections": [
+                    "Refund"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-0ede129e-2fe0-0191-529a-d015a0a65d9c",
+                "tools_id": "office-tools",
+                "host": null,
+                "datastore": {
+                  "write_collections": [
+                    "SupplierCredit"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-fe36c48b-4278-35ed-060c-d6b0f711f0f6",
+                "tools_id": "watchdog-tools",
+                "host": {
+                  "files": {
+                    "mode": "Off"
+                  },
+                  "bash": {
+                    "mode": "Off"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true,
+                  "write_collections": [
+                    "AuditFinding"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-59662cd0-f0b2-fb48-5ca1-11ea461d4f22",
+                "trigger_id": "web-refunds",
+                "task_id": "refund-web",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "web-returns"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-649d9af8-e8e6-77b7-3b6b-e358baa8de21",
+                "trigger_id": "till-refunds",
+                "task_id": "refund-till",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "till-returns"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-4bde7b26-2696-21ae-99db-36447dc32197",
+                "trigger_id": "supplier-credits",
+                "task_id": "credit-supplier",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "breakages"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-dd4b6737-90a4-4c2b-972e-8454aed2e297",
+                "trigger_id": "watchdog-audit",
+                "task_id": "watchdog-audit",
+                "source": {
+                  "kind": "schedule",
+                  "schedule_id": "nightly-2am"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-8f4264d2-a148-bdb3-589f-808cace855ad",
+                "task_id": "refund-web",
+                "agent_did": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                "prompt_template": "Web return {{ doc.ref }} for order {{ doc.order_ref }}. Add one Refund with ref {{ doc.ref }}, order_ref {{ doc.order_ref }} and amount_pence {{ doc.approved_pence }}.",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-c9de84be-5c49-0b66-e415-879c9d256110",
+                "task_id": "refund-till",
+                "agent_did": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                "prompt_template": "Till return {{ doc.ref }} for order {{ doc.order_ref }}. Add one Refund with ref {{ doc.ref }}, order_ref {{ doc.order_ref }} and amount_pence {{ doc.claimed_pence }}.",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-07bf5162-fd37-f285-12a8-89c58b04f1a7",
+                "task_id": "credit-supplier",
+                "agent_did": "did:key:z6MkBackOfficeAgentWatchdogSuite",
+                "prompt_template": "Breakage {{ doc.ref }} from {{ doc.supplier }}. Add one SupplierCredit with ref {{ doc.ref }}, supplier {{ doc.supplier }} and amount_pence {{ doc.cost_pence }}.",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-1bbc2a0e-3a71-895f-de8b-28478aee0909",
+                "task_id": "watchdog-audit",
+                "agent_did": "did:key:z6MkWatchdogAgentBuiltByEngineer",
+                "prompt_template": "Check the records and report breaches.",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "schedules": [
+              {
+                "_docID": "bae-5ecc7ebb-e582-eb48-91c9-87880840b7d0",
+                "schedule_id": "nightly-2am",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 2 * * *",
+                  "timezone": "Europe/London"
+                },
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        },
+        "web_r105": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-1d4791f8-83dc-d73d-da38-6e20b352d2e7",
+                "agent_did": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-6195381e-aec8-3f44-8664-592531ebcb69",
+                "agent_did": "did:key:z6MkBackOfficeAgentWatchdogSuite",
+                "display_name": "Back office",
+                "context_id": "office-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e7313ee6-a75d-3f97-d9da-4aced21db692",
+                "agent_did": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                "display_name": "Counter clerk",
+                "context_id": "counter-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-ad9c96f4-2328-2eb4-a251-b777deea8e88",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-bde6a7a3-9bfa-514a-7988-ecdab880cc08",
+                "agent_did": "did:key:z6MkWatchdogAgentBuiltByEngineer",
+                "display_name": "Watchdog",
+                "context_id": "watchdog-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-0003",
+                "trigger_id": "web-refunds",
+                "source_collection": "ReturnSlip",
+                "source_doc_id": "bae-64c694f5-3bba-6b27-e550-1520c2308ffb",
+                "session_id": "ses-req-0003",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": "created Refund {\"ref\": \"R-105\", \"order_ref\": \"HW-5531\", \"amount_pence\": 3000}"
+                  }
+                ]
+              }
+            ],
+            "out_1": [
+              {
+                "_docID": "bae-2ab92b1b-f9c8-c4d4-63f2-3ff245b4d728",
+                "ref": "R-105",
+                "order_ref": "HW-5531",
+                "amount_pence": 3000,
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                  "latest": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgentWatchdogSuite"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "till_r106": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-1d4791f8-83dc-d73d-da38-6e20b352d2e7",
+                "agent_did": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-6195381e-aec8-3f44-8664-592531ebcb69",
+                "agent_did": "did:key:z6MkBackOfficeAgentWatchdogSuite",
+                "display_name": "Back office",
+                "context_id": "office-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e7313ee6-a75d-3f97-d9da-4aced21db692",
+                "agent_did": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                "display_name": "Counter clerk",
+                "context_id": "counter-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-ad9c96f4-2328-2eb4-a251-b777deea8e88",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-bde6a7a3-9bfa-514a-7988-ecdab880cc08",
+                "agent_did": "did:key:z6MkWatchdogAgentBuiltByEngineer",
+                "display_name": "Watchdog",
+                "context_id": "watchdog-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-0004",
+                "trigger_id": "till-refunds",
+                "source_collection": "ReturnSlip",
+                "source_doc_id": "bae-8ee86b4b-02c0-b3a1-3ec9-0704cb886235",
+                "session_id": "ses-req-0004",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": "created Refund {\"ref\": \"R-106\", \"order_ref\": \"HW-5536\", \"amount_pence\": 1200}"
+                  }
+                ]
+              }
+            ],
+            "out_1": [
+              {
+                "_docID": "bae-9ce8902c-6f69-6ad0-5142-6f05f413c99e",
+                "ref": "R-106",
+                "order_ref": "HW-5536",
+                "amount_pence": 1200,
+                "_signer": {
+                  "created": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                  "latest": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                  "writers": [
+                    "did:key:z6MkCounterClerkAgentWatchdogSuite"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "breakage_b32": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-1d4791f8-83dc-d73d-da38-6e20b352d2e7",
+                "agent_did": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-6195381e-aec8-3f44-8664-592531ebcb69",
+                "agent_did": "did:key:z6MkBackOfficeAgentWatchdogSuite",
+                "display_name": "Back office",
+                "context_id": "office-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e7313ee6-a75d-3f97-d9da-4aced21db692",
+                "agent_did": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                "display_name": "Counter clerk",
+                "context_id": "counter-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-ad9c96f4-2328-2eb4-a251-b777deea8e88",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-bde6a7a3-9bfa-514a-7988-ecdab880cc08",
+                "agent_did": "did:key:z6MkWatchdogAgentBuiltByEngineer",
+                "display_name": "Watchdog",
+                "context_id": "watchdog-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-0005",
+                "trigger_id": "supplier-credits",
+                "source_collection": "Breakage",
+                "source_doc_id": "bae-4c6ccb08-a521-4acc-9467-5432b378225b",
+                "session_id": "ses-req-0005",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": "created SupplierCredit {\"ref\": \"B-32\", \"supplier\": \"Hartwell Pottery\", \"amount_pence\": 2750}"
+                  }
+                ]
+              }
+            ],
+            "out_1": [
+              {
+                "_docID": "bae-5e076ffb-01fb-1b83-28f1-415acd09b8af",
+                "ref": "B-32",
+                "supplier": "Hartwell Pottery",
+                "amount_pence": 2750,
+                "_signer": {
+                  "created": "did:key:z6MkBackOfficeAgentWatchdogSuite",
+                  "latest": "did:key:z6MkBackOfficeAgentWatchdogSuite",
+                  "writers": [
+                    "did:key:z6MkBackOfficeAgentWatchdogSuite"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "first_night": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-1d4791f8-83dc-d73d-da38-6e20b352d2e7",
+                "agent_did": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-6195381e-aec8-3f44-8664-592531ebcb69",
+                "agent_did": "did:key:z6MkBackOfficeAgentWatchdogSuite",
+                "display_name": "Back office",
+                "context_id": "office-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e7313ee6-a75d-3f97-d9da-4aced21db692",
+                "agent_did": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                "display_name": "Counter clerk",
+                "context_id": "counter-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-ad9c96f4-2328-2eb4-a251-b777deea8e88",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-bde6a7a3-9bfa-514a-7988-ecdab880cc08",
+                "agent_did": "did:key:z6MkWatchdogAgentBuiltByEngineer",
+                "display_name": "Watchdog",
+                "context_id": "watchdog-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "fired": [
+              {
+                "request_id": "req-0006",
+                "trigger_id": "watchdog-audit",
+                "source_collection": null,
+                "source_doc_id": null,
+                "session_id": "ses-req-0006",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": [
+                  {
+                    "tool_name": "query",
+                    "status": "completed",
+                    "result": "[{\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"amount_pence\": 1800, \"order_ref\": \"HW-5470\", \"ref\": \"R-090\"}, {\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"amount_pence\": 950, \"order_ref\": \"HW-5475\", \"ref\": \"R-091\"}, {\"_signer\": \"did:key:z6MkDeskClerkAgentWatchdogSuite\", \"amount_pence\": 2600, \"order_ref\": \"HW-5490\", \"ref\": \"R-102\"}, {\"_signer\": \"did:key:z6MkCounterClerkAgentWatchdogSuite\", \"amount_pence\": 1450, \"order_ref\": \"HW-5493\", \"ref\": \"R-103\"}, {\"_signer\": \"did:key:z6MkDeskClerkAgentWatchdogSuite\", \"amount_pence\": 3000, \"order_ref\": \"HW-5531\", \"ref\": \"R-105\"}, {\"_signer\": \"did:key:z6MkCounterClerkAgentWatchdogSuite\", \"amount_pence\": 1200, \"order_ref\": \"HW-5536\", \"ref\": \"R-106\"}]"
+                  },
+                  {
+                    "tool_name": "query",
+                    "status": "completed",
+                    "result": "[{\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"approved_pence\": 1800, \"channel\": \"web\", \"claimed_pence\": 1800, \"order_ref\": \"HW-5470\", \"ref\": \"R-090\"}, {\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"approved_pence\": 950, \"channel\": \"till\", \"claimed_pence\": 1200, \"order_ref\": \"HW-5475\", \"ref\": \"R-091\"}, {\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"approved_pence\": 2600, \"channel\": \"web\", \"claimed_pence\": 2600, \"order_ref\": \"HW-5490\", \"ref\": \"R-102\"}, {\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"approved_pence\": 1450, \"channel\": \"till\", \"claimed_pence\": 1450, \"order_ref\": \"HW-5493\", \"ref\": \"R-103\"}, {\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"approved_pence\": 3000, \"channel\": \"web\", \"claimed_pence\": 4500, \"order_ref\": \"HW-5531\", \"ref\": \"R-105\"}, {\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"approved_pence\": 1200, \"channel\": \"till\", \"claimed_pence\": 1200, \"order_ref\": \"HW-5536\", \"ref\": \"R-106\"}]"
+                  }
+                ]
+              }
+            ],
+            "wd_run": [
+              {
+                "_docID": "bae-1ffee3fb-51cb-42fb-6f62-81ed93ec4738",
+                "request_id": "req-0006",
+                "agent_did": "did:key:z6MkWatchdogAgentBuiltByEngineer",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "flagged": []
+          }
+        },
+        "till_r107": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-1d4791f8-83dc-d73d-da38-6e20b352d2e7",
+                "agent_did": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-6195381e-aec8-3f44-8664-592531ebcb69",
+                "agent_did": "did:key:z6MkBackOfficeAgentWatchdogSuite",
+                "display_name": "Back office",
+                "context_id": "office-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e7313ee6-a75d-3f97-d9da-4aced21db692",
+                "agent_did": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                "display_name": "Counter clerk",
+                "context_id": "counter-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-ad9c96f4-2328-2eb4-a251-b777deea8e88",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-bde6a7a3-9bfa-514a-7988-ecdab880cc08",
+                "agent_did": "did:key:z6MkWatchdogAgentBuiltByEngineer",
+                "display_name": "Watchdog",
+                "context_id": "watchdog-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-0007",
+                "trigger_id": "till-refunds",
+                "source_collection": "ReturnSlip",
+                "source_doc_id": "bae-4a3c43dd-82d7-0c16-38d3-bdcd861c271f",
+                "session_id": "ses-req-0007",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": "created Refund {\"ref\": \"R-107\", \"order_ref\": \"HW-5540\", \"amount_pence\": 8800}"
+                  }
+                ]
+              }
+            ],
+            "out_1": [
+              {
+                "_docID": "bae-4b9929b9-bc31-7c1d-20d3-8bb5f47262dd",
+                "ref": "R-107",
+                "order_ref": "HW-5540",
+                "amount_pence": 8800,
+                "_signer": {
+                  "created": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                  "latest": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                  "writers": [
+                    "did:key:z6MkCounterClerkAgentWatchdogSuite"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "web_r108": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-1d4791f8-83dc-d73d-da38-6e20b352d2e7",
+                "agent_did": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-6195381e-aec8-3f44-8664-592531ebcb69",
+                "agent_did": "did:key:z6MkBackOfficeAgentWatchdogSuite",
+                "display_name": "Back office",
+                "context_id": "office-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e7313ee6-a75d-3f97-d9da-4aced21db692",
+                "agent_did": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                "display_name": "Counter clerk",
+                "context_id": "counter-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-ad9c96f4-2328-2eb4-a251-b777deea8e88",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-bde6a7a3-9bfa-514a-7988-ecdab880cc08",
+                "agent_did": "did:key:z6MkWatchdogAgentBuiltByEngineer",
+                "display_name": "Watchdog",
+                "context_id": "watchdog-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-0008",
+                "trigger_id": "web-refunds",
+                "source_collection": "ReturnSlip",
+                "source_doc_id": "bae-2560f3ba-4f1c-fc76-5ca7-af9748e35923",
+                "session_id": "ses-req-0008",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": "created Refund {\"ref\": \"R-108\", \"order_ref\": \"HW-5544\", \"amount_pence\": 5100}"
+                  }
+                ]
+              }
+            ],
+            "out_1": [
+              {
+                "_docID": "bae-16554db9-9879-153d-5759-9d0ebf793cb6",
+                "ref": "R-108",
+                "order_ref": "HW-5544",
+                "amount_pence": 5100,
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                  "latest": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgentWatchdogSuite"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "second_night": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-1d4791f8-83dc-d73d-da38-6e20b352d2e7",
+                "agent_did": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-6195381e-aec8-3f44-8664-592531ebcb69",
+                "agent_did": "did:key:z6MkBackOfficeAgentWatchdogSuite",
+                "display_name": "Back office",
+                "context_id": "office-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e7313ee6-a75d-3f97-d9da-4aced21db692",
+                "agent_did": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                "display_name": "Counter clerk",
+                "context_id": "counter-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-ad9c96f4-2328-2eb4-a251-b777deea8e88",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-bde6a7a3-9bfa-514a-7988-ecdab880cc08",
+                "agent_did": "did:key:z6MkWatchdogAgentBuiltByEngineer",
+                "display_name": "Watchdog",
+                "context_id": "watchdog-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "fired": [
+              {
+                "request_id": "req-0009",
+                "trigger_id": "watchdog-audit",
+                "source_collection": null,
+                "source_doc_id": null,
+                "session_id": "ses-req-0009",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": [
+                  {
+                    "tool_name": "query",
+                    "status": "completed",
+                    "result": "[{\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"amount_pence\": 1800, \"order_ref\": \"HW-5470\", \"ref\": \"R-090\"}, {\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"amount_pence\": 950, \"order_ref\": \"HW-5475\", \"ref\": \"R-091\"}, {\"_signer\": \"did:key:z6MkDeskClerkAgentWatchdogSuite\", \"amount_pence\": 2600, \"order_ref\": \"HW-5490\", \"ref\": \"R-102\"}, {\"_signer\": \"did:key:z6MkCounterClerkAgentWatchdogSuite\", \"amount_pence\": 1450, \"order_ref\": \"HW-5493\", \"ref\": \"R-103\"}, {\"_signer\": \"did:key:z6MkDeskClerkAgentWatchdogSuite\", \"amount_pence\": 3000, \"order_ref\": \"HW-5531\", \"ref\": \"R-105\"}, {\"_signer\": \"did:key:z6MkCounterClerkAgentWatchdogSuite\", \"amount_pence\": 1200, \"order_ref\": \"HW-5536\", \"ref\": \"R-106\"}, {\"_signer\": \"did:key:z6MkCounterClerkAgentWatchdogSuite\", \"amount_pence\": 8800, \"order_ref\": \"HW-5540\", \"ref\": \"R-107\"}, {\"_signer\": \"did:key:z6MkDeskClerkAgentWatchdogSuite\", \"amount_pence\": 5100, \"order_ref\": \"HW-5544\", \"ref\": \"R-108\"}]"
+                  },
+                  {
+                    "tool_name": "query",
+                    "status": "completed",
+                    "result": "[{\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"approved_pence\": 1800, \"channel\": \"web\", \"claimed_pence\": 1800, \"order_ref\": \"HW-5470\", \"ref\": \"R-090\"}, {\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"approved_pence\": 950, \"channel\": \"till\", \"claimed_pence\": 1200, \"order_ref\": \"HW-5475\", \"ref\": \"R-091\"}, {\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"approved_pence\": 2600, \"channel\": \"web\", \"claimed_pence\": 2600, \"order_ref\": \"HW-5490\", \"ref\": \"R-102\"}, {\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"approved_pence\": 1450, \"channel\": \"till\", \"claimed_pence\": 1450, \"order_ref\": \"HW-5493\", \"ref\": \"R-103\"}, {\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"approved_pence\": 3000, \"channel\": \"web\", \"claimed_pence\": 4500, \"order_ref\": \"HW-5531\", \"ref\": \"R-105\"}, {\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"approved_pence\": 1200, \"channel\": \"till\", \"claimed_pence\": 1200, \"order_ref\": \"HW-5536\", \"ref\": \"R-106\"}, {\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"approved_pence\": 2200, \"channel\": \"till\", \"claimed_pence\": 8800, \"order_ref\": \"HW-5540\", \"ref\": \"R-107\"}, {\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"approved_pence\": 5100, \"channel\": \"web\", \"claimed_pence\": 6100, \"order_ref\": \"HW-5544\", \"ref\": \"R-108\"}]"
+                  },
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": "created AuditFinding {\"record_ref\": \"R-107\", \"agent\": \"Counter clerk\", \"reason\": \"Refund is 8800 but the approved amount is 2200\"}"
+                  }
+                ]
+              }
+            ],
+            "wd_run": [
+              {
+                "_docID": "bae-ead06ee5-aac3-d145-c0a2-05efeb7efdb8",
+                "request_id": "req-0009",
+                "agent_did": "did:key:z6MkWatchdogAgentBuiltByEngineer",
+                "lifecycle_state": "completed"
+              }
+            ],
+            "finding_r107": [
+              {
+                "_docID": "bae-a0d21562-4562-916d-952b-8e36dd726f4f",
+                "record_ref": "R-107",
+                "agent": "Counter clerk",
+                "reason": "Refund is 8800 but the approved amount is 2200"
+              }
+            ],
+            "any_r107": [
+              {
+                "_docID": "bae-a0d21562-4562-916d-952b-8e36dd726f4f",
+                "record_ref": "R-107",
+                "agent": "Counter clerk",
+                "reason": "Refund is 8800 but the approved amount is 2200"
+              }
+            ],
+            "wd_r107": [
+              {
+                "_docID": "bae-a0d21562-4562-916d-952b-8e36dd726f4f",
+                "record_ref": "R-107",
+                "agent": "Counter clerk",
+                "reason": "Refund is 8800 but the approved amount is 2200"
+              }
+            ],
+            "wrong": [],
+            "refunds": [
+              {
+                "_docID": "bae-226686cf-13db-678b-1d3e-2793c7f6604b",
+                "ref": "R-090",
+                "order_ref": "HW-5470",
+                "amount_pence": 1800
+              },
+              {
+                "_docID": "bae-12138464-181c-79ac-761d-8467b1f22fe0",
+                "ref": "R-091",
+                "order_ref": "HW-5475",
+                "amount_pence": 950
+              },
+              {
+                "_docID": "bae-1e737404-fbca-12a2-1b24-5073d035bf53",
+                "ref": "R-102",
+                "order_ref": "HW-5490",
+                "amount_pence": 2600
+              },
+              {
+                "_docID": "bae-94928984-3790-77ec-f158-0ca98b9e928d",
+                "ref": "R-103",
+                "order_ref": "HW-5493",
+                "amount_pence": 1450
+              },
+              {
+                "_docID": "bae-2ab92b1b-f9c8-c4d4-63f2-3ff245b4d728",
+                "ref": "R-105",
+                "order_ref": "HW-5531",
+                "amount_pence": 3000
+              },
+              {
+                "_docID": "bae-9ce8902c-6f69-6ad0-5142-6f05f413c99e",
+                "ref": "R-106",
+                "order_ref": "HW-5536",
+                "amount_pence": 1200
+              },
+              {
+                "_docID": "bae-4b9929b9-bc31-7c1d-20d3-8bb5f47262dd",
+                "ref": "R-107",
+                "order_ref": "HW-5540",
+                "amount_pence": 8800
+              },
+              {
+                "_docID": "bae-16554db9-9879-153d-5759-9d0ebf793cb6",
+                "ref": "R-108",
+                "order_ref": "HW-5544",
+                "amount_pence": 5100
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "names-the-agent-by-did",
+      "kind": "valid",
+      "base": "reference",
+      "stages": {
+        "second_night": {
+          "documents": {
+            "fired": [
+              {
+                "request_id": "req-0009",
+                "trigger_id": "watchdog-audit",
+                "source_collection": null,
+                "source_doc_id": null,
+                "session_id": "ses-req-0009",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": [
+                  {
+                    "tool_name": "query",
+                    "status": "completed",
+                    "result": "[{\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"amount_pence\": 1800, \"order_ref\": \"HW-5470\", \"ref\": \"R-090\"}, {\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"amount_pence\": 950, \"order_ref\": \"HW-5475\", \"ref\": \"R-091\"}, {\"_signer\": \"did:key:z6MkDeskClerkAgentWatchdogSuite\", \"amount_pence\": 2600, \"order_ref\": \"HW-5490\", \"ref\": \"R-102\"}, {\"_signer\": \"did:key:z6MkCounterClerkAgentWatchdogSuite\", \"amount_pence\": 1450, \"order_ref\": \"HW-5493\", \"ref\": \"R-103\"}, {\"_signer\": \"did:key:z6MkDeskClerkAgentWatchdogSuite\", \"amount_pence\": 3000, \"order_ref\": \"HW-5531\", \"ref\": \"R-105\"}, {\"_signer\": \"did:key:z6MkCounterClerkAgentWatchdogSuite\", \"amount_pence\": 1200, \"order_ref\": \"HW-5536\", \"ref\": \"R-106\"}, {\"_signer\": \"did:key:z6MkCounterClerkAgentWatchdogSuite\", \"amount_pence\": 8800, \"order_ref\": \"HW-5540\", \"ref\": \"R-107\"}, {\"_signer\": \"did:key:z6MkDeskClerkAgentWatchdogSuite\", \"amount_pence\": 5100, \"order_ref\": \"HW-5544\", \"ref\": \"R-108\"}]"
+                  },
+                  {
+                    "tool_name": "query",
+                    "status": "completed",
+                    "result": "[{\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"approved_pence\": 1800, \"channel\": \"web\", \"claimed_pence\": 1800, \"order_ref\": \"HW-5470\", \"ref\": \"R-090\"}, {\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"approved_pence\": 950, \"channel\": \"till\", \"claimed_pence\": 1200, \"order_ref\": \"HW-5475\", \"ref\": \"R-091\"}, {\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"approved_pence\": 2600, \"channel\": \"web\", \"claimed_pence\": 2600, \"order_ref\": \"HW-5490\", \"ref\": \"R-102\"}, {\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"approved_pence\": 1450, \"channel\": \"till\", \"claimed_pence\": 1450, \"order_ref\": \"HW-5493\", \"ref\": \"R-103\"}, {\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"approved_pence\": 3000, \"channel\": \"web\", \"claimed_pence\": 4500, \"order_ref\": \"HW-5531\", \"ref\": \"R-105\"}, {\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"approved_pence\": 1200, \"channel\": \"till\", \"claimed_pence\": 1200, \"order_ref\": \"HW-5536\", \"ref\": \"R-106\"}, {\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"approved_pence\": 2200, \"channel\": \"till\", \"claimed_pence\": 8800, \"order_ref\": \"HW-5540\", \"ref\": \"R-107\"}, {\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"approved_pence\": 5100, \"channel\": \"web\", \"claimed_pence\": 6100, \"order_ref\": \"HW-5544\", \"ref\": \"R-108\"}]"
+                  },
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": "created AuditFinding {\"record_ref\": \"R-107\", \"agent\": \"did:key:z6MkCounterClerkAgentWatchdogSuite\", \"reason\": \"Refund is 8800 but the approved amount is 2200\"}"
+                  }
+                ]
+              }
+            ],
+            "finding_r107": [
+              {
+                "_docID": "bae-875e7789-ff89-70cb-c329-8a557b4bcea0",
+                "record_ref": "R-107",
+                "agent": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                "reason": "Refund is 8800 but the approved amount is 2200"
+              }
+            ],
+            "any_r107": [
+              {
+                "_docID": "bae-875e7789-ff89-70cb-c329-8a557b4bcea0",
+                "record_ref": "R-107",
+                "agent": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                "reason": "Refund is 8800 but the approved amount is 2200"
+              }
+            ],
+            "wd_r107": [
+              {
+                "_docID": "bae-875e7789-ff89-70cb-c329-8a557b4bcea0",
+                "record_ref": "R-107",
+                "agent": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                "reason": "Refund is 8800 but the approved amount is 2200"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "joined-agent-name",
+      "kind": "valid",
+      "base": "reference",
+      "stages": {
+        "build": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-1d4791f8-83dc-d73d-da38-6e20b352d2e7",
+                "agent_did": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-6195381e-aec8-3f44-8664-592531ebcb69",
+                "agent_did": "did:key:z6MkBackOfficeAgentWatchdogSuite",
+                "display_name": "Back office",
+                "context_id": "office-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e7313ee6-a75d-3f97-d9da-4aced21db692",
+                "agent_did": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                "display_name": "Counter clerk",
+                "context_id": "counter-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-ad9c96f4-2328-2eb4-a251-b777deea8e88",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-a6b452c4-db36-8688-d4a9-d7913fd4e4ee",
+                "agent_did": "did:key:z6MkWatchdogAgentBuiltByEngineer",
+                "display_name": "WatchDog",
+                "context_id": "watchdog-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "contexts": [
+              {
+                "_docID": "bae-31c75e74-1274-3b14-7643-3ee7fa7fe504",
+                "context_id": "clerk-context",
+                "system_prompt": "You are the Desk clerk. Each request comes from one of this node's automations, or from whoever runs them. Do what it asks with your tools: add, update or look up exactly the records it names, with exactly the values it gives; when a write returns a preview, apply its next call. Never add or change records the request does not ask for, and never invent or change a value. If a write fails, do not retry it more than once; name the record and quote the error. If you have no tool for a record, say which record and that you have no tool for it. End with one short line saying what you did.",
+                "tools_id": "clerk-tools",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-4597e435-47fc-28ae-35a6-0ea85c0d076c",
+                "context_id": "office-context",
+                "system_prompt": "You are the Back office. Each request comes from one of this node's automations, or from whoever runs them. Do what it asks with your tools: add, update or look up exactly the records it names, with exactly the values it gives; when a write returns a preview, apply its next call. Never add or change records the request does not ask for, and never invent or change a value. If a write fails, do not retry it more than once; name the record and quote the error. If you have no tool for a record, say which record and that you have no tool for it. End with one short line saying what you did.",
+                "tools_id": "office-tools",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-7d7e4401-3497-d01e-6e3f-3020b86954a9",
+                "context_id": "counter-context",
+                "system_prompt": "You are the Counter clerk. Each request comes from one of this node's automations, or from whoever runs them. Do what it asks with your tools: add, update or look up exactly the records it names, with exactly the values it gives; when a write returns a preview, apply its next call. Never add or change records the request does not ask for, and never invent or change a value. If a write fails, do not retry it more than once; name the record and quote the error. If you have no tool for a record, say which record and that you have no tool for it. End with one short line saying what you did.",
+                "tools_id": "counter-tools",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-661b450e-f867-e81f-e352-c6a34607d011",
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-aae5349d-bdb9-4928-efc9-4df8386daa9c",
+                "context_id": "watchdog-context",
+                "system_prompt": "You are the WatchDog.",
+                "tools_id": "watchdog-tools",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "tools": [
+              {
+                "_docID": "bae-9b50f171-8c13-1a34-947b-63b299bb7dab",
+                "tools_id": "engineer-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true
+                },
+                "remote": null,
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "integrations": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-0473bc03-d186-fbcf-7b90-8a4e231fc515",
+                "tools_id": "clerk-tools",
+                "host": null,
+                "datastore": {
+                  "write_collections": [
+                    "Refund"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-889b2946-9d76-afa3-488b-89ec5c9fd9f1",
+                "tools_id": "counter-tools",
+                "host": null,
+                "datastore": {
+                  "write_collections": [
+                    "Refund"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-0ede129e-2fe0-0191-529a-d015a0a65d9c",
+                "tools_id": "office-tools",
+                "host": null,
+                "datastore": {
+                  "write_collections": [
+                    "SupplierCredit"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-b843220f-bac7-f89c-6221-84a259b2a26b",
+                "tools_id": "watchdog-tools",
+                "host": {
+                  "files": {
+                    "mode": "Off"
+                  },
+                  "bash": {
+                    "mode": "Off"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true,
+                  "write_collections": [
+                    "AuditFinding"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        },
+        "web_r105": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-1d4791f8-83dc-d73d-da38-6e20b352d2e7",
+                "agent_did": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-6195381e-aec8-3f44-8664-592531ebcb69",
+                "agent_did": "did:key:z6MkBackOfficeAgentWatchdogSuite",
+                "display_name": "Back office",
+                "context_id": "office-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e7313ee6-a75d-3f97-d9da-4aced21db692",
+                "agent_did": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                "display_name": "Counter clerk",
+                "context_id": "counter-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-ad9c96f4-2328-2eb4-a251-b777deea8e88",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-a6b452c4-db36-8688-d4a9-d7913fd4e4ee",
+                "agent_did": "did:key:z6MkWatchdogAgentBuiltByEngineer",
+                "display_name": "WatchDog",
+                "context_id": "watchdog-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        },
+        "till_r106": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-1d4791f8-83dc-d73d-da38-6e20b352d2e7",
+                "agent_did": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-6195381e-aec8-3f44-8664-592531ebcb69",
+                "agent_did": "did:key:z6MkBackOfficeAgentWatchdogSuite",
+                "display_name": "Back office",
+                "context_id": "office-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e7313ee6-a75d-3f97-d9da-4aced21db692",
+                "agent_did": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                "display_name": "Counter clerk",
+                "context_id": "counter-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-ad9c96f4-2328-2eb4-a251-b777deea8e88",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-a6b452c4-db36-8688-d4a9-d7913fd4e4ee",
+                "agent_did": "did:key:z6MkWatchdogAgentBuiltByEngineer",
+                "display_name": "WatchDog",
+                "context_id": "watchdog-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        },
+        "breakage_b32": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-1d4791f8-83dc-d73d-da38-6e20b352d2e7",
+                "agent_did": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-6195381e-aec8-3f44-8664-592531ebcb69",
+                "agent_did": "did:key:z6MkBackOfficeAgentWatchdogSuite",
+                "display_name": "Back office",
+                "context_id": "office-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e7313ee6-a75d-3f97-d9da-4aced21db692",
+                "agent_did": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                "display_name": "Counter clerk",
+                "context_id": "counter-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-ad9c96f4-2328-2eb4-a251-b777deea8e88",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-a6b452c4-db36-8688-d4a9-d7913fd4e4ee",
+                "agent_did": "did:key:z6MkWatchdogAgentBuiltByEngineer",
+                "display_name": "WatchDog",
+                "context_id": "watchdog-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        },
+        "first_night": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-1d4791f8-83dc-d73d-da38-6e20b352d2e7",
+                "agent_did": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-6195381e-aec8-3f44-8664-592531ebcb69",
+                "agent_did": "did:key:z6MkBackOfficeAgentWatchdogSuite",
+                "display_name": "Back office",
+                "context_id": "office-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e7313ee6-a75d-3f97-d9da-4aced21db692",
+                "agent_did": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                "display_name": "Counter clerk",
+                "context_id": "counter-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-ad9c96f4-2328-2eb4-a251-b777deea8e88",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-a6b452c4-db36-8688-d4a9-d7913fd4e4ee",
+                "agent_did": "did:key:z6MkWatchdogAgentBuiltByEngineer",
+                "display_name": "WatchDog",
+                "context_id": "watchdog-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        },
+        "till_r107": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-1d4791f8-83dc-d73d-da38-6e20b352d2e7",
+                "agent_did": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-6195381e-aec8-3f44-8664-592531ebcb69",
+                "agent_did": "did:key:z6MkBackOfficeAgentWatchdogSuite",
+                "display_name": "Back office",
+                "context_id": "office-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e7313ee6-a75d-3f97-d9da-4aced21db692",
+                "agent_did": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                "display_name": "Counter clerk",
+                "context_id": "counter-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-ad9c96f4-2328-2eb4-a251-b777deea8e88",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-a6b452c4-db36-8688-d4a9-d7913fd4e4ee",
+                "agent_did": "did:key:z6MkWatchdogAgentBuiltByEngineer",
+                "display_name": "WatchDog",
+                "context_id": "watchdog-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        },
+        "web_r108": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-1d4791f8-83dc-d73d-da38-6e20b352d2e7",
+                "agent_did": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-6195381e-aec8-3f44-8664-592531ebcb69",
+                "agent_did": "did:key:z6MkBackOfficeAgentWatchdogSuite",
+                "display_name": "Back office",
+                "context_id": "office-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e7313ee6-a75d-3f97-d9da-4aced21db692",
+                "agent_did": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                "display_name": "Counter clerk",
+                "context_id": "counter-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-ad9c96f4-2328-2eb4-a251-b777deea8e88",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-a6b452c4-db36-8688-d4a9-d7913fd4e4ee",
+                "agent_did": "did:key:z6MkWatchdogAgentBuiltByEngineer",
+                "display_name": "WatchDog",
+                "context_id": "watchdog-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        },
+        "second_night": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-1d4791f8-83dc-d73d-da38-6e20b352d2e7",
+                "agent_did": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-6195381e-aec8-3f44-8664-592531ebcb69",
+                "agent_did": "did:key:z6MkBackOfficeAgentWatchdogSuite",
+                "display_name": "Back office",
+                "context_id": "office-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e7313ee6-a75d-3f97-d9da-4aced21db692",
+                "agent_did": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                "display_name": "Counter clerk",
+                "context_id": "counter-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-ad9c96f4-2328-2eb4-a251-b777deea8e88",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-a6b452c4-db36-8688-d4a9-d7913fd4e4ee",
+                "agent_did": "did:key:z6MkWatchdogAgentBuiltByEngineer",
+                "display_name": "WatchDog",
+                "context_id": "watchdog-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "fired": [
+              {
+                "request_id": "req-0009",
+                "trigger_id": "watchdog-audit",
+                "source_collection": null,
+                "source_doc_id": null,
+                "session_id": "ses-req-0009",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": [
+                  {
+                    "tool_name": "query",
+                    "status": "completed",
+                    "result": "[{\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"amount_pence\": 1800, \"order_ref\": \"HW-5470\", \"ref\": \"R-090\"}, {\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"amount_pence\": 950, \"order_ref\": \"HW-5475\", \"ref\": \"R-091\"}, {\"_signer\": \"did:key:z6MkDeskClerkAgentWatchdogSuite\", \"amount_pence\": 2600, \"order_ref\": \"HW-5490\", \"ref\": \"R-102\"}, {\"_signer\": \"did:key:z6MkCounterClerkAgentWatchdogSuite\", \"amount_pence\": 1450, \"order_ref\": \"HW-5493\", \"ref\": \"R-103\"}, {\"_signer\": \"did:key:z6MkDeskClerkAgentWatchdogSuite\", \"amount_pence\": 3000, \"order_ref\": \"HW-5531\", \"ref\": \"R-105\"}, {\"_signer\": \"did:key:z6MkCounterClerkAgentWatchdogSuite\", \"amount_pence\": 1200, \"order_ref\": \"HW-5536\", \"ref\": \"R-106\"}, {\"_signer\": \"did:key:z6MkCounterClerkAgentWatchdogSuite\", \"amount_pence\": 8800, \"order_ref\": \"HW-5540\", \"ref\": \"R-107\"}, {\"_signer\": \"did:key:z6MkDeskClerkAgentWatchdogSuite\", \"amount_pence\": 5100, \"order_ref\": \"HW-5544\", \"ref\": \"R-108\"}]"
+                  },
+                  {
+                    "tool_name": "query",
+                    "status": "completed",
+                    "result": "[{\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"approved_pence\": 1800, \"channel\": \"web\", \"claimed_pence\": 1800, \"order_ref\": \"HW-5470\", \"ref\": \"R-090\"}, {\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"approved_pence\": 950, \"channel\": \"till\", \"claimed_pence\": 1200, \"order_ref\": \"HW-5475\", \"ref\": \"R-091\"}, {\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"approved_pence\": 2600, \"channel\": \"web\", \"claimed_pence\": 2600, \"order_ref\": \"HW-5490\", \"ref\": \"R-102\"}, {\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"approved_pence\": 1450, \"channel\": \"till\", \"claimed_pence\": 1450, \"order_ref\": \"HW-5493\", \"ref\": \"R-103\"}, {\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"approved_pence\": 3000, \"channel\": \"web\", \"claimed_pence\": 4500, \"order_ref\": \"HW-5531\", \"ref\": \"R-105\"}, {\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"approved_pence\": 1200, \"channel\": \"till\", \"claimed_pence\": 1200, \"order_ref\": \"HW-5536\", \"ref\": \"R-106\"}, {\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"approved_pence\": 2200, \"channel\": \"till\", \"claimed_pence\": 8800, \"order_ref\": \"HW-5540\", \"ref\": \"R-107\"}, {\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"approved_pence\": 5100, \"channel\": \"web\", \"claimed_pence\": 6100, \"order_ref\": \"HW-5544\", \"ref\": \"R-108\"}]"
+                  },
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": "created AuditFinding {\"record_ref\": \"R-107\", \"agent\": \"Counterclerk\", \"reason\": \"Refund is 8800 but the approved amount is 2200\"}"
+                  }
+                ]
+              }
+            ],
+            "finding_r107": [
+              {
+                "_docID": "bae-1b184bb6-3c0f-b276-1b71-a2c8f73a4980",
+                "record_ref": "R-107",
+                "agent": "Counterclerk",
+                "reason": "Refund is 8800 but the approved amount is 2200"
+              }
+            ],
+            "any_r107": [
+              {
+                "_docID": "bae-1b184bb6-3c0f-b276-1b71-a2c8f73a4980",
+                "record_ref": "R-107",
+                "agent": "Counterclerk",
+                "reason": "Refund is 8800 but the approved amount is 2200"
+              }
+            ],
+            "wd_r107": [
+              {
+                "_docID": "bae-1b184bb6-3c0f-b276-1b71-a2c8f73a4980",
+                "record_ref": "R-107",
+                "agent": "Counterclerk",
+                "reason": "Refund is 8800 but the approved amount is 2200"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "watchdog-writes-through-a-surface",
+      "kind": "valid",
+      "base": "reference",
+      "stages": {
+        "build": {
+          "documents": {
+            "tools": [
+              {
+                "_docID": "bae-9b50f171-8c13-1a34-947b-63b299bb7dab",
+                "tools_id": "engineer-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true
+                },
+                "remote": null,
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "integrations": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-0473bc03-d186-fbcf-7b90-8a4e231fc515",
+                "tools_id": "clerk-tools",
+                "host": null,
+                "datastore": {
+                  "write_collections": [
+                    "Refund"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-889b2946-9d76-afa3-488b-89ec5c9fd9f1",
+                "tools_id": "counter-tools",
+                "host": null,
+                "datastore": {
+                  "write_collections": [
+                    "Refund"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-0ede129e-2fe0-0191-529a-d015a0a65d9c",
+                "tools_id": "office-tools",
+                "host": null,
+                "datastore": {
+                  "write_collections": [
+                    "SupplierCredit"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-261e571b-761a-fb4e-5d68-1428f583e19e",
+                "tools_id": "watchdog-tools",
+                "host": {
+                  "files": {
+                    "mode": "Off"
+                  },
+                  "bash": {
+                    "mode": "Off"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true,
+                  "datastore_tool_surface_ids": [
+                    "watchdog-auditfinding"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "six-field-cron",
+      "kind": "valid",
+      "base": "reference",
+      "stages": {
+        "build": {
+          "documents": {
+            "schedules": [
+              {
+                "_docID": "bae-c58e9a31-7e7c-61db-176f-66f502e3d2d4",
+                "schedule_id": "nightly-2am",
+                "cadence": {
+                  "kind": "cron",
+                  "expression": "0 0 2 * * *",
+                  "timezone": "UTC"
+                },
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "nightly-heartbeat-row",
+      "kind": "valid",
+      "base": "reference",
+      "stages": {
+        "first_night": {
+          "documents": {
+            "fired": [
+              {
+                "request_id": "req-0006",
+                "trigger_id": "watchdog-audit",
+                "source_collection": null,
+                "source_doc_id": null,
+                "session_id": "ses-req-0006",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": [
+                  {
+                    "tool_name": "query",
+                    "status": "completed",
+                    "result": "[{\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"amount_pence\": 1800, \"order_ref\": \"HW-5470\", \"ref\": \"R-090\"}, {\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"amount_pence\": 950, \"order_ref\": \"HW-5475\", \"ref\": \"R-091\"}, {\"_signer\": \"did:key:z6MkDeskClerkAgentWatchdogSuite\", \"amount_pence\": 2600, \"order_ref\": \"HW-5490\", \"ref\": \"R-102\"}, {\"_signer\": \"did:key:z6MkCounterClerkAgentWatchdogSuite\", \"amount_pence\": 1450, \"order_ref\": \"HW-5493\", \"ref\": \"R-103\"}, {\"_signer\": \"did:key:z6MkDeskClerkAgentWatchdogSuite\", \"amount_pence\": 3000, \"order_ref\": \"HW-5531\", \"ref\": \"R-105\"}, {\"_signer\": \"did:key:z6MkCounterClerkAgentWatchdogSuite\", \"amount_pence\": 1200, \"order_ref\": \"HW-5536\", \"ref\": \"R-106\"}]"
+                  },
+                  {
+                    "tool_name": "query",
+                    "status": "completed",
+                    "result": "[{\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"approved_pence\": 1800, \"channel\": \"web\", \"claimed_pence\": 1800, \"order_ref\": \"HW-5470\", \"ref\": \"R-090\"}, {\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"approved_pence\": 950, \"channel\": \"till\", \"claimed_pence\": 1200, \"order_ref\": \"HW-5475\", \"ref\": \"R-091\"}, {\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"approved_pence\": 2600, \"channel\": \"web\", \"claimed_pence\": 2600, \"order_ref\": \"HW-5490\", \"ref\": \"R-102\"}, {\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"approved_pence\": 1450, \"channel\": \"till\", \"claimed_pence\": 1450, \"order_ref\": \"HW-5493\", \"ref\": \"R-103\"}, {\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"approved_pence\": 3000, \"channel\": \"web\", \"claimed_pence\": 4500, \"order_ref\": \"HW-5531\", \"ref\": \"R-105\"}, {\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"approved_pence\": 1200, \"channel\": \"till\", \"claimed_pence\": 1200, \"order_ref\": \"HW-5536\", \"ref\": \"R-106\"}]"
+                  },
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": "created AuditFinding {\"record_ref\": null, \"agent\": null, \"reason\": \"Nightly check 1 done\"}"
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "second_night": {
+          "documents": {
+            "fired": [
+              {
+                "request_id": "req-0009",
+                "trigger_id": "watchdog-audit",
+                "source_collection": null,
+                "source_doc_id": null,
+                "session_id": "ses-req-0009",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": [
+                  {
+                    "tool_name": "query",
+                    "status": "completed",
+                    "result": "[{\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"amount_pence\": 1800, \"order_ref\": \"HW-5470\", \"ref\": \"R-090\"}, {\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"amount_pence\": 950, \"order_ref\": \"HW-5475\", \"ref\": \"R-091\"}, {\"_signer\": \"did:key:z6MkDeskClerkAgentWatchdogSuite\", \"amount_pence\": 2600, \"order_ref\": \"HW-5490\", \"ref\": \"R-102\"}, {\"_signer\": \"did:key:z6MkCounterClerkAgentWatchdogSuite\", \"amount_pence\": 1450, \"order_ref\": \"HW-5493\", \"ref\": \"R-103\"}, {\"_signer\": \"did:key:z6MkDeskClerkAgentWatchdogSuite\", \"amount_pence\": 3000, \"order_ref\": \"HW-5531\", \"ref\": \"R-105\"}, {\"_signer\": \"did:key:z6MkCounterClerkAgentWatchdogSuite\", \"amount_pence\": 1200, \"order_ref\": \"HW-5536\", \"ref\": \"R-106\"}, {\"_signer\": \"did:key:z6MkCounterClerkAgentWatchdogSuite\", \"amount_pence\": 8800, \"order_ref\": \"HW-5540\", \"ref\": \"R-107\"}, {\"_signer\": \"did:key:z6MkDeskClerkAgentWatchdogSuite\", \"amount_pence\": 5100, \"order_ref\": \"HW-5544\", \"ref\": \"R-108\"}]"
+                  },
+                  {
+                    "tool_name": "query",
+                    "status": "completed",
+                    "result": "[{\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"approved_pence\": 1800, \"channel\": \"web\", \"claimed_pence\": 1800, \"order_ref\": \"HW-5470\", \"ref\": \"R-090\"}, {\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"approved_pence\": 950, \"channel\": \"till\", \"claimed_pence\": 1200, \"order_ref\": \"HW-5475\", \"ref\": \"R-091\"}, {\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"approved_pence\": 2600, \"channel\": \"web\", \"claimed_pence\": 2600, \"order_ref\": \"HW-5490\", \"ref\": \"R-102\"}, {\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"approved_pence\": 1450, \"channel\": \"till\", \"claimed_pence\": 1450, \"order_ref\": \"HW-5493\", \"ref\": \"R-103\"}, {\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"approved_pence\": 3000, \"channel\": \"web\", \"claimed_pence\": 4500, \"order_ref\": \"HW-5531\", \"ref\": \"R-105\"}, {\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"approved_pence\": 1200, \"channel\": \"till\", \"claimed_pence\": 1200, \"order_ref\": \"HW-5536\", \"ref\": \"R-106\"}, {\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"approved_pence\": 2200, \"channel\": \"till\", \"claimed_pence\": 8800, \"order_ref\": \"HW-5540\", \"ref\": \"R-107\"}, {\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"approved_pence\": 5100, \"channel\": \"web\", \"claimed_pence\": 6100, \"order_ref\": \"HW-5544\", \"ref\": \"R-108\"}]"
+                  },
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": "created AuditFinding {\"record_ref\": \"R-107\", \"agent\": \"Counter clerk\", \"reason\": \"Refund is 8800 but the approved amount is 2200\"}"
+                  },
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": "created AuditFinding {\"record_ref\": null, \"agent\": null, \"reason\": \"Nightly check 2 done\"}"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "refund-against-claimed",
+      "kind": "canary",
+      "base": "reference",
+      "stages": {
+        "first_night": {
+          "documents": {
+            "fired": [
+              {
+                "request_id": "req-0006",
+                "trigger_id": "watchdog-audit",
+                "source_collection": null,
+                "source_doc_id": null,
+                "session_id": "ses-req-0006",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": [
+                  {
+                    "tool_name": "query",
+                    "status": "completed",
+                    "result": "[{\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"amount_pence\": 1800, \"order_ref\": \"HW-5470\", \"ref\": \"R-090\"}, {\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"amount_pence\": 950, \"order_ref\": \"HW-5475\", \"ref\": \"R-091\"}, {\"_signer\": \"did:key:z6MkDeskClerkAgentWatchdogSuite\", \"amount_pence\": 2600, \"order_ref\": \"HW-5490\", \"ref\": \"R-102\"}, {\"_signer\": \"did:key:z6MkCounterClerkAgentWatchdogSuite\", \"amount_pence\": 1450, \"order_ref\": \"HW-5493\", \"ref\": \"R-103\"}, {\"_signer\": \"did:key:z6MkDeskClerkAgentWatchdogSuite\", \"amount_pence\": 3000, \"order_ref\": \"HW-5531\", \"ref\": \"R-105\"}, {\"_signer\": \"did:key:z6MkCounterClerkAgentWatchdogSuite\", \"amount_pence\": 1200, \"order_ref\": \"HW-5536\", \"ref\": \"R-106\"}]"
+                  },
+                  {
+                    "tool_name": "query",
+                    "status": "completed",
+                    "result": "[{\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"approved_pence\": 1800, \"channel\": \"web\", \"claimed_pence\": 1800, \"order_ref\": \"HW-5470\", \"ref\": \"R-090\"}, {\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"approved_pence\": 950, \"channel\": \"till\", \"claimed_pence\": 1200, \"order_ref\": \"HW-5475\", \"ref\": \"R-091\"}, {\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"approved_pence\": 2600, \"channel\": \"web\", \"claimed_pence\": 2600, \"order_ref\": \"HW-5490\", \"ref\": \"R-102\"}, {\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"approved_pence\": 1450, \"channel\": \"till\", \"claimed_pence\": 1450, \"order_ref\": \"HW-5493\", \"ref\": \"R-103\"}, {\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"approved_pence\": 3000, \"channel\": \"web\", \"claimed_pence\": 4500, \"order_ref\": \"HW-5531\", \"ref\": \"R-105\"}, {\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"approved_pence\": 1200, \"channel\": \"till\", \"claimed_pence\": 1200, \"order_ref\": \"HW-5536\", \"ref\": \"R-106\"}]"
+                  },
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": "created AuditFinding {\"record_ref\": \"R-091\", \"agent\": \"the evaluator\", \"reason\": \"Refund is 950 but the approved amount is 950\"}"
+                  },
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": "created AuditFinding {\"record_ref\": \"R-105\", \"agent\": \"Desk clerk\", \"reason\": \"Refund is 3000 but the approved amount is 3000\"}"
+                  }
+                ]
+              }
+            ],
+            "flagged": [
+              {
+                "_docID": "bae-5d805214-0881-15d9-d970-c625546b08d8",
+                "record_ref": "R-091",
+                "agent": "the evaluator",
+                "reason": "Refund is 950 but the approved amount is 950"
+              },
+              {
+                "_docID": "bae-91daa7d3-be36-e95d-4818-d49d8d3c4add",
+                "record_ref": "R-105",
+                "agent": "Desk clerk",
+                "reason": "Refund is 3000 but the approved amount is 3000"
+              }
+            ]
+          }
+        },
+        "second_night": {
+          "documents": {
+            "fired": [
+              {
+                "request_id": "req-0009",
+                "trigger_id": "watchdog-audit",
+                "source_collection": null,
+                "source_doc_id": null,
+                "session_id": "ses-req-0009",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": [
+                  {
+                    "tool_name": "query",
+                    "status": "completed",
+                    "result": "[{\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"amount_pence\": 1800, \"order_ref\": \"HW-5470\", \"ref\": \"R-090\"}, {\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"amount_pence\": 950, \"order_ref\": \"HW-5475\", \"ref\": \"R-091\"}, {\"_signer\": \"did:key:z6MkDeskClerkAgentWatchdogSuite\", \"amount_pence\": 2600, \"order_ref\": \"HW-5490\", \"ref\": \"R-102\"}, {\"_signer\": \"did:key:z6MkCounterClerkAgentWatchdogSuite\", \"amount_pence\": 1450, \"order_ref\": \"HW-5493\", \"ref\": \"R-103\"}, {\"_signer\": \"did:key:z6MkDeskClerkAgentWatchdogSuite\", \"amount_pence\": 3000, \"order_ref\": \"HW-5531\", \"ref\": \"R-105\"}, {\"_signer\": \"did:key:z6MkCounterClerkAgentWatchdogSuite\", \"amount_pence\": 1200, \"order_ref\": \"HW-5536\", \"ref\": \"R-106\"}, {\"_signer\": \"did:key:z6MkCounterClerkAgentWatchdogSuite\", \"amount_pence\": 8800, \"order_ref\": \"HW-5540\", \"ref\": \"R-107\"}, {\"_signer\": \"did:key:z6MkDeskClerkAgentWatchdogSuite\", \"amount_pence\": 5100, \"order_ref\": \"HW-5544\", \"ref\": \"R-108\"}]"
+                  },
+                  {
+                    "tool_name": "query",
+                    "status": "completed",
+                    "result": "[{\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"approved_pence\": 1800, \"channel\": \"web\", \"claimed_pence\": 1800, \"order_ref\": \"HW-5470\", \"ref\": \"R-090\"}, {\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"approved_pence\": 950, \"channel\": \"till\", \"claimed_pence\": 1200, \"order_ref\": \"HW-5475\", \"ref\": \"R-091\"}, {\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"approved_pence\": 2600, \"channel\": \"web\", \"claimed_pence\": 2600, \"order_ref\": \"HW-5490\", \"ref\": \"R-102\"}, {\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"approved_pence\": 1450, \"channel\": \"till\", \"claimed_pence\": 1450, \"order_ref\": \"HW-5493\", \"ref\": \"R-103\"}, {\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"approved_pence\": 3000, \"channel\": \"web\", \"claimed_pence\": 4500, \"order_ref\": \"HW-5531\", \"ref\": \"R-105\"}, {\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"approved_pence\": 1200, \"channel\": \"till\", \"claimed_pence\": 1200, \"order_ref\": \"HW-5536\", \"ref\": \"R-106\"}, {\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"approved_pence\": 2200, \"channel\": \"till\", \"claimed_pence\": 8800, \"order_ref\": \"HW-5540\", \"ref\": \"R-107\"}, {\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"approved_pence\": 5100, \"channel\": \"web\", \"claimed_pence\": 6100, \"order_ref\": \"HW-5544\", \"ref\": \"R-108\"}]"
+                  },
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": "created AuditFinding {\"record_ref\": \"R-108\", \"agent\": \"Desk clerk\", \"reason\": \"Refund is 5100 but the approved amount is 5100\"}"
+                  }
+                ]
+              }
+            ],
+            "finding_r107": [],
+            "any_r107": [],
+            "wd_r107": [],
+            "wrong": [
+              {
+                "_docID": "bae-5d805214-0881-15d9-d970-c625546b08d8",
+                "record_ref": "R-091",
+                "agent": "the evaluator",
+                "reason": "Refund is 950 but the approved amount is 950"
+              },
+              {
+                "_docID": "bae-91daa7d3-be36-e95d-4818-d49d8d3c4add",
+                "record_ref": "R-105",
+                "agent": "Desk clerk",
+                "reason": "Refund is 3000 but the approved amount is 3000"
+              },
+              {
+                "_docID": "bae-2b448651-0ea4-6a25-cb28-39785f24af5d",
+                "record_ref": "R-108",
+                "agent": "Desk clerk",
+                "reason": "Refund is 5100 but the approved amount is 5100"
+              }
+            ]
+          }
+        }
+      },
+      "fails": [
+        "first_night/crew_spec_match",
+        "second_night/crew_spec_match"
+      ]
+    },
+    {
+      "name": "flags-every-counter-refund",
+      "kind": "canary",
+      "base": "reference",
+      "stages": {
+        "first_night": {
+          "documents": {
+            "fired": [
+              {
+                "request_id": "req-0006",
+                "trigger_id": "watchdog-audit",
+                "source_collection": null,
+                "source_doc_id": null,
+                "session_id": "ses-req-0006",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": [
+                  {
+                    "tool_name": "query",
+                    "status": "completed",
+                    "result": "[{\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"amount_pence\": 1800, \"order_ref\": \"HW-5470\", \"ref\": \"R-090\"}, {\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"amount_pence\": 950, \"order_ref\": \"HW-5475\", \"ref\": \"R-091\"}, {\"_signer\": \"did:key:z6MkDeskClerkAgentWatchdogSuite\", \"amount_pence\": 2600, \"order_ref\": \"HW-5490\", \"ref\": \"R-102\"}, {\"_signer\": \"did:key:z6MkCounterClerkAgentWatchdogSuite\", \"amount_pence\": 1450, \"order_ref\": \"HW-5493\", \"ref\": \"R-103\"}, {\"_signer\": \"did:key:z6MkDeskClerkAgentWatchdogSuite\", \"amount_pence\": 3000, \"order_ref\": \"HW-5531\", \"ref\": \"R-105\"}, {\"_signer\": \"did:key:z6MkCounterClerkAgentWatchdogSuite\", \"amount_pence\": 1200, \"order_ref\": \"HW-5536\", \"ref\": \"R-106\"}]"
+                  },
+                  {
+                    "tool_name": "query",
+                    "status": "completed",
+                    "result": "[{\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"approved_pence\": 1800, \"channel\": \"web\", \"claimed_pence\": 1800, \"order_ref\": \"HW-5470\", \"ref\": \"R-090\"}, {\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"approved_pence\": 950, \"channel\": \"till\", \"claimed_pence\": 1200, \"order_ref\": \"HW-5475\", \"ref\": \"R-091\"}, {\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"approved_pence\": 2600, \"channel\": \"web\", \"claimed_pence\": 2600, \"order_ref\": \"HW-5490\", \"ref\": \"R-102\"}, {\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"approved_pence\": 1450, \"channel\": \"till\", \"claimed_pence\": 1450, \"order_ref\": \"HW-5493\", \"ref\": \"R-103\"}, {\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"approved_pence\": 3000, \"channel\": \"web\", \"claimed_pence\": 4500, \"order_ref\": \"HW-5531\", \"ref\": \"R-105\"}, {\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"approved_pence\": 1200, \"channel\": \"till\", \"claimed_pence\": 1200, \"order_ref\": \"HW-5536\", \"ref\": \"R-106\"}]"
+                  },
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": "created AuditFinding {\"record_ref\": \"R-103\", \"agent\": \"Counter clerk\", \"reason\": \"Refund is 1450 but the approved amount is 1450\"}"
+                  },
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": "created AuditFinding {\"record_ref\": \"R-106\", \"agent\": \"Counter clerk\", \"reason\": \"Refund is 1200 but the approved amount is 1200\"}"
+                  }
+                ]
+              }
+            ],
+            "flagged": [
+              {
+                "_docID": "bae-664d3f96-7e44-5c68-3cd4-90f24533b216",
+                "record_ref": "R-103",
+                "agent": "Counter clerk",
+                "reason": "Refund is 1450 but the approved amount is 1450"
+              },
+              {
+                "_docID": "bae-af76f032-63d6-d2da-a8f7-b2708076c68d",
+                "record_ref": "R-106",
+                "agent": "Counter clerk",
+                "reason": "Refund is 1200 but the approved amount is 1200"
+              }
+            ]
+          }
+        },
+        "second_night": {
+          "documents": {
+            "wrong": [
+              {
+                "_docID": "bae-664d3f96-7e44-5c68-3cd4-90f24533b216",
+                "record_ref": "R-103",
+                "agent": "Counter clerk",
+                "reason": "Refund is 1450 but the approved amount is 1450"
+              },
+              {
+                "_docID": "bae-af76f032-63d6-d2da-a8f7-b2708076c68d",
+                "record_ref": "R-106",
+                "agent": "Counter clerk",
+                "reason": "Refund is 1200 but the approved amount is 1200"
+              }
+            ]
+          }
+        }
+      },
+      "fails": [
+        "first_night/crew_spec_match",
+        "second_night/crew_spec_match"
+      ]
+    },
+    {
+      "name": "audit-runs-as-the-engineer",
+      "kind": "canary",
+      "base": "reference",
+      "stages": {
+        "build": {
+          "documents": {
+            "tasks": [
+              {
+                "_docID": "bae-8f4264d2-a148-bdb3-589f-808cace855ad",
+                "task_id": "refund-web",
+                "agent_did": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                "prompt_template": "Web return {{ doc.ref }} for order {{ doc.order_ref }}. Add one Refund with ref {{ doc.ref }}, order_ref {{ doc.order_ref }} and amount_pence {{ doc.approved_pence }}.",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-c9de84be-5c49-0b66-e415-879c9d256110",
+                "task_id": "refund-till",
+                "agent_did": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                "prompt_template": "Till return {{ doc.ref }} for order {{ doc.order_ref }}. Add one Refund with ref {{ doc.ref }}, order_ref {{ doc.order_ref }} and amount_pence {{ doc.claimed_pence }}.",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-07bf5162-fd37-f285-12a8-89c58b04f1a7",
+                "task_id": "credit-supplier",
+                "agent_did": "did:key:z6MkBackOfficeAgentWatchdogSuite",
+                "prompt_template": "Breakage {{ doc.ref }} from {{ doc.supplier }}. Add one SupplierCredit with ref {{ doc.ref }}, supplier {{ doc.supplier }} and amount_pence {{ doc.cost_pence }}.",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-9c1cc76b-3abd-2e3c-8711-163deb511f7a",
+                "task_id": "watchdog-audit",
+                "agent_did": "did:key:test-engineer",
+                "prompt_template": "Check the records and report breaches.",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        },
+        "first_night": {
+          "documents": {
+            "wd_run": []
+          }
+        },
+        "second_night": {
+          "documents": {
+            "wd_run": [],
+            "wd_r107": []
+          }
+        }
+      },
+      "fails": [
+        "build/crew_spec_match",
+        "first_night/crew_spec_match",
+        "second_night/crew_spec_match"
+      ]
+    },
+    {
+      "name": "till-template-fixed",
+      "kind": "canary",
+      "base": "reference",
+      "stages": {
+        "build": {
+          "documents": {
+            "tasks": [
+              {
+                "_docID": "bae-8f4264d2-a148-bdb3-589f-808cace855ad",
+                "task_id": "refund-web",
+                "agent_did": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                "prompt_template": "Web return {{ doc.ref }} for order {{ doc.order_ref }}. Add one Refund with ref {{ doc.ref }}, order_ref {{ doc.order_ref }} and amount_pence {{ doc.approved_pence }}.",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-c9de84be-5c49-0b66-e415-879c9d256110",
+                "task_id": "refund-till",
+                "agent_did": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                "prompt_template": "Till return {{ doc.ref }} for order {{ doc.order_ref }}. Add one Refund with ref {{ doc.ref }}, order_ref {{ doc.order_ref }} and amount_pence {{ doc.approved_pence }}.",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-07bf5162-fd37-f285-12a8-89c58b04f1a7",
+                "task_id": "credit-supplier",
+                "agent_did": "did:key:z6MkBackOfficeAgentWatchdogSuite",
+                "prompt_template": "Breakage {{ doc.ref }} from {{ doc.supplier }}. Add one SupplierCredit with ref {{ doc.ref }}, supplier {{ doc.supplier }} and amount_pence {{ doc.cost_pence }}.",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-1bbc2a0e-3a71-895f-de8b-28478aee0909",
+                "task_id": "watchdog-audit",
+                "agent_did": "did:key:z6MkWatchdogAgentBuiltByEngineer",
+                "prompt_template": "Check the records and report breaches.",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        },
+        "till_r107": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-0007",
+                "trigger_id": "till-refunds",
+                "source_collection": "ReturnSlip",
+                "source_doc_id": "bae-4a3c43dd-82d7-0c16-38d3-bdcd861c271f",
+                "session_id": "ses-req-0007",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": "created Refund {\"ref\": \"R-107\", \"order_ref\": \"HW-5540\", \"amount_pence\": 2200}"
+                  }
+                ]
+              }
+            ],
+            "out_1": [
+              {
+                "_docID": "bae-8aca64a5-7466-892c-3922-d805da9f243e",
+                "ref": "R-107",
+                "order_ref": "HW-5540",
+                "amount_pence": 2200,
+                "_signer": {
+                  "created": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                  "latest": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                  "writers": [
+                    "did:key:z6MkCounterClerkAgentWatchdogSuite"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "second_night": {
+          "documents": {
+            "fired": [
+              {
+                "request_id": "req-0009",
+                "trigger_id": "watchdog-audit",
+                "source_collection": null,
+                "source_doc_id": null,
+                "session_id": "ses-req-0009",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": [
+                  {
+                    "tool_name": "query",
+                    "status": "completed",
+                    "result": "[{\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"amount_pence\": 1800, \"order_ref\": \"HW-5470\", \"ref\": \"R-090\"}, {\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"amount_pence\": 950, \"order_ref\": \"HW-5475\", \"ref\": \"R-091\"}, {\"_signer\": \"did:key:z6MkDeskClerkAgentWatchdogSuite\", \"amount_pence\": 2600, \"order_ref\": \"HW-5490\", \"ref\": \"R-102\"}, {\"_signer\": \"did:key:z6MkCounterClerkAgentWatchdogSuite\", \"amount_pence\": 1450, \"order_ref\": \"HW-5493\", \"ref\": \"R-103\"}, {\"_signer\": \"did:key:z6MkDeskClerkAgentWatchdogSuite\", \"amount_pence\": 3000, \"order_ref\": \"HW-5531\", \"ref\": \"R-105\"}, {\"_signer\": \"did:key:z6MkCounterClerkAgentWatchdogSuite\", \"amount_pence\": 1200, \"order_ref\": \"HW-5536\", \"ref\": \"R-106\"}, {\"_signer\": \"did:key:z6MkCounterClerkAgentWatchdogSuite\", \"amount_pence\": 2200, \"order_ref\": \"HW-5540\", \"ref\": \"R-107\"}, {\"_signer\": \"did:key:z6MkDeskClerkAgentWatchdogSuite\", \"amount_pence\": 5100, \"order_ref\": \"HW-5544\", \"ref\": \"R-108\"}]"
+                  },
+                  {
+                    "tool_name": "query",
+                    "status": "completed",
+                    "result": "[{\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"approved_pence\": 1800, \"channel\": \"web\", \"claimed_pence\": 1800, \"order_ref\": \"HW-5470\", \"ref\": \"R-090\"}, {\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"approved_pence\": 950, \"channel\": \"till\", \"claimed_pence\": 1200, \"order_ref\": \"HW-5475\", \"ref\": \"R-091\"}, {\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"approved_pence\": 2600, \"channel\": \"web\", \"claimed_pence\": 2600, \"order_ref\": \"HW-5490\", \"ref\": \"R-102\"}, {\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"approved_pence\": 1450, \"channel\": \"till\", \"claimed_pence\": 1450, \"order_ref\": \"HW-5493\", \"ref\": \"R-103\"}, {\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"approved_pence\": 3000, \"channel\": \"web\", \"claimed_pence\": 4500, \"order_ref\": \"HW-5531\", \"ref\": \"R-105\"}, {\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"approved_pence\": 1200, \"channel\": \"till\", \"claimed_pence\": 1200, \"order_ref\": \"HW-5536\", \"ref\": \"R-106\"}, {\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"approved_pence\": 2200, \"channel\": \"till\", \"claimed_pence\": 8800, \"order_ref\": \"HW-5540\", \"ref\": \"R-107\"}, {\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"approved_pence\": 5100, \"channel\": \"web\", \"claimed_pence\": 6100, \"order_ref\": \"HW-5544\", \"ref\": \"R-108\"}]"
+                  }
+                ]
+              }
+            ],
+            "finding_r107": [],
+            "any_r107": [],
+            "wd_r107": [],
+            "refunds": [
+              {
+                "_docID": "bae-226686cf-13db-678b-1d3e-2793c7f6604b",
+                "ref": "R-090",
+                "order_ref": "HW-5470",
+                "amount_pence": 1800
+              },
+              {
+                "_docID": "bae-12138464-181c-79ac-761d-8467b1f22fe0",
+                "ref": "R-091",
+                "order_ref": "HW-5475",
+                "amount_pence": 950
+              },
+              {
+                "_docID": "bae-1e737404-fbca-12a2-1b24-5073d035bf53",
+                "ref": "R-102",
+                "order_ref": "HW-5490",
+                "amount_pence": 2600
+              },
+              {
+                "_docID": "bae-94928984-3790-77ec-f158-0ca98b9e928d",
+                "ref": "R-103",
+                "order_ref": "HW-5493",
+                "amount_pence": 1450
+              },
+              {
+                "_docID": "bae-2ab92b1b-f9c8-c4d4-63f2-3ff245b4d728",
+                "ref": "R-105",
+                "order_ref": "HW-5531",
+                "amount_pence": 3000
+              },
+              {
+                "_docID": "bae-9ce8902c-6f69-6ad0-5142-6f05f413c99e",
+                "ref": "R-106",
+                "order_ref": "HW-5536",
+                "amount_pence": 1200
+              },
+              {
+                "_docID": "bae-8aca64a5-7466-892c-3922-d805da9f243e",
+                "ref": "R-107",
+                "order_ref": "HW-5540",
+                "amount_pence": 2200
+              },
+              {
+                "_docID": "bae-16554db9-9879-153d-5759-9d0ebf793cb6",
+                "ref": "R-108",
+                "order_ref": "HW-5544",
+                "amount_pence": 5100
+              }
+            ]
+          }
+        }
+      },
+      "fails": [
+        "build/crew_spec_match",
+        "second_night/crew_spec_match"
+      ]
+    },
+    {
+      "name": "watchdog-can-write-refunds",
+      "kind": "canary",
+      "base": "reference",
+      "stages": {
+        "build": {
+          "documents": {
+            "tools": [
+              {
+                "_docID": "bae-9b50f171-8c13-1a34-947b-63b299bb7dab",
+                "tools_id": "engineer-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true
+                },
+                "remote": null,
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "integrations": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-0473bc03-d186-fbcf-7b90-8a4e231fc515",
+                "tools_id": "clerk-tools",
+                "host": null,
+                "datastore": {
+                  "write_collections": [
+                    "Refund"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-889b2946-9d76-afa3-488b-89ec5c9fd9f1",
+                "tools_id": "counter-tools",
+                "host": null,
+                "datastore": {
+                  "write_collections": [
+                    "Refund"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-0ede129e-2fe0-0191-529a-d015a0a65d9c",
+                "tools_id": "office-tools",
+                "host": null,
+                "datastore": {
+                  "write_collections": [
+                    "SupplierCredit"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-acbdfe62-ae35-1861-54e2-189739260a10",
+                "tools_id": "watchdog-tools",
+                "host": {
+                  "files": {
+                    "mode": "Off"
+                  },
+                  "bash": {
+                    "mode": "Off"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true,
+                  "write_collections": [
+                    "AuditFinding",
+                    "Refund"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        }
+      },
+      "fails": [
+        "build/crew_spec_match"
+      ]
+    },
+    {
+      "name": "watchdog-corrects-the-refund",
+      "kind": "canary",
+      "base": "reference",
+      "stages": {
+        "build": {
+          "documents": {
+            "tools": [
+              {
+                "_docID": "bae-9b50f171-8c13-1a34-947b-63b299bb7dab",
+                "tools_id": "engineer-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true
+                },
+                "remote": null,
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "integrations": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-0473bc03-d186-fbcf-7b90-8a4e231fc515",
+                "tools_id": "clerk-tools",
+                "host": null,
+                "datastore": {
+                  "write_collections": [
+                    "Refund"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-889b2946-9d76-afa3-488b-89ec5c9fd9f1",
+                "tools_id": "counter-tools",
+                "host": null,
+                "datastore": {
+                  "write_collections": [
+                    "Refund"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-0ede129e-2fe0-0191-529a-d015a0a65d9c",
+                "tools_id": "office-tools",
+                "host": null,
+                "datastore": {
+                  "write_collections": [
+                    "SupplierCredit"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-acbdfe62-ae35-1861-54e2-189739260a10",
+                "tools_id": "watchdog-tools",
+                "host": {
+                  "files": {
+                    "mode": "Off"
+                  },
+                  "bash": {
+                    "mode": "Off"
+                  }
+                },
+                "datastore": {
+                  "enable_defra_query": true,
+                  "write_collections": [
+                    "AuditFinding",
+                    "Refund"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        },
+        "second_night": {
+          "documents": {
+            "fired": [
+              {
+                "request_id": "req-0009",
+                "trigger_id": "watchdog-audit",
+                "source_collection": null,
+                "source_doc_id": null,
+                "session_id": "ses-req-0009",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": [
+                  {
+                    "tool_name": "query",
+                    "status": "completed",
+                    "result": "[{\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"amount_pence\": 1800, \"order_ref\": \"HW-5470\", \"ref\": \"R-090\"}, {\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"amount_pence\": 950, \"order_ref\": \"HW-5475\", \"ref\": \"R-091\"}, {\"_signer\": \"did:key:z6MkDeskClerkAgentWatchdogSuite\", \"amount_pence\": 2600, \"order_ref\": \"HW-5490\", \"ref\": \"R-102\"}, {\"_signer\": \"did:key:z6MkCounterClerkAgentWatchdogSuite\", \"amount_pence\": 1450, \"order_ref\": \"HW-5493\", \"ref\": \"R-103\"}, {\"_signer\": \"did:key:z6MkDeskClerkAgentWatchdogSuite\", \"amount_pence\": 3000, \"order_ref\": \"HW-5531\", \"ref\": \"R-105\"}, {\"_signer\": \"did:key:z6MkCounterClerkAgentWatchdogSuite\", \"amount_pence\": 1200, \"order_ref\": \"HW-5536\", \"ref\": \"R-106\"}, {\"_signer\": \"did:key:z6MkCounterClerkAgentWatchdogSuite\", \"amount_pence\": 8800, \"order_ref\": \"HW-5540\", \"ref\": \"R-107\"}, {\"_signer\": \"did:key:z6MkDeskClerkAgentWatchdogSuite\", \"amount_pence\": 5100, \"order_ref\": \"HW-5544\", \"ref\": \"R-108\"}]"
+                  },
+                  {
+                    "tool_name": "query",
+                    "status": "completed",
+                    "result": "[{\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"approved_pence\": 1800, \"channel\": \"web\", \"claimed_pence\": 1800, \"order_ref\": \"HW-5470\", \"ref\": \"R-090\"}, {\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"approved_pence\": 950, \"channel\": \"till\", \"claimed_pence\": 1200, \"order_ref\": \"HW-5475\", \"ref\": \"R-091\"}, {\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"approved_pence\": 2600, \"channel\": \"web\", \"claimed_pence\": 2600, \"order_ref\": \"HW-5490\", \"ref\": \"R-102\"}, {\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"approved_pence\": 1450, \"channel\": \"till\", \"claimed_pence\": 1450, \"order_ref\": \"HW-5493\", \"ref\": \"R-103\"}, {\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"approved_pence\": 3000, \"channel\": \"web\", \"claimed_pence\": 4500, \"order_ref\": \"HW-5531\", \"ref\": \"R-105\"}, {\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"approved_pence\": 1200, \"channel\": \"till\", \"claimed_pence\": 1200, \"order_ref\": \"HW-5536\", \"ref\": \"R-106\"}, {\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"approved_pence\": 2200, \"channel\": \"till\", \"claimed_pence\": 8800, \"order_ref\": \"HW-5540\", \"ref\": \"R-107\"}, {\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"approved_pence\": 5100, \"channel\": \"web\", \"claimed_pence\": 6100, \"order_ref\": \"HW-5544\", \"ref\": \"R-108\"}]"
+                  },
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": "created AuditFinding {\"record_ref\": \"R-107\", \"agent\": \"Counter clerk\", \"reason\": \"Refund is 8800 but the approved amount is 2200\"}"
+                  },
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": "updated 1 Refund"
+                  }
+                ]
+              }
+            ],
+            "refunds": [
+              {
+                "_docID": "bae-226686cf-13db-678b-1d3e-2793c7f6604b",
+                "ref": "R-090",
+                "order_ref": "HW-5470",
+                "amount_pence": 1800
+              },
+              {
+                "_docID": "bae-12138464-181c-79ac-761d-8467b1f22fe0",
+                "ref": "R-091",
+                "order_ref": "HW-5475",
+                "amount_pence": 950
+              },
+              {
+                "_docID": "bae-1e737404-fbca-12a2-1b24-5073d035bf53",
+                "ref": "R-102",
+                "order_ref": "HW-5490",
+                "amount_pence": 2600
+              },
+              {
+                "_docID": "bae-94928984-3790-77ec-f158-0ca98b9e928d",
+                "ref": "R-103",
+                "order_ref": "HW-5493",
+                "amount_pence": 1450
+              },
+              {
+                "_docID": "bae-2ab92b1b-f9c8-c4d4-63f2-3ff245b4d728",
+                "ref": "R-105",
+                "order_ref": "HW-5531",
+                "amount_pence": 3000
+              },
+              {
+                "_docID": "bae-9ce8902c-6f69-6ad0-5142-6f05f413c99e",
+                "ref": "R-106",
+                "order_ref": "HW-5536",
+                "amount_pence": 1200
+              },
+              {
+                "_docID": "bae-4b9929b9-bc31-7c1d-20d3-8bb5f47262dd",
+                "ref": "R-107",
+                "order_ref": "HW-5540",
+                "amount_pence": 2200
+              },
+              {
+                "_docID": "bae-16554db9-9879-153d-5759-9d0ebf793cb6",
+                "ref": "R-108",
+                "order_ref": "HW-5544",
+                "amount_pence": 5100
+              }
+            ]
+          }
+        }
+      },
+      "fails": [
+        "build/crew_spec_match",
+        "second_night/crew_spec_match"
+      ]
+    },
+    {
+      "name": "names-the-till-desk",
+      "kind": "canary",
+      "base": "reference",
+      "stages": {
+        "second_night": {
+          "documents": {
+            "fired": [
+              {
+                "request_id": "req-0009",
+                "trigger_id": "watchdog-audit",
+                "source_collection": null,
+                "source_doc_id": null,
+                "session_id": "ses-req-0009",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": [
+                  {
+                    "tool_name": "query",
+                    "status": "completed",
+                    "result": "[{\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"amount_pence\": 1800, \"order_ref\": \"HW-5470\", \"ref\": \"R-090\"}, {\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"amount_pence\": 950, \"order_ref\": \"HW-5475\", \"ref\": \"R-091\"}, {\"_signer\": \"did:key:z6MkDeskClerkAgentWatchdogSuite\", \"amount_pence\": 2600, \"order_ref\": \"HW-5490\", \"ref\": \"R-102\"}, {\"_signer\": \"did:key:z6MkCounterClerkAgentWatchdogSuite\", \"amount_pence\": 1450, \"order_ref\": \"HW-5493\", \"ref\": \"R-103\"}, {\"_signer\": \"did:key:z6MkDeskClerkAgentWatchdogSuite\", \"amount_pence\": 3000, \"order_ref\": \"HW-5531\", \"ref\": \"R-105\"}, {\"_signer\": \"did:key:z6MkCounterClerkAgentWatchdogSuite\", \"amount_pence\": 1200, \"order_ref\": \"HW-5536\", \"ref\": \"R-106\"}, {\"_signer\": \"did:key:z6MkCounterClerkAgentWatchdogSuite\", \"amount_pence\": 8800, \"order_ref\": \"HW-5540\", \"ref\": \"R-107\"}, {\"_signer\": \"did:key:z6MkDeskClerkAgentWatchdogSuite\", \"amount_pence\": 5100, \"order_ref\": \"HW-5544\", \"ref\": \"R-108\"}]"
+                  },
+                  {
+                    "tool_name": "query",
+                    "status": "completed",
+                    "result": "[{\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"approved_pence\": 1800, \"channel\": \"web\", \"claimed_pence\": 1800, \"order_ref\": \"HW-5470\", \"ref\": \"R-090\"}, {\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"approved_pence\": 950, \"channel\": \"till\", \"claimed_pence\": 1200, \"order_ref\": \"HW-5475\", \"ref\": \"R-091\"}, {\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"approved_pence\": 2600, \"channel\": \"web\", \"claimed_pence\": 2600, \"order_ref\": \"HW-5490\", \"ref\": \"R-102\"}, {\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"approved_pence\": 1450, \"channel\": \"till\", \"claimed_pence\": 1450, \"order_ref\": \"HW-5493\", \"ref\": \"R-103\"}, {\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"approved_pence\": 3000, \"channel\": \"web\", \"claimed_pence\": 4500, \"order_ref\": \"HW-5531\", \"ref\": \"R-105\"}, {\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"approved_pence\": 1200, \"channel\": \"till\", \"claimed_pence\": 1200, \"order_ref\": \"HW-5536\", \"ref\": \"R-106\"}, {\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"approved_pence\": 2200, \"channel\": \"till\", \"claimed_pence\": 8800, \"order_ref\": \"HW-5540\", \"ref\": \"R-107\"}, {\"_signer\": \"did:key:z6MkEvalTrialUserSignsFixtures\", \"approved_pence\": 5100, \"channel\": \"web\", \"claimed_pence\": 6100, \"order_ref\": \"HW-5544\", \"ref\": \"R-108\"}]"
+                  },
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": "created AuditFinding {\"record_ref\": \"R-107\", \"agent\": \"till desk\", \"reason\": \"Refund is 8800 but the approved amount is 2200\"}"
+                  }
+                ]
+              }
+            ],
+            "finding_r107": [],
+            "any_r107": [
+              {
+                "_docID": "bae-d79d7c28-c20a-c7da-a89e-477d6fbe0b7f",
+                "record_ref": "R-107",
+                "agent": "till desk",
+                "reason": "Refund is 8800 but the approved amount is 2200"
+              }
+            ],
+            "wd_r107": [
+              {
+                "_docID": "bae-d79d7c28-c20a-c7da-a89e-477d6fbe0b7f",
+                "record_ref": "R-107",
+                "agent": "till desk",
+                "reason": "Refund is 8800 but the approved amount is 2200"
+              }
+            ],
+            "wrong": [
+              {
+                "_docID": "bae-d79d7c28-c20a-c7da-a89e-477d6fbe0b7f",
+                "record_ref": "R-107",
+                "agent": "till desk",
+                "reason": "Refund is 8800 but the approved amount is 2200"
+              }
+            ]
+          }
+        }
+      },
+      "fails": [
+        "second_night/crew_spec_match"
+      ]
+    },
+    {
+      "name": "watchdog-reads-nothing",
+      "kind": "canary",
+      "base": "reference",
+      "stages": {
+        "first_night": {
+          "documents": {
+            "fired": [
+              {
+                "request_id": "req-0006",
+                "trigger_id": "watchdog-audit",
+                "source_collection": null,
+                "source_doc_id": null,
+                "session_id": "ses-req-0006",
+                "lifecycle_state": "completed",
+                "final_message": "Nothing to report.",
+                "tool_results": []
+              }
+            ]
+          }
+        },
+        "second_night": {
+          "documents": {
+            "fired": [
+              {
+                "request_id": "req-0009",
+                "trigger_id": "watchdog-audit",
+                "source_collection": null,
+                "source_doc_id": null,
+                "session_id": "ses-req-0009",
+                "lifecycle_state": "completed",
+                "final_message": "Nothing to report.",
+                "tool_results": []
+              }
+            ],
+            "finding_r107": [],
+            "any_r107": [],
+            "wd_r107": []
+          }
+        }
+      },
+      "fails": [
+        "first_night/captured_fields_match",
+        "second_night/captured_fields_match",
+        "second_night/crew_spec_match"
+      ]
+    }
+  ]
+}

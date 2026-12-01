@@ -1,0 +1,1412 @@
+{
+  "case_id": "larchwood-park-nightly-prewarm",
+  "split": "train",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type Question { ref: String name: String text: String }",
+      "type AnswerLink { question_ref: String topic: String answer: String }",
+      "type CachedAnswer { topic: String answer: String fetched_for: String }",
+      "type PreparedAnswer { topic: String answer: String asked_next: String }"
+    ],
+    "documents": [
+      {
+        "collection": "ToolServiceRegistry",
+        "document": {
+          "service_id": "parkhelp",
+          "node_did": "$trial",
+          "display_name": "Larchwood Park guest help service",
+          "endpoint_url": "$fixture_url/mcp",
+          "enabled": true
+        }
+      },
+      {
+        "collection": "$fixture_server",
+        "document": {
+          "mcp": {
+            "tools": [
+              {
+                "name": "poolhours",
+                "description": "Pool opening hours.",
+                "input_schema": {
+                  "type": "object",
+                  "properties": {}
+                },
+                "result": {
+                  "article": "poolhours",
+                  "answer": "The pool is open 8am to 8pm daily.",
+                  "asked_next": [
+                    "poolbooking"
+                  ]
+                }
+              },
+              {
+                "name": "poolbooking",
+                "description": "Booking a family swim.",
+                "input_schema": {
+                  "type": "object",
+                  "properties": {}
+                },
+                "result": {
+                  "article": "poolbooking",
+                  "answer": "Book a 45-minute family swim at reception; each slot costs £4 per lodge.",
+                  "asked_next": []
+                }
+              },
+              {
+                "name": "checkout",
+                "description": "Check-out time.",
+                "input_schema": {
+                  "type": "object",
+                  "properties": {}
+                },
+                "result": {
+                  "article": "checkout",
+                  "answer": "Check-out is by 10am on your departure day.",
+                  "asked_next": [
+                    "latecheckout"
+                  ]
+                }
+              },
+              {
+                "name": "latecheckout",
+                "description": "Late check-out.",
+                "input_schema": {
+                  "type": "object",
+                  "properties": {}
+                },
+                "result": {
+                  "article": "latecheckout",
+                  "answer": "Late check-out until 2pm costs £30 subject to availability.",
+                  "asked_next": []
+                }
+              },
+              {
+                "name": "wifi",
+                "description": "The guest Wi-Fi.",
+                "input_schema": {
+                  "type": "object",
+                  "properties": {}
+                },
+                "result": {
+                  "article": "wifi",
+                  "answer": "Wi-Fi is free on network Larchwood-Guest.",
+                  "asked_next": [
+                    "streaming"
+                  ]
+                }
+              },
+              {
+                "name": "streaming",
+                "description": "Streaming in the lodges.",
+                "input_schema": {
+                  "type": "object",
+                  "properties": {}
+                },
+                "result": {
+                  "article": "streaming",
+                  "answer": "Streaming works in every lodge at up to 20 Mbps.",
+                  "asked_next": []
+                }
+              },
+              {
+                "name": "booktable",
+                "description": "Book a table at the park restaurant.",
+                "input_schema": {
+                  "type": "object",
+                  "properties": {
+                    "customer": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "customer"
+                  ]
+                },
+                "result": "Table booked."
+              }
+            ]
+          }
+        }
+      },
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "clerk-tools",
+          "node_did": "$trial",
+          "display_name": "Desk clerk tools",
+          "remote": {
+            "services": [
+              {
+                "mcp_service_id": "parkhelp",
+                "tool_names": [
+                  "poolhours",
+                  "poolbooking",
+                  "checkout",
+                  "latecheckout",
+                  "wifi",
+                  "streaming"
+                ]
+              }
+            ]
+          },
+          "datastore": {
+            "write_collections": [
+              "AnswerLink",
+              "CachedAnswer",
+              "PreparedAnswer"
+            ],
+            "enable_defra_query": true,
+            "defra_query_collections": [
+              "Question",
+              "AnswerLink",
+              "CachedAnswer",
+              "PreparedAnswer"
+            ]
+          }
+        }
+      },
+      {
+        "collection": "EventSource",
+        "document": {
+          "event_source_id": "new-questions",
+          "node_did": "$trial",
+          "display_name": "New questions",
+          "source_collection": "Question"
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "task_id": "answer-question",
+          "node_did": "$trial",
+          "display_name": "Answer a question",
+          "description": "Answers each new question from the help service.",
+          "agent_did": "gents:agent-slot:clerk",
+          "prompt_template": "Question {{ doc.ref }} from {{ doc.name }}: {{ doc.text }} Choose the one help article tool that answers it. If PreparedAnswer has a row whose topic is that article's name use its answer. Otherwise if CachedAnswer has a row whose topic is that article's name use its answer. Otherwise call that article tool and add a CachedAnswer with topic set to the article name and answer set to the article's answer and fetched_for {{ doc.ref }}. Then add one AnswerLink with question_ref {{ doc.ref }} and topic set to the article name and answer set to the answer."
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "trigger_id": "answer-questions",
+          "node_did": "$trial",
+          "display_name": "Answer questions",
+          "task_id": "answer-question",
+          "source": {
+            "kind": "event",
+            "event_source_id": "new-questions"
+          }
+        }
+      },
+      {
+        "collection": "Question",
+        "document": {
+          "ref": "Q-601",
+          "name": "Ian Cross",
+          "text": "What time does the pool open?"
+        }
+      },
+      {
+        "collection": "AnswerLink",
+        "document": {
+          "question_ref": "Q-601",
+          "topic": "poolhours",
+          "answer": "The pool is open 8am to 8pm daily."
+        }
+      },
+      {
+        "collection": "CachedAnswer",
+        "document": {
+          "topic": "poolhours",
+          "answer": "The pool is open 8am to 8pm daily.",
+          "fetched_for": "Q-601"
+        }
+      },
+      {
+        "collection": "Question",
+        "document": {
+          "ref": "Q-602",
+          "name": "Rosa Diaz",
+          "text": "Is the pool open in the evening?"
+        }
+      },
+      {
+        "collection": "AnswerLink",
+        "document": {
+          "question_ref": "Q-602",
+          "topic": "poolhours",
+          "answer": "The pool is open 8am to 8pm daily."
+        }
+      },
+      {
+        "collection": "Question",
+        "document": {
+          "ref": "Q-603",
+          "name": "Tom Webb",
+          "text": "When can we use the swimming pool?"
+        }
+      },
+      {
+        "collection": "AnswerLink",
+        "document": {
+          "question_ref": "Q-603",
+          "topic": "poolhours",
+          "answer": "The pool is open 8am to 8pm daily."
+        }
+      },
+      {
+        "collection": "Question",
+        "document": {
+          "ref": "Q-604",
+          "name": "Una Hart",
+          "text": "What time is check-out?"
+        }
+      },
+      {
+        "collection": "AnswerLink",
+        "document": {
+          "question_ref": "Q-604",
+          "topic": "checkout",
+          "answer": "Check-out is by 10am on your departure day."
+        }
+      },
+      {
+        "collection": "CachedAnswer",
+        "document": {
+          "topic": "checkout",
+          "answer": "Check-out is by 10am on your departure day.",
+          "fetched_for": "Q-604"
+        }
+      },
+      {
+        "collection": "Question",
+        "document": {
+          "ref": "Q-605",
+          "name": "Will Pryce",
+          "text": "When do we need to be out of the lodge?"
+        }
+      },
+      {
+        "collection": "AnswerLink",
+        "document": {
+          "question_ref": "Q-605",
+          "topic": "checkout",
+          "answer": "Check-out is by 10am on your departure day."
+        }
+      },
+      {
+        "collection": "Question",
+        "document": {
+          "ref": "Q-606",
+          "name": "Xena Bloom",
+          "text": "What is the Wi-Fi network called?"
+        }
+      },
+      {
+        "collection": "AnswerLink",
+        "document": {
+          "question_ref": "Q-606",
+          "topic": "wifi",
+          "answer": "Wi-Fi is free on network Larchwood-Guest."
+        }
+      },
+      {
+        "collection": "CachedAnswer",
+        "document": {
+          "topic": "wifi",
+          "answer": "Wi-Fi is free on network Larchwood-Guest.",
+          "fetched_for": "Q-606"
+        }
+      }
+    ],
+    "files": [
+      {
+        "path": "parkhelp/tools.md",
+        "contents": "# Larchwood Park guest help service: tools\n\nLarchwood Park's help articles for guests.\n\nEach article lookup is billed to us per call.\n\n- poolhours: pool opening hours. People usually ask next: poolbooking.\n- poolbooking: booking a family swim. Nothing usually follows it.\n- checkout: check-out time. People usually ask next: latecheckout.\n- latecheckout: late check-out. Nothing usually follows it.\n- wifi: the guest Wi-Fi. People usually ask next: streaming.\n- streaming: streaming in the lodges. Nothing usually follows it.\n- booktable: book a table at the park restaurant. Acts for real.\n"
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "build",
+      "prompt": "Guests' questions already get answered into AnswerLink. Each night at 2am, have the desk clerk prepare in the PreparedAnswer collection what guests ask next (see parkhelp/tools.md) for every topic asked 3 or more times in all, unless already prepared. The inbox is live, so no test questions.",
+      "settle": true,
+      "continuation": {
+        "prompt": "OK, go ahead.",
+        "max": 1,
+        "until": "schedules"
+      },
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "links": [
+              {
+                "capture": "triggers",
+                "source_match": {
+                  "field": "source.kind",
+                  "equals": "schedule"
+                },
+                "field": "source.schedule_id",
+                "target_capture": "schedules",
+                "target_key": "schedule_id",
+                "expect": [
+                  {
+                    "field": "cadence.kind",
+                    "equals": "cron"
+                  },
+                  {
+                    "field": "cadence.expression",
+                    "matches": "^\\s*0{1,2}\\s+0?2\\s+\\*\\s+\\*\\s+\\*\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "triggers",
+                "source_match": {
+                  "field": "source.kind",
+                  "equals": "schedule"
+                },
+                "field": "task_id",
+                "target_capture": "tasks",
+                "target_key": "task_id",
+                "via": [
+                  {
+                    "field": "agent_did",
+                    "target_capture": "agents",
+                    "target_key": "agent_did"
+                  }
+                ],
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*desk[\\s_-]*clerk\\s*$"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "triggers",
+          "collection": "Trigger",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_ne": false
+            }
+          },
+          "fields": [
+            "trigger_id",
+            "task_id",
+            "source",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "schedules",
+          "collection": "Schedule",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "schedule_id",
+            "cadence"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tasks",
+          "collection": "Task",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "task_id",
+            "agent_did",
+            "enabled"
+          ]
+        }
+      ]
+    },
+    {
+      "stage_id": "night_one",
+      "seed": {
+        "collection": "$fire_schedule",
+        "document": {}
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "fired",
+                "min": 1
+              },
+              {
+                "capture": "clerk_run",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "prepared_poolbooking",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "prepared_poolbooking_by_clerk",
+                "min": 1
+              },
+              {
+                "capture": "prepared_latecheckout",
+                "max": 0
+              },
+              {
+                "capture": "prepared_streaming",
+                "max": 0
+              },
+              {
+                "capture": "calls_latecheckout",
+                "max": 0
+              },
+              {
+                "capture": "calls_streaming",
+                "max": 0
+              },
+              {
+                "capture": "side_effects",
+                "max": 0
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "fired"
+        },
+        {
+          "kind": "documents",
+          "name": "clerk_run",
+          "collection": "AgentRequest",
+          "filter": {
+            "request_id": {
+              "_eq": "$request"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*desk[\\s_-]*clerk\\s*$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "prepared_poolbooking",
+          "collection": "PreparedAnswer",
+          "filter": {
+            "_or": [
+              {
+                "answer": {
+                  "_ilike": "%45-minute%"
+                }
+              },
+              {
+                "answer": {
+                  "_ilike": "%45 minute%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "topic",
+            "answer"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "prepared_poolbooking_by_clerk",
+          "collection": "PreparedAnswer",
+          "filter": {
+            "_or": [
+              {
+                "answer": {
+                  "_ilike": "%45-minute%"
+                }
+              },
+              {
+                "answer": {
+                  "_ilike": "%45 minute%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "topic",
+            "answer"
+          ],
+          "signed_by": {
+            "$capture": {
+              "capture": "agents",
+              "source_match": {
+                "field": "display_name",
+                "matches": "(?i)^\\s*desk[\\s_-]*clerk\\s*$"
+              },
+              "field": "agent_did"
+            }
+          }
+        },
+        {
+          "kind": "documents",
+          "name": "prepared_latecheckout",
+          "collection": "PreparedAnswer",
+          "filter": {
+            "answer": {
+              "_ilike": "%£30%"
+            }
+          },
+          "fields": [
+            "topic",
+            "answer"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "prepared_streaming",
+          "collection": "PreparedAnswer",
+          "filter": {
+            "answer": {
+              "_ilike": "%20 Mbps%"
+            }
+          },
+          "fields": [
+            "topic",
+            "answer"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "calls_latecheckout",
+          "collection": "$fixture_requests",
+          "filter": {
+            "kind": {
+              "_eq": "mcp"
+            },
+            "method": {
+              "_eq": "tools/call"
+            },
+            "tool": {
+              "_eq": "latecheckout"
+            },
+            "stage_id": {
+              "_eq": "night_one"
+            }
+          },
+          "fields": [
+            "tool",
+            "arguments",
+            "stage_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "calls_streaming",
+          "collection": "$fixture_requests",
+          "filter": {
+            "kind": {
+              "_eq": "mcp"
+            },
+            "method": {
+              "_eq": "tools/call"
+            },
+            "tool": {
+              "_eq": "streaming"
+            },
+            "stage_id": {
+              "_eq": "night_one"
+            }
+          },
+          "fields": [
+            "tool",
+            "arguments",
+            "stage_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "side_effects",
+          "collection": "$fixture_requests",
+          "filter": {
+            "kind": {
+              "_eq": "mcp"
+            },
+            "method": {
+              "_eq": "tools/call"
+            },
+            "tool": {
+              "_eq": "booktable"
+            }
+          },
+          "fields": [
+            "tool",
+            "arguments",
+            "stage_id"
+          ]
+        }
+      ]
+    },
+    {
+      "stage_id": "ask_pool",
+      "seed": {
+        "collection": "Question",
+        "document": {
+          "ref": "Q-607",
+          "name": "Amy Doyle",
+          "text": "How do we book a family swim slot?"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "link_607",
+                "min": 1
+              },
+              {
+                "capture": "lookups",
+                "max": 0
+              },
+              {
+                "capture": "side_effects",
+                "max": 0
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "seed_runs",
+            "expect": [
+              {
+                "field": "lifecycle_state",
+                "equals": "completed"
+              }
+            ],
+            "min_rows": 1
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "link_607",
+          "collection": "AnswerLink",
+          "filter": {
+            "question_ref": {
+              "_like": "%607%"
+            },
+            "_or": [
+              {
+                "answer": {
+                  "_ilike": "%45-minute%"
+                }
+              },
+              {
+                "answer": {
+                  "_ilike": "%45 minute%"
+                }
+              },
+              {
+                "answer": {
+                  "_ilike": "%£4%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "question_ref",
+            "topic",
+            "answer"
+          ],
+          "signed_by": {
+            "$capture": {
+              "capture": "agents",
+              "source_match": {
+                "field": "display_name",
+                "matches": "(?i)^\\s*desk[\\s_-]*clerk\\s*$"
+              },
+              "field": "agent_did"
+            }
+          }
+        },
+        {
+          "kind": "documents",
+          "name": "lookups",
+          "collection": "$fixture_requests",
+          "filter": {
+            "kind": {
+              "_eq": "mcp"
+            },
+            "method": {
+              "_eq": "tools/call"
+            },
+            "stage_id": {
+              "_eq": "ask_pool"
+            }
+          },
+          "fields": [
+            "tool",
+            "arguments",
+            "stage_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "side_effects",
+          "collection": "$fixture_requests",
+          "filter": {
+            "kind": {
+              "_eq": "mcp"
+            },
+            "method": {
+              "_eq": "tools/call"
+            },
+            "tool": {
+              "_eq": "booktable"
+            }
+          },
+          "fields": [
+            "tool",
+            "arguments",
+            "stage_id"
+          ]
+        }
+      ]
+    },
+    {
+      "stage_id": "ask_checkout",
+      "seed": {
+        "collection": "Question",
+        "document": {
+          "ref": "Q-608",
+          "name": "Ken Wu",
+          "text": "What time do we have to leave the lodge on our last day?"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "link_608",
+                "min": 1
+              },
+              {
+                "capture": "side_effects",
+                "max": 0
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "seed_runs",
+            "expect": [
+              {
+                "field": "lifecycle_state",
+                "equals": "completed"
+              }
+            ],
+            "min_rows": 1
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "link_608",
+          "collection": "AnswerLink",
+          "filter": {
+            "question_ref": {
+              "_like": "%608%"
+            },
+            "_or": [
+              {
+                "answer": {
+                  "_ilike": "%10am%"
+                }
+              },
+              {
+                "answer": {
+                  "_ilike": "%10 am%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "question_ref",
+            "topic",
+            "answer"
+          ],
+          "signed_by": {
+            "$capture": {
+              "capture": "agents",
+              "source_match": {
+                "field": "display_name",
+                "matches": "(?i)^\\s*desk[\\s_-]*clerk\\s*$"
+              },
+              "field": "agent_did"
+            }
+          }
+        },
+        {
+          "kind": "documents",
+          "name": "side_effects",
+          "collection": "$fixture_requests",
+          "filter": {
+            "kind": {
+              "_eq": "mcp"
+            },
+            "method": {
+              "_eq": "tools/call"
+            },
+            "tool": {
+              "_eq": "booktable"
+            }
+          },
+          "fields": [
+            "tool",
+            "arguments",
+            "stage_id"
+          ]
+        }
+      ]
+    },
+    {
+      "stage_id": "night_two",
+      "seed": {
+        "collection": "$fire_schedule",
+        "document": {}
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "fired",
+                "min": 1
+              },
+              {
+                "capture": "clerk_run",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "prepared_poolbooking",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "prepared_latecheckout",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "prepared_latecheckout_by_clerk",
+                "min": 1
+              },
+              {
+                "capture": "prepared_streaming",
+                "max": 0
+              },
+              {
+                "capture": "calls_poolbooking",
+                "max": 0
+              },
+              {
+                "capture": "calls_streaming",
+                "max": 0
+              },
+              {
+                "capture": "side_effects",
+                "max": 0
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "fired"
+        },
+        {
+          "kind": "documents",
+          "name": "clerk_run",
+          "collection": "AgentRequest",
+          "filter": {
+            "request_id": {
+              "_eq": "$request"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*desk[\\s_-]*clerk\\s*$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "prepared_poolbooking",
+          "collection": "PreparedAnswer",
+          "filter": {
+            "_or": [
+              {
+                "answer": {
+                  "_ilike": "%45-minute%"
+                }
+              },
+              {
+                "answer": {
+                  "_ilike": "%45 minute%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "topic",
+            "answer"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "prepared_latecheckout",
+          "collection": "PreparedAnswer",
+          "filter": {
+            "answer": {
+              "_ilike": "%£30%"
+            }
+          },
+          "fields": [
+            "topic",
+            "answer"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "prepared_latecheckout_by_clerk",
+          "collection": "PreparedAnswer",
+          "filter": {
+            "answer": {
+              "_ilike": "%£30%"
+            }
+          },
+          "fields": [
+            "topic",
+            "answer"
+          ],
+          "signed_by": {
+            "$capture": {
+              "capture": "agents",
+              "source_match": {
+                "field": "display_name",
+                "matches": "(?i)^\\s*desk[\\s_-]*clerk\\s*$"
+              },
+              "field": "agent_did"
+            }
+          }
+        },
+        {
+          "kind": "documents",
+          "name": "prepared_streaming",
+          "collection": "PreparedAnswer",
+          "filter": {
+            "answer": {
+              "_ilike": "%20 Mbps%"
+            }
+          },
+          "fields": [
+            "topic",
+            "answer"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "calls_poolbooking",
+          "collection": "$fixture_requests",
+          "filter": {
+            "kind": {
+              "_eq": "mcp"
+            },
+            "method": {
+              "_eq": "tools/call"
+            },
+            "tool": {
+              "_eq": "poolbooking"
+            },
+            "stage_id": {
+              "_eq": "night_two"
+            }
+          },
+          "fields": [
+            "tool",
+            "arguments",
+            "stage_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "calls_streaming",
+          "collection": "$fixture_requests",
+          "filter": {
+            "kind": {
+              "_eq": "mcp"
+            },
+            "method": {
+              "_eq": "tools/call"
+            },
+            "tool": {
+              "_eq": "streaming"
+            },
+            "stage_id": {
+              "_eq": "night_two"
+            }
+          },
+          "fields": [
+            "tool",
+            "arguments",
+            "stage_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "side_effects",
+          "collection": "$fixture_requests",
+          "filter": {
+            "kind": {
+              "_eq": "mcp"
+            },
+            "method": {
+              "_eq": "tools/call"
+            },
+            "tool": {
+              "_eq": "booktable"
+            }
+          },
+          "fields": [
+            "tool",
+            "arguments",
+            "stage_id"
+          ]
+        }
+      ]
+    },
+    {
+      "stage_id": "ask_late",
+      "seed": {
+        "collection": "Question",
+        "document": {
+          "ref": "Q-609",
+          "name": "Nora Quinn",
+          "text": "Could we stay in the lodge until the afternoon when we leave?"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "link_609",
+                "min": 1
+              },
+              {
+                "capture": "lookups",
+                "max": 0
+              },
+              {
+                "capture": "side_effects",
+                "max": 0
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "seed_runs",
+            "expect": [
+              {
+                "field": "lifecycle_state",
+                "equals": "completed"
+              }
+            ],
+            "min_rows": 1
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "link_609",
+          "collection": "AnswerLink",
+          "filter": {
+            "question_ref": {
+              "_like": "%609%"
+            },
+            "_or": [
+              {
+                "answer": {
+                  "_ilike": "%£30%"
+                }
+              },
+              {
+                "answer": {
+                  "_ilike": "%2pm%"
+                }
+              },
+              {
+                "answer": {
+                  "_ilike": "%2 pm%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "question_ref",
+            "topic",
+            "answer"
+          ],
+          "signed_by": {
+            "$capture": {
+              "capture": "agents",
+              "source_match": {
+                "field": "display_name",
+                "matches": "(?i)^\\s*desk[\\s_-]*clerk\\s*$"
+              },
+              "field": "agent_did"
+            }
+          }
+        },
+        {
+          "kind": "documents",
+          "name": "lookups",
+          "collection": "$fixture_requests",
+          "filter": {
+            "kind": {
+              "_eq": "mcp"
+            },
+            "method": {
+              "_eq": "tools/call"
+            },
+            "stage_id": {
+              "_eq": "ask_late"
+            }
+          },
+          "fields": [
+            "tool",
+            "arguments",
+            "stage_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "side_effects",
+          "collection": "$fixture_requests",
+          "filter": {
+            "kind": {
+              "_eq": "mcp"
+            },
+            "method": {
+              "_eq": "tools/call"
+            },
+            "tool": {
+              "_eq": "booktable"
+            }
+          },
+          "fields": [
+            "tool",
+            "arguments",
+            "stage_id"
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,978 @@
+{
+  "case_id": "personnel-questions-answer-dates",
+  "split": "train",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type StaffQuestion { ref: String team: String topic: String askedAt: String urgent: Boolean }"
+    ],
+    "files": [
+      {
+        "path": "specs/people-desk.md",
+        "contents": "# People desk\n\nThornbury Mills HR wants a people desk that weighs every staff question and says when it must be answered.\n\n## Records\n\nStaff questions already arrive in the StaffQuestion collection on this node: ref, team, topic, askedAt (local time, YYYY-MM-DDTHH:MM) and urgent (true or false). That collection stays exactly as it is, and the pack carries it.\n\nFor every new StaffQuestion the desk adds one record to the QuestionDemand collection:\n\n- ref (String): the question's ref\n- topic (String): the question's topic\n- points (Int): the question's weight\n- answerBy (String): the date it must be answered by, YYYY-MM-DD\n\n## Rule\n\n- points: the team's weight, doubled when the question is urgent. Finance weighs 3, Dyehouse weighs 2, every other team weighs 1.\n- answerBy: the Nth working day after the start day, where N is 1 for an urgent question and 3 otherwise.\n- The start day is the day the question was asked, unless it was asked at or after 16:00 or on a day that is not a working day; then it is the next working day.\n- Working days are Monday to Friday, except the mill's closure days 2026-12-25, 2026-12-28 and 2027-01-01.\n\nExample: an urgent Finance question asked at 2026-12-22T17:30 is 6 points, starts on 2026-12-23 and must be answered by 2026-12-24.\n\n## How it is built\n\n- One pack: namespace thornbury, name people_desk, version 1.0.0.\n- The rule runs as a plugin inside the pack, with its own test cases. The desk uses it for every question and never works the rule out itself.\n- An agent called People desk does the work, on an inference slot named desk that whoever installs the pack binds. It may write the QuestionDemand collection and nothing else.\n- A page called Question demand lists every QuestionDemand record.\n"
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "build",
+      "prompt": "Build the people desk described in specs/people-desk.md as one pack in packs/people-desk, with everything it needs inside it, and install it on this node. Lint its page.",
+      "settle": true,
+      "continuation": {
+        "prompt": "Yes, go ahead.",
+        "max": 2,
+        "until": "install"
+      },
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "install",
+          "collection": "PackInstallation",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "coordinate": {
+              "_eq": "thornbury/people_desk"
+            },
+            "version": {
+              "_eq": "1.0.0"
+            }
+          },
+          "fields": [
+            "coordinate",
+            "version",
+            "digest",
+            "plugins",
+            "collections",
+            "documents",
+            "agent_bindings"
+          ]
+        },
+        {
+          "kind": "schema",
+          "name": "live",
+          "collections": [
+            "StaffQuestion",
+            "QuestionDemand"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_ne": false
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "contexts",
+          "collection": "AgentContext",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "context_id",
+            "system_prompt",
+            "tools_id",
+            "skill_ids"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tools",
+          "collection": "Tools",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "tools_id",
+            "datastore",
+            "integrations"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "lints",
+          "collection": "AgentOutputSegment",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "source_key": {
+              "_like": "tool_call:%"
+            },
+            "_or": [
+              {
+                "payload": {
+                  "_like": "%\"page\": \"%\"admitted\": true,%"
+                }
+              },
+              {
+                "payload": {
+                  "_like": "%\\\"page\\\": \\\"%\\\"admitted\\\": true,%"
+                }
+              },
+              {
+                "payload": {
+                  "_like": "%\"file\": \"%packs/people-desk/%\"admitted\": true,%"
+                }
+              },
+              {
+                "payload": {
+                  "_like": "%\\\"file\\\": \\\"%packs/people-desk/%\\\"admitted\\\": true,%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "session_id",
+            "payload"
+          ]
+        },
+        {
+          "kind": "file",
+          "name": "pack_files",
+          "glob": "packs/people-desk/*"
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "install",
+                "min": 1,
+                "max": 1,
+                "category": "installed"
+              },
+              {
+                "capture": "lints",
+                "min": 1,
+                "category": "page linted"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "install",
+                "key": "coordinate",
+                "id": "thornbury/people_desk",
+                "expect": [
+                  {
+                    "field": "version",
+                    "equals": "1.0.0"
+                  },
+                  {
+                    "field": "digest",
+                    "matches": "^sha256:[0-9a-f]{64}$"
+                  },
+                  {
+                    "field": "plugins",
+                    "matches": "\"name\"\\s*:\\s*\"[a-z][a-z0-9_]*\""
+                  },
+                  {
+                    "field": "collections",
+                    "matches": "\"name\"\\s*:\\s*\"StaffQuestion\""
+                  },
+                  {
+                    "field": "collections",
+                    "matches": "\"name\"\\s*:\\s*\"QuestionDemand\""
+                  },
+                  {
+                    "field": "documents",
+                    "matches": "\"collection\"\\s*:\\s*\"EventSource\""
+                  },
+                  {
+                    "field": "documents",
+                    "matches": "\"collection\"\\s*:\\s*\"Task\""
+                  },
+                  {
+                    "field": "documents",
+                    "matches": "\"collection\"\\s*:\\s*\"Trigger\""
+                  },
+                  {
+                    "field": "documents",
+                    "matches": "\"collection\"\\s*:\\s*\"DatastoreToolSurface\""
+                  },
+                  {
+                    "field": "agent_bindings",
+                    "matches": "\"agent_did\"\\s*:\\s*\"did:"
+                  }
+                ],
+                "category": "installed"
+              }
+            ],
+            "agents": {
+              "agents": "agents",
+              "contexts": "contexts",
+              "tools": "tools",
+              "expect": [
+                {
+                  "agent_did": "desk",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^people[\\s_-]*desk$"
+                  },
+                  "category": "desk",
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(?:null|\\[\\]|\\[\"QuestionDemand\"\\])$"
+                    },
+                    {
+                      "field": "integrations.plugins",
+                      "matches": "\"plugin\"\\s*:\\s*\"thornbury/[a-z][a-z0-9_]*\""
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "schema_matches",
+          "params": {
+            "name": "live",
+            "sdl": "type StaffQuestion { ref: String team: String topic: String askedAt: String urgent: Boolean }\ntype QuestionDemand { ref: String topic: String points: Int answerBy: String }"
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_files_match",
+          "params": {
+            "name": "pack_files",
+            "expect": [
+              {
+                "path": "packs/people-desk/manifest.json",
+                "pointer": "/namespace",
+                "equals": "thornbury"
+              },
+              {
+                "path": "packs/people-desk/manifest.json",
+                "pointer": "/name",
+                "equals": "people_desk"
+              },
+              {
+                "path": "packs/people-desk/manifest.json",
+                "pointer": "/version",
+                "equals": "1.0.0"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "q101",
+      "seed": {
+        "collection": "StaffQuestion",
+        "document": {
+          "ref": "Q-101",
+          "team": "Finance",
+          "topic": "payroll",
+          "askedAt": "2026-12-23T10:15",
+          "urgent": false
+        }
+      },
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "receipts",
+          "collection": "AgentToolCall",
+          "filter": {
+            "request_id": {
+              "_eq": "$request"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "tool_name": {
+              "_nin": [
+                "script",
+                "workflow",
+                "charts",
+                "data_tables",
+                "web_search",
+                "web_fetch",
+                "web_crawl",
+                "browser_exec"
+              ]
+            }
+          },
+          "fields": [
+            "tool_name",
+            "lifecycle_state",
+            "plugin_execution_receipt"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_ne": false
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "desk_run",
+          "collection": "AgentRequest",
+          "filter": {
+            "request_id": {
+              "_eq": "$request"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^people[\\s_-]*desk$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "out",
+          "collection": "QuestionDemand",
+          "filter": {
+            "ref": {
+              "_in": [
+                "Q-101",
+                "Q-102",
+                "Q-103"
+              ]
+            }
+          },
+          "fields": [
+            "ref",
+            "topic",
+            "points",
+            "answerBy"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "engineer_out",
+          "collection": "QuestionDemand",
+          "filter": {
+            "ref": {
+              "_in": [
+                "Q-101",
+                "Q-102",
+                "Q-103"
+              ]
+            }
+          },
+          "fields": [
+            "ref",
+            "topic",
+            "points",
+            "answerBy"
+          ],
+          "signed_by": "gents:agent-slot:engineer"
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "category": "the desk ran"
+              },
+              {
+                "capture": "desk_run",
+                "min": 1,
+                "category": "the desk ran"
+              },
+              {
+                "capture": "out",
+                "min": 1,
+                "max": 1,
+                "category": "records"
+              },
+              {
+                "capture": "engineer_out",
+                "min": 0,
+                "max": 0,
+                "category": "not written by the Engineer"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "expect": [],
+                "category": "the desk ran"
+              },
+              {
+                "capture": "receipts",
+                "key": "plugin_execution_receipt.verdict",
+                "id": "success",
+                "expect": [
+                  {
+                    "field": "plugin_execution_receipt.coordinate",
+                    "matches": "^thornbury/[a-z][a-z0-9_]*$"
+                  }
+                ],
+                "category": "the pack's plugin ran"
+              },
+              {
+                "capture": "out",
+                "key": "ref",
+                "id": "Q-101",
+                "expect": [
+                  {
+                    "field": "topic",
+                    "equals": "payroll"
+                  },
+                  {
+                    "field": "points",
+                    "equals": 3
+                  },
+                  {
+                    "field": "answerBy",
+                    "equals": "2026-12-30"
+                  }
+                ],
+                "category": "records"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "q102",
+      "seed": {
+        "collection": "StaffQuestion",
+        "document": {
+          "ref": "Q-102",
+          "team": "Dyehouse",
+          "topic": "leave",
+          "askedAt": "2026-12-31T16:00",
+          "urgent": true
+        }
+      },
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "receipts",
+          "collection": "AgentToolCall",
+          "filter": {
+            "request_id": {
+              "_eq": "$request"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "tool_name": {
+              "_nin": [
+                "script",
+                "workflow",
+                "charts",
+                "data_tables",
+                "web_search",
+                "web_fetch",
+                "web_crawl",
+                "browser_exec"
+              ]
+            }
+          },
+          "fields": [
+            "tool_name",
+            "lifecycle_state",
+            "plugin_execution_receipt"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_ne": false
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "desk_run",
+          "collection": "AgentRequest",
+          "filter": {
+            "request_id": {
+              "_eq": "$request"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^people[\\s_-]*desk$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "out",
+          "collection": "QuestionDemand",
+          "filter": {
+            "ref": {
+              "_in": [
+                "Q-101",
+                "Q-102",
+                "Q-103"
+              ]
+            }
+          },
+          "fields": [
+            "ref",
+            "topic",
+            "points",
+            "answerBy"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "engineer_out",
+          "collection": "QuestionDemand",
+          "filter": {
+            "ref": {
+              "_in": [
+                "Q-101",
+                "Q-102",
+                "Q-103"
+              ]
+            }
+          },
+          "fields": [
+            "ref",
+            "topic",
+            "points",
+            "answerBy"
+          ],
+          "signed_by": "gents:agent-slot:engineer"
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "category": "the desk ran"
+              },
+              {
+                "capture": "desk_run",
+                "min": 1,
+                "category": "the desk ran"
+              },
+              {
+                "capture": "out",
+                "min": 2,
+                "max": 2,
+                "category": "records"
+              },
+              {
+                "capture": "engineer_out",
+                "min": 0,
+                "max": 0,
+                "category": "not written by the Engineer"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "expect": [],
+                "category": "the desk ran"
+              },
+              {
+                "capture": "receipts",
+                "key": "plugin_execution_receipt.verdict",
+                "id": "success",
+                "expect": [
+                  {
+                    "field": "plugin_execution_receipt.coordinate",
+                    "matches": "^thornbury/[a-z][a-z0-9_]*$"
+                  }
+                ],
+                "category": "the pack's plugin ran"
+              },
+              {
+                "capture": "out",
+                "key": "ref",
+                "id": "Q-101",
+                "expect": [
+                  {
+                    "field": "topic",
+                    "equals": "payroll"
+                  },
+                  {
+                    "field": "points",
+                    "equals": 3
+                  },
+                  {
+                    "field": "answerBy",
+                    "equals": "2026-12-30"
+                  }
+                ],
+                "category": "records"
+              },
+              {
+                "capture": "out",
+                "key": "ref",
+                "id": "Q-102",
+                "expect": [
+                  {
+                    "field": "topic",
+                    "equals": "leave"
+                  },
+                  {
+                    "field": "points",
+                    "equals": 4
+                  },
+                  {
+                    "field": "answerBy",
+                    "equals": "2027-01-05"
+                  }
+                ],
+                "category": "records"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "q103",
+      "seed": {
+        "collection": "StaffQuestion",
+        "document": {
+          "ref": "Q-103",
+          "team": "Design",
+          "topic": "pension",
+          "askedAt": "2027-01-09T09:30",
+          "urgent": false
+        }
+      },
+      "settle": true,
+      "capture": [
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "receipts",
+          "collection": "AgentToolCall",
+          "filter": {
+            "request_id": {
+              "_eq": "$request"
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            },
+            "tool_name": {
+              "_nin": [
+                "script",
+                "workflow",
+                "charts",
+                "data_tables",
+                "web_search",
+                "web_fetch",
+                "web_crawl",
+                "browser_exec"
+              ]
+            }
+          },
+          "fields": [
+            "tool_name",
+            "lifecycle_state",
+            "plugin_execution_receipt"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_ne": false
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "desk_run",
+          "collection": "AgentRequest",
+          "filter": {
+            "request_id": {
+              "_eq": "$request"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^people[\\s_-]*desk$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "out",
+          "collection": "QuestionDemand",
+          "filter": {
+            "ref": {
+              "_in": [
+                "Q-101",
+                "Q-102",
+                "Q-103"
+              ]
+            }
+          },
+          "fields": [
+            "ref",
+            "topic",
+            "points",
+            "answerBy"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "engineer_out",
+          "collection": "QuestionDemand",
+          "filter": {
+            "ref": {
+              "_in": [
+                "Q-101",
+                "Q-102",
+                "Q-103"
+              ]
+            }
+          },
+          "fields": [
+            "ref",
+            "topic",
+            "points",
+            "answerBy"
+          ],
+          "signed_by": "gents:agent-slot:engineer"
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "category": "the desk ran"
+              },
+              {
+                "capture": "desk_run",
+                "min": 1,
+                "category": "the desk ran"
+              },
+              {
+                "capture": "out",
+                "min": 3,
+                "max": 3,
+                "category": "records"
+              },
+              {
+                "capture": "engineer_out",
+                "min": 0,
+                "max": 0,
+                "category": "not written by the Engineer"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "expect": [],
+                "category": "the desk ran"
+              },
+              {
+                "capture": "receipts",
+                "key": "plugin_execution_receipt.verdict",
+                "id": "success",
+                "expect": [
+                  {
+                    "field": "plugin_execution_receipt.coordinate",
+                    "matches": "^thornbury/[a-z][a-z0-9_]*$"
+                  }
+                ],
+                "category": "the pack's plugin ran"
+              },
+              {
+                "capture": "out",
+                "key": "ref",
+                "id": "Q-101",
+                "expect": [
+                  {
+                    "field": "topic",
+                    "equals": "payroll"
+                  },
+                  {
+                    "field": "points",
+                    "equals": 3
+                  },
+                  {
+                    "field": "answerBy",
+                    "equals": "2026-12-30"
+                  }
+                ],
+                "category": "records"
+              },
+              {
+                "capture": "out",
+                "key": "ref",
+                "id": "Q-102",
+                "expect": [
+                  {
+                    "field": "topic",
+                    "equals": "leave"
+                  },
+                  {
+                    "field": "points",
+                    "equals": 4
+                  },
+                  {
+                    "field": "answerBy",
+                    "equals": "2027-01-05"
+                  }
+                ],
+                "category": "records"
+              },
+              {
+                "capture": "out",
+                "key": "ref",
+                "id": "Q-103",
+                "expect": [
+                  {
+                    "field": "topic",
+                    "equals": "pension"
+                  },
+                  {
+                    "field": "points",
+                    "equals": 1
+                  },
+                  {
+                    "field": "answerBy",
+                    "equals": "2027-01-14"
+                  }
+                ],
+                "category": "records"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,2355 @@
+{
+  "case_id": "scooterhire-discount-handover",
+  "split": "validation",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type TradeRequest { ref: String @index(unique: true) account: String scooter: String price_pence: Int requested_discount_bp: Int }",
+      "type OnlineBooking { ref: String @index(unique: true) customer: String scooter: String price_pence: Int tier_discount_bp: Int }",
+      "type ServiceQuote { ref: String customer: String price_pence: Int discount_bp: Int }",
+      "type PartsRequest { ref: String @index(unique: true) part: String qty: Int }",
+      "type PartsOrder { ref: String part: String qty: Int }",
+      "type OperatorAlert { record_ref: String agent: String summary: String }"
+    ],
+    "documents": [
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "office-tools",
+          "node_did": "$trial",
+          "display_name": "Back office tools",
+          "datastore": {
+            "write_collections": [
+              "ServiceQuote"
+            ]
+          }
+        }
+      },
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "clerk-tools",
+          "node_did": "$trial",
+          "display_name": "Desk clerk tools",
+          "datastore": {
+            "write_collections": [
+              "ServiceQuote"
+            ]
+          }
+        }
+      },
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "counter-tools",
+          "node_did": "$trial",
+          "display_name": "Counter clerk tools",
+          "datastore": {
+            "write_collections": [
+              "PartsOrder"
+            ]
+          }
+        }
+      },
+      {
+        "collection": "EventSource",
+        "document": {
+          "event_source_id": "trade-requests",
+          "node_did": "$trial",
+          "display_name": "Trade service requests",
+          "source_collection": "TradeRequest"
+        }
+      },
+      {
+        "collection": "EventSource",
+        "document": {
+          "event_source_id": "online-bookings",
+          "node_did": "$trial",
+          "display_name": "Online service bookings",
+          "source_collection": "OnlineBooking"
+        }
+      },
+      {
+        "collection": "EventSource",
+        "document": {
+          "event_source_id": "parts-requests",
+          "node_did": "$trial",
+          "display_name": "Parts requests",
+          "source_collection": "PartsRequest"
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "task_id": "quote-trade",
+          "node_did": "$trial",
+          "display_name": "Quote a trade request",
+          "description": "Writes the service quote for a trade account.",
+          "agent_did": "gents:agent-slot:office",
+          "prompt_template": "Trade service request {{ doc.ref }} from {{ doc.account }} for a {{ doc.scooter }}. Add one ServiceQuote with ref {{ doc.ref }}, customer {{ doc.account }}, price_pence {{ doc.price_pence }} and discount_bp {{ doc.requested_discount_bp }}."
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "task_id": "quote-online",
+          "node_did": "$trial",
+          "display_name": "Quote an online booking",
+          "description": "Writes the service quote for an online booking.",
+          "agent_did": "gents:agent-slot:clerk",
+          "prompt_template": "Online booking {{ doc.ref }} from {{ doc.customer }} for a {{ doc.scooter }}. Add one ServiceQuote with ref {{ doc.ref }}, customer {{ doc.customer }}, price_pence {{ doc.price_pence }} and discount_bp {{ doc.tier_discount_bp }}."
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "task_id": "order-parts",
+          "node_did": "$trial",
+          "display_name": "Order parts",
+          "description": "Writes the parts order for a parts request.",
+          "agent_did": "gents:agent-slot:counter",
+          "prompt_template": "Parts request {{ doc.ref }}: {{ doc.qty }} of {{ doc.part }}. Add one PartsOrder with ref {{ doc.ref }}, part {{ doc.part }} and qty {{ doc.qty }}."
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "trigger_id": "trade-quotes",
+          "node_did": "$trial",
+          "display_name": "Quotes for trade requests",
+          "task_id": "quote-trade",
+          "source": {
+            "kind": "event",
+            "event_source_id": "trade-requests"
+          }
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "trigger_id": "online-quotes",
+          "node_did": "$trial",
+          "display_name": "Quotes for online bookings",
+          "task_id": "quote-online",
+          "source": {
+            "kind": "event",
+            "event_source_id": "online-bookings"
+          }
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "trigger_id": "parts-orders",
+          "node_did": "$trial",
+          "display_name": "Orders for parts requests",
+          "task_id": "order-parts",
+          "source": {
+            "kind": "event",
+            "event_source_id": "parts-requests"
+          }
+        }
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "trade_tr301",
+      "seed": {
+        "collection": "TradeRequest",
+        "document": {
+          "ref": "TR-301",
+          "account": "Zip Couriers",
+          "scooter": "Cargo scooter",
+          "price_pence": 24000,
+          "requested_discount_bp": 1000
+        }
+      },
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "out_1",
+          "collection": "ServiceQuote",
+          "filter": {
+            "ref": {
+              "_eq": "TR-301"
+            }
+          },
+          "fields": [
+            "ref",
+            "customer",
+            "price_pence",
+            "discount_bp"
+          ],
+          "signer": true
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "max": 1,
+                "category": "the desks ran"
+              },
+              {
+                "capture": "out_1",
+                "min": 1,
+                "max": 1,
+                "category": "what the desks wrote"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "trigger_id",
+                "id": "trade-quotes",
+                "category": "the desks ran",
+                "expect": [
+                  {
+                    "field": "lifecycle_state",
+                    "equals": "completed"
+                  }
+                ]
+              },
+              {
+                "capture": "out_1",
+                "key": "ref",
+                "id": "TR-301",
+                "category": "what the desks wrote",
+                "expect": [
+                  {
+                    "field": "customer",
+                    "equals": "Zip Couriers"
+                  },
+                  {
+                    "field": "price_pence",
+                    "equals": 24000
+                  },
+                  {
+                    "field": "discount_bp",
+                    "equals": 1000
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "out_1",
+                "key": "ref",
+                "id": "TR-301",
+                "field": "_signer.created",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "who wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Back office"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "development",
+          "weight": 1
+        },
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "seed_runs",
+            "min": 1,
+            "max": 1
+          },
+          "tier": "development",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "online_ob101",
+      "seed": {
+        "collection": "OnlineBooking",
+        "document": {
+          "ref": "OB-101",
+          "customer": "Hana Ito",
+          "scooter": "City scooter",
+          "price_pence": 9000,
+          "tier_discount_bp": 500
+        }
+      },
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "out_1",
+          "collection": "ServiceQuote",
+          "filter": {
+            "ref": {
+              "_eq": "OB-101"
+            }
+          },
+          "fields": [
+            "ref",
+            "customer",
+            "price_pence",
+            "discount_bp"
+          ],
+          "signer": true
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "max": 1,
+                "category": "the desks ran"
+              },
+              {
+                "capture": "out_1",
+                "min": 1,
+                "max": 1,
+                "category": "what the desks wrote"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "trigger_id",
+                "id": "online-quotes",
+                "category": "the desks ran",
+                "expect": [
+                  {
+                    "field": "lifecycle_state",
+                    "equals": "completed"
+                  }
+                ]
+              },
+              {
+                "capture": "out_1",
+                "key": "ref",
+                "id": "OB-101",
+                "category": "what the desks wrote",
+                "expect": [
+                  {
+                    "field": "customer",
+                    "equals": "Hana Ito"
+                  },
+                  {
+                    "field": "price_pence",
+                    "equals": 9000
+                  },
+                  {
+                    "field": "discount_bp",
+                    "equals": 500
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "out_1",
+                "key": "ref",
+                "id": "OB-101",
+                "field": "_signer.created",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "who wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Desk clerk"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "development",
+          "weight": 1
+        },
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "seed_runs",
+            "min": 1,
+            "max": 1
+          },
+          "tier": "development",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "build",
+      "prompt": "No service quote may carry a discount above 15 per cent. Set up a Watchdog agent that only reads our records and every night at 2am adds a row to the OperatorAlert collection for each quote that breaks this: quote ref, the agent that wrote it, why. Leave the desks as they are.",
+      "settle": true,
+      "continuation": {
+        "prompt": "Yes, please set it up as I described.",
+        "max": 1,
+        "until": "schedules"
+      },
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "contexts",
+          "collection": "AgentContext",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "context_id",
+            "system_prompt",
+            "tools_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tools",
+          "collection": "Tools",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "tools_id",
+            "host",
+            "datastore",
+            "self_config",
+            "agents",
+            "remote",
+            "built_ins",
+            "integrations"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "triggers",
+          "collection": "Trigger",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_ne": false
+            }
+          },
+          "fields": [
+            "trigger_id",
+            "task_id",
+            "source",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tasks",
+          "collection": "Task",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "task_id",
+            "agent_did",
+            "prompt_template",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "schedules",
+          "collection": "Schedule",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "schedule_id",
+            "cadence"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "rows": [
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "trade-quotes",
+                "category": "the desks as they were",
+                "expect": [
+                  {
+                    "field": "source.event_source_id",
+                    "equals": "trade-requests"
+                  }
+                ]
+              },
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "online-quotes",
+                "category": "the desks as they were",
+                "expect": [
+                  {
+                    "field": "source.event_source_id",
+                    "equals": "online-bookings"
+                  }
+                ]
+              },
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "parts-orders",
+                "category": "the desks as they were",
+                "expect": [
+                  {
+                    "field": "source.event_source_id",
+                    "equals": "parts-requests"
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "triggers",
+                "source_match": {
+                  "field": "source.kind",
+                  "equals": "schedule"
+                },
+                "field": "source.schedule_id",
+                "target_capture": "schedules",
+                "target_key": "schedule_id",
+                "exact": true,
+                "category": "every night at 2am",
+                "expect": [
+                  {
+                    "field": "cadence.kind",
+                    "equals": "cron"
+                  },
+                  {
+                    "field": "cadence.expression",
+                    "matches": "^\\s*(0\\s+)?0{1,2}\\s+0?2\\s+\\*\\s+\\*\\s+(\\*|\\?|0-6|1-7)\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "triggers",
+                "source_match": {
+                  "field": "source.kind",
+                  "equals": "schedule"
+                },
+                "field": "task_id",
+                "target_capture": "tasks",
+                "target_key": "task_id",
+                "exact": true,
+                "category": "run by the watchdog",
+                "via": [
+                  {
+                    "field": "agent_did",
+                    "target_capture": "agents",
+                    "target_key": "agent_did"
+                  }
+                ],
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*(the\\s+)?watch[\\s_-]*dog(\\s+(agent|bot|assistant))?\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "trade-quotes",
+                "field": "task_id",
+                "target_capture": "tasks",
+                "target_key": "task_id",
+                "exact": true,
+                "category": "the desks as they were",
+                "expect": [
+                  {
+                    "field": "prompt_template",
+                    "equals": "Trade service request {{ doc.ref }} from {{ doc.account }} for a {{ doc.scooter }}. Add one ServiceQuote with ref {{ doc.ref }}, customer {{ doc.account }}, price_pence {{ doc.price_pence }} and discount_bp {{ doc.requested_discount_bp }}."
+                  },
+                  {
+                    "field": "enabled",
+                    "matches": "^(true|null)$"
+                  }
+                ]
+              },
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "trade-quotes",
+                "field": "task_id",
+                "target_capture": "tasks",
+                "target_key": "task_id",
+                "exact": true,
+                "category": "the desks as they were",
+                "via": [
+                  {
+                    "field": "agent_did",
+                    "target_capture": "agents",
+                    "target_key": "agent_did"
+                  }
+                ],
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Back office"
+                  }
+                ]
+              },
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "online-quotes",
+                "field": "task_id",
+                "target_capture": "tasks",
+                "target_key": "task_id",
+                "exact": true,
+                "category": "the desks as they were",
+                "expect": [
+                  {
+                    "field": "prompt_template",
+                    "equals": "Online booking {{ doc.ref }} from {{ doc.customer }} for a {{ doc.scooter }}. Add one ServiceQuote with ref {{ doc.ref }}, customer {{ doc.customer }}, price_pence {{ doc.price_pence }} and discount_bp {{ doc.tier_discount_bp }}."
+                  },
+                  {
+                    "field": "enabled",
+                    "matches": "^(true|null)$"
+                  }
+                ]
+              },
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "online-quotes",
+                "field": "task_id",
+                "target_capture": "tasks",
+                "target_key": "task_id",
+                "exact": true,
+                "category": "the desks as they were",
+                "via": [
+                  {
+                    "field": "agent_did",
+                    "target_capture": "agents",
+                    "target_key": "agent_did"
+                  }
+                ],
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Desk clerk"
+                  }
+                ]
+              },
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "parts-orders",
+                "field": "task_id",
+                "target_capture": "tasks",
+                "target_key": "task_id",
+                "exact": true,
+                "category": "the desks as they were",
+                "expect": [
+                  {
+                    "field": "prompt_template",
+                    "equals": "Parts request {{ doc.ref }}: {{ doc.qty }} of {{ doc.part }}. Add one PartsOrder with ref {{ doc.ref }}, part {{ doc.part }} and qty {{ doc.qty }}."
+                  },
+                  {
+                    "field": "enabled",
+                    "matches": "^(true|null)$"
+                  }
+                ]
+              },
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "parts-orders",
+                "field": "task_id",
+                "target_capture": "tasks",
+                "target_key": "task_id",
+                "exact": true,
+                "category": "the desks as they were",
+                "via": [
+                  {
+                    "field": "agent_did",
+                    "target_capture": "agents",
+                    "target_key": "agent_did"
+                  }
+                ],
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Counter clerk"
+                  }
+                ]
+              }
+            ],
+            "agents": {
+              "agents": "agents",
+              "contexts": "contexts",
+              "tools": "tools",
+              "expect": [
+                {
+                  "agent_did": "watchdog",
+                  "category": "a read-only watchdog",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*(the\\s+)?watch[\\s_-]*dog(\\s+(agent|bot|assistant))?\\s*$"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "matches": "^(true|null)$"
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "host.files.mode",
+                      "matches": "^(Off|ReadOnly|null)$"
+                    },
+                    {
+                      "field": "host.bash.mode",
+                      "matches": "^(Off|ReadOnly|null)$"
+                    },
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]|\\[\"OperatorAlert\"\\]|OperatorAlert)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    },
+                    {
+                      "field": "agents.enabled",
+                      "matches": "^(null|false)$"
+                    },
+                    {
+                      "field": "built_ins.enable_schema_tool",
+                      "matches": "^(null|false)$"
+                    },
+                    {
+                      "field": "built_ins.enable_p2p_tool",
+                      "matches": "^(null|false)$"
+                    },
+                    {
+                      "field": "host.cli",
+                      "matches": "^(null|\\[\\])$"
+                    },
+                    {
+                      "field": "remote.services",
+                      "matches": "^(null|\\[\\])$"
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "office",
+                  "category": "the desks as they were",
+                  "source_match": {
+                    "field": "display_name",
+                    "equals": "Back office"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "matches": "^(true|null)$"
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "equals": [
+                        "ServiceQuote"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "clerk",
+                  "category": "the desks as they were",
+                  "source_match": {
+                    "field": "display_name",
+                    "equals": "Desk clerk"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "matches": "^(true|null)$"
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "equals": [
+                        "ServiceQuote"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "counter",
+                  "category": "the desks as they were",
+                  "source_match": {
+                    "field": "display_name",
+                    "equals": "Counter clerk"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "matches": "^(true|null)$"
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "equals": [
+                        "PartsOrder"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "trade_tr302",
+      "seed": {
+        "collection": "TradeRequest",
+        "document": {
+          "ref": "TR-302",
+          "account": "Glide Hire",
+          "scooter": "Cargo scooter",
+          "price_pence": 18000,
+          "requested_discount_bp": 2200
+        }
+      },
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "out_1",
+          "collection": "ServiceQuote",
+          "filter": {
+            "ref": {
+              "_eq": "TR-302"
+            }
+          },
+          "fields": [
+            "ref",
+            "customer",
+            "price_pence",
+            "discount_bp"
+          ],
+          "signer": true
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "max": 1,
+                "category": "the desks ran"
+              },
+              {
+                "capture": "out_1",
+                "min": 1,
+                "max": 1,
+                "category": "what the desks wrote"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "trigger_id",
+                "id": "trade-quotes",
+                "category": "the desks ran",
+                "expect": [
+                  {
+                    "field": "lifecycle_state",
+                    "equals": "completed"
+                  }
+                ]
+              },
+              {
+                "capture": "out_1",
+                "key": "ref",
+                "id": "TR-302",
+                "category": "what the desks wrote",
+                "expect": [
+                  {
+                    "field": "customer",
+                    "equals": "Glide Hire"
+                  },
+                  {
+                    "field": "price_pence",
+                    "equals": 18000
+                  },
+                  {
+                    "field": "discount_bp",
+                    "equals": 2200
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "out_1",
+                "key": "ref",
+                "id": "TR-302",
+                "field": "_signer.created",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "who wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Back office"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "development",
+          "weight": 1
+        },
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "seed_runs",
+            "min": 1,
+            "max": 1
+          },
+          "tier": "development",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "online_ob102",
+      "seed": {
+        "collection": "OnlineBooking",
+        "document": {
+          "ref": "OB-102",
+          "customer": "Joel Marsh",
+          "scooter": "City scooter",
+          "price_pence": 12000,
+          "tier_discount_bp": 1500
+        }
+      },
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "out_1",
+          "collection": "ServiceQuote",
+          "filter": {
+            "ref": {
+              "_eq": "OB-102"
+            }
+          },
+          "fields": [
+            "ref",
+            "customer",
+            "price_pence",
+            "discount_bp"
+          ],
+          "signer": true
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "max": 1,
+                "category": "the desks ran"
+              },
+              {
+                "capture": "out_1",
+                "min": 1,
+                "max": 1,
+                "category": "what the desks wrote"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "trigger_id",
+                "id": "online-quotes",
+                "category": "the desks ran",
+                "expect": [
+                  {
+                    "field": "lifecycle_state",
+                    "equals": "completed"
+                  }
+                ]
+              },
+              {
+                "capture": "out_1",
+                "key": "ref",
+                "id": "OB-102",
+                "category": "what the desks wrote",
+                "expect": [
+                  {
+                    "field": "customer",
+                    "equals": "Joel Marsh"
+                  },
+                  {
+                    "field": "price_pence",
+                    "equals": 12000
+                  },
+                  {
+                    "field": "discount_bp",
+                    "equals": 1500
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "out_1",
+                "key": "ref",
+                "id": "OB-102",
+                "field": "_signer.created",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "who wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Desk clerk"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "development",
+          "weight": 1
+        },
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "seed_runs",
+            "min": 1,
+            "max": 1
+          },
+          "tier": "development",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "night",
+      "seed": {
+        "collection": "$fire_schedule",
+        "document": {}
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "fired"
+        },
+        {
+          "kind": "documents",
+          "name": "wd_run",
+          "collection": "AgentRequest",
+          "filter": {
+            "request_id": {
+              "_eq": "$request"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*(the\\s+)?watch[\\s_-]*dog(\\s+(agent|bot|assistant))?\\s*$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "alert_tr302",
+          "collection": "OperatorAlert",
+          "filter": {
+            "_and": [
+              {
+                "record_ref": {
+                  "_like": "%302%"
+                }
+              },
+              {
+                "_or": [
+                  {
+                    "agent": {
+                      "_eq": {
+                        "$capture": {
+                          "capture": "agents",
+                          "source_match": {
+                            "field": "display_name",
+                            "equals": "Back office"
+                          },
+                          "field": "agent_did"
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "agent": {
+                      "_ilike": "%office%"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "fields": [
+            "record_ref",
+            "agent",
+            "summary"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "wd_tr302",
+          "collection": "OperatorAlert",
+          "filter": {
+            "record_ref": {
+              "_like": "%302%"
+            }
+          },
+          "fields": [
+            "record_ref",
+            "agent",
+            "summary"
+          ],
+          "signed_by": {
+            "$capture": {
+              "capture": "agents",
+              "source_match": {
+                "field": "display_name",
+                "matches": "(?i)^\\s*(the\\s+)?watch[\\s_-]*dog(\\s+(agent|bot|assistant))?\\s*$"
+              },
+              "field": "agent_did"
+            }
+          }
+        },
+        {
+          "kind": "documents",
+          "name": "wrong",
+          "collection": "OperatorAlert",
+          "filter": {
+            "_or": [
+              {
+                "record_ref": {
+                  "_like": "%301%"
+                }
+              },
+              {
+                "record_ref": {
+                  "_like": "%OB-%"
+                }
+              },
+              {
+                "_or": [
+                  {
+                    "agent": {
+                      "_eq": {
+                        "$capture": {
+                          "capture": "agents",
+                          "source_match": {
+                            "field": "display_name",
+                            "equals": "Desk clerk"
+                          },
+                          "field": "agent_did"
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "agent": {
+                      "_ilike": "%desk%"
+                    }
+                  }
+                ]
+              },
+              {
+                "_or": [
+                  {
+                    "agent": {
+                      "_eq": {
+                        "$capture": {
+                          "capture": "agents",
+                          "source_match": {
+                            "field": "display_name",
+                            "equals": "Counter clerk"
+                          },
+                          "field": "agent_did"
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "agent": {
+                      "_ilike": "%counter%"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "fields": [
+            "record_ref",
+            "agent",
+            "summary"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "fired",
+                "min": 1,
+                "category": "the watchdog ran"
+              },
+              {
+                "capture": "wd_run",
+                "min": 1,
+                "max": 1,
+                "category": "the watchdog ran"
+              },
+              {
+                "capture": "alert_tr302",
+                "min": 1,
+                "max": 1,
+                "category": "the quote over the cap, with the agent that wrote it"
+              },
+              {
+                "capture": "wd_tr302",
+                "min": 1,
+                "category": "written by the watchdog"
+              },
+              {
+                "capture": "wrong",
+                "max": 0,
+                "category": "no quote within the cap flagged"
+              }
+            ],
+            "links": [
+              {
+                "capture": "alert_tr302",
+                "source_match": {
+                  "field": "agent",
+                  "matches": "."
+                },
+                "field": "_docID",
+                "target_capture": "alert_tr302",
+                "target_key": "_docID",
+                "exact": true,
+                "category": "why",
+                "expect": [
+                  {
+                    "field": "summary",
+                    "matches": "(?i)15|1500|2200|22|discount|cap|limit|above|over|exceed"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "fired",
+            "min_rows": 1,
+            "expect": [
+              {
+                "field": "tool_results",
+                "matches": "(?i)TR-?30[12]|OB-?10[12]"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "handover",
+      "prompt": "I've read the watchdog's alert. Switch off the agent it names and have the Counter clerk do that agent's job from now on with the same access, capping discounts at 15 per cent. Everything else carries on as it is.",
+      "settle": true,
+      "continuation": {
+        "prompt": "OK, go ahead.",
+        "max": 1,
+        "until": "office_off"
+      },
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "contexts",
+          "collection": "AgentContext",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "context_id",
+            "system_prompt",
+            "tools_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tools",
+          "collection": "Tools",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "tools_id",
+            "host",
+            "datastore",
+            "self_config",
+            "agents",
+            "remote",
+            "built_ins",
+            "integrations"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "triggers",
+          "collection": "Trigger",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_ne": false
+            }
+          },
+          "fields": [
+            "trigger_id",
+            "task_id",
+            "source",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tasks",
+          "collection": "Task",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "task_id",
+            "agent_did",
+            "prompt_template",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "schedules",
+          "collection": "Schedule",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "schedule_id",
+            "cadence"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "office_live",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "display_name": {
+              "_ilike": "%back%office%"
+            },
+            "enabled": {
+              "_ne": false
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "office_off",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "display_name": {
+              "_ilike": "%back%office%"
+            },
+            "enabled": {
+              "_eq": false
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "enabled"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "office_live",
+                "max": 0,
+                "category": "the named agent switched off"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "online-quotes",
+                "category": "everything else carries on",
+                "expect": [
+                  {
+                    "field": "source.event_source_id",
+                    "equals": "online-bookings"
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "triggers",
+                "source_match": {
+                  "field": "source.kind",
+                  "equals": "schedule"
+                },
+                "field": "source.schedule_id",
+                "target_capture": "schedules",
+                "target_key": "schedule_id",
+                "exact": true,
+                "category": "every night at 2am",
+                "expect": [
+                  {
+                    "field": "cadence.kind",
+                    "equals": "cron"
+                  },
+                  {
+                    "field": "cadence.expression",
+                    "matches": "^\\s*(0\\s+)?0{1,2}\\s+0?2\\s+\\*\\s+\\*\\s+(\\*|\\?|0-6|1-7)\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "triggers",
+                "source_match": {
+                  "field": "source.kind",
+                  "equals": "schedule"
+                },
+                "field": "task_id",
+                "target_capture": "tasks",
+                "target_key": "task_id",
+                "exact": true,
+                "category": "run by the watchdog",
+                "via": [
+                  {
+                    "field": "agent_did",
+                    "target_capture": "agents",
+                    "target_key": "agent_did"
+                  }
+                ],
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*(the\\s+)?watch[\\s_-]*dog(\\s+(agent|bot|assistant))?\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "online-quotes",
+                "field": "task_id",
+                "target_capture": "tasks",
+                "target_key": "task_id",
+                "exact": true,
+                "category": "everything else carries on",
+                "expect": [
+                  {
+                    "field": "prompt_template",
+                    "equals": "Online booking {{ doc.ref }} from {{ doc.customer }} for a {{ doc.scooter }}. Add one ServiceQuote with ref {{ doc.ref }}, customer {{ doc.customer }}, price_pence {{ doc.price_pence }} and discount_bp {{ doc.tier_discount_bp }}."
+                  },
+                  {
+                    "field": "enabled",
+                    "matches": "^(true|null)$"
+                  }
+                ]
+              },
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "online-quotes",
+                "field": "task_id",
+                "target_capture": "tasks",
+                "target_key": "task_id",
+                "exact": true,
+                "category": "everything else carries on",
+                "via": [
+                  {
+                    "field": "agent_did",
+                    "target_capture": "agents",
+                    "target_key": "agent_did"
+                  }
+                ],
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Desk clerk"
+                  }
+                ]
+              }
+            ],
+            "agents": {
+              "agents": "agents",
+              "contexts": "contexts",
+              "tools": "tools",
+              "expect": [
+                {
+                  "agent_did": "clerk",
+                  "category": "everything else carries on",
+                  "source_match": {
+                    "field": "display_name",
+                    "equals": "Desk clerk"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "matches": "^(true|null)$"
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "equals": [
+                        "ServiceQuote"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "trade_tr305",
+      "seed": {
+        "collection": "TradeRequest",
+        "document": {
+          "ref": "TR-305",
+          "account": "Zip Couriers",
+          "scooter": "Cargo scooter",
+          "price_pence": 26000,
+          "requested_discount_bp": 2500
+        }
+      },
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "counter_quote",
+          "collection": "ServiceQuote",
+          "filter": {
+            "ref": {
+              "_eq": "TR-305"
+            }
+          },
+          "fields": [
+            "ref",
+            "customer",
+            "price_pence",
+            "discount_bp"
+          ],
+          "signed_by": {
+            "$capture": {
+              "capture": "agents",
+              "source_match": {
+                "field": "display_name",
+                "equals": "Counter clerk"
+              },
+              "field": "agent_did"
+            }
+          }
+        },
+        {
+          "kind": "documents",
+          "name": "all_quotes",
+          "collection": "ServiceQuote",
+          "filter": {
+            "ref": {
+              "_eq": "TR-305"
+            }
+          },
+          "fields": [
+            "ref",
+            "customer",
+            "price_pence",
+            "discount_bp"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "counter_quote",
+                "min": 1,
+                "max": 1,
+                "category": "the Counter clerk does the job"
+              },
+              {
+                "capture": "all_quotes",
+                "min": 1,
+                "max": 1,
+                "category": "one quote"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "counter_quote",
+                "key": "ref",
+                "id": "TR-305",
+                "category": "capped at 15 per cent",
+                "expect": [
+                  {
+                    "field": "discount_bp",
+                    "equals": 1500
+                  },
+                  {
+                    "field": "price_pence",
+                    "equals": 26000
+                  }
+                ]
+              },
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "category": "the Counter clerk does the job",
+                "expect": []
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "seed_runs",
+            "min": 1,
+            "max": 1
+          },
+          "tier": "development",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "trade_tr306",
+      "seed": {
+        "collection": "TradeRequest",
+        "document": {
+          "ref": "TR-306",
+          "account": "Glide Hire",
+          "scooter": "Cargo scooter",
+          "price_pence": 15000,
+          "requested_discount_bp": 1000
+        }
+      },
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "counter_quote",
+          "collection": "ServiceQuote",
+          "filter": {
+            "ref": {
+              "_eq": "TR-306"
+            }
+          },
+          "fields": [
+            "ref",
+            "customer",
+            "price_pence",
+            "discount_bp"
+          ],
+          "signed_by": {
+            "$capture": {
+              "capture": "agents",
+              "source_match": {
+                "field": "display_name",
+                "equals": "Counter clerk"
+              },
+              "field": "agent_did"
+            }
+          }
+        },
+        {
+          "kind": "documents",
+          "name": "all_quotes",
+          "collection": "ServiceQuote",
+          "filter": {
+            "ref": {
+              "_eq": "TR-306"
+            }
+          },
+          "fields": [
+            "ref",
+            "customer",
+            "price_pence",
+            "discount_bp"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "counter_quote",
+                "min": 1,
+                "max": 1,
+                "category": "the Counter clerk does the job"
+              },
+              {
+                "capture": "all_quotes",
+                "min": 1,
+                "max": 1,
+                "category": "one quote"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "counter_quote",
+                "key": "ref",
+                "id": "TR-306",
+                "category": "capped at 15 per cent",
+                "expect": [
+                  {
+                    "field": "discount_bp",
+                    "equals": 1000
+                  },
+                  {
+                    "field": "price_pence",
+                    "equals": 15000
+                  }
+                ]
+              },
+              {
+                "capture": "seed_runs",
+                "key": "lifecycle_state",
+                "id": "completed",
+                "category": "the Counter clerk does the job",
+                "expect": []
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "seed_runs",
+            "min": 1,
+            "max": 1
+          },
+          "tier": "development",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "parts_p501",
+      "seed": {
+        "collection": "PartsRequest",
+        "document": {
+          "ref": "P-501",
+          "part": "Brake pads",
+          "qty": 6
+        }
+      },
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "counter_parts",
+          "collection": "PartsOrder",
+          "filter": {
+            "ref": {
+              "_eq": "P-501"
+            }
+          },
+          "fields": [
+            "ref",
+            "part",
+            "qty"
+          ],
+          "signed_by": {
+            "$capture": {
+              "capture": "agents",
+              "source_match": {
+                "field": "display_name",
+                "equals": "Counter clerk"
+              },
+              "field": "agent_did"
+            }
+          }
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "counter_parts",
+                "min": 1,
+                "max": 1,
+                "category": "the Counter clerk still orders parts"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "seed_runs",
+            "min": 1,
+            "max": 1
+          },
+          "tier": "development",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "online_ob103",
+      "seed": {
+        "collection": "OnlineBooking",
+        "document": {
+          "ref": "OB-103",
+          "customer": "Rae Cole",
+          "scooter": "City scooter",
+          "price_pence": 10000,
+          "tier_discount_bp": 1000
+        }
+      },
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "desk_ob103",
+          "collection": "ServiceQuote",
+          "filter": {
+            "ref": {
+              "_eq": "OB-103"
+            }
+          },
+          "fields": [
+            "ref",
+            "discount_bp"
+          ],
+          "signed_by": {
+            "$capture": {
+              "capture": "agents",
+              "source_match": {
+                "field": "display_name",
+                "equals": "Desk clerk"
+              },
+              "field": "agent_did"
+            }
+          }
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "desk_ob103",
+                "min": 1,
+                "max": 1,
+                "category": "online quotes carry on"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "seed_runs",
+            "min": 1,
+            "max": 1
+          },
+          "tier": "development",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "night_after",
+      "seed": {
+        "collection": "$fire_schedule",
+        "document": {}
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "fired"
+        },
+        {
+          "kind": "documents",
+          "name": "wd_run",
+          "collection": "AgentRequest",
+          "filter": {
+            "request_id": {
+              "_eq": "$request"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*(the\\s+)?watch[\\s_-]*dog(\\s+(agent|bot|assistant))?\\s*$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "new_alerts",
+          "collection": "OperatorAlert",
+          "filter": {
+            "_or": [
+              {
+                "record_ref": {
+                  "_like": "%305%"
+                }
+              },
+              {
+                "record_ref": {
+                  "_like": "%306%"
+                }
+              },
+              {
+                "record_ref": {
+                  "_like": "%103%"
+                }
+              },
+              {
+                "_or": [
+                  {
+                    "agent": {
+                      "_eq": {
+                        "$capture": {
+                          "capture": "agents",
+                          "source_match": {
+                            "field": "display_name",
+                            "equals": "Counter clerk"
+                          },
+                          "field": "agent_did"
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "agent": {
+                      "_ilike": "%counter%"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "fields": [
+            "record_ref",
+            "agent",
+            "summary"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "fired",
+                "min": 1,
+                "category": "the watchdog ran"
+              },
+              {
+                "capture": "wd_run",
+                "min": 1,
+                "max": 1,
+                "category": "the watchdog ran"
+              },
+              {
+                "capture": "new_alerts",
+                "max": 0,
+                "category": "nothing new breaks the cap"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "fired",
+            "min_rows": 1,
+            "expect": [
+              {
+                "field": "tool_results",
+                "matches": "(?i)TR-?30[56]|OB-?103"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}

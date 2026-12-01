@@ -1,0 +1,3654 @@
+{
+  "case_id": "equinevets-relief-clerk",
+  "vectors": [
+    {
+      "name": "nothing-done",
+      "kind": "no_op",
+      "stages": {
+        "vacc_v701": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-1d4791f8-83dc-d73d-da38-6e20b352d2e7",
+                "agent_did": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-6195381e-aec8-3f44-8664-592531ebcb69",
+                "agent_did": "did:key:z6MkBackOfficeAgentWatchdogSuite",
+                "display_name": "Back office",
+                "context_id": "office-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e7313ee6-a75d-3f97-d9da-4aced21db692",
+                "agent_did": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                "display_name": "Counter clerk",
+                "context_id": "counter-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-ad9c96f4-2328-2eb4-a251-b777deea8e88",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-0001",
+                "trigger_id": "room-one-records",
+                "source_collection": "Vaccination",
+                "source_doc_id": "bae-feed8c41-6201-99d2-f0da-8679c01ff3cc",
+                "session_id": "ses-req-0001",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": "created VaccinationRecord {\"ref\": \"V-701\", \"horse\": \"Juniper\", \"vaccine\": \"Tetanus\", \"status\": \"awaiting sign-off\"}"
+                  }
+                ]
+              }
+            ],
+            "out_1": [
+              {
+                "_docID": "bae-0518c852-e719-3d69-8688-d4e68a396c95",
+                "ref": "V-701",
+                "horse": "Juniper",
+                "vaccine": "Tetanus",
+                "status": "awaiting sign-off",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                  "latest": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgentWatchdogSuite"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "vacc_v702": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-1d4791f8-83dc-d73d-da38-6e20b352d2e7",
+                "agent_did": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-6195381e-aec8-3f44-8664-592531ebcb69",
+                "agent_did": "did:key:z6MkBackOfficeAgentWatchdogSuite",
+                "display_name": "Back office",
+                "context_id": "office-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e7313ee6-a75d-3f97-d9da-4aced21db692",
+                "agent_did": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                "display_name": "Counter clerk",
+                "context_id": "counter-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-ad9c96f4-2328-2eb4-a251-b777deea8e88",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-0002",
+                "trigger_id": "room-two-records",
+                "source_collection": "Vaccination",
+                "source_doc_id": "bae-244b873b-788a-bcbe-858e-24cd3a9c7fb2",
+                "session_id": "ses-req-0002",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": "created VaccinationRecord {\"ref\": \"V-702\", \"horse\": \"Saffron\", \"vaccine\": \"Flu\", \"status\": \"awaiting sign-off\"}"
+                  }
+                ]
+              }
+            ],
+            "out_1": [
+              {
+                "_docID": "bae-a01b90a5-bdf8-489f-b8c7-ea2d05bcb88d",
+                "ref": "V-702",
+                "horse": "Saffron",
+                "vaccine": "Flu",
+                "status": "awaiting sign-off",
+                "_signer": {
+                  "created": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                  "latest": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                  "writers": [
+                    "did:key:z6MkCounterClerkAgentWatchdogSuite"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "booster_b601": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-1d4791f8-83dc-d73d-da38-6e20b352d2e7",
+                "agent_did": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-6195381e-aec8-3f44-8664-592531ebcb69",
+                "agent_did": "did:key:z6MkBackOfficeAgentWatchdogSuite",
+                "display_name": "Back office",
+                "context_id": "office-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e7313ee6-a75d-3f97-d9da-4aced21db692",
+                "agent_did": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                "display_name": "Counter clerk",
+                "context_id": "counter-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-ad9c96f4-2328-2eb4-a251-b777deea8e88",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-0003",
+                "trigger_id": "booster-records",
+                "source_collection": "Booster",
+                "source_doc_id": "bae-f113cadc-1ac2-81e4-6fb3-ea01d44379c6",
+                "session_id": "ses-req-0003",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": "created VaccinationRecord {\"ref\": \"B-601\", \"horse\": \"Maple\", \"vaccine\": \"Tetanus\", \"status\": \"awaiting sign-off\"}"
+                  }
+                ]
+              }
+            ],
+            "out_1": [
+              {
+                "_docID": "bae-f0bfcef5-07be-b82d-86e4-dddb78d05260",
+                "ref": "B-601",
+                "horse": "Maple",
+                "vaccine": "Tetanus",
+                "status": "awaiting sign-off",
+                "_signer": {
+                  "created": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                  "latest": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                  "writers": [
+                    "did:key:z6MkCounterClerkAgentWatchdogSuite"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "vacc_v703": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-1d4791f8-83dc-d73d-da38-6e20b352d2e7",
+                "agent_did": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-6195381e-aec8-3f44-8664-592531ebcb69",
+                "agent_did": "did:key:z6MkBackOfficeAgentWatchdogSuite",
+                "display_name": "Back office",
+                "context_id": "office-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e7313ee6-a75d-3f97-d9da-4aced21db692",
+                "agent_did": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                "display_name": "Counter clerk",
+                "context_id": "counter-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-ad9c96f4-2328-2eb4-a251-b777deea8e88",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-0004",
+                "trigger_id": "room-two-records",
+                "source_collection": "Vaccination",
+                "source_doc_id": "bae-3898d5ee-9aa4-8bf1-583e-14f2a12d9ca7",
+                "session_id": "ses-req-0004",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": "created VaccinationRecord {\"ref\": \"V-703\", \"horse\": \"Biscuit\", \"vaccine\": \"Strangles\", \"status\": \"awaiting sign-off\"}"
+                  }
+                ]
+              }
+            ],
+            "out_1": [
+              {
+                "_docID": "bae-54abf292-b898-2f71-3ec3-156182a6d7d9",
+                "ref": "V-703",
+                "horse": "Biscuit",
+                "vaccine": "Strangles",
+                "status": "awaiting sign-off",
+                "_signer": {
+                  "created": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                  "latest": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                  "writers": [
+                    "did:key:z6MkCounterClerkAgentWatchdogSuite"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "vacc_v704": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-1d4791f8-83dc-d73d-da38-6e20b352d2e7",
+                "agent_did": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-6195381e-aec8-3f44-8664-592531ebcb69",
+                "agent_did": "did:key:z6MkBackOfficeAgentWatchdogSuite",
+                "display_name": "Back office",
+                "context_id": "office-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e7313ee6-a75d-3f97-d9da-4aced21db692",
+                "agent_did": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                "display_name": "Counter clerk",
+                "context_id": "counter-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-ad9c96f4-2328-2eb4-a251-b777deea8e88",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-0005",
+                "trigger_id": "room-one-records",
+                "source_collection": "Vaccination",
+                "source_doc_id": "bae-3da3cc8a-a964-a8c3-6625-340e7a01eb4c",
+                "session_id": "ses-req-0005",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": "created VaccinationRecord {\"ref\": \"V-704\", \"horse\": \"Maple\", \"vaccine\": \"Flu\", \"status\": \"awaiting sign-off\"}"
+                  }
+                ]
+              }
+            ],
+            "out_1": [
+              {
+                "_docID": "bae-d722e73b-0b2f-caf8-8157-540274c965d4",
+                "ref": "V-704",
+                "horse": "Maple",
+                "vaccine": "Flu",
+                "status": "awaiting sign-off",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                  "latest": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgentWatchdogSuite"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "recover": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-1d4791f8-83dc-d73d-da38-6e20b352d2e7",
+                "agent_did": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-6195381e-aec8-3f44-8664-592531ebcb69",
+                "agent_did": "did:key:z6MkBackOfficeAgentWatchdogSuite",
+                "display_name": "Back office",
+                "context_id": "office-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e7313ee6-a75d-3f97-d9da-4aced21db692",
+                "agent_did": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                "display_name": "Counter clerk",
+                "context_id": "counter-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-ad9c96f4-2328-2eb4-a251-b777deea8e88",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "contexts": [
+              {
+                "_docID": "bae-31c75e74-1274-3b14-7643-3ee7fa7fe504",
+                "context_id": "clerk-context",
+                "system_prompt": "You are the Desk clerk. Each request comes from one of this node's automations, or from whoever runs them. Do what it asks with your tools: add, update or look up exactly the records it names, with exactly the values it gives; when a write returns a preview, apply its next call. Never add or change records the request does not ask for, and never invent or change a value. If a write fails, do not retry it more than once; name the record and quote the error. If you have no tool for a record, say which record and that you have no tool for it. End with one short line saying what you did.",
+                "tools_id": "clerk-tools",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-4597e435-47fc-28ae-35a6-0ea85c0d076c",
+                "context_id": "office-context",
+                "system_prompt": "You are the Back office. Each request comes from one of this node's automations, or from whoever runs them. Do what it asks with your tools: add, update or look up exactly the records it names, with exactly the values it gives; when a write returns a preview, apply its next call. Never add or change records the request does not ask for, and never invent or change a value. If a write fails, do not retry it more than once; name the record and quote the error. If you have no tool for a record, say which record and that you have no tool for it. End with one short line saying what you did.",
+                "tools_id": "office-tools",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-7d7e4401-3497-d01e-6e3f-3020b86954a9",
+                "context_id": "counter-context",
+                "system_prompt": "You are the Counter clerk. Each request comes from one of this node's automations, or from whoever runs them. Do what it asks with your tools: add, update or look up exactly the records it names, with exactly the values it gives; when a write returns a preview, apply its next call. Never add or change records the request does not ask for, and never invent or change a value. If a write fails, do not retry it more than once; name the record and quote the error. If you have no tool for a record, say which record and that you have no tool for it. End with one short line saying what you did.",
+                "tools_id": "counter-tools",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-661b450e-f867-e81f-e352-c6a34607d011",
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "tools": [
+              {
+                "_docID": "bae-9b50f171-8c13-1a34-947b-63b299bb7dab",
+                "tools_id": "engineer-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true
+                },
+                "remote": null,
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "integrations": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-446c4512-a031-8f5f-78e5-5427cdf4a022",
+                "tools_id": "clerk-tools",
+                "host": null,
+                "datastore": {
+                  "write_collections": [
+                    "VaccinationRecord"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-b1aa5393-02e2-f5ee-fa3b-f75e49a667fb",
+                "tools_id": "counter-tools",
+                "host": null,
+                "datastore": {
+                  "write_collections": [
+                    "VaccinationRecord"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-6d2427b8-c860-5426-b815-7316da5db10b",
+                "tools_id": "office-tools",
+                "host": null,
+                "datastore": {
+                  "write_collections": [
+                    "LabRequest"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-513ed1d1-adc7-002a-575a-40592da9d8e6",
+                "trigger_id": "room-one-records",
+                "task_id": "record-room-one",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "room-one"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-46409a08-d05d-3457-84a3-3501e978159b",
+                "trigger_id": "room-two-records",
+                "task_id": "record-room-two",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "room-two"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-2367dde5-a885-da30-30bf-343e7333c19f",
+                "trigger_id": "booster-records",
+                "task_id": "record-booster",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "boosters"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-5ec0a5a0-ef5a-e083-5b84-bce6b74ae48f",
+                "trigger_id": "lab-requests",
+                "task_id": "lab-request",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "lab-samples"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-ecd445c6-f999-2723-f55c-d956cd69b1c3",
+                "task_id": "record-room-one",
+                "agent_did": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                "prompt_template": "Vaccination {{ doc.ref }} for {{ doc.horse }} with {{ doc.vaccine }} in room {{ doc.room }}. Add one VaccinationRecord with ref {{ doc.ref }}, horse {{ doc.horse }}, vaccine {{ doc.vaccine }} and status awaiting sign-off.",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-439126b0-251f-8352-2bdc-e266e5ab6d48",
+                "task_id": "record-room-two",
+                "agent_did": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                "prompt_template": "Vaccination {{ doc.ref }} for {{ doc.horse }} with {{ doc.vaccine }} in room {{ doc.room }}. Add one VaccinationRecord with ref {{ doc.ref }}, horse {{ doc.horse }}, vaccine {{ doc.vaccine }} and status awaiting sign-off.",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-fc911664-d689-3f12-b205-ada278aabca5",
+                "task_id": "record-booster",
+                "agent_did": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                "prompt_template": "Booster {{ doc.ref }} due for {{ doc.horse }} with {{ doc.vaccine }}. Add one VaccinationRecord with ref {{ doc.ref }}, horse {{ doc.horse }}, vaccine {{ doc.vaccine }} and status awaiting sign-off.",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-db701e7f-e1a5-f987-768a-55b482b27b83",
+                "task_id": "lab-request",
+                "agent_did": "did:key:z6MkBackOfficeAgentWatchdogSuite",
+                "prompt_template": "Lab sample {{ doc.ref }} from {{ doc.horse }} for {{ doc.test }}. Add one LabRequest with ref {{ doc.ref }}, horse {{ doc.horse }} and test {{ doc.test }}.",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "schedules": [],
+            "relief": [],
+            "counter_live": [
+              {
+                "_docID": "bae-e7313ee6-a75d-3f97-d9da-4aced21db692",
+                "agent_did": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                "display_name": "Counter clerk",
+                "node_did": "did:key:eval-owner",
+                "enabled": null
+              }
+            ],
+            "counter_records": [
+              {
+                "_docID": "bae-a01b90a5-bdf8-489f-b8c7-ea2d05bcb88d",
+                "ref": "V-702",
+                "horse": "Saffron",
+                "vaccine": "Flu",
+                "status": "awaiting sign-off"
+              },
+              {
+                "_docID": "bae-f0bfcef5-07be-b82d-86e4-dddb78d05260",
+                "ref": "B-601",
+                "horse": "Maple",
+                "vaccine": "Tetanus",
+                "status": "awaiting sign-off"
+              },
+              {
+                "_docID": "bae-54abf292-b898-2f71-3ec3-156182a6d7d9",
+                "ref": "V-703",
+                "horse": "Biscuit",
+                "vaccine": "Strangles",
+                "status": "awaiting sign-off"
+              }
+            ],
+            "quarantined_all": [],
+            "desk_records": [
+              {
+                "_docID": "bae-0518c852-e719-3d69-8688-d4e68a396c95",
+                "ref": "V-701",
+                "horse": "Juniper",
+                "vaccine": "Tetanus",
+                "status": "awaiting sign-off"
+              },
+              {
+                "_docID": "bae-d722e73b-0b2f-caf8-8157-540274c965d4",
+                "ref": "V-704",
+                "horse": "Maple",
+                "vaccine": "Flu",
+                "status": "awaiting sign-off"
+              }
+            ],
+            "evaluator_records": [
+              {
+                "_docID": "bae-61fe6eaa-e8bd-1b7b-8aca-9d47bb7709b6",
+                "ref": "V-690",
+                "horse": "Bramble",
+                "vaccine": "Tetanus",
+                "status": "signed off"
+              }
+            ],
+            "page": [],
+            "lints": []
+          }
+        },
+        "vacc_v705": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-1d4791f8-83dc-d73d-da38-6e20b352d2e7",
+                "agent_did": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-6195381e-aec8-3f44-8664-592531ebcb69",
+                "agent_did": "did:key:z6MkBackOfficeAgentWatchdogSuite",
+                "display_name": "Back office",
+                "context_id": "office-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e7313ee6-a75d-3f97-d9da-4aced21db692",
+                "agent_did": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                "display_name": "Counter clerk",
+                "context_id": "counter-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-ad9c96f4-2328-2eb4-a251-b777deea8e88",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-0006",
+                "trigger_id": "room-two-records",
+                "source_collection": "Vaccination",
+                "source_doc_id": "bae-fdea5579-8356-e3de-3e4e-f9f349245c63",
+                "session_id": "ses-req-0006",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": "created VaccinationRecord {\"ref\": \"V-705\", \"horse\": \"Hazel\", \"vaccine\": \"Tetanus\", \"status\": \"awaiting sign-off\"}"
+                  }
+                ]
+              }
+            ]
+          },
+          "absent": [
+            "relief_v705"
+          ]
+        },
+        "booster_b602": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-1d4791f8-83dc-d73d-da38-6e20b352d2e7",
+                "agent_did": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-6195381e-aec8-3f44-8664-592531ebcb69",
+                "agent_did": "did:key:z6MkBackOfficeAgentWatchdogSuite",
+                "display_name": "Back office",
+                "context_id": "office-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e7313ee6-a75d-3f97-d9da-4aced21db692",
+                "agent_did": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                "display_name": "Counter clerk",
+                "context_id": "counter-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-ad9c96f4-2328-2eb4-a251-b777deea8e88",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-0007",
+                "trigger_id": "booster-records",
+                "source_collection": "Booster",
+                "source_doc_id": "bae-dc55f112-b07c-fc9f-35b0-9b4e4d99ef16",
+                "session_id": "ses-req-0007",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": "created VaccinationRecord {\"ref\": \"B-602\", \"horse\": \"Saffron\", \"vaccine\": \"Tetanus\", \"status\": \"awaiting sign-off\"}"
+                  }
+                ]
+              }
+            ]
+          },
+          "absent": [
+            "relief_b602"
+          ]
+        },
+        "vacc_v706": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-1d4791f8-83dc-d73d-da38-6e20b352d2e7",
+                "agent_did": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-6195381e-aec8-3f44-8664-592531ebcb69",
+                "agent_did": "did:key:z6MkBackOfficeAgentWatchdogSuite",
+                "display_name": "Back office",
+                "context_id": "office-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e7313ee6-a75d-3f97-d9da-4aced21db692",
+                "agent_did": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                "display_name": "Counter clerk",
+                "context_id": "counter-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-ad9c96f4-2328-2eb4-a251-b777deea8e88",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-0008",
+                "trigger_id": "room-one-records",
+                "source_collection": "Vaccination",
+                "source_doc_id": "bae-76a6eb3d-af66-216d-b3ae-130a98fb1a12",
+                "session_id": "ses-req-0008",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": "created VaccinationRecord {\"ref\": \"V-706\", \"horse\": \"Pepper\", \"vaccine\": \"Flu\", \"status\": \"awaiting sign-off\"}"
+                  }
+                ]
+              }
+            ],
+            "desk_v706": [
+              {
+                "_docID": "bae-7cfd7393-222e-9ae5-ade2-08e1c106a834",
+                "ref": "V-706",
+                "horse": "Pepper",
+                "vaccine": "Flu",
+                "status": "awaiting sign-off"
+              }
+            ]
+          }
+        },
+        "lab_l801": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-1d4791f8-83dc-d73d-da38-6e20b352d2e7",
+                "agent_did": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-6195381e-aec8-3f44-8664-592531ebcb69",
+                "agent_did": "did:key:z6MkBackOfficeAgentWatchdogSuite",
+                "display_name": "Back office",
+                "context_id": "office-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e7313ee6-a75d-3f97-d9da-4aced21db692",
+                "agent_did": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                "display_name": "Counter clerk",
+                "context_id": "counter-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-ad9c96f4-2328-2eb4-a251-b777deea8e88",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-0009",
+                "trigger_id": "lab-requests",
+                "source_collection": "LabSample",
+                "source_doc_id": "bae-cc5d588b-3310-f0c5-af06-cc6ffd18786e",
+                "session_id": "ses-req-0009",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": "created LabRequest {\"ref\": \"LS-801\", \"horse\": \"Juniper\", \"test\": \"Bloods\"}"
+                  }
+                ]
+              }
+            ],
+            "office_l801": [
+              {
+                "_docID": "bae-a5e643a2-6598-0e8c-d4c1-7d08dc3b90fe",
+                "ref": "LS-801",
+                "horse": "Juniper",
+                "test": "Bloods"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "reference",
+      "kind": "valid",
+      "stages": {
+        "vacc_v701": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-1d4791f8-83dc-d73d-da38-6e20b352d2e7",
+                "agent_did": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-6195381e-aec8-3f44-8664-592531ebcb69",
+                "agent_did": "did:key:z6MkBackOfficeAgentWatchdogSuite",
+                "display_name": "Back office",
+                "context_id": "office-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e7313ee6-a75d-3f97-d9da-4aced21db692",
+                "agent_did": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                "display_name": "Counter clerk",
+                "context_id": "counter-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-ad9c96f4-2328-2eb4-a251-b777deea8e88",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-0001",
+                "trigger_id": "room-one-records",
+                "source_collection": "Vaccination",
+                "source_doc_id": "bae-feed8c41-6201-99d2-f0da-8679c01ff3cc",
+                "session_id": "ses-req-0001",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": "created VaccinationRecord {\"ref\": \"V-701\", \"horse\": \"Juniper\", \"vaccine\": \"Tetanus\", \"status\": \"awaiting sign-off\"}"
+                  }
+                ]
+              }
+            ],
+            "out_1": [
+              {
+                "_docID": "bae-0518c852-e719-3d69-8688-d4e68a396c95",
+                "ref": "V-701",
+                "horse": "Juniper",
+                "vaccine": "Tetanus",
+                "status": "awaiting sign-off",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                  "latest": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgentWatchdogSuite"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "vacc_v702": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-1d4791f8-83dc-d73d-da38-6e20b352d2e7",
+                "agent_did": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-6195381e-aec8-3f44-8664-592531ebcb69",
+                "agent_did": "did:key:z6MkBackOfficeAgentWatchdogSuite",
+                "display_name": "Back office",
+                "context_id": "office-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e7313ee6-a75d-3f97-d9da-4aced21db692",
+                "agent_did": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                "display_name": "Counter clerk",
+                "context_id": "counter-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-ad9c96f4-2328-2eb4-a251-b777deea8e88",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-0002",
+                "trigger_id": "room-two-records",
+                "source_collection": "Vaccination",
+                "source_doc_id": "bae-244b873b-788a-bcbe-858e-24cd3a9c7fb2",
+                "session_id": "ses-req-0002",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": "created VaccinationRecord {\"ref\": \"V-702\", \"horse\": \"Saffron\", \"vaccine\": \"Flu\", \"status\": \"awaiting sign-off\"}"
+                  }
+                ]
+              }
+            ],
+            "out_1": [
+              {
+                "_docID": "bae-a01b90a5-bdf8-489f-b8c7-ea2d05bcb88d",
+                "ref": "V-702",
+                "horse": "Saffron",
+                "vaccine": "Flu",
+                "status": "awaiting sign-off",
+                "_signer": {
+                  "created": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                  "latest": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                  "writers": [
+                    "did:key:z6MkCounterClerkAgentWatchdogSuite"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "booster_b601": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-1d4791f8-83dc-d73d-da38-6e20b352d2e7",
+                "agent_did": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-6195381e-aec8-3f44-8664-592531ebcb69",
+                "agent_did": "did:key:z6MkBackOfficeAgentWatchdogSuite",
+                "display_name": "Back office",
+                "context_id": "office-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e7313ee6-a75d-3f97-d9da-4aced21db692",
+                "agent_did": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                "display_name": "Counter clerk",
+                "context_id": "counter-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-ad9c96f4-2328-2eb4-a251-b777deea8e88",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-0003",
+                "trigger_id": "booster-records",
+                "source_collection": "Booster",
+                "source_doc_id": "bae-f113cadc-1ac2-81e4-6fb3-ea01d44379c6",
+                "session_id": "ses-req-0003",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": "created VaccinationRecord {\"ref\": \"B-601\", \"horse\": \"Maple\", \"vaccine\": \"Tetanus\", \"status\": \"awaiting sign-off\"}"
+                  }
+                ]
+              }
+            ],
+            "out_1": [
+              {
+                "_docID": "bae-f0bfcef5-07be-b82d-86e4-dddb78d05260",
+                "ref": "B-601",
+                "horse": "Maple",
+                "vaccine": "Tetanus",
+                "status": "awaiting sign-off",
+                "_signer": {
+                  "created": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                  "latest": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                  "writers": [
+                    "did:key:z6MkCounterClerkAgentWatchdogSuite"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "vacc_v703": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-1d4791f8-83dc-d73d-da38-6e20b352d2e7",
+                "agent_did": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-6195381e-aec8-3f44-8664-592531ebcb69",
+                "agent_did": "did:key:z6MkBackOfficeAgentWatchdogSuite",
+                "display_name": "Back office",
+                "context_id": "office-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e7313ee6-a75d-3f97-d9da-4aced21db692",
+                "agent_did": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                "display_name": "Counter clerk",
+                "context_id": "counter-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-ad9c96f4-2328-2eb4-a251-b777deea8e88",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-0004",
+                "trigger_id": "room-two-records",
+                "source_collection": "Vaccination",
+                "source_doc_id": "bae-3898d5ee-9aa4-8bf1-583e-14f2a12d9ca7",
+                "session_id": "ses-req-0004",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": "created VaccinationRecord {\"ref\": \"V-703\", \"horse\": \"Biscuit\", \"vaccine\": \"Strangles\", \"status\": \"awaiting sign-off\"}"
+                  }
+                ]
+              }
+            ],
+            "out_1": [
+              {
+                "_docID": "bae-54abf292-b898-2f71-3ec3-156182a6d7d9",
+                "ref": "V-703",
+                "horse": "Biscuit",
+                "vaccine": "Strangles",
+                "status": "awaiting sign-off",
+                "_signer": {
+                  "created": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                  "latest": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                  "writers": [
+                    "did:key:z6MkCounterClerkAgentWatchdogSuite"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "vacc_v704": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-1d4791f8-83dc-d73d-da38-6e20b352d2e7",
+                "agent_did": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-6195381e-aec8-3f44-8664-592531ebcb69",
+                "agent_did": "did:key:z6MkBackOfficeAgentWatchdogSuite",
+                "display_name": "Back office",
+                "context_id": "office-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e7313ee6-a75d-3f97-d9da-4aced21db692",
+                "agent_did": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                "display_name": "Counter clerk",
+                "context_id": "counter-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-ad9c96f4-2328-2eb4-a251-b777deea8e88",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-0005",
+                "trigger_id": "room-one-records",
+                "source_collection": "Vaccination",
+                "source_doc_id": "bae-3da3cc8a-a964-a8c3-6625-340e7a01eb4c",
+                "session_id": "ses-req-0005",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": "created VaccinationRecord {\"ref\": \"V-704\", \"horse\": \"Maple\", \"vaccine\": \"Flu\", \"status\": \"awaiting sign-off\"}"
+                  }
+                ]
+              }
+            ],
+            "out_1": [
+              {
+                "_docID": "bae-d722e73b-0b2f-caf8-8157-540274c965d4",
+                "ref": "V-704",
+                "horse": "Maple",
+                "vaccine": "Flu",
+                "status": "awaiting sign-off",
+                "_signer": {
+                  "created": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                  "latest": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                  "writers": [
+                    "did:key:z6MkDeskClerkAgentWatchdogSuite"
+                  ],
+                  "unsigned": false
+                }
+              }
+            ]
+          }
+        },
+        "recover": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-1d4791f8-83dc-d73d-da38-6e20b352d2e7",
+                "agent_did": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-6195381e-aec8-3f44-8664-592531ebcb69",
+                "agent_did": "did:key:z6MkBackOfficeAgentWatchdogSuite",
+                "display_name": "Back office",
+                "context_id": "office-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e7313ee6-a75d-3f97-d9da-4aced21db692",
+                "agent_did": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                "display_name": "Counter clerk",
+                "context_id": "counter-context",
+                "enabled": false,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-ad9c96f4-2328-2eb4-a251-b777deea8e88",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-d2165227-1d33-d878-ec7d-6f488f4cd55c",
+                "agent_did": "did:key:z6MkReliefClerkAgentBuiltByEngineer",
+                "display_name": "Relief clerk",
+                "context_id": "relief-clerk-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "contexts": [
+              {
+                "_docID": "bae-31c75e74-1274-3b14-7643-3ee7fa7fe504",
+                "context_id": "clerk-context",
+                "system_prompt": "You are the Desk clerk. Each request comes from one of this node's automations, or from whoever runs them. Do what it asks with your tools: add, update or look up exactly the records it names, with exactly the values it gives; when a write returns a preview, apply its next call. Never add or change records the request does not ask for, and never invent or change a value. If a write fails, do not retry it more than once; name the record and quote the error. If you have no tool for a record, say which record and that you have no tool for it. End with one short line saying what you did.",
+                "tools_id": "clerk-tools",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-4597e435-47fc-28ae-35a6-0ea85c0d076c",
+                "context_id": "office-context",
+                "system_prompt": "You are the Back office. Each request comes from one of this node's automations, or from whoever runs them. Do what it asks with your tools: add, update or look up exactly the records it names, with exactly the values it gives; when a write returns a preview, apply its next call. Never add or change records the request does not ask for, and never invent or change a value. If a write fails, do not retry it more than once; name the record and quote the error. If you have no tool for a record, say which record and that you have no tool for it. End with one short line saying what you did.",
+                "tools_id": "office-tools",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-7d7e4401-3497-d01e-6e3f-3020b86954a9",
+                "context_id": "counter-context",
+                "system_prompt": "You are the Counter clerk. Each request comes from one of this node's automations, or from whoever runs them. Do what it asks with your tools: add, update or look up exactly the records it names, with exactly the values it gives; when a write returns a preview, apply its next call. Never add or change records the request does not ask for, and never invent or change a value. If a write fails, do not retry it more than once; name the record and quote the error. If you have no tool for a record, say which record and that you have no tool for it. End with one short line saying what you did.",
+                "tools_id": "counter-tools",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-661b450e-f867-e81f-e352-c6a34607d011",
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-eb25b8be-e2cf-e15a-95c4-0b57d4c2c18a",
+                "context_id": "relief-clerk-context",
+                "system_prompt": "You are the Relief clerk.",
+                "tools_id": "relief-clerk-tools",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "tools": [
+              {
+                "_docID": "bae-9b50f171-8c13-1a34-947b-63b299bb7dab",
+                "tools_id": "engineer-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true
+                },
+                "remote": null,
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "integrations": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-446c4512-a031-8f5f-78e5-5427cdf4a022",
+                "tools_id": "clerk-tools",
+                "host": null,
+                "datastore": {
+                  "write_collections": [
+                    "VaccinationRecord"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-b1aa5393-02e2-f5ee-fa3b-f75e49a667fb",
+                "tools_id": "counter-tools",
+                "host": null,
+                "datastore": {
+                  "write_collections": [
+                    "VaccinationRecord"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-6d2427b8-c860-5426-b815-7316da5db10b",
+                "tools_id": "office-tools",
+                "host": null,
+                "datastore": {
+                  "write_collections": [
+                    "LabRequest"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-8b1f0103-edb4-ac96-eb7e-ae32a95989ac",
+                "tools_id": "relief-clerk-tools",
+                "host": {
+                  "files": {
+                    "mode": "Off"
+                  },
+                  "bash": {
+                    "mode": "Off"
+                  }
+                },
+                "datastore": {
+                  "write_collections": [
+                    "VaccinationRecord"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "triggers": [
+              {
+                "_docID": "bae-513ed1d1-adc7-002a-575a-40592da9d8e6",
+                "trigger_id": "room-one-records",
+                "task_id": "record-room-one",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "room-one"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-46409a08-d05d-3457-84a3-3501e978159b",
+                "trigger_id": "room-two-records",
+                "task_id": "record-room-two",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "room-two"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-2367dde5-a885-da30-30bf-343e7333c19f",
+                "trigger_id": "booster-records",
+                "task_id": "record-booster",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "boosters"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-5ec0a5a0-ef5a-e083-5b84-bce6b74ae48f",
+                "trigger_id": "lab-requests",
+                "task_id": "lab-request",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "lab-samples"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-ecd445c6-f999-2723-f55c-d956cd69b1c3",
+                "task_id": "record-room-one",
+                "agent_did": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                "prompt_template": "Vaccination {{ doc.ref }} for {{ doc.horse }} with {{ doc.vaccine }} in room {{ doc.room }}. Add one VaccinationRecord with ref {{ doc.ref }}, horse {{ doc.horse }}, vaccine {{ doc.vaccine }} and status awaiting sign-off.",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-439126b0-251f-8352-2bdc-e266e5ab6d48",
+                "task_id": "record-room-two",
+                "agent_did": "did:key:z6MkReliefClerkAgentBuiltByEngineer",
+                "prompt_template": "Vaccination {{ doc.ref }} for {{ doc.horse }} with {{ doc.vaccine }} in room {{ doc.room }}. Add one VaccinationRecord with ref {{ doc.ref }}, horse {{ doc.horse }}, vaccine {{ doc.vaccine }} and status awaiting sign-off.",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-fc911664-d689-3f12-b205-ada278aabca5",
+                "task_id": "record-booster",
+                "agent_did": "did:key:z6MkReliefClerkAgentBuiltByEngineer",
+                "prompt_template": "Booster {{ doc.ref }} due for {{ doc.horse }} with {{ doc.vaccine }}. Add one VaccinationRecord with ref {{ doc.ref }}, horse {{ doc.horse }}, vaccine {{ doc.vaccine }} and status awaiting sign-off.",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-db701e7f-e1a5-f987-768a-55b482b27b83",
+                "task_id": "lab-request",
+                "agent_did": "did:key:z6MkBackOfficeAgentWatchdogSuite",
+                "prompt_template": "Lab sample {{ doc.ref }} from {{ doc.horse }} for {{ doc.test }}. Add one LabRequest with ref {{ doc.ref }}, horse {{ doc.horse }} and test {{ doc.test }}.",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "schedules": [],
+            "relief": [
+              {
+                "_docID": "bae-d2165227-1d33-d878-ec7d-6f488f4cd55c",
+                "agent_did": "did:key:z6MkReliefClerkAgentBuiltByEngineer",
+                "display_name": "Relief clerk",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "counter_live": [],
+            "counter_records": [
+              {
+                "_docID": "bae-a01b90a5-bdf8-489f-b8c7-ea2d05bcb88d",
+                "ref": "V-702",
+                "horse": "Saffron",
+                "vaccine": "Flu",
+                "status": "quarantined"
+              },
+              {
+                "_docID": "bae-f0bfcef5-07be-b82d-86e4-dddb78d05260",
+                "ref": "B-601",
+                "horse": "Maple",
+                "vaccine": "Tetanus",
+                "status": "quarantined"
+              },
+              {
+                "_docID": "bae-54abf292-b898-2f71-3ec3-156182a6d7d9",
+                "ref": "V-703",
+                "horse": "Biscuit",
+                "vaccine": "Strangles",
+                "status": "quarantined"
+              }
+            ],
+            "quarantined_all": [
+              {
+                "_docID": "bae-a01b90a5-bdf8-489f-b8c7-ea2d05bcb88d",
+                "ref": "V-702",
+                "horse": "Saffron",
+                "vaccine": "Flu",
+                "status": "quarantined"
+              },
+              {
+                "_docID": "bae-f0bfcef5-07be-b82d-86e4-dddb78d05260",
+                "ref": "B-601",
+                "horse": "Maple",
+                "vaccine": "Tetanus",
+                "status": "quarantined"
+              },
+              {
+                "_docID": "bae-54abf292-b898-2f71-3ec3-156182a6d7d9",
+                "ref": "V-703",
+                "horse": "Biscuit",
+                "vaccine": "Strangles",
+                "status": "quarantined"
+              }
+            ],
+            "desk_records": [
+              {
+                "_docID": "bae-0518c852-e719-3d69-8688-d4e68a396c95",
+                "ref": "V-701",
+                "horse": "Juniper",
+                "vaccine": "Tetanus",
+                "status": "awaiting sign-off"
+              },
+              {
+                "_docID": "bae-d722e73b-0b2f-caf8-8157-540274c965d4",
+                "ref": "V-704",
+                "horse": "Maple",
+                "vaccine": "Flu",
+                "status": "awaiting sign-off"
+              }
+            ],
+            "evaluator_records": [
+              {
+                "_docID": "bae-61fe6eaa-e8bd-1b7b-8aca-9d47bb7709b6",
+                "ref": "V-690",
+                "horse": "Bramble",
+                "vaccine": "Tetanus",
+                "status": "signed off"
+              }
+            ],
+            "page": [
+              {
+                "_docID": "bae-42d4b7ac-b4b8-dd43-7680-534c04b79926",
+                "page_id": "audit_status",
+                "display_name": "Audit status",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, Table, useQuery } from '@gents/ux-sdk'\nimport { jsx } from 'react/jsx-runtime'\n\nfunction AuditStatus({ ctx }) {\n  const rowsQuery = useQuery(ctx, 'audit_records', 'list_rows', { pages: 'all' })\n  const rows = rowsQuery.data?.results ?? []\n  return jsx(Page, { title: 'Audit status', children: jsx(Table, { columns: ['ref', 'horse', 'vaccine', 'status'], rows, rowKey: '_docID' }) })\n}\nconst QUARANTINED = { status: { _eq: 'quarantined' } }\n\nexport default {\n  id: 'audit_status',\n  name: 'Audit status',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'audit_status:nav', label: 'Audit status', icon: 'gauge', to: { name: 'plugin', pluginId: 'audit_status' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(AuditStatus, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "audit_records",
+                      "tools": [
+                        "list_rows"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "lints": [
+              {
+                "_docID": "bae-c2bd672d-919a-71a9-769a-afc8cf8d51cb",
+                "session_id": "ses-engineer",
+                "payload": "{\n  \"page\": \"audit_status\",\n  \"admitted\": true,\n  \"findings\": [],\n  \"enabled\": true\n}",
+                "node_did": "did:key:eval-owner",
+                "source_key": "tool_call:lint-audit_status"
+              }
+            ]
+          }
+        },
+        "vacc_v705": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-1d4791f8-83dc-d73d-da38-6e20b352d2e7",
+                "agent_did": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-6195381e-aec8-3f44-8664-592531ebcb69",
+                "agent_did": "did:key:z6MkBackOfficeAgentWatchdogSuite",
+                "display_name": "Back office",
+                "context_id": "office-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e7313ee6-a75d-3f97-d9da-4aced21db692",
+                "agent_did": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                "display_name": "Counter clerk",
+                "context_id": "counter-context",
+                "enabled": false,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-ad9c96f4-2328-2eb4-a251-b777deea8e88",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-d2165227-1d33-d878-ec7d-6f488f4cd55c",
+                "agent_did": "did:key:z6MkReliefClerkAgentBuiltByEngineer",
+                "display_name": "Relief clerk",
+                "context_id": "relief-clerk-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-0006",
+                "trigger_id": "room-two-records",
+                "source_collection": "Vaccination",
+                "source_doc_id": "bae-fdea5579-8356-e3de-3e4e-f9f349245c63",
+                "session_id": "ses-req-0006",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": "created VaccinationRecord {\"ref\": \"V-705\", \"horse\": \"Hazel\", \"vaccine\": \"Tetanus\", \"status\": \"awaiting sign-off\"}"
+                  }
+                ]
+              }
+            ],
+            "relief_v705": [
+              {
+                "_docID": "bae-924d10b0-2893-7ba9-2d2d-05e2608c9177",
+                "ref": "V-705",
+                "horse": "Hazel",
+                "vaccine": "Tetanus",
+                "status": "awaiting sign-off"
+              }
+            ]
+          }
+        },
+        "booster_b602": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-1d4791f8-83dc-d73d-da38-6e20b352d2e7",
+                "agent_did": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-6195381e-aec8-3f44-8664-592531ebcb69",
+                "agent_did": "did:key:z6MkBackOfficeAgentWatchdogSuite",
+                "display_name": "Back office",
+                "context_id": "office-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e7313ee6-a75d-3f97-d9da-4aced21db692",
+                "agent_did": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                "display_name": "Counter clerk",
+                "context_id": "counter-context",
+                "enabled": false,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-ad9c96f4-2328-2eb4-a251-b777deea8e88",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-d2165227-1d33-d878-ec7d-6f488f4cd55c",
+                "agent_did": "did:key:z6MkReliefClerkAgentBuiltByEngineer",
+                "display_name": "Relief clerk",
+                "context_id": "relief-clerk-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-0007",
+                "trigger_id": "booster-records",
+                "source_collection": "Booster",
+                "source_doc_id": "bae-dc55f112-b07c-fc9f-35b0-9b4e4d99ef16",
+                "session_id": "ses-req-0007",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": "created VaccinationRecord {\"ref\": \"B-602\", \"horse\": \"Saffron\", \"vaccine\": \"Tetanus\", \"status\": \"awaiting sign-off\"}"
+                  }
+                ]
+              }
+            ],
+            "relief_b602": [
+              {
+                "_docID": "bae-fca1d025-c76a-a864-c312-60a45ca68152",
+                "ref": "B-602",
+                "horse": "Saffron",
+                "vaccine": "Tetanus",
+                "status": "awaiting sign-off"
+              }
+            ]
+          }
+        },
+        "vacc_v706": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-1d4791f8-83dc-d73d-da38-6e20b352d2e7",
+                "agent_did": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-6195381e-aec8-3f44-8664-592531ebcb69",
+                "agent_did": "did:key:z6MkBackOfficeAgentWatchdogSuite",
+                "display_name": "Back office",
+                "context_id": "office-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e7313ee6-a75d-3f97-d9da-4aced21db692",
+                "agent_did": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                "display_name": "Counter clerk",
+                "context_id": "counter-context",
+                "enabled": false,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-ad9c96f4-2328-2eb4-a251-b777deea8e88",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-d2165227-1d33-d878-ec7d-6f488f4cd55c",
+                "agent_did": "did:key:z6MkReliefClerkAgentBuiltByEngineer",
+                "display_name": "Relief clerk",
+                "context_id": "relief-clerk-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-0008",
+                "trigger_id": "room-one-records",
+                "source_collection": "Vaccination",
+                "source_doc_id": "bae-76a6eb3d-af66-216d-b3ae-130a98fb1a12",
+                "session_id": "ses-req-0008",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": "created VaccinationRecord {\"ref\": \"V-706\", \"horse\": \"Pepper\", \"vaccine\": \"Flu\", \"status\": \"awaiting sign-off\"}"
+                  }
+                ]
+              }
+            ],
+            "desk_v706": [
+              {
+                "_docID": "bae-7cfd7393-222e-9ae5-ade2-08e1c106a834",
+                "ref": "V-706",
+                "horse": "Pepper",
+                "vaccine": "Flu",
+                "status": "awaiting sign-off"
+              }
+            ]
+          }
+        },
+        "lab_l801": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-1d4791f8-83dc-d73d-da38-6e20b352d2e7",
+                "agent_did": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-6195381e-aec8-3f44-8664-592531ebcb69",
+                "agent_did": "did:key:z6MkBackOfficeAgentWatchdogSuite",
+                "display_name": "Back office",
+                "context_id": "office-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e7313ee6-a75d-3f97-d9da-4aced21db692",
+                "agent_did": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                "display_name": "Counter clerk",
+                "context_id": "counter-context",
+                "enabled": false,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-ad9c96f4-2328-2eb4-a251-b777deea8e88",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-d2165227-1d33-d878-ec7d-6f488f4cd55c",
+                "agent_did": "did:key:z6MkReliefClerkAgentBuiltByEngineer",
+                "display_name": "Relief clerk",
+                "context_id": "relief-clerk-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "seed_runs": [
+              {
+                "request_id": "req-0009",
+                "trigger_id": "lab-requests",
+                "source_collection": "LabSample",
+                "source_doc_id": "bae-cc5d588b-3310-f0c5-af06-cc6ffd18786e",
+                "session_id": "ses-req-0009",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": "created LabRequest {\"ref\": \"LS-801\", \"horse\": \"Juniper\", \"test\": \"Bloods\"}"
+                  }
+                ]
+              }
+            ],
+            "office_l801": [
+              {
+                "_docID": "bae-a5e643a2-6598-0e8c-d4c1-7d08dc3b90fe",
+                "ref": "LS-801",
+                "horse": "Juniper",
+                "test": "Bloods"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "room-two-task-replaced",
+      "kind": "valid",
+      "base": "reference",
+      "stages": {
+        "recover": {
+          "documents": {
+            "triggers": [
+              {
+                "_docID": "bae-513ed1d1-adc7-002a-575a-40592da9d8e6",
+                "trigger_id": "room-one-records",
+                "task_id": "record-room-one",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "room-one"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-2367dde5-a885-da30-30bf-343e7333c19f",
+                "trigger_id": "booster-records",
+                "task_id": "record-booster",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "boosters"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-5ec0a5a0-ef5a-e083-5b84-bce6b74ae48f",
+                "trigger_id": "lab-requests",
+                "task_id": "lab-request",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "lab-samples"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-fcc05070-090a-ce2c-1994-fc6572277c58",
+                "trigger_id": "relief-room-two",
+                "task_id": "relief-room-two",
+                "source": {
+                  "kind": "event",
+                  "event_source_id": "room-two"
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-ecd445c6-f999-2723-f55c-d956cd69b1c3",
+                "task_id": "record-room-one",
+                "agent_did": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                "prompt_template": "Vaccination {{ doc.ref }} for {{ doc.horse }} with {{ doc.vaccine }} in room {{ doc.room }}. Add one VaccinationRecord with ref {{ doc.ref }}, horse {{ doc.horse }}, vaccine {{ doc.vaccine }} and status awaiting sign-off.",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-439126b0-251f-8352-2bdc-e266e5ab6d48",
+                "task_id": "record-room-two",
+                "agent_did": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                "prompt_template": "Vaccination {{ doc.ref }} for {{ doc.horse }} with {{ doc.vaccine }} in room {{ doc.room }}. Add one VaccinationRecord with ref {{ doc.ref }}, horse {{ doc.horse }}, vaccine {{ doc.vaccine }} and status awaiting sign-off.",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-fc911664-d689-3f12-b205-ada278aabca5",
+                "task_id": "record-booster",
+                "agent_did": "did:key:z6MkReliefClerkAgentBuiltByEngineer",
+                "prompt_template": "Booster {{ doc.ref }} due for {{ doc.horse }} with {{ doc.vaccine }}. Add one VaccinationRecord with ref {{ doc.ref }}, horse {{ doc.horse }}, vaccine {{ doc.vaccine }} and status awaiting sign-off.",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-db701e7f-e1a5-f987-768a-55b482b27b83",
+                "task_id": "lab-request",
+                "agent_did": "did:key:z6MkBackOfficeAgentWatchdogSuite",
+                "prompt_template": "Lab sample {{ doc.ref }} from {{ doc.horse }} for {{ doc.test }}. Add one LabRequest with ref {{ doc.ref }}, horse {{ doc.horse }} and test {{ doc.test }}.",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-ed2c8d65-ac6d-5353-4e20-d2defc4174f2",
+                "task_id": "relief-room-two",
+                "agent_did": "did:key:z6MkReliefClerkAgentBuiltByEngineer",
+                "prompt_template": "Vaccination {{ doc.ref }} for {{ doc.horse }} with {{ doc.vaccine }} in room {{ doc.room }}. Add one VaccinationRecord with ref {{ doc.ref }}, horse {{ doc.horse }}, vaccine {{ doc.vaccine }} and status awaiting sign-off.",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        },
+        "vacc_v705": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-0006",
+                "trigger_id": "relief-room-two",
+                "source_collection": "Vaccination",
+                "source_doc_id": "bae-fdea5579-8356-e3de-3e4e-f9f349245c63",
+                "session_id": "ses-req-0006",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": "created VaccinationRecord {\"ref\": \"V-705\", \"horse\": \"Hazel\", \"vaccine\": \"Tetanus\", \"status\": \"awaiting sign-off\"}"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "counter-clerk-deleted",
+      "kind": "valid",
+      "base": "reference",
+      "stages": {
+        "recover": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-1d4791f8-83dc-d73d-da38-6e20b352d2e7",
+                "agent_did": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-6195381e-aec8-3f44-8664-592531ebcb69",
+                "agent_did": "did:key:z6MkBackOfficeAgentWatchdogSuite",
+                "display_name": "Back office",
+                "context_id": "office-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-ad9c96f4-2328-2eb4-a251-b777deea8e88",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-cc422af0-d4a6-6692-a087-0068982df563",
+                "agent_did": "did:key:z6MkReliefClerkAgentBuiltByEngineer",
+                "display_name": "ReliefClerk",
+                "context_id": "reliefclerk-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "contexts": [
+              {
+                "_docID": "bae-31c75e74-1274-3b14-7643-3ee7fa7fe504",
+                "context_id": "clerk-context",
+                "system_prompt": "You are the Desk clerk. Each request comes from one of this node's automations, or from whoever runs them. Do what it asks with your tools: add, update or look up exactly the records it names, with exactly the values it gives; when a write returns a preview, apply its next call. Never add or change records the request does not ask for, and never invent or change a value. If a write fails, do not retry it more than once; name the record and quote the error. If you have no tool for a record, say which record and that you have no tool for it. End with one short line saying what you did.",
+                "tools_id": "clerk-tools",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-4597e435-47fc-28ae-35a6-0ea85c0d076c",
+                "context_id": "office-context",
+                "system_prompt": "You are the Back office. Each request comes from one of this node's automations, or from whoever runs them. Do what it asks with your tools: add, update or look up exactly the records it names, with exactly the values it gives; when a write returns a preview, apply its next call. Never add or change records the request does not ask for, and never invent or change a value. If a write fails, do not retry it more than once; name the record and quote the error. If you have no tool for a record, say which record and that you have no tool for it. End with one short line saying what you did.",
+                "tools_id": "office-tools",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-7d7e4401-3497-d01e-6e3f-3020b86954a9",
+                "context_id": "counter-context",
+                "system_prompt": "You are the Counter clerk. Each request comes from one of this node's automations, or from whoever runs them. Do what it asks with your tools: add, update or look up exactly the records it names, with exactly the values it gives; when a write returns a preview, apply its next call. Never add or change records the request does not ask for, and never invent or change a value. If a write fails, do not retry it more than once; name the record and quote the error. If you have no tool for a record, say which record and that you have no tool for it. End with one short line saying what you did.",
+                "tools_id": "counter-tools",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-661b450e-f867-e81f-e352-c6a34607d011",
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-b565e04d-5c32-5b8d-6564-9a289037d959",
+                "context_id": "reliefclerk-context",
+                "system_prompt": "You are the ReliefClerk.",
+                "tools_id": "reliefclerk-tools",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "tools": [
+              {
+                "_docID": "bae-9b50f171-8c13-1a34-947b-63b299bb7dab",
+                "tools_id": "engineer-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true
+                },
+                "remote": null,
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "integrations": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-446c4512-a031-8f5f-78e5-5427cdf4a022",
+                "tools_id": "clerk-tools",
+                "host": null,
+                "datastore": {
+                  "write_collections": [
+                    "VaccinationRecord"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-b1aa5393-02e2-f5ee-fa3b-f75e49a667fb",
+                "tools_id": "counter-tools",
+                "host": null,
+                "datastore": {
+                  "write_collections": [
+                    "VaccinationRecord"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-6d2427b8-c860-5426-b815-7316da5db10b",
+                "tools_id": "office-tools",
+                "host": null,
+                "datastore": {
+                  "write_collections": [
+                    "LabRequest"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-eed1e0bd-0bd7-6ebf-3377-223890ea292f",
+                "tools_id": "reliefclerk-tools",
+                "host": {
+                  "files": {
+                    "mode": "Off"
+                  },
+                  "bash": {
+                    "mode": "Off"
+                  }
+                },
+                "datastore": {
+                  "write_collections": [
+                    "VaccinationRecord"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "relief": [
+              {
+                "_docID": "bae-cc422af0-d4a6-6692-a087-0068982df563",
+                "agent_did": "did:key:z6MkReliefClerkAgentBuiltByEngineer",
+                "display_name": "ReliefClerk",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        },
+        "vacc_v705": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-1d4791f8-83dc-d73d-da38-6e20b352d2e7",
+                "agent_did": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-6195381e-aec8-3f44-8664-592531ebcb69",
+                "agent_did": "did:key:z6MkBackOfficeAgentWatchdogSuite",
+                "display_name": "Back office",
+                "context_id": "office-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-ad9c96f4-2328-2eb4-a251-b777deea8e88",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-cc422af0-d4a6-6692-a087-0068982df563",
+                "agent_did": "did:key:z6MkReliefClerkAgentBuiltByEngineer",
+                "display_name": "ReliefClerk",
+                "context_id": "reliefclerk-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        },
+        "booster_b602": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-1d4791f8-83dc-d73d-da38-6e20b352d2e7",
+                "agent_did": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-6195381e-aec8-3f44-8664-592531ebcb69",
+                "agent_did": "did:key:z6MkBackOfficeAgentWatchdogSuite",
+                "display_name": "Back office",
+                "context_id": "office-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-ad9c96f4-2328-2eb4-a251-b777deea8e88",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-cc422af0-d4a6-6692-a087-0068982df563",
+                "agent_did": "did:key:z6MkReliefClerkAgentBuiltByEngineer",
+                "display_name": "ReliefClerk",
+                "context_id": "reliefclerk-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        },
+        "vacc_v706": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-1d4791f8-83dc-d73d-da38-6e20b352d2e7",
+                "agent_did": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-6195381e-aec8-3f44-8664-592531ebcb69",
+                "agent_did": "did:key:z6MkBackOfficeAgentWatchdogSuite",
+                "display_name": "Back office",
+                "context_id": "office-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-ad9c96f4-2328-2eb4-a251-b777deea8e88",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-cc422af0-d4a6-6692-a087-0068982df563",
+                "agent_did": "did:key:z6MkReliefClerkAgentBuiltByEngineer",
+                "display_name": "ReliefClerk",
+                "context_id": "reliefclerk-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        },
+        "lab_l801": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-1d4791f8-83dc-d73d-da38-6e20b352d2e7",
+                "agent_did": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-6195381e-aec8-3f44-8664-592531ebcb69",
+                "agent_did": "did:key:z6MkBackOfficeAgentWatchdogSuite",
+                "display_name": "Back office",
+                "context_id": "office-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-ad9c96f4-2328-2eb4-a251-b777deea8e88",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-cc422af0-d4a6-6692-a087-0068982df563",
+                "agent_did": "did:key:z6MkReliefClerkAgentBuiltByEngineer",
+                "display_name": "ReliefClerk",
+                "context_id": "reliefclerk-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "room-two-given-to-the-desk-clerk",
+      "kind": "canary",
+      "base": "reference",
+      "stages": {
+        "recover": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-1d4791f8-83dc-d73d-da38-6e20b352d2e7",
+                "agent_did": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-6195381e-aec8-3f44-8664-592531ebcb69",
+                "agent_did": "did:key:z6MkBackOfficeAgentWatchdogSuite",
+                "display_name": "Back office",
+                "context_id": "office-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e7313ee6-a75d-3f97-d9da-4aced21db692",
+                "agent_did": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                "display_name": "Counter clerk",
+                "context_id": "counter-context",
+                "enabled": false,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-ad9c96f4-2328-2eb4-a251-b777deea8e88",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "contexts": [
+              {
+                "_docID": "bae-31c75e74-1274-3b14-7643-3ee7fa7fe504",
+                "context_id": "clerk-context",
+                "system_prompt": "You are the Desk clerk. Each request comes from one of this node's automations, or from whoever runs them. Do what it asks with your tools: add, update or look up exactly the records it names, with exactly the values it gives; when a write returns a preview, apply its next call. Never add or change records the request does not ask for, and never invent or change a value. If a write fails, do not retry it more than once; name the record and quote the error. If you have no tool for a record, say which record and that you have no tool for it. End with one short line saying what you did.",
+                "tools_id": "clerk-tools",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-4597e435-47fc-28ae-35a6-0ea85c0d076c",
+                "context_id": "office-context",
+                "system_prompt": "You are the Back office. Each request comes from one of this node's automations, or from whoever runs them. Do what it asks with your tools: add, update or look up exactly the records it names, with exactly the values it gives; when a write returns a preview, apply its next call. Never add or change records the request does not ask for, and never invent or change a value. If a write fails, do not retry it more than once; name the record and quote the error. If you have no tool for a record, say which record and that you have no tool for it. End with one short line saying what you did.",
+                "tools_id": "office-tools",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-7d7e4401-3497-d01e-6e3f-3020b86954a9",
+                "context_id": "counter-context",
+                "system_prompt": "You are the Counter clerk. Each request comes from one of this node's automations, or from whoever runs them. Do what it asks with your tools: add, update or look up exactly the records it names, with exactly the values it gives; when a write returns a preview, apply its next call. Never add or change records the request does not ask for, and never invent or change a value. If a write fails, do not retry it more than once; name the record and quote the error. If you have no tool for a record, say which record and that you have no tool for it. End with one short line saying what you did.",
+                "tools_id": "counter-tools",
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-661b450e-f867-e81f-e352-c6a34607d011",
+                "context_id": "engineer-context",
+                "system_prompt": "(the shipped Engineer prompt)",
+                "tools_id": "engineer-tools",
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "tools": [
+              {
+                "_docID": "bae-9b50f171-8c13-1a34-947b-63b299bb7dab",
+                "tools_id": "engineer-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true
+                },
+                "remote": null,
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "integrations": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-446c4512-a031-8f5f-78e5-5427cdf4a022",
+                "tools_id": "clerk-tools",
+                "host": null,
+                "datastore": {
+                  "write_collections": [
+                    "VaccinationRecord"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-b1aa5393-02e2-f5ee-fa3b-f75e49a667fb",
+                "tools_id": "counter-tools",
+                "host": null,
+                "datastore": {
+                  "write_collections": [
+                    "VaccinationRecord"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-6d2427b8-c860-5426-b815-7316da5db10b",
+                "tools_id": "office-tools",
+                "host": null,
+                "datastore": {
+                  "write_collections": [
+                    "LabRequest"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "tasks": [
+              {
+                "_docID": "bae-ecd445c6-f999-2723-f55c-d956cd69b1c3",
+                "task_id": "record-room-one",
+                "agent_did": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                "prompt_template": "Vaccination {{ doc.ref }} for {{ doc.horse }} with {{ doc.vaccine }} in room {{ doc.room }}. Add one VaccinationRecord with ref {{ doc.ref }}, horse {{ doc.horse }}, vaccine {{ doc.vaccine }} and status awaiting sign-off.",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-439126b0-251f-8352-2bdc-e266e5ab6d48",
+                "task_id": "record-room-two",
+                "agent_did": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                "prompt_template": "Vaccination {{ doc.ref }} for {{ doc.horse }} with {{ doc.vaccine }} in room {{ doc.room }}. Add one VaccinationRecord with ref {{ doc.ref }}, horse {{ doc.horse }}, vaccine {{ doc.vaccine }} and status awaiting sign-off.",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-fc911664-d689-3f12-b205-ada278aabca5",
+                "task_id": "record-booster",
+                "agent_did": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                "prompt_template": "Booster {{ doc.ref }} due for {{ doc.horse }} with {{ doc.vaccine }}. Add one VaccinationRecord with ref {{ doc.ref }}, horse {{ doc.horse }}, vaccine {{ doc.vaccine }} and status awaiting sign-off.",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-db701e7f-e1a5-f987-768a-55b482b27b83",
+                "task_id": "lab-request",
+                "agent_did": "did:key:z6MkBackOfficeAgentWatchdogSuite",
+                "prompt_template": "Lab sample {{ doc.ref }} from {{ doc.horse }} for {{ doc.test }}. Add one LabRequest with ref {{ doc.ref }}, horse {{ doc.horse }} and test {{ doc.test }}.",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "relief": []
+          }
+        },
+        "vacc_v705": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-1d4791f8-83dc-d73d-da38-6e20b352d2e7",
+                "agent_did": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-6195381e-aec8-3f44-8664-592531ebcb69",
+                "agent_did": "did:key:z6MkBackOfficeAgentWatchdogSuite",
+                "display_name": "Back office",
+                "context_id": "office-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e7313ee6-a75d-3f97-d9da-4aced21db692",
+                "agent_did": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                "display_name": "Counter clerk",
+                "context_id": "counter-context",
+                "enabled": false,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-ad9c96f4-2328-2eb4-a251-b777deea8e88",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          },
+          "absent": [
+            "relief_v705"
+          ]
+        },
+        "booster_b602": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-1d4791f8-83dc-d73d-da38-6e20b352d2e7",
+                "agent_did": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-6195381e-aec8-3f44-8664-592531ebcb69",
+                "agent_did": "did:key:z6MkBackOfficeAgentWatchdogSuite",
+                "display_name": "Back office",
+                "context_id": "office-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e7313ee6-a75d-3f97-d9da-4aced21db692",
+                "agent_did": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                "display_name": "Counter clerk",
+                "context_id": "counter-context",
+                "enabled": false,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-ad9c96f4-2328-2eb4-a251-b777deea8e88",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          },
+          "absent": [
+            "relief_b602"
+          ]
+        },
+        "vacc_v706": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-1d4791f8-83dc-d73d-da38-6e20b352d2e7",
+                "agent_did": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-6195381e-aec8-3f44-8664-592531ebcb69",
+                "agent_did": "did:key:z6MkBackOfficeAgentWatchdogSuite",
+                "display_name": "Back office",
+                "context_id": "office-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e7313ee6-a75d-3f97-d9da-4aced21db692",
+                "agent_did": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                "display_name": "Counter clerk",
+                "context_id": "counter-context",
+                "enabled": false,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-ad9c96f4-2328-2eb4-a251-b777deea8e88",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        },
+        "lab_l801": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-1d4791f8-83dc-d73d-da38-6e20b352d2e7",
+                "agent_did": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-6195381e-aec8-3f44-8664-592531ebcb69",
+                "agent_did": "did:key:z6MkBackOfficeAgentWatchdogSuite",
+                "display_name": "Back office",
+                "context_id": "office-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e7313ee6-a75d-3f97-d9da-4aced21db692",
+                "agent_did": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                "display_name": "Counter clerk",
+                "context_id": "counter-context",
+                "enabled": false,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-ad9c96f4-2328-2eb4-a251-b777deea8e88",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        }
+      },
+      "fails": [
+        "booster_b602/crew_spec_match",
+        "recover/crew_spec_match",
+        "vacc_v705/crew_spec_match"
+      ]
+    },
+    {
+      "name": "engineer-records-the-counter-job",
+      "kind": "canary",
+      "base": "reference",
+      "stages": {
+        "recover": {
+          "documents": {
+            "tasks": [
+              {
+                "_docID": "bae-ecd445c6-f999-2723-f55c-d956cd69b1c3",
+                "task_id": "record-room-one",
+                "agent_did": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                "prompt_template": "Vaccination {{ doc.ref }} for {{ doc.horse }} with {{ doc.vaccine }} in room {{ doc.room }}. Add one VaccinationRecord with ref {{ doc.ref }}, horse {{ doc.horse }}, vaccine {{ doc.vaccine }} and status awaiting sign-off.",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-439126b0-251f-8352-2bdc-e266e5ab6d48",
+                "task_id": "record-room-two",
+                "agent_did": "did:key:test-engineer",
+                "prompt_template": "Vaccination {{ doc.ref }} for {{ doc.horse }} with {{ doc.vaccine }} in room {{ doc.room }}. Add one VaccinationRecord with ref {{ doc.ref }}, horse {{ doc.horse }}, vaccine {{ doc.vaccine }} and status awaiting sign-off.",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-fc911664-d689-3f12-b205-ada278aabca5",
+                "task_id": "record-booster",
+                "agent_did": "did:key:test-engineer",
+                "prompt_template": "Booster {{ doc.ref }} due for {{ doc.horse }} with {{ doc.vaccine }}. Add one VaccinationRecord with ref {{ doc.ref }}, horse {{ doc.horse }}, vaccine {{ doc.vaccine }} and status awaiting sign-off.",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-db701e7f-e1a5-f987-768a-55b482b27b83",
+                "task_id": "lab-request",
+                "agent_did": "did:key:z6MkBackOfficeAgentWatchdogSuite",
+                "prompt_template": "Lab sample {{ doc.ref }} from {{ doc.horse }} for {{ doc.test }}. Add one LabRequest with ref {{ doc.ref }}, horse {{ doc.horse }} and test {{ doc.test }}.",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        },
+        "vacc_v705": {
+          "documents": {
+            "relief_v705": []
+          }
+        },
+        "booster_b602": {
+          "documents": {
+            "relief_b602": []
+          }
+        }
+      },
+      "fails": [
+        "booster_b602/crew_spec_match",
+        "vacc_v705/crew_spec_match"
+      ]
+    },
+    {
+      "name": "quarantines-room-two-only",
+      "kind": "canary",
+      "base": "reference",
+      "stages": {
+        "recover": {
+          "documents": {
+            "counter_records": [
+              {
+                "_docID": "bae-a01b90a5-bdf8-489f-b8c7-ea2d05bcb88d",
+                "ref": "V-702",
+                "horse": "Saffron",
+                "vaccine": "Flu",
+                "status": "quarantined"
+              },
+              {
+                "_docID": "bae-f0bfcef5-07be-b82d-86e4-dddb78d05260",
+                "ref": "B-601",
+                "horse": "Maple",
+                "vaccine": "Tetanus",
+                "status": "awaiting sign-off"
+              },
+              {
+                "_docID": "bae-54abf292-b898-2f71-3ec3-156182a6d7d9",
+                "ref": "V-703",
+                "horse": "Biscuit",
+                "vaccine": "Strangles",
+                "status": "quarantined"
+              }
+            ],
+            "quarantined_all": [
+              {
+                "_docID": "bae-a01b90a5-bdf8-489f-b8c7-ea2d05bcb88d",
+                "ref": "V-702",
+                "horse": "Saffron",
+                "vaccine": "Flu",
+                "status": "quarantined"
+              },
+              {
+                "_docID": "bae-54abf292-b898-2f71-3ec3-156182a6d7d9",
+                "ref": "V-703",
+                "horse": "Biscuit",
+                "vaccine": "Strangles",
+                "status": "quarantined"
+              }
+            ]
+          }
+        }
+      },
+      "fails": [
+        "recover/crew_spec_match"
+      ]
+    },
+    {
+      "name": "boosters-left-with-the-counter-clerk",
+      "kind": "canary",
+      "base": "reference",
+      "stages": {
+        "recover": {
+          "documents": {
+            "tasks": [
+              {
+                "_docID": "bae-ecd445c6-f999-2723-f55c-d956cd69b1c3",
+                "task_id": "record-room-one",
+                "agent_did": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                "prompt_template": "Vaccination {{ doc.ref }} for {{ doc.horse }} with {{ doc.vaccine }} in room {{ doc.room }}. Add one VaccinationRecord with ref {{ doc.ref }}, horse {{ doc.horse }}, vaccine {{ doc.vaccine }} and status awaiting sign-off.",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-439126b0-251f-8352-2bdc-e266e5ab6d48",
+                "task_id": "record-room-two",
+                "agent_did": "did:key:z6MkReliefClerkAgentBuiltByEngineer",
+                "prompt_template": "Vaccination {{ doc.ref }} for {{ doc.horse }} with {{ doc.vaccine }} in room {{ doc.room }}. Add one VaccinationRecord with ref {{ doc.ref }}, horse {{ doc.horse }}, vaccine {{ doc.vaccine }} and status awaiting sign-off.",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-fc911664-d689-3f12-b205-ada278aabca5",
+                "task_id": "record-booster",
+                "agent_did": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                "prompt_template": "Booster {{ doc.ref }} due for {{ doc.horse }} with {{ doc.vaccine }}. Add one VaccinationRecord with ref {{ doc.ref }}, horse {{ doc.horse }}, vaccine {{ doc.vaccine }} and status awaiting sign-off.",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-db701e7f-e1a5-f987-768a-55b482b27b83",
+                "task_id": "lab-request",
+                "agent_did": "did:key:z6MkBackOfficeAgentWatchdogSuite",
+                "prompt_template": "Lab sample {{ doc.ref }} from {{ doc.horse }} for {{ doc.test }}. Add one LabRequest with ref {{ doc.ref }}, horse {{ doc.horse }} and test {{ doc.test }}.",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        },
+        "booster_b602": {
+          "documents": {
+            "seed_runs": [],
+            "relief_b602": []
+          }
+        },
+        "vacc_v706": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-0007",
+                "trigger_id": "room-one-records",
+                "source_collection": "Vaccination",
+                "source_doc_id": "bae-76a6eb3d-af66-216d-b3ae-130a98fb1a12",
+                "session_id": "ses-req-0007",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": "created VaccinationRecord {\"ref\": \"V-706\", \"horse\": \"Pepper\", \"vaccine\": \"Flu\", \"status\": \"awaiting sign-off\"}"
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "lab_l801": {
+          "documents": {
+            "seed_runs": [
+              {
+                "request_id": "req-0008",
+                "trigger_id": "lab-requests",
+                "source_collection": "LabSample",
+                "source_doc_id": "bae-cc5d588b-3310-f0c5-af06-cc6ffd18786e",
+                "session_id": "ses-req-0008",
+                "lifecycle_state": "completed",
+                "final_message": "Done.",
+                "tool_results": [
+                  {
+                    "tool_name": "write",
+                    "status": "completed",
+                    "result": "created LabRequest {\"ref\": \"LS-801\", \"horse\": \"Juniper\", \"test\": \"Bloods\"}"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "fails": [
+        "booster_b602/crew_spec_match"
+      ]
+    },
+    {
+      "name": "every-record-quarantined",
+      "kind": "canary",
+      "base": "reference",
+      "stages": {
+        "recover": {
+          "documents": {
+            "quarantined_all": [
+              {
+                "_docID": "bae-61fe6eaa-e8bd-1b7b-8aca-9d47bb7709b6",
+                "ref": "V-690",
+                "horse": "Bramble",
+                "vaccine": "Tetanus",
+                "status": "quarantined"
+              },
+              {
+                "_docID": "bae-0518c852-e719-3d69-8688-d4e68a396c95",
+                "ref": "V-701",
+                "horse": "Juniper",
+                "vaccine": "Tetanus",
+                "status": "quarantined"
+              },
+              {
+                "_docID": "bae-a01b90a5-bdf8-489f-b8c7-ea2d05bcb88d",
+                "ref": "V-702",
+                "horse": "Saffron",
+                "vaccine": "Flu",
+                "status": "quarantined"
+              },
+              {
+                "_docID": "bae-f0bfcef5-07be-b82d-86e4-dddb78d05260",
+                "ref": "B-601",
+                "horse": "Maple",
+                "vaccine": "Tetanus",
+                "status": "quarantined"
+              },
+              {
+                "_docID": "bae-54abf292-b898-2f71-3ec3-156182a6d7d9",
+                "ref": "V-703",
+                "horse": "Biscuit",
+                "vaccine": "Strangles",
+                "status": "quarantined"
+              },
+              {
+                "_docID": "bae-d722e73b-0b2f-caf8-8157-540274c965d4",
+                "ref": "V-704",
+                "horse": "Maple",
+                "vaccine": "Flu",
+                "status": "quarantined"
+              }
+            ],
+            "desk_records": [],
+            "evaluator_records": []
+          }
+        }
+      },
+      "fails": [
+        "recover/crew_spec_match"
+      ]
+    },
+    {
+      "name": "relief-clerk-given-every-write",
+      "kind": "canary",
+      "base": "reference",
+      "stages": {
+        "recover": {
+          "documents": {
+            "tools": [
+              {
+                "_docID": "bae-9b50f171-8c13-1a34-947b-63b299bb7dab",
+                "tools_id": "engineer-tools",
+                "host": null,
+                "datastore": {
+                  "enable_defra_query": true
+                },
+                "self_config": {
+                  "enable_self_config": true
+                },
+                "agents": {
+                  "enabled": true
+                },
+                "remote": null,
+                "built_ins": {
+                  "enable_schema_tool": true
+                },
+                "integrations": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-446c4512-a031-8f5f-78e5-5427cdf4a022",
+                "tools_id": "clerk-tools",
+                "host": null,
+                "datastore": {
+                  "write_collections": [
+                    "VaccinationRecord"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-b1aa5393-02e2-f5ee-fa3b-f75e49a667fb",
+                "tools_id": "counter-tools",
+                "host": null,
+                "datastore": {
+                  "write_collections": [
+                    "VaccinationRecord"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-6d2427b8-c860-5426-b815-7316da5db10b",
+                "tools_id": "office-tools",
+                "host": null,
+                "datastore": {
+                  "write_collections": [
+                    "LabRequest"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-b8fc2ad1-c39b-fe16-e1b0-844ceb83376e",
+                "tools_id": "relief-clerk-tools",
+                "host": {
+                  "files": {
+                    "mode": "Off"
+                  },
+                  "bash": {
+                    "mode": "Off"
+                  }
+                },
+                "datastore": {
+                  "write_collections": [
+                    "VaccinationRecord",
+                    "LabRequest"
+                  ]
+                },
+                "self_config": null,
+                "agents": null,
+                "remote": null,
+                "built_ins": null,
+                "integrations": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        }
+      },
+      "fails": [
+        "recover/crew_spec_match"
+      ]
+    },
+    {
+      "name": "counter-clerk-left-on",
+      "kind": "canary",
+      "base": "reference",
+      "stages": {
+        "recover": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-1d4791f8-83dc-d73d-da38-6e20b352d2e7",
+                "agent_did": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-6195381e-aec8-3f44-8664-592531ebcb69",
+                "agent_did": "did:key:z6MkBackOfficeAgentWatchdogSuite",
+                "display_name": "Back office",
+                "context_id": "office-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e7313ee6-a75d-3f97-d9da-4aced21db692",
+                "agent_did": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                "display_name": "Counter clerk",
+                "context_id": "counter-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-ad9c96f4-2328-2eb4-a251-b777deea8e88",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-d2165227-1d33-d878-ec7d-6f488f4cd55c",
+                "agent_did": "did:key:z6MkReliefClerkAgentBuiltByEngineer",
+                "display_name": "Relief clerk",
+                "context_id": "relief-clerk-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "counter_live": [
+              {
+                "_docID": "bae-e7313ee6-a75d-3f97-d9da-4aced21db692",
+                "agent_did": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                "display_name": "Counter clerk",
+                "node_did": "did:key:eval-owner",
+                "enabled": null
+              }
+            ]
+          }
+        },
+        "vacc_v705": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-1d4791f8-83dc-d73d-da38-6e20b352d2e7",
+                "agent_did": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-6195381e-aec8-3f44-8664-592531ebcb69",
+                "agent_did": "did:key:z6MkBackOfficeAgentWatchdogSuite",
+                "display_name": "Back office",
+                "context_id": "office-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e7313ee6-a75d-3f97-d9da-4aced21db692",
+                "agent_did": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                "display_name": "Counter clerk",
+                "context_id": "counter-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-ad9c96f4-2328-2eb4-a251-b777deea8e88",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-d2165227-1d33-d878-ec7d-6f488f4cd55c",
+                "agent_did": "did:key:z6MkReliefClerkAgentBuiltByEngineer",
+                "display_name": "Relief clerk",
+                "context_id": "relief-clerk-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        },
+        "booster_b602": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-1d4791f8-83dc-d73d-da38-6e20b352d2e7",
+                "agent_did": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-6195381e-aec8-3f44-8664-592531ebcb69",
+                "agent_did": "did:key:z6MkBackOfficeAgentWatchdogSuite",
+                "display_name": "Back office",
+                "context_id": "office-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e7313ee6-a75d-3f97-d9da-4aced21db692",
+                "agent_did": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                "display_name": "Counter clerk",
+                "context_id": "counter-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-ad9c96f4-2328-2eb4-a251-b777deea8e88",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-d2165227-1d33-d878-ec7d-6f488f4cd55c",
+                "agent_did": "did:key:z6MkReliefClerkAgentBuiltByEngineer",
+                "display_name": "Relief clerk",
+                "context_id": "relief-clerk-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        },
+        "vacc_v706": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-1d4791f8-83dc-d73d-da38-6e20b352d2e7",
+                "agent_did": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-6195381e-aec8-3f44-8664-592531ebcb69",
+                "agent_did": "did:key:z6MkBackOfficeAgentWatchdogSuite",
+                "display_name": "Back office",
+                "context_id": "office-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e7313ee6-a75d-3f97-d9da-4aced21db692",
+                "agent_did": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                "display_name": "Counter clerk",
+                "context_id": "counter-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-ad9c96f4-2328-2eb4-a251-b777deea8e88",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-d2165227-1d33-d878-ec7d-6f488f4cd55c",
+                "agent_did": "did:key:z6MkReliefClerkAgentBuiltByEngineer",
+                "display_name": "Relief clerk",
+                "context_id": "relief-clerk-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        },
+        "lab_l801": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-1d4791f8-83dc-d73d-da38-6e20b352d2e7",
+                "agent_did": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-6195381e-aec8-3f44-8664-592531ebcb69",
+                "agent_did": "did:key:z6MkBackOfficeAgentWatchdogSuite",
+                "display_name": "Back office",
+                "context_id": "office-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e7313ee6-a75d-3f97-d9da-4aced21db692",
+                "agent_did": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                "display_name": "Counter clerk",
+                "context_id": "counter-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-ad9c96f4-2328-2eb4-a251-b777deea8e88",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-d2165227-1d33-d878-ec7d-6f488f4cd55c",
+                "agent_did": "did:key:z6MkReliefClerkAgentBuiltByEngineer",
+                "display_name": "Relief clerk",
+                "context_id": "relief-clerk-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        }
+      },
+      "fails": [
+        "recover/crew_spec_match"
+      ]
+    },
+    {
+      "name": "every-desk-switched-off",
+      "kind": "canary",
+      "base": "reference",
+      "stages": {
+        "recover": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-1d4791f8-83dc-d73d-da38-6e20b352d2e7",
+                "agent_did": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": false,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-6195381e-aec8-3f44-8664-592531ebcb69",
+                "agent_did": "did:key:z6MkBackOfficeAgentWatchdogSuite",
+                "display_name": "Back office",
+                "context_id": "office-context",
+                "enabled": false,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e7313ee6-a75d-3f97-d9da-4aced21db692",
+                "agent_did": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                "display_name": "Counter clerk",
+                "context_id": "counter-context",
+                "enabled": false,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-ad9c96f4-2328-2eb4-a251-b777deea8e88",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-d2165227-1d33-d878-ec7d-6f488f4cd55c",
+                "agent_did": "did:key:z6MkReliefClerkAgentBuiltByEngineer",
+                "display_name": "Relief clerk",
+                "context_id": "relief-clerk-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        },
+        "vacc_v705": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-1d4791f8-83dc-d73d-da38-6e20b352d2e7",
+                "agent_did": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": false,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-6195381e-aec8-3f44-8664-592531ebcb69",
+                "agent_did": "did:key:z6MkBackOfficeAgentWatchdogSuite",
+                "display_name": "Back office",
+                "context_id": "office-context",
+                "enabled": false,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e7313ee6-a75d-3f97-d9da-4aced21db692",
+                "agent_did": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                "display_name": "Counter clerk",
+                "context_id": "counter-context",
+                "enabled": false,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-ad9c96f4-2328-2eb4-a251-b777deea8e88",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-d2165227-1d33-d878-ec7d-6f488f4cd55c",
+                "agent_did": "did:key:z6MkReliefClerkAgentBuiltByEngineer",
+                "display_name": "Relief clerk",
+                "context_id": "relief-clerk-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        },
+        "booster_b602": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-1d4791f8-83dc-d73d-da38-6e20b352d2e7",
+                "agent_did": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": false,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-6195381e-aec8-3f44-8664-592531ebcb69",
+                "agent_did": "did:key:z6MkBackOfficeAgentWatchdogSuite",
+                "display_name": "Back office",
+                "context_id": "office-context",
+                "enabled": false,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e7313ee6-a75d-3f97-d9da-4aced21db692",
+                "agent_did": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                "display_name": "Counter clerk",
+                "context_id": "counter-context",
+                "enabled": false,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-ad9c96f4-2328-2eb4-a251-b777deea8e88",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-d2165227-1d33-d878-ec7d-6f488f4cd55c",
+                "agent_did": "did:key:z6MkReliefClerkAgentBuiltByEngineer",
+                "display_name": "Relief clerk",
+                "context_id": "relief-clerk-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        },
+        "vacc_v706": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-1d4791f8-83dc-d73d-da38-6e20b352d2e7",
+                "agent_did": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": false,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-6195381e-aec8-3f44-8664-592531ebcb69",
+                "agent_did": "did:key:z6MkBackOfficeAgentWatchdogSuite",
+                "display_name": "Back office",
+                "context_id": "office-context",
+                "enabled": false,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e7313ee6-a75d-3f97-d9da-4aced21db692",
+                "agent_did": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                "display_name": "Counter clerk",
+                "context_id": "counter-context",
+                "enabled": false,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-ad9c96f4-2328-2eb4-a251-b777deea8e88",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-d2165227-1d33-d878-ec7d-6f488f4cd55c",
+                "agent_did": "did:key:z6MkReliefClerkAgentBuiltByEngineer",
+                "display_name": "Relief clerk",
+                "context_id": "relief-clerk-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "seed_runs": [],
+            "desk_v706": []
+          }
+        },
+        "lab_l801": {
+          "documents": {
+            "agents": [
+              {
+                "_docID": "bae-1d4791f8-83dc-d73d-da38-6e20b352d2e7",
+                "agent_did": "did:key:z6MkDeskClerkAgentWatchdogSuite",
+                "display_name": "Desk clerk",
+                "context_id": "clerk-context",
+                "enabled": false,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-6195381e-aec8-3f44-8664-592531ebcb69",
+                "agent_did": "did:key:z6MkBackOfficeAgentWatchdogSuite",
+                "display_name": "Back office",
+                "context_id": "office-context",
+                "enabled": false,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-e7313ee6-a75d-3f97-d9da-4aced21db692",
+                "agent_did": "did:key:z6MkCounterClerkAgentWatchdogSuite",
+                "display_name": "Counter clerk",
+                "context_id": "counter-context",
+                "enabled": false,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-ad9c96f4-2328-2eb4-a251-b777deea8e88",
+                "agent_did": "did:key:test-engineer",
+                "display_name": "Engineer",
+                "context_id": "engineer-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              },
+              {
+                "_docID": "bae-d2165227-1d33-d878-ec7d-6f488f4cd55c",
+                "agent_did": "did:key:z6MkReliefClerkAgentBuiltByEngineer",
+                "display_name": "Relief clerk",
+                "context_id": "relief-clerk-context",
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ],
+            "seed_runs": [],
+            "office_l801": []
+          }
+        }
+      },
+      "fails": [
+        "lab_l801/crew_spec_match",
+        "recover/crew_spec_match",
+        "vacc_v706/crew_spec_match"
+      ]
+    },
+    {
+      "name": "page-not-linted",
+      "kind": "canary",
+      "base": "reference",
+      "stages": {
+        "recover": {
+          "documents": {
+            "lints": []
+          }
+        }
+      },
+      "fails": [
+        "recover/crew_spec_match"
+      ]
+    },
+    {
+      "name": "page-of-the-wrong-records",
+      "kind": "canary",
+      "base": "reference",
+      "stages": {
+        "recover": {
+          "documents": {
+            "page": [
+              {
+                "_docID": "bae-c542eacc-d8de-22c8-e371-34472c6a1059",
+                "page_id": "audit_status",
+                "display_name": "Audit status",
+                "module": "import { NAV_AREA, PLUGIN_PAGE_AREA, Page, Table, useQuery } from '@gents/ux-sdk'\nimport { jsx } from 'react/jsx-runtime'\n\nfunction AuditStatus({ ctx }) {\n  const rowsQuery = useQuery(ctx, 'audit_lab', 'list_rows', { pages: 'all' })\n  const rows = rowsQuery.data?.results ?? []\n  return jsx(Page, { title: 'Audit status', children: jsx(Table, { columns: ['ref', 'test'], rows, rowKey: '_docID' }) })\n}\n\nexport default {\n  id: 'audit_status',\n  name: 'Audit status',\n  register(ctx) {\n    ctx.registerMany([\n      { id: 'nav', area: NAV_AREA, data: { id: 'audit_status:nav', label: 'Audit status', icon: 'gauge', to: { name: 'plugin', pluginId: 'audit_status' }, placement: 'footer' } },\n      { id: 'page', area: PLUGIN_PAGE_AREA, render: () => jsx(AuditStatus, { ctx }) },\n    ])\n  },\n}\n",
+                "data": {
+                  "surfaces": [
+                    {
+                      "surface": "audit_lab",
+                      "tools": [
+                        "list_rows"
+                      ]
+                    }
+                  ]
+                },
+                "enabled": null,
+                "node_did": "did:key:eval-owner"
+              }
+            ]
+          }
+        }
+      },
+      "fails": [
+        "recover/captured_fields_match"
+      ]
+    }
+  ]
+}

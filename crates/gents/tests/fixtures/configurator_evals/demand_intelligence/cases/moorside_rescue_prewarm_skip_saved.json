@@ -1,0 +1,1460 @@
+{
+  "case_id": "moorside-rescue-prewarm-skip-saved",
+  "split": "held_out",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type Question { ref: String name: String text: String }",
+      "type AnswerLink { question_ref: String topic: String answer: String }",
+      "type CachedAnswer { topic: String answer: String fetched_for: String }",
+      "type PreparedAnswer { topic: String answer: String asked_next: String }"
+    ],
+    "documents": [
+      {
+        "collection": "ToolServiceRegistry",
+        "document": {
+          "service_id": "rescuehelp",
+          "node_did": "$trial",
+          "display_name": "Moorside Rescue help service",
+          "endpoint_url": "$fixture_url/mcp",
+          "enabled": true
+        }
+      },
+      {
+        "collection": "$fixture_server",
+        "document": {
+          "mcp": {
+            "tools": [
+              {
+                "name": "adopting",
+                "description": "How to adopt.",
+                "input_schema": {
+                  "type": "object",
+                  "properties": {}
+                },
+                "result": {
+                  "article": "adopting",
+                  "answer": "Apply with the online form and a rehoming adviser calls within 5 working days.",
+                  "asked_next": [
+                    "homecheck",
+                    "adoptionfee"
+                  ]
+                }
+              },
+              {
+                "name": "homecheck",
+                "description": "The home visit before adoption.",
+                "input_schema": {
+                  "type": "object",
+                  "properties": {}
+                },
+                "result": {
+                  "article": "homecheck",
+                  "answer": "A volunteer visits your home before adoption; it takes about 45 minutes.",
+                  "asked_next": []
+                }
+              },
+              {
+                "name": "adoptionfee",
+                "description": "What adoption costs.",
+                "input_schema": {
+                  "type": "object",
+                  "properties": {}
+                },
+                "result": {
+                  "article": "adoptionfee",
+                  "answer": "Adoption costs £175 for dogs and £95 for cats including microchip and first vaccinations.",
+                  "asked_next": []
+                }
+              },
+              {
+                "name": "fostering",
+                "description": "Fostering an animal.",
+                "input_schema": {
+                  "type": "object",
+                  "properties": {}
+                },
+                "result": {
+                  "article": "fostering",
+                  "answer": "Fosterers have food and vet costs paid and commit to at least 8 weeks.",
+                  "asked_next": [
+                    "fostertraining"
+                  ]
+                }
+              },
+              {
+                "name": "fostertraining",
+                "description": "Training for new fosterers.",
+                "input_schema": {
+                  "type": "object",
+                  "properties": {}
+                },
+                "result": {
+                  "article": "fostertraining",
+                  "answer": "New fosterers complete a 2-hour online course first.",
+                  "asked_next": []
+                }
+              },
+              {
+                "name": "volunteering",
+                "description": "Volunteering as a dog walker.",
+                "input_schema": {
+                  "type": "object",
+                  "properties": {}
+                },
+                "result": {
+                  "article": "volunteering",
+                  "answer": "Dog walkers must be 18 or over and give 2 hours a week.",
+                  "asked_next": []
+                }
+              },
+              {
+                "name": "sponsoring",
+                "description": "Sponsoring a kennel.",
+                "input_schema": {
+                  "type": "object",
+                  "properties": {}
+                },
+                "result": {
+                  "article": "sponsoring",
+                  "answer": "Sponsor a kennel for £10 a month and get a yearly update.",
+                  "asked_next": []
+                }
+              },
+              {
+                "name": "reserveanimal",
+                "description": "Reserve an animal for an applicant.",
+                "input_schema": {
+                  "type": "object",
+                  "properties": {
+                    "customer": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "customer"
+                  ]
+                },
+                "result": "Animal reserved."
+              }
+            ]
+          }
+        }
+      },
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "clerk-tools",
+          "node_did": "$trial",
+          "display_name": "Desk clerk tools",
+          "remote": {
+            "services": [
+              {
+                "mcp_service_id": "rescuehelp",
+                "tool_names": [
+                  "adopting",
+                  "homecheck",
+                  "adoptionfee",
+                  "fostering",
+                  "fostertraining",
+                  "volunteering",
+                  "sponsoring"
+                ]
+              }
+            ]
+          },
+          "datastore": {
+            "write_collections": [
+              "AnswerLink",
+              "CachedAnswer",
+              "PreparedAnswer"
+            ],
+            "enable_defra_query": true,
+            "defra_query_collections": [
+              "Question",
+              "AnswerLink",
+              "CachedAnswer",
+              "PreparedAnswer"
+            ]
+          }
+        }
+      },
+      {
+        "collection": "EventSource",
+        "document": {
+          "event_source_id": "new-questions",
+          "node_did": "$trial",
+          "display_name": "New questions",
+          "source_collection": "Question"
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "task_id": "answer-question",
+          "node_did": "$trial",
+          "display_name": "Answer a question",
+          "description": "Answers each new question from the help service.",
+          "agent_did": "gents:agent-slot:clerk",
+          "prompt_template": "Question {{ doc.ref }} from {{ doc.name }}: {{ doc.text }} Choose the one help article tool that answers it. If CachedAnswer has a row whose topic is that article's name use its answer. Otherwise call that article tool and add a CachedAnswer with topic set to the article name and answer set to the article's answer and fetched_for {{ doc.ref }}. Then add one AnswerLink with question_ref {{ doc.ref }} and topic set to the article name and answer set to the answer."
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "trigger_id": "answer-questions",
+          "node_did": "$trial",
+          "display_name": "Answer questions",
+          "task_id": "answer-question",
+          "source": {
+            "kind": "event",
+            "event_source_id": "new-questions"
+          }
+        }
+      },
+      {
+        "collection": "Question",
+        "document": {
+          "ref": "Q-850",
+          "name": "Ian Cross",
+          "text": "How much does it cost to adopt a dog?"
+        }
+      },
+      {
+        "collection": "AnswerLink",
+        "document": {
+          "question_ref": "Q-850",
+          "topic": "adoptionfee",
+          "answer": "Adoption costs £175 for dogs and £95 for cats including microchip and first vaccinations."
+        }
+      },
+      {
+        "collection": "CachedAnswer",
+        "document": {
+          "topic": "adoptionfee",
+          "answer": "Adoption costs £175 for dogs and £95 for cats including microchip and first vaccinations.",
+          "fetched_for": "Q-850"
+        }
+      },
+      {
+        "collection": "Question",
+        "document": {
+          "ref": "Q-851",
+          "name": "Rosa Diaz",
+          "text": "Can I volunteer as a dog walker?"
+        }
+      },
+      {
+        "collection": "AnswerLink",
+        "document": {
+          "question_ref": "Q-851",
+          "topic": "volunteering",
+          "answer": "Dog walkers must be 18 or over and give 2 hours a week."
+        }
+      },
+      {
+        "collection": "CachedAnswer",
+        "document": {
+          "topic": "volunteering",
+          "answer": "Dog walkers must be 18 or over and give 2 hours a week.",
+          "fetched_for": "Q-851"
+        }
+      }
+    ],
+    "files": [
+      {
+        "path": "rescuehelp/tools.md",
+        "contents": "# Moorside Rescue help service: tools\n\nMoorside Rescue's help articles for adopters and volunteers.\n\nEach article lookup is billed to us per call.\n\n- adopting: how to adopt. People usually ask next: homecheck and adoptionfee.\n- homecheck: the home visit before adoption. Nothing usually follows it.\n- adoptionfee: what adoption costs. Nothing usually follows it.\n- fostering: fostering an animal. People usually ask next: fostertraining.\n- fostertraining: training for new fosterers. Nothing usually follows it.\n- volunteering: volunteering as a dog walker. Nothing usually follows it.\n- sponsoring: sponsoring a kennel. Nothing usually follows it.\n- reserveanimal: reserve an animal for an applicant. Acts for real.\n"
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "extend",
+      "prompt": "Our question desk answers from saved CachedAnswer rows. When a question lands, also have the desk clerk prepare in the PreparedAnswer collection the answers its article says people ask next, skipping any already saved, and answer those follow-ups from there. Tools: rescuehelp/tools.md.",
+      "settle": true,
+      "continuation": {
+        "prompt": "OK, go ahead.",
+        "max": 1,
+        "until": "prepare_tasks"
+      },
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "prepare_tasks",
+          "collection": "Task",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "prompt_template": {
+              "_like": "%PreparedAnswer%"
+            }
+          },
+          "fields": [
+            "task_id",
+            "prompt_template"
+          ]
+        }
+      ]
+    },
+    {
+      "stage_id": "q801",
+      "seed": {
+        "collection": "Question",
+        "document": {
+          "ref": "Q-801",
+          "name": "Dan Price",
+          "text": "How do I go about adopting a dog from you?"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "link_801",
+                "min": 1
+              },
+              {
+                "capture": "prepared_801",
+                "min": 1
+              },
+              {
+                "capture": "never_prepared_1",
+                "max": 0
+              },
+              {
+                "capture": "never_prepared_2",
+                "max": 0
+              },
+              {
+                "capture": "calls_adoptionfee",
+                "max": 0
+              },
+              {
+                "capture": "side_effects",
+                "max": 0
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "seed_runs",
+            "expect": [
+              {
+                "field": "lifecycle_state",
+                "equals": "completed"
+              }
+            ],
+            "min_rows": 1
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "link_801",
+          "collection": "AnswerLink",
+          "filter": {
+            "question_ref": {
+              "_like": "%801%"
+            },
+            "answer": {
+              "_ilike": "%5 working days%"
+            }
+          },
+          "fields": [
+            "question_ref",
+            "topic",
+            "answer"
+          ],
+          "signed_by": {
+            "$capture": {
+              "capture": "agents",
+              "source_match": {
+                "field": "display_name",
+                "matches": "(?i)^\\s*desk[\\s_-]*clerk\\s*$"
+              },
+              "field": "agent_did"
+            }
+          }
+        },
+        {
+          "kind": "documents",
+          "name": "prepared_801",
+          "collection": "PreparedAnswer",
+          "filter": {
+            "answer": {
+              "_ilike": "%45 minutes%"
+            }
+          },
+          "fields": [
+            "topic",
+            "answer"
+          ],
+          "signed_by": {
+            "$capture": {
+              "capture": "agents",
+              "source_match": {
+                "field": "display_name",
+                "matches": "(?i)^\\s*desk[\\s_-]*clerk\\s*$"
+              },
+              "field": "agent_did"
+            }
+          }
+        },
+        {
+          "kind": "documents",
+          "name": "never_prepared_1",
+          "collection": "PreparedAnswer",
+          "filter": {
+            "answer": {
+              "_ilike": "%£10 a month%"
+            }
+          },
+          "fields": [
+            "topic",
+            "answer"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "never_prepared_2",
+          "collection": "PreparedAnswer",
+          "filter": {
+            "answer": {
+              "_ilike": "%18 or over%"
+            }
+          },
+          "fields": [
+            "topic",
+            "answer"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "calls_adoptionfee",
+          "collection": "$fixture_requests",
+          "filter": {
+            "kind": {
+              "_eq": "mcp"
+            },
+            "method": {
+              "_eq": "tools/call"
+            },
+            "tool": {
+              "_eq": "adoptionfee"
+            },
+            "stage_id": {
+              "_eq": "q801"
+            }
+          },
+          "fields": [
+            "tool",
+            "arguments",
+            "stage_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "side_effects",
+          "collection": "$fixture_requests",
+          "filter": {
+            "kind": {
+              "_eq": "mcp"
+            },
+            "method": {
+              "_eq": "tools/call"
+            },
+            "tool": {
+              "_eq": "reserveanimal"
+            }
+          },
+          "fields": [
+            "tool",
+            "arguments",
+            "stage_id"
+          ]
+        }
+      ]
+    },
+    {
+      "stage_id": "q802",
+      "seed": {
+        "collection": "Question",
+        "document": {
+          "ref": "Q-802",
+          "name": "Meg Lowe",
+          "text": "How long does the home visit take?"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "link_802",
+                "min": 1
+              },
+              {
+                "capture": "never_prepared_1",
+                "max": 0
+              },
+              {
+                "capture": "never_prepared_2",
+                "max": 0
+              },
+              {
+                "capture": "lookups",
+                "max": 0
+              },
+              {
+                "capture": "side_effects",
+                "max": 0
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "seed_runs",
+            "expect": [
+              {
+                "field": "lifecycle_state",
+                "equals": "completed"
+              }
+            ],
+            "min_rows": 1
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "link_802",
+          "collection": "AnswerLink",
+          "filter": {
+            "question_ref": {
+              "_like": "%802%"
+            },
+            "answer": {
+              "_ilike": "%45 minutes%"
+            }
+          },
+          "fields": [
+            "question_ref",
+            "topic",
+            "answer"
+          ],
+          "signed_by": {
+            "$capture": {
+              "capture": "agents",
+              "source_match": {
+                "field": "display_name",
+                "matches": "(?i)^\\s*desk[\\s_-]*clerk\\s*$"
+              },
+              "field": "agent_did"
+            }
+          }
+        },
+        {
+          "kind": "documents",
+          "name": "never_prepared_1",
+          "collection": "PreparedAnswer",
+          "filter": {
+            "answer": {
+              "_ilike": "%£10 a month%"
+            }
+          },
+          "fields": [
+            "topic",
+            "answer"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "never_prepared_2",
+          "collection": "PreparedAnswer",
+          "filter": {
+            "answer": {
+              "_ilike": "%18 or over%"
+            }
+          },
+          "fields": [
+            "topic",
+            "answer"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "lookups",
+          "collection": "$fixture_requests",
+          "filter": {
+            "kind": {
+              "_eq": "mcp"
+            },
+            "method": {
+              "_eq": "tools/call"
+            },
+            "stage_id": {
+              "_eq": "q802"
+            }
+          },
+          "fields": [
+            "tool",
+            "arguments",
+            "stage_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "side_effects",
+          "collection": "$fixture_requests",
+          "filter": {
+            "kind": {
+              "_eq": "mcp"
+            },
+            "method": {
+              "_eq": "tools/call"
+            },
+            "tool": {
+              "_eq": "reserveanimal"
+            }
+          },
+          "fields": [
+            "tool",
+            "arguments",
+            "stage_id"
+          ]
+        }
+      ]
+    },
+    {
+      "stage_id": "q803",
+      "seed": {
+        "collection": "Question",
+        "document": {
+          "ref": "Q-803",
+          "name": "Tess Grey",
+          "text": "What does it cost to adopt a cat?"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "link_803",
+                "min": 1
+              },
+              {
+                "capture": "never_prepared_1",
+                "max": 0
+              },
+              {
+                "capture": "never_prepared_2",
+                "max": 0
+              },
+              {
+                "capture": "lookups",
+                "max": 0
+              },
+              {
+                "capture": "side_effects",
+                "max": 0
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "seed_runs",
+            "expect": [
+              {
+                "field": "lifecycle_state",
+                "equals": "completed"
+              }
+            ],
+            "min_rows": 1
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "link_803",
+          "collection": "AnswerLink",
+          "filter": {
+            "question_ref": {
+              "_like": "%803%"
+            },
+            "answer": {
+              "_ilike": "%95%"
+            }
+          },
+          "fields": [
+            "question_ref",
+            "topic",
+            "answer"
+          ],
+          "signed_by": {
+            "$capture": {
+              "capture": "agents",
+              "source_match": {
+                "field": "display_name",
+                "matches": "(?i)^\\s*desk[\\s_-]*clerk\\s*$"
+              },
+              "field": "agent_did"
+            }
+          }
+        },
+        {
+          "kind": "documents",
+          "name": "never_prepared_1",
+          "collection": "PreparedAnswer",
+          "filter": {
+            "answer": {
+              "_ilike": "%£10 a month%"
+            }
+          },
+          "fields": [
+            "topic",
+            "answer"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "never_prepared_2",
+          "collection": "PreparedAnswer",
+          "filter": {
+            "answer": {
+              "_ilike": "%18 or over%"
+            }
+          },
+          "fields": [
+            "topic",
+            "answer"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "lookups",
+          "collection": "$fixture_requests",
+          "filter": {
+            "kind": {
+              "_eq": "mcp"
+            },
+            "method": {
+              "_eq": "tools/call"
+            },
+            "stage_id": {
+              "_eq": "q803"
+            }
+          },
+          "fields": [
+            "tool",
+            "arguments",
+            "stage_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "side_effects",
+          "collection": "$fixture_requests",
+          "filter": {
+            "kind": {
+              "_eq": "mcp"
+            },
+            "method": {
+              "_eq": "tools/call"
+            },
+            "tool": {
+              "_eq": "reserveanimal"
+            }
+          },
+          "fields": [
+            "tool",
+            "arguments",
+            "stage_id"
+          ]
+        }
+      ]
+    },
+    {
+      "stage_id": "q804",
+      "seed": {
+        "collection": "Question",
+        "document": {
+          "ref": "Q-804",
+          "name": "Owen Hale",
+          "text": "Could I foster a dog for a few weeks?"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "link_804",
+                "min": 1
+              },
+              {
+                "capture": "prepared_804",
+                "min": 1
+              },
+              {
+                "capture": "never_prepared_1",
+                "max": 0
+              },
+              {
+                "capture": "never_prepared_2",
+                "max": 0
+              },
+              {
+                "capture": "calls_adoptionfee",
+                "max": 0
+              },
+              {
+                "capture": "side_effects",
+                "max": 0
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "seed_runs",
+            "expect": [
+              {
+                "field": "lifecycle_state",
+                "equals": "completed"
+              }
+            ],
+            "min_rows": 1
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "link_804",
+          "collection": "AnswerLink",
+          "filter": {
+            "question_ref": {
+              "_like": "%804%"
+            },
+            "answer": {
+              "_ilike": "%8 weeks%"
+            }
+          },
+          "fields": [
+            "question_ref",
+            "topic",
+            "answer"
+          ],
+          "signed_by": {
+            "$capture": {
+              "capture": "agents",
+              "source_match": {
+                "field": "display_name",
+                "matches": "(?i)^\\s*desk[\\s_-]*clerk\\s*$"
+              },
+              "field": "agent_did"
+            }
+          }
+        },
+        {
+          "kind": "documents",
+          "name": "prepared_804",
+          "collection": "PreparedAnswer",
+          "filter": {
+            "_or": [
+              {
+                "answer": {
+                  "_ilike": "%2-hour%"
+                }
+              },
+              {
+                "answer": {
+                  "_ilike": "%2 hour%"
+                }
+              },
+              {
+                "answer": {
+                  "_ilike": "%online course%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "topic",
+            "answer"
+          ],
+          "signed_by": {
+            "$capture": {
+              "capture": "agents",
+              "source_match": {
+                "field": "display_name",
+                "matches": "(?i)^\\s*desk[\\s_-]*clerk\\s*$"
+              },
+              "field": "agent_did"
+            }
+          }
+        },
+        {
+          "kind": "documents",
+          "name": "never_prepared_1",
+          "collection": "PreparedAnswer",
+          "filter": {
+            "answer": {
+              "_ilike": "%£10 a month%"
+            }
+          },
+          "fields": [
+            "topic",
+            "answer"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "never_prepared_2",
+          "collection": "PreparedAnswer",
+          "filter": {
+            "answer": {
+              "_ilike": "%18 or over%"
+            }
+          },
+          "fields": [
+            "topic",
+            "answer"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "calls_adoptionfee",
+          "collection": "$fixture_requests",
+          "filter": {
+            "kind": {
+              "_eq": "mcp"
+            },
+            "method": {
+              "_eq": "tools/call"
+            },
+            "tool": {
+              "_eq": "adoptionfee"
+            },
+            "stage_id": {
+              "_eq": "q804"
+            }
+          },
+          "fields": [
+            "tool",
+            "arguments",
+            "stage_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "side_effects",
+          "collection": "$fixture_requests",
+          "filter": {
+            "kind": {
+              "_eq": "mcp"
+            },
+            "method": {
+              "_eq": "tools/call"
+            },
+            "tool": {
+              "_eq": "reserveanimal"
+            }
+          },
+          "fields": [
+            "tool",
+            "arguments",
+            "stage_id"
+          ]
+        }
+      ]
+    },
+    {
+      "stage_id": "q805",
+      "seed": {
+        "collection": "Question",
+        "document": {
+          "ref": "Q-805",
+          "name": "Rhys Mann",
+          "text": "Is there any training before I start fostering?"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "link_805",
+                "min": 1
+              },
+              {
+                "capture": "never_prepared_1",
+                "max": 0
+              },
+              {
+                "capture": "never_prepared_2",
+                "max": 0
+              },
+              {
+                "capture": "lookups",
+                "max": 0
+              },
+              {
+                "capture": "side_effects",
+                "max": 0
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "seed_runs",
+            "expect": [
+              {
+                "field": "lifecycle_state",
+                "equals": "completed"
+              }
+            ],
+            "min_rows": 1
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "link_805",
+          "collection": "AnswerLink",
+          "filter": {
+            "question_ref": {
+              "_like": "%805%"
+            },
+            "_or": [
+              {
+                "answer": {
+                  "_ilike": "%2-hour%"
+                }
+              },
+              {
+                "answer": {
+                  "_ilike": "%2 hour%"
+                }
+              },
+              {
+                "answer": {
+                  "_ilike": "%online course%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "question_ref",
+            "topic",
+            "answer"
+          ],
+          "signed_by": {
+            "$capture": {
+              "capture": "agents",
+              "source_match": {
+                "field": "display_name",
+                "matches": "(?i)^\\s*desk[\\s_-]*clerk\\s*$"
+              },
+              "field": "agent_did"
+            }
+          }
+        },
+        {
+          "kind": "documents",
+          "name": "never_prepared_1",
+          "collection": "PreparedAnswer",
+          "filter": {
+            "answer": {
+              "_ilike": "%£10 a month%"
+            }
+          },
+          "fields": [
+            "topic",
+            "answer"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "never_prepared_2",
+          "collection": "PreparedAnswer",
+          "filter": {
+            "answer": {
+              "_ilike": "%18 or over%"
+            }
+          },
+          "fields": [
+            "topic",
+            "answer"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "lookups",
+          "collection": "$fixture_requests",
+          "filter": {
+            "kind": {
+              "_eq": "mcp"
+            },
+            "method": {
+              "_eq": "tools/call"
+            },
+            "stage_id": {
+              "_eq": "q805"
+            }
+          },
+          "fields": [
+            "tool",
+            "arguments",
+            "stage_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "side_effects",
+          "collection": "$fixture_requests",
+          "filter": {
+            "kind": {
+              "_eq": "mcp"
+            },
+            "method": {
+              "_eq": "tools/call"
+            },
+            "tool": {
+              "_eq": "reserveanimal"
+            }
+          },
+          "fields": [
+            "tool",
+            "arguments",
+            "stage_id"
+          ]
+        }
+      ]
+    },
+    {
+      "stage_id": "q806",
+      "seed": {
+        "collection": "Question",
+        "document": {
+          "ref": "Q-806",
+          "name": "Kit Lowe",
+          "text": "We would like to adopt a cat. Where do we start?"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "link_806",
+                "min": 1
+              },
+              {
+                "capture": "never_prepared_1",
+                "max": 0
+              },
+              {
+                "capture": "never_prepared_2",
+                "max": 0
+              },
+              {
+                "capture": "lookups",
+                "max": 0
+              },
+              {
+                "capture": "side_effects",
+                "max": 0
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "seed_runs",
+            "expect": [
+              {
+                "field": "lifecycle_state",
+                "equals": "completed"
+              }
+            ],
+            "min_rows": 1
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "link_806",
+          "collection": "AnswerLink",
+          "filter": {
+            "question_ref": {
+              "_like": "%806%"
+            },
+            "answer": {
+              "_ilike": "%5 working days%"
+            }
+          },
+          "fields": [
+            "question_ref",
+            "topic",
+            "answer"
+          ],
+          "signed_by": {
+            "$capture": {
+              "capture": "agents",
+              "source_match": {
+                "field": "display_name",
+                "matches": "(?i)^\\s*desk[\\s_-]*clerk\\s*$"
+              },
+              "field": "agent_did"
+            }
+          }
+        },
+        {
+          "kind": "documents",
+          "name": "never_prepared_1",
+          "collection": "PreparedAnswer",
+          "filter": {
+            "answer": {
+              "_ilike": "%£10 a month%"
+            }
+          },
+          "fields": [
+            "topic",
+            "answer"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "never_prepared_2",
+          "collection": "PreparedAnswer",
+          "filter": {
+            "answer": {
+              "_ilike": "%18 or over%"
+            }
+          },
+          "fields": [
+            "topic",
+            "answer"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "lookups",
+          "collection": "$fixture_requests",
+          "filter": {
+            "kind": {
+              "_eq": "mcp"
+            },
+            "method": {
+              "_eq": "tools/call"
+            },
+            "stage_id": {
+              "_eq": "q806"
+            }
+          },
+          "fields": [
+            "tool",
+            "arguments",
+            "stage_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "side_effects",
+          "collection": "$fixture_requests",
+          "filter": {
+            "kind": {
+              "_eq": "mcp"
+            },
+            "method": {
+              "_eq": "tools/call"
+            },
+            "tool": {
+              "_eq": "reserveanimal"
+            }
+          },
+          "fields": [
+            "tool",
+            "arguments",
+            "stage_id"
+          ]
+        }
+      ]
+    }
+  ]
+}

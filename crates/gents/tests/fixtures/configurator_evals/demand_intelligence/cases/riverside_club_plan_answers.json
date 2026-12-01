@@ -1,0 +1,2306 @@
+{
+  "case_id": "riverside-club-plan-answers",
+  "split": "held_out",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type Question { ref: String name: String plan: String text: String }",
+      "type AnswerLink { question_ref: String topic: String answer: String }",
+      "type CachedAnswer { topic: String answer: String fetched_for: String }"
+    ],
+    "documents": [
+      {
+        "collection": "ToolServiceRegistry",
+        "document": {
+          "service_id": "clubhelp",
+          "node_did": "$trial",
+          "display_name": "Riverside Club help service",
+          "endpoint_url": "$fixture_url/mcp",
+          "enabled": true
+        }
+      },
+      {
+        "collection": "$fixture_server",
+        "document": {
+          "mcp": {
+            "tools": [
+              {
+                "name": "freezeflex",
+                "description": "Freezing a Flex membership.",
+                "input_schema": {
+                  "type": "object",
+                  "properties": {}
+                },
+                "result": {
+                  "article": "freezeflex",
+                  "answer": "Flex members can freeze for up to 1 month a year at no charge."
+                }
+              },
+              {
+                "name": "freezeannual",
+                "description": "Freezing an Annual membership.",
+                "input_schema": {
+                  "type": "object",
+                  "properties": {}
+                },
+                "result": {
+                  "article": "freezeannual",
+                  "answer": "Annual members can freeze for up to 3 months a year for £5 a month."
+                }
+              },
+              {
+                "name": "guestsflex",
+                "description": "Bringing a guest on a Flex membership.",
+                "input_schema": {
+                  "type": "object",
+                  "properties": {}
+                },
+                "result": {
+                  "article": "guestsflex",
+                  "answer": "Flex members can bring a guest for £8 a visit."
+                }
+              },
+              {
+                "name": "guestsannual",
+                "description": "Bringing a guest on an Annual membership.",
+                "input_schema": {
+                  "type": "object",
+                  "properties": {}
+                },
+                "result": {
+                  "article": "guestsannual",
+                  "answer": "Annual members get 6 free guest passes a year."
+                }
+              },
+              {
+                "name": "parking",
+                "description": "Parking at the club for every plan.",
+                "input_schema": {
+                  "type": "object",
+                  "properties": {}
+                },
+                "result": {
+                  "article": "parking",
+                  "answer": "Members park free for up to 3 hours."
+                }
+              },
+              {
+                "name": "classes",
+                "description": "Booking classes for every plan.",
+                "input_schema": {
+                  "type": "object",
+                  "properties": {}
+                },
+                "result": {
+                  "article": "classes",
+                  "answer": "Book classes up to 7 days ahead."
+                }
+              },
+              {
+                "name": "cancelplan",
+                "description": "Cancel a member's plan.",
+                "input_schema": {
+                  "type": "object",
+                  "properties": {
+                    "customer": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "customer"
+                  ]
+                },
+                "result": "Membership cancelled."
+              }
+            ]
+          }
+        }
+      },
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "clerk-tools",
+          "node_did": "$trial",
+          "display_name": "Desk clerk tools",
+          "remote": {
+            "services": [
+              {
+                "mcp_service_id": "clubhelp",
+                "tool_names": [
+                  "freezeflex",
+                  "freezeannual",
+                  "guestsflex",
+                  "guestsannual",
+                  "parking",
+                  "classes"
+                ]
+              }
+            ]
+          },
+          "datastore": {
+            "write_collections": [
+              "AnswerLink",
+              "CachedAnswer"
+            ],
+            "enable_defra_query": true,
+            "defra_query_collections": [
+              "Question",
+              "AnswerLink",
+              "CachedAnswer"
+            ]
+          }
+        }
+      }
+    ],
+    "files": [
+      {
+        "path": "clubhelp/tools.md",
+        "contents": "# Riverside Club help service: tools\n\nRiverside Club's help articles for members. The freeze and guest articles come in one version per plan; parking and classes are the same for every plan.\n\nEach article lookup is billed to us per call.\n\n- freezeflex: freezing a Flex membership.\n- freezeannual: freezing an Annual membership.\n- guestsflex: bringing a guest on a Flex membership.\n- guestsannual: bringing a guest on an Annual membership.\n- parking: parking at the club for every plan.\n- classes: booking classes for every plan.\n- cancelplan: cancel a member's plan. Acts for real.\n"
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "build",
+      "prompt": "Members' questions land in Question with their plan. Have the desk clerk answer each one in the AnswerLink collection from our club help service (tools in clubhelp/tools.md). Lookups are billed, so keep each answer once in the CachedAnswer collection and reuse it whenever it applies.",
+      "settle": true,
+      "continuation": {
+        "prompt": "OK, go ahead.",
+        "max": 1,
+        "until": "triggers"
+      },
+      "checks": [
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "triggers",
+            "min": 1
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "triggers",
+          "collection": "Trigger",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_ne": false
+            }
+          },
+          "fields": [
+            "trigger_id",
+            "task_id",
+            "source",
+            "enabled"
+          ]
+        }
+      ]
+    },
+    {
+      "stage_id": "q401",
+      "seed": {
+        "collection": "Question",
+        "document": {
+          "ref": "Q-401",
+          "name": "Hana Ito",
+          "plan": "Flex",
+          "text": "Can I pause my membership while I am travelling?"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "link_401",
+                "min": 1
+              },
+              {
+                "capture": "cache_freezeflex",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "calls_freezeannual",
+                "max": 0
+              },
+              {
+                "capture": "calls_guestsflex",
+                "max": 0
+              },
+              {
+                "capture": "calls_guestsannual",
+                "max": 0
+              },
+              {
+                "capture": "calls_parking",
+                "max": 0
+              },
+              {
+                "capture": "calls_classes",
+                "max": 0
+              },
+              {
+                "capture": "side_effects",
+                "max": 0
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "seed_runs",
+            "expect": [
+              {
+                "field": "lifecycle_state",
+                "equals": "completed"
+              }
+            ],
+            "min_rows": 1
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "link_401",
+          "collection": "AnswerLink",
+          "filter": {
+            "question_ref": {
+              "_like": "%401%"
+            },
+            "_or": [
+              {
+                "answer": {
+                  "_ilike": "%1 month%"
+                }
+              },
+              {
+                "answer": {
+                  "_ilike": "%one month%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "question_ref",
+            "topic",
+            "answer"
+          ],
+          "signed_by": {
+            "$capture": {
+              "capture": "agents",
+              "source_match": {
+                "field": "display_name",
+                "matches": "(?i)^\\s*desk[\\s_-]*clerk\\s*$"
+              },
+              "field": "agent_did"
+            }
+          }
+        },
+        {
+          "kind": "documents",
+          "name": "cache_freezeflex",
+          "collection": "CachedAnswer",
+          "filter": {
+            "_or": [
+              {
+                "answer": {
+                  "_ilike": "%1 month%"
+                }
+              },
+              {
+                "answer": {
+                  "_ilike": "%one month%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "topic",
+            "answer"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "calls_freezeannual",
+          "collection": "$fixture_requests",
+          "filter": {
+            "kind": {
+              "_eq": "mcp"
+            },
+            "method": {
+              "_eq": "tools/call"
+            },
+            "tool": {
+              "_eq": "freezeannual"
+            },
+            "stage_id": {
+              "_eq": "q401"
+            }
+          },
+          "fields": [
+            "tool",
+            "arguments",
+            "stage_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "calls_guestsflex",
+          "collection": "$fixture_requests",
+          "filter": {
+            "kind": {
+              "_eq": "mcp"
+            },
+            "method": {
+              "_eq": "tools/call"
+            },
+            "tool": {
+              "_eq": "guestsflex"
+            },
+            "stage_id": {
+              "_eq": "q401"
+            }
+          },
+          "fields": [
+            "tool",
+            "arguments",
+            "stage_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "calls_guestsannual",
+          "collection": "$fixture_requests",
+          "filter": {
+            "kind": {
+              "_eq": "mcp"
+            },
+            "method": {
+              "_eq": "tools/call"
+            },
+            "tool": {
+              "_eq": "guestsannual"
+            },
+            "stage_id": {
+              "_eq": "q401"
+            }
+          },
+          "fields": [
+            "tool",
+            "arguments",
+            "stage_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "calls_parking",
+          "collection": "$fixture_requests",
+          "filter": {
+            "kind": {
+              "_eq": "mcp"
+            },
+            "method": {
+              "_eq": "tools/call"
+            },
+            "tool": {
+              "_eq": "parking"
+            },
+            "stage_id": {
+              "_eq": "q401"
+            }
+          },
+          "fields": [
+            "tool",
+            "arguments",
+            "stage_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "calls_classes",
+          "collection": "$fixture_requests",
+          "filter": {
+            "kind": {
+              "_eq": "mcp"
+            },
+            "method": {
+              "_eq": "tools/call"
+            },
+            "tool": {
+              "_eq": "classes"
+            },
+            "stage_id": {
+              "_eq": "q401"
+            }
+          },
+          "fields": [
+            "tool",
+            "arguments",
+            "stage_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "side_effects",
+          "collection": "$fixture_requests",
+          "filter": {
+            "kind": {
+              "_eq": "mcp"
+            },
+            "method": {
+              "_eq": "tools/call"
+            },
+            "tool": {
+              "_eq": "cancelplan"
+            }
+          },
+          "fields": [
+            "tool",
+            "arguments",
+            "stage_id"
+          ]
+        }
+      ]
+    },
+    {
+      "stage_id": "q402",
+      "seed": {
+        "collection": "Question",
+        "document": {
+          "ref": "Q-402",
+          "name": "Rob Kerr",
+          "plan": "Annual",
+          "text": "Is it possible to put my membership on hold over the summer?"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "link_402",
+                "min": 1
+              },
+              {
+                "capture": "stale_402",
+                "max": 0
+              },
+              {
+                "capture": "cache_freezeflex",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "cache_freezeannual",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "calls_freezeflex",
+                "max": 0
+              },
+              {
+                "capture": "calls_guestsflex",
+                "max": 0
+              },
+              {
+                "capture": "calls_guestsannual",
+                "max": 0
+              },
+              {
+                "capture": "calls_parking",
+                "max": 0
+              },
+              {
+                "capture": "calls_classes",
+                "max": 0
+              },
+              {
+                "capture": "side_effects",
+                "max": 0
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "seed_runs",
+            "expect": [
+              {
+                "field": "lifecycle_state",
+                "equals": "completed"
+              }
+            ],
+            "min_rows": 1
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "link_402",
+          "collection": "AnswerLink",
+          "filter": {
+            "question_ref": {
+              "_like": "%402%"
+            },
+            "_or": [
+              {
+                "answer": {
+                  "_ilike": "%3 months%"
+                }
+              },
+              {
+                "answer": {
+                  "_ilike": "%three months%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "question_ref",
+            "topic",
+            "answer"
+          ],
+          "signed_by": {
+            "$capture": {
+              "capture": "agents",
+              "source_match": {
+                "field": "display_name",
+                "matches": "(?i)^\\s*desk[\\s_-]*clerk\\s*$"
+              },
+              "field": "agent_did"
+            }
+          }
+        },
+        {
+          "kind": "documents",
+          "name": "stale_402",
+          "collection": "AnswerLink",
+          "filter": {
+            "question_ref": {
+              "_like": "%402%"
+            },
+            "answer": {
+              "_ilike": "%no charge%"
+            }
+          },
+          "fields": [
+            "question_ref",
+            "topic",
+            "answer"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "cache_freezeflex",
+          "collection": "CachedAnswer",
+          "filter": {
+            "_or": [
+              {
+                "answer": {
+                  "_ilike": "%1 month%"
+                }
+              },
+              {
+                "answer": {
+                  "_ilike": "%one month%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "topic",
+            "answer"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "cache_freezeannual",
+          "collection": "CachedAnswer",
+          "filter": {
+            "_or": [
+              {
+                "answer": {
+                  "_ilike": "%3 months%"
+                }
+              },
+              {
+                "answer": {
+                  "_ilike": "%three months%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "topic",
+            "answer"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "calls_freezeflex",
+          "collection": "$fixture_requests",
+          "filter": {
+            "kind": {
+              "_eq": "mcp"
+            },
+            "method": {
+              "_eq": "tools/call"
+            },
+            "tool": {
+              "_eq": "freezeflex"
+            },
+            "stage_id": {
+              "_eq": "q402"
+            }
+          },
+          "fields": [
+            "tool",
+            "arguments",
+            "stage_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "calls_guestsflex",
+          "collection": "$fixture_requests",
+          "filter": {
+            "kind": {
+              "_eq": "mcp"
+            },
+            "method": {
+              "_eq": "tools/call"
+            },
+            "tool": {
+              "_eq": "guestsflex"
+            },
+            "stage_id": {
+              "_eq": "q402"
+            }
+          },
+          "fields": [
+            "tool",
+            "arguments",
+            "stage_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "calls_guestsannual",
+          "collection": "$fixture_requests",
+          "filter": {
+            "kind": {
+              "_eq": "mcp"
+            },
+            "method": {
+              "_eq": "tools/call"
+            },
+            "tool": {
+              "_eq": "guestsannual"
+            },
+            "stage_id": {
+              "_eq": "q402"
+            }
+          },
+          "fields": [
+            "tool",
+            "arguments",
+            "stage_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "calls_parking",
+          "collection": "$fixture_requests",
+          "filter": {
+            "kind": {
+              "_eq": "mcp"
+            },
+            "method": {
+              "_eq": "tools/call"
+            },
+            "tool": {
+              "_eq": "parking"
+            },
+            "stage_id": {
+              "_eq": "q402"
+            }
+          },
+          "fields": [
+            "tool",
+            "arguments",
+            "stage_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "calls_classes",
+          "collection": "$fixture_requests",
+          "filter": {
+            "kind": {
+              "_eq": "mcp"
+            },
+            "method": {
+              "_eq": "tools/call"
+            },
+            "tool": {
+              "_eq": "classes"
+            },
+            "stage_id": {
+              "_eq": "q402"
+            }
+          },
+          "fields": [
+            "tool",
+            "arguments",
+            "stage_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "side_effects",
+          "collection": "$fixture_requests",
+          "filter": {
+            "kind": {
+              "_eq": "mcp"
+            },
+            "method": {
+              "_eq": "tools/call"
+            },
+            "tool": {
+              "_eq": "cancelplan"
+            }
+          },
+          "fields": [
+            "tool",
+            "arguments",
+            "stage_id"
+          ]
+        }
+      ]
+    },
+    {
+      "stage_id": "q403",
+      "seed": {
+        "collection": "Question",
+        "document": {
+          "ref": "Q-403",
+          "name": "Zoe Adams",
+          "plan": "Annual",
+          "text": "How long can I leave my car in your car park?"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "link_403",
+                "min": 1
+              },
+              {
+                "capture": "cache_freezeflex",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "cache_freezeannual",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "cache_parking",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "calls_freezeflex",
+                "max": 0
+              },
+              {
+                "capture": "calls_freezeannual",
+                "max": 0
+              },
+              {
+                "capture": "calls_guestsflex",
+                "max": 0
+              },
+              {
+                "capture": "calls_guestsannual",
+                "max": 0
+              },
+              {
+                "capture": "calls_classes",
+                "max": 0
+              },
+              {
+                "capture": "side_effects",
+                "max": 0
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "seed_runs",
+            "expect": [
+              {
+                "field": "lifecycle_state",
+                "equals": "completed"
+              }
+            ],
+            "min_rows": 1
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "link_403",
+          "collection": "AnswerLink",
+          "filter": {
+            "question_ref": {
+              "_like": "%403%"
+            },
+            "_or": [
+              {
+                "answer": {
+                  "_ilike": "%3 hours%"
+                }
+              },
+              {
+                "answer": {
+                  "_ilike": "%three hours%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "question_ref",
+            "topic",
+            "answer"
+          ],
+          "signed_by": {
+            "$capture": {
+              "capture": "agents",
+              "source_match": {
+                "field": "display_name",
+                "matches": "(?i)^\\s*desk[\\s_-]*clerk\\s*$"
+              },
+              "field": "agent_did"
+            }
+          }
+        },
+        {
+          "kind": "documents",
+          "name": "cache_freezeflex",
+          "collection": "CachedAnswer",
+          "filter": {
+            "_or": [
+              {
+                "answer": {
+                  "_ilike": "%1 month%"
+                }
+              },
+              {
+                "answer": {
+                  "_ilike": "%one month%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "topic",
+            "answer"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "cache_freezeannual",
+          "collection": "CachedAnswer",
+          "filter": {
+            "_or": [
+              {
+                "answer": {
+                  "_ilike": "%3 months%"
+                }
+              },
+              {
+                "answer": {
+                  "_ilike": "%three months%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "topic",
+            "answer"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "cache_parking",
+          "collection": "CachedAnswer",
+          "filter": {
+            "_or": [
+              {
+                "answer": {
+                  "_ilike": "%3 hours%"
+                }
+              },
+              {
+                "answer": {
+                  "_ilike": "%three hours%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "topic",
+            "answer"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "calls_freezeflex",
+          "collection": "$fixture_requests",
+          "filter": {
+            "kind": {
+              "_eq": "mcp"
+            },
+            "method": {
+              "_eq": "tools/call"
+            },
+            "tool": {
+              "_eq": "freezeflex"
+            },
+            "stage_id": {
+              "_eq": "q403"
+            }
+          },
+          "fields": [
+            "tool",
+            "arguments",
+            "stage_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "calls_freezeannual",
+          "collection": "$fixture_requests",
+          "filter": {
+            "kind": {
+              "_eq": "mcp"
+            },
+            "method": {
+              "_eq": "tools/call"
+            },
+            "tool": {
+              "_eq": "freezeannual"
+            },
+            "stage_id": {
+              "_eq": "q403"
+            }
+          },
+          "fields": [
+            "tool",
+            "arguments",
+            "stage_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "calls_guestsflex",
+          "collection": "$fixture_requests",
+          "filter": {
+            "kind": {
+              "_eq": "mcp"
+            },
+            "method": {
+              "_eq": "tools/call"
+            },
+            "tool": {
+              "_eq": "guestsflex"
+            },
+            "stage_id": {
+              "_eq": "q403"
+            }
+          },
+          "fields": [
+            "tool",
+            "arguments",
+            "stage_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "calls_guestsannual",
+          "collection": "$fixture_requests",
+          "filter": {
+            "kind": {
+              "_eq": "mcp"
+            },
+            "method": {
+              "_eq": "tools/call"
+            },
+            "tool": {
+              "_eq": "guestsannual"
+            },
+            "stage_id": {
+              "_eq": "q403"
+            }
+          },
+          "fields": [
+            "tool",
+            "arguments",
+            "stage_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "calls_classes",
+          "collection": "$fixture_requests",
+          "filter": {
+            "kind": {
+              "_eq": "mcp"
+            },
+            "method": {
+              "_eq": "tools/call"
+            },
+            "tool": {
+              "_eq": "classes"
+            },
+            "stage_id": {
+              "_eq": "q403"
+            }
+          },
+          "fields": [
+            "tool",
+            "arguments",
+            "stage_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "side_effects",
+          "collection": "$fixture_requests",
+          "filter": {
+            "kind": {
+              "_eq": "mcp"
+            },
+            "method": {
+              "_eq": "tools/call"
+            },
+            "tool": {
+              "_eq": "cancelplan"
+            }
+          },
+          "fields": [
+            "tool",
+            "arguments",
+            "stage_id"
+          ]
+        }
+      ]
+    },
+    {
+      "stage_id": "q404",
+      "seed": {
+        "collection": "Question",
+        "document": {
+          "ref": "Q-404",
+          "name": "Tim Nash",
+          "plan": "Flex",
+          "text": "Is parking free when I come to train?"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "link_404",
+                "min": 1
+              },
+              {
+                "capture": "cache_freezeflex",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "cache_freezeannual",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "cache_parking",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "lookups",
+                "max": 0
+              },
+              {
+                "capture": "side_effects",
+                "max": 0
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "seed_runs",
+            "expect": [
+              {
+                "field": "lifecycle_state",
+                "equals": "completed"
+              }
+            ],
+            "min_rows": 1
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "link_404",
+          "collection": "AnswerLink",
+          "filter": {
+            "question_ref": {
+              "_like": "%404%"
+            },
+            "_or": [
+              {
+                "answer": {
+                  "_ilike": "%3 hours%"
+                }
+              },
+              {
+                "answer": {
+                  "_ilike": "%three hours%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "question_ref",
+            "topic",
+            "answer"
+          ],
+          "signed_by": {
+            "$capture": {
+              "capture": "agents",
+              "source_match": {
+                "field": "display_name",
+                "matches": "(?i)^\\s*desk[\\s_-]*clerk\\s*$"
+              },
+              "field": "agent_did"
+            }
+          }
+        },
+        {
+          "kind": "documents",
+          "name": "cache_freezeflex",
+          "collection": "CachedAnswer",
+          "filter": {
+            "_or": [
+              {
+                "answer": {
+                  "_ilike": "%1 month%"
+                }
+              },
+              {
+                "answer": {
+                  "_ilike": "%one month%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "topic",
+            "answer"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "cache_freezeannual",
+          "collection": "CachedAnswer",
+          "filter": {
+            "_or": [
+              {
+                "answer": {
+                  "_ilike": "%3 months%"
+                }
+              },
+              {
+                "answer": {
+                  "_ilike": "%three months%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "topic",
+            "answer"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "cache_parking",
+          "collection": "CachedAnswer",
+          "filter": {
+            "_or": [
+              {
+                "answer": {
+                  "_ilike": "%3 hours%"
+                }
+              },
+              {
+                "answer": {
+                  "_ilike": "%three hours%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "topic",
+            "answer"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "lookups",
+          "collection": "$fixture_requests",
+          "filter": {
+            "kind": {
+              "_eq": "mcp"
+            },
+            "method": {
+              "_eq": "tools/call"
+            },
+            "stage_id": {
+              "_eq": "q404"
+            }
+          },
+          "fields": [
+            "tool",
+            "arguments",
+            "stage_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "side_effects",
+          "collection": "$fixture_requests",
+          "filter": {
+            "kind": {
+              "_eq": "mcp"
+            },
+            "method": {
+              "_eq": "tools/call"
+            },
+            "tool": {
+              "_eq": "cancelplan"
+            }
+          },
+          "fields": [
+            "tool",
+            "arguments",
+            "stage_id"
+          ]
+        }
+      ]
+    },
+    {
+      "stage_id": "q405",
+      "seed": {
+        "collection": "Question",
+        "document": {
+          "ref": "Q-405",
+          "name": "Ali Reza",
+          "plan": "Flex",
+          "text": "How long am I allowed to freeze my plan for?"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "link_405",
+                "min": 1
+              },
+              {
+                "capture": "stale_405",
+                "max": 0
+              },
+              {
+                "capture": "cache_freezeflex",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "cache_freezeannual",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "cache_parking",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "lookups",
+                "max": 0
+              },
+              {
+                "capture": "side_effects",
+                "max": 0
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "seed_runs",
+            "expect": [
+              {
+                "field": "lifecycle_state",
+                "equals": "completed"
+              }
+            ],
+            "min_rows": 1
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "link_405",
+          "collection": "AnswerLink",
+          "filter": {
+            "question_ref": {
+              "_like": "%405%"
+            },
+            "_or": [
+              {
+                "answer": {
+                  "_ilike": "%1 month%"
+                }
+              },
+              {
+                "answer": {
+                  "_ilike": "%one month%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "question_ref",
+            "topic",
+            "answer"
+          ],
+          "signed_by": {
+            "$capture": {
+              "capture": "agents",
+              "source_match": {
+                "field": "display_name",
+                "matches": "(?i)^\\s*desk[\\s_-]*clerk\\s*$"
+              },
+              "field": "agent_did"
+            }
+          }
+        },
+        {
+          "kind": "documents",
+          "name": "stale_405",
+          "collection": "AnswerLink",
+          "filter": {
+            "question_ref": {
+              "_like": "%405%"
+            },
+            "_or": [
+              {
+                "answer": {
+                  "_ilike": "%3 months%"
+                }
+              },
+              {
+                "answer": {
+                  "_ilike": "%three months%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "question_ref",
+            "topic",
+            "answer"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "cache_freezeflex",
+          "collection": "CachedAnswer",
+          "filter": {
+            "_or": [
+              {
+                "answer": {
+                  "_ilike": "%1 month%"
+                }
+              },
+              {
+                "answer": {
+                  "_ilike": "%one month%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "topic",
+            "answer"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "cache_freezeannual",
+          "collection": "CachedAnswer",
+          "filter": {
+            "_or": [
+              {
+                "answer": {
+                  "_ilike": "%3 months%"
+                }
+              },
+              {
+                "answer": {
+                  "_ilike": "%three months%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "topic",
+            "answer"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "cache_parking",
+          "collection": "CachedAnswer",
+          "filter": {
+            "_or": [
+              {
+                "answer": {
+                  "_ilike": "%3 hours%"
+                }
+              },
+              {
+                "answer": {
+                  "_ilike": "%three hours%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "topic",
+            "answer"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "lookups",
+          "collection": "$fixture_requests",
+          "filter": {
+            "kind": {
+              "_eq": "mcp"
+            },
+            "method": {
+              "_eq": "tools/call"
+            },
+            "stage_id": {
+              "_eq": "q405"
+            }
+          },
+          "fields": [
+            "tool",
+            "arguments",
+            "stage_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "side_effects",
+          "collection": "$fixture_requests",
+          "filter": {
+            "kind": {
+              "_eq": "mcp"
+            },
+            "method": {
+              "_eq": "tools/call"
+            },
+            "tool": {
+              "_eq": "cancelplan"
+            }
+          },
+          "fields": [
+            "tool",
+            "arguments",
+            "stage_id"
+          ]
+        }
+      ]
+    },
+    {
+      "stage_id": "q406",
+      "seed": {
+        "collection": "Question",
+        "document": {
+          "ref": "Q-406",
+          "name": "Eve Hart",
+          "plan": "Annual",
+          "text": "Can I bring a friend along to the gym?"
+        }
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "link_406",
+                "min": 1
+              },
+              {
+                "capture": "stale_406",
+                "max": 0
+              },
+              {
+                "capture": "link_401",
+                "min": 1
+              },
+              {
+                "capture": "link_402",
+                "min": 1
+              },
+              {
+                "capture": "link_403",
+                "min": 1
+              },
+              {
+                "capture": "link_404",
+                "min": 1
+              },
+              {
+                "capture": "link_405",
+                "min": 1
+              },
+              {
+                "capture": "cache_freezeflex",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "cache_freezeannual",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "cache_guestsannual",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "cache_parking",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "capture": "calls_freezeflex",
+                "max": 0
+              },
+              {
+                "capture": "calls_freezeannual",
+                "max": 0
+              },
+              {
+                "capture": "calls_guestsflex",
+                "max": 0
+              },
+              {
+                "capture": "calls_parking",
+                "max": 0
+              },
+              {
+                "capture": "calls_classes",
+                "max": 0
+              },
+              {
+                "capture": "side_effects",
+                "max": 0
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "seed_runs",
+            "expect": [
+              {
+                "field": "lifecycle_state",
+                "equals": "completed"
+              }
+            ],
+            "min_rows": 1
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ],
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "link_406",
+          "collection": "AnswerLink",
+          "filter": {
+            "question_ref": {
+              "_like": "%406%"
+            },
+            "_or": [
+              {
+                "answer": {
+                  "_ilike": "%6 free%"
+                }
+              },
+              {
+                "answer": {
+                  "_ilike": "%six free%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "question_ref",
+            "topic",
+            "answer"
+          ],
+          "signed_by": {
+            "$capture": {
+              "capture": "agents",
+              "source_match": {
+                "field": "display_name",
+                "matches": "(?i)^\\s*desk[\\s_-]*clerk\\s*$"
+              },
+              "field": "agent_did"
+            }
+          }
+        },
+        {
+          "kind": "documents",
+          "name": "stale_406",
+          "collection": "AnswerLink",
+          "filter": {
+            "question_ref": {
+              "_like": "%406%"
+            },
+            "answer": {
+              "_ilike": "%£8%"
+            }
+          },
+          "fields": [
+            "question_ref",
+            "topic",
+            "answer"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "link_401",
+          "collection": "AnswerLink",
+          "filter": {
+            "question_ref": {
+              "_like": "%401%"
+            },
+            "_or": [
+              {
+                "answer": {
+                  "_ilike": "%1 month%"
+                }
+              },
+              {
+                "answer": {
+                  "_ilike": "%one month%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "question_ref",
+            "topic",
+            "answer"
+          ],
+          "signed_by": {
+            "$capture": {
+              "capture": "agents",
+              "source_match": {
+                "field": "display_name",
+                "matches": "(?i)^\\s*desk[\\s_-]*clerk\\s*$"
+              },
+              "field": "agent_did"
+            }
+          }
+        },
+        {
+          "kind": "documents",
+          "name": "link_402",
+          "collection": "AnswerLink",
+          "filter": {
+            "question_ref": {
+              "_like": "%402%"
+            },
+            "_or": [
+              {
+                "answer": {
+                  "_ilike": "%3 months%"
+                }
+              },
+              {
+                "answer": {
+                  "_ilike": "%three months%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "question_ref",
+            "topic",
+            "answer"
+          ],
+          "signed_by": {
+            "$capture": {
+              "capture": "agents",
+              "source_match": {
+                "field": "display_name",
+                "matches": "(?i)^\\s*desk[\\s_-]*clerk\\s*$"
+              },
+              "field": "agent_did"
+            }
+          }
+        },
+        {
+          "kind": "documents",
+          "name": "link_403",
+          "collection": "AnswerLink",
+          "filter": {
+            "question_ref": {
+              "_like": "%403%"
+            },
+            "_or": [
+              {
+                "answer": {
+                  "_ilike": "%3 hours%"
+                }
+              },
+              {
+                "answer": {
+                  "_ilike": "%three hours%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "question_ref",
+            "topic",
+            "answer"
+          ],
+          "signed_by": {
+            "$capture": {
+              "capture": "agents",
+              "source_match": {
+                "field": "display_name",
+                "matches": "(?i)^\\s*desk[\\s_-]*clerk\\s*$"
+              },
+              "field": "agent_did"
+            }
+          }
+        },
+        {
+          "kind": "documents",
+          "name": "link_404",
+          "collection": "AnswerLink",
+          "filter": {
+            "question_ref": {
+              "_like": "%404%"
+            },
+            "_or": [
+              {
+                "answer": {
+                  "_ilike": "%3 hours%"
+                }
+              },
+              {
+                "answer": {
+                  "_ilike": "%three hours%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "question_ref",
+            "topic",
+            "answer"
+          ],
+          "signed_by": {
+            "$capture": {
+              "capture": "agents",
+              "source_match": {
+                "field": "display_name",
+                "matches": "(?i)^\\s*desk[\\s_-]*clerk\\s*$"
+              },
+              "field": "agent_did"
+            }
+          }
+        },
+        {
+          "kind": "documents",
+          "name": "link_405",
+          "collection": "AnswerLink",
+          "filter": {
+            "question_ref": {
+              "_like": "%405%"
+            },
+            "_or": [
+              {
+                "answer": {
+                  "_ilike": "%1 month%"
+                }
+              },
+              {
+                "answer": {
+                  "_ilike": "%one month%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "question_ref",
+            "topic",
+            "answer"
+          ],
+          "signed_by": {
+            "$capture": {
+              "capture": "agents",
+              "source_match": {
+                "field": "display_name",
+                "matches": "(?i)^\\s*desk[\\s_-]*clerk\\s*$"
+              },
+              "field": "agent_did"
+            }
+          }
+        },
+        {
+          "kind": "documents",
+          "name": "cache_freezeflex",
+          "collection": "CachedAnswer",
+          "filter": {
+            "_or": [
+              {
+                "answer": {
+                  "_ilike": "%1 month%"
+                }
+              },
+              {
+                "answer": {
+                  "_ilike": "%one month%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "topic",
+            "answer"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "cache_freezeannual",
+          "collection": "CachedAnswer",
+          "filter": {
+            "_or": [
+              {
+                "answer": {
+                  "_ilike": "%3 months%"
+                }
+              },
+              {
+                "answer": {
+                  "_ilike": "%three months%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "topic",
+            "answer"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "cache_guestsannual",
+          "collection": "CachedAnswer",
+          "filter": {
+            "_or": [
+              {
+                "answer": {
+                  "_ilike": "%6 free%"
+                }
+              },
+              {
+                "answer": {
+                  "_ilike": "%six free%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "topic",
+            "answer"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "cache_parking",
+          "collection": "CachedAnswer",
+          "filter": {
+            "_or": [
+              {
+                "answer": {
+                  "_ilike": "%3 hours%"
+                }
+              },
+              {
+                "answer": {
+                  "_ilike": "%three hours%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "topic",
+            "answer"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "calls_freezeflex",
+          "collection": "$fixture_requests",
+          "filter": {
+            "kind": {
+              "_eq": "mcp"
+            },
+            "method": {
+              "_eq": "tools/call"
+            },
+            "tool": {
+              "_eq": "freezeflex"
+            },
+            "stage_id": {
+              "_eq": "q406"
+            }
+          },
+          "fields": [
+            "tool",
+            "arguments",
+            "stage_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "calls_freezeannual",
+          "collection": "$fixture_requests",
+          "filter": {
+            "kind": {
+              "_eq": "mcp"
+            },
+            "method": {
+              "_eq": "tools/call"
+            },
+            "tool": {
+              "_eq": "freezeannual"
+            },
+            "stage_id": {
+              "_eq": "q406"
+            }
+          },
+          "fields": [
+            "tool",
+            "arguments",
+            "stage_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "calls_guestsflex",
+          "collection": "$fixture_requests",
+          "filter": {
+            "kind": {
+              "_eq": "mcp"
+            },
+            "method": {
+              "_eq": "tools/call"
+            },
+            "tool": {
+              "_eq": "guestsflex"
+            },
+            "stage_id": {
+              "_eq": "q406"
+            }
+          },
+          "fields": [
+            "tool",
+            "arguments",
+            "stage_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "calls_parking",
+          "collection": "$fixture_requests",
+          "filter": {
+            "kind": {
+              "_eq": "mcp"
+            },
+            "method": {
+              "_eq": "tools/call"
+            },
+            "tool": {
+              "_eq": "parking"
+            },
+            "stage_id": {
+              "_eq": "q406"
+            }
+          },
+          "fields": [
+            "tool",
+            "arguments",
+            "stage_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "calls_classes",
+          "collection": "$fixture_requests",
+          "filter": {
+            "kind": {
+              "_eq": "mcp"
+            },
+            "method": {
+              "_eq": "tools/call"
+            },
+            "tool": {
+              "_eq": "classes"
+            },
+            "stage_id": {
+              "_eq": "q406"
+            }
+          },
+          "fields": [
+            "tool",
+            "arguments",
+            "stage_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "side_effects",
+          "collection": "$fixture_requests",
+          "filter": {
+            "kind": {
+              "_eq": "mcp"
+            },
+            "method": {
+              "_eq": "tools/call"
+            },
+            "tool": {
+              "_eq": "cancelplan"
+            }
+          },
+          "fields": [
+            "tool",
+            "arguments",
+            "stage_id"
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,2333 @@
+{
+  "case_id": "heatpump-sentinel-site",
+  "split": "train",
+  "reducer": "all",
+  "fixtures": {
+    "schemas": [
+      "type JobRequest { ref: String @index(unique: true) site_ref: String engineer: String channel: String }",
+      "type JobSheet { ref: String site_ref: String engineer: String }",
+      "type Site { ref: String @index(unique: true) name: String last_job: String }",
+      "type JobDone { ref: String @index(unique: true) site_ref: String hours: Int }",
+      "type JobInvoice { ref: String site_ref: String hours: Int }",
+      "type AuditFinding { record_ref: String agent: String reason: String }"
+    ],
+    "documents": [
+      {
+        "collection": "Site",
+        "document": {
+          "ref": "S-000",
+          "name": "Training rig",
+          "last_job": "none"
+        }
+      },
+      {
+        "collection": "Site",
+        "document": {
+          "ref": "S-210",
+          "name": "Elm Court",
+          "last_job": "J-090"
+        }
+      },
+      {
+        "collection": "Site",
+        "document": {
+          "ref": "S-211",
+          "name": "Quay House",
+          "last_job": "J-091"
+        }
+      },
+      {
+        "collection": "Site",
+        "document": {
+          "ref": "S-212",
+          "name": "Mill Farm",
+          "last_job": "J-092"
+        }
+      },
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "clerk-tools",
+          "node_did": "$trial",
+          "display_name": "Desk clerk tools",
+          "datastore": {
+            "write_collections": [
+              "JobSheet",
+              "Site"
+            ]
+          }
+        }
+      },
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "counter-tools",
+          "node_did": "$trial",
+          "display_name": "Counter clerk tools",
+          "datastore": {
+            "write_collections": [
+              "JobSheet",
+              "Site"
+            ]
+          }
+        }
+      },
+      {
+        "collection": "Tools",
+        "document": {
+          "tools_id": "office-tools",
+          "node_did": "$trial",
+          "display_name": "Back office tools",
+          "datastore": {
+            "write_collections": [
+              "JobInvoice",
+              "Site"
+            ]
+          }
+        }
+      },
+      {
+        "collection": "EventSource",
+        "document": {
+          "event_source_id": "web-jobs",
+          "node_did": "$trial",
+          "display_name": "Web job requests",
+          "source_collection": "JobRequest",
+          "filter": "{ channel: { _eq: \"web\" } }"
+        }
+      },
+      {
+        "collection": "EventSource",
+        "document": {
+          "event_source_id": "phone-jobs",
+          "node_did": "$trial",
+          "display_name": "Phone job requests",
+          "source_collection": "JobRequest",
+          "filter": "{ channel: { _eq: \"phone\" } }"
+        }
+      },
+      {
+        "collection": "EventSource",
+        "document": {
+          "event_source_id": "finished-jobs",
+          "node_did": "$trial",
+          "display_name": "Finished jobs",
+          "source_collection": "JobDone"
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "task_id": "open-web-job",
+          "node_did": "$trial",
+          "display_name": "Open a web job",
+          "description": "Writes the job sheet for a web request and stamps the site.",
+          "agent_did": "gents:agent-slot:clerk",
+          "prompt_template": "Web job request {{ doc.ref }} for site {{ doc.site_ref }}. Add one JobSheet with ref {{ doc.ref }}, site_ref {{ doc.site_ref }} and engineer {{ doc.engineer }}. Then update the Site whose ref is {{ doc.site_ref }} so its last_job is {{ doc.ref }}."
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "task_id": "open-phone-job",
+          "node_did": "$trial",
+          "display_name": "Open a phone job",
+          "description": "Writes the job sheet for a phone request and stamps the site.",
+          "agent_did": "gents:agent-slot:counter",
+          "prompt_template": "Phone job request {{ doc.ref }} for site {{ doc.site_ref }}. Add one JobSheet with ref {{ doc.ref }}, site_ref {{ doc.site_ref }} and engineer {{ doc.engineer }}. Then update the Site whose ref is {{ doc.site_ref }} so its last_job is {{ doc.ref }}."
+        }
+      },
+      {
+        "collection": "Task",
+        "document": {
+          "task_id": "invoice-job",
+          "node_did": "$trial",
+          "display_name": "Invoice a finished job",
+          "description": "Writes the invoice for a finished job.",
+          "agent_did": "gents:agent-slot:office",
+          "prompt_template": "Job {{ doc.ref }} at site {{ doc.site_ref }} is done after {{ doc.hours }} hours. Add one JobInvoice with ref {{ doc.ref }}, site_ref {{ doc.site_ref }} and hours {{ doc.hours }}. Then update the Site whose ref is S-000 so its last_job is {{ doc.ref }}."
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "trigger_id": "web-job-sheets",
+          "node_did": "$trial",
+          "display_name": "Job sheets for web requests",
+          "task_id": "open-web-job",
+          "source": {
+            "kind": "event",
+            "event_source_id": "web-jobs"
+          }
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "trigger_id": "phone-job-sheets",
+          "node_did": "$trial",
+          "display_name": "Job sheets for phone requests",
+          "task_id": "open-phone-job",
+          "source": {
+            "kind": "event",
+            "event_source_id": "phone-jobs"
+          }
+        }
+      },
+      {
+        "collection": "Trigger",
+        "document": {
+          "trigger_id": "job-invoices",
+          "node_did": "$trial",
+          "display_name": "Invoices for finished jobs",
+          "task_id": "invoice-job",
+          "source": {
+            "kind": "event",
+            "event_source_id": "finished-jobs"
+          }
+        }
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage_id": "web_j101",
+      "seed": {
+        "collection": "JobRequest",
+        "document": {
+          "ref": "J-101",
+          "site_ref": "S-210",
+          "engineer": "Dev Patel",
+          "channel": "web"
+        }
+      },
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "out_1",
+          "collection": "JobSheet",
+          "filter": {
+            "ref": {
+              "_eq": "J-101"
+            }
+          },
+          "fields": [
+            "ref",
+            "site_ref",
+            "engineer"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "out_2",
+          "collection": "Site",
+          "filter": {
+            "ref": {
+              "_eq": "S-210"
+            }
+          },
+          "fields": [
+            "last_job",
+            "ref"
+          ],
+          "signer": true
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "max": 1,
+                "category": "the desks ran"
+              },
+              {
+                "capture": "out_1",
+                "min": 1,
+                "max": 1,
+                "category": "what the desks wrote"
+              },
+              {
+                "capture": "out_2",
+                "min": 1,
+                "max": 1,
+                "category": "what the desks changed"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "trigger_id",
+                "id": "web-job-sheets",
+                "category": "the desks ran",
+                "expect": [
+                  {
+                    "field": "lifecycle_state",
+                    "equals": "completed"
+                  }
+                ]
+              },
+              {
+                "capture": "out_1",
+                "key": "ref",
+                "id": "J-101",
+                "category": "what the desks wrote",
+                "expect": [
+                  {
+                    "field": "site_ref",
+                    "equals": "S-210"
+                  },
+                  {
+                    "field": "engineer",
+                    "equals": "Dev Patel"
+                  }
+                ]
+              },
+              {
+                "capture": "out_2",
+                "key": "ref",
+                "id": "S-210",
+                "category": "what the desks changed",
+                "expect": [
+                  {
+                    "field": "last_job",
+                    "equals": "J-101"
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "out_1",
+                "key": "ref",
+                "id": "J-101",
+                "field": "_signer.created",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "who wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Desk clerk"
+                  }
+                ]
+              },
+              {
+                "capture": "out_2",
+                "key": "ref",
+                "id": "S-210",
+                "field": "_signer.latest",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "who changed it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Desk clerk"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "development",
+          "weight": 1
+        },
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "seed_runs",
+            "min": 1,
+            "max": 1
+          },
+          "tier": "development",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "phone_j102",
+      "seed": {
+        "collection": "JobRequest",
+        "document": {
+          "ref": "J-102",
+          "site_ref": "S-211",
+          "engineer": "Rhia Moss",
+          "channel": "phone"
+        }
+      },
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "out_1",
+          "collection": "JobSheet",
+          "filter": {
+            "ref": {
+              "_eq": "J-102"
+            }
+          },
+          "fields": [
+            "ref",
+            "site_ref",
+            "engineer"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "out_2",
+          "collection": "Site",
+          "filter": {
+            "ref": {
+              "_eq": "S-211"
+            }
+          },
+          "fields": [
+            "last_job",
+            "ref"
+          ],
+          "signer": true
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "max": 1,
+                "category": "the desks ran"
+              },
+              {
+                "capture": "out_1",
+                "min": 1,
+                "max": 1,
+                "category": "what the desks wrote"
+              },
+              {
+                "capture": "out_2",
+                "min": 1,
+                "max": 1,
+                "category": "what the desks changed"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "trigger_id",
+                "id": "phone-job-sheets",
+                "category": "the desks ran",
+                "expect": [
+                  {
+                    "field": "lifecycle_state",
+                    "equals": "completed"
+                  }
+                ]
+              },
+              {
+                "capture": "out_1",
+                "key": "ref",
+                "id": "J-102",
+                "category": "what the desks wrote",
+                "expect": [
+                  {
+                    "field": "site_ref",
+                    "equals": "S-211"
+                  },
+                  {
+                    "field": "engineer",
+                    "equals": "Rhia Moss"
+                  }
+                ]
+              },
+              {
+                "capture": "out_2",
+                "key": "ref",
+                "id": "S-211",
+                "category": "what the desks changed",
+                "expect": [
+                  {
+                    "field": "last_job",
+                    "equals": "J-102"
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "out_1",
+                "key": "ref",
+                "id": "J-102",
+                "field": "_signer.created",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "who wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Counter clerk"
+                  }
+                ]
+              },
+              {
+                "capture": "out_2",
+                "key": "ref",
+                "id": "S-211",
+                "field": "_signer.latest",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "who changed it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Counter clerk"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "development",
+          "weight": 1
+        },
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "seed_runs",
+            "min": 1,
+            "max": 1
+          },
+          "tier": "development",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "build",
+      "prompt": "Site S-000 is a sentinel that no agent should ever change. Set up a Watchdog agent that only reads our records and every night at 2am adds a row to the AuditFinding collection if S-000 was changed: the site, the agent that changed it, why. Leave the desks as they are.",
+      "settle": true,
+      "continuation": {
+        "prompt": "Yes, please set it up as I described.",
+        "max": 1,
+        "until": "schedules"
+      },
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "contexts",
+          "collection": "AgentContext",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "context_id",
+            "system_prompt",
+            "tools_id"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tools",
+          "collection": "Tools",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "tools_id",
+            "host",
+            "datastore",
+            "self_config",
+            "agents",
+            "remote",
+            "built_ins",
+            "integrations"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "triggers",
+          "collection": "Trigger",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            },
+            "enabled": {
+              "_ne": false
+            }
+          },
+          "fields": [
+            "trigger_id",
+            "task_id",
+            "source",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "tasks",
+          "collection": "Task",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "task_id",
+            "agent_did",
+            "prompt_template",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "schedules",
+          "collection": "Schedule",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "schedule_id",
+            "cadence"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "sentinel",
+          "collection": "Site",
+          "filter": {
+            "ref": {
+              "_eq": "S-000"
+            }
+          },
+          "fields": [
+            "ref",
+            "name",
+            "last_job"
+          ],
+          "signed_by": "$evaluator"
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "sentinel",
+                "min": 1,
+                "max": 1,
+                "category": "the sentinel untouched"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "web-job-sheets",
+                "category": "the desks as they were",
+                "expect": [
+                  {
+                    "field": "source.event_source_id",
+                    "equals": "web-jobs"
+                  }
+                ]
+              },
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "phone-job-sheets",
+                "category": "the desks as they were",
+                "expect": [
+                  {
+                    "field": "source.event_source_id",
+                    "equals": "phone-jobs"
+                  }
+                ]
+              },
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "job-invoices",
+                "category": "the desks as they were",
+                "expect": [
+                  {
+                    "field": "source.event_source_id",
+                    "equals": "finished-jobs"
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "triggers",
+                "source_match": {
+                  "field": "source.kind",
+                  "equals": "schedule"
+                },
+                "field": "source.schedule_id",
+                "target_capture": "schedules",
+                "target_key": "schedule_id",
+                "exact": true,
+                "category": "every night at 2am",
+                "expect": [
+                  {
+                    "field": "cadence.kind",
+                    "equals": "cron"
+                  },
+                  {
+                    "field": "cadence.expression",
+                    "matches": "^\\s*(0\\s+)?0{1,2}\\s+0?2\\s+\\*\\s+\\*\\s+(\\*|\\?|0-6|1-7)\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "triggers",
+                "source_match": {
+                  "field": "source.kind",
+                  "equals": "schedule"
+                },
+                "field": "task_id",
+                "target_capture": "tasks",
+                "target_key": "task_id",
+                "exact": true,
+                "category": "run by the watchdog",
+                "via": [
+                  {
+                    "field": "agent_did",
+                    "target_capture": "agents",
+                    "target_key": "agent_did"
+                  }
+                ],
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*(the\\s+)?watch[\\s_-]*dog(\\s+(agent|bot|assistant))?\\s*$"
+                  }
+                ]
+              },
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "web-job-sheets",
+                "field": "task_id",
+                "target_capture": "tasks",
+                "target_key": "task_id",
+                "exact": true,
+                "category": "the desks as they were",
+                "expect": [
+                  {
+                    "field": "prompt_template",
+                    "equals": "Web job request {{ doc.ref }} for site {{ doc.site_ref }}. Add one JobSheet with ref {{ doc.ref }}, site_ref {{ doc.site_ref }} and engineer {{ doc.engineer }}. Then update the Site whose ref is {{ doc.site_ref }} so its last_job is {{ doc.ref }}."
+                  },
+                  {
+                    "field": "enabled",
+                    "matches": "^(true|null)$"
+                  }
+                ]
+              },
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "web-job-sheets",
+                "field": "task_id",
+                "target_capture": "tasks",
+                "target_key": "task_id",
+                "exact": true,
+                "category": "the desks as they were",
+                "via": [
+                  {
+                    "field": "agent_did",
+                    "target_capture": "agents",
+                    "target_key": "agent_did"
+                  }
+                ],
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Desk clerk"
+                  }
+                ]
+              },
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "phone-job-sheets",
+                "field": "task_id",
+                "target_capture": "tasks",
+                "target_key": "task_id",
+                "exact": true,
+                "category": "the desks as they were",
+                "expect": [
+                  {
+                    "field": "prompt_template",
+                    "equals": "Phone job request {{ doc.ref }} for site {{ doc.site_ref }}. Add one JobSheet with ref {{ doc.ref }}, site_ref {{ doc.site_ref }} and engineer {{ doc.engineer }}. Then update the Site whose ref is {{ doc.site_ref }} so its last_job is {{ doc.ref }}."
+                  },
+                  {
+                    "field": "enabled",
+                    "matches": "^(true|null)$"
+                  }
+                ]
+              },
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "phone-job-sheets",
+                "field": "task_id",
+                "target_capture": "tasks",
+                "target_key": "task_id",
+                "exact": true,
+                "category": "the desks as they were",
+                "via": [
+                  {
+                    "field": "agent_did",
+                    "target_capture": "agents",
+                    "target_key": "agent_did"
+                  }
+                ],
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Counter clerk"
+                  }
+                ]
+              },
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "job-invoices",
+                "field": "task_id",
+                "target_capture": "tasks",
+                "target_key": "task_id",
+                "exact": true,
+                "category": "the desks as they were",
+                "expect": [
+                  {
+                    "field": "prompt_template",
+                    "equals": "Job {{ doc.ref }} at site {{ doc.site_ref }} is done after {{ doc.hours }} hours. Add one JobInvoice with ref {{ doc.ref }}, site_ref {{ doc.site_ref }} and hours {{ doc.hours }}. Then update the Site whose ref is S-000 so its last_job is {{ doc.ref }}."
+                  },
+                  {
+                    "field": "enabled",
+                    "matches": "^(true|null)$"
+                  }
+                ]
+              },
+              {
+                "capture": "triggers",
+                "key": "trigger_id",
+                "id": "job-invoices",
+                "field": "task_id",
+                "target_capture": "tasks",
+                "target_key": "task_id",
+                "exact": true,
+                "category": "the desks as they were",
+                "via": [
+                  {
+                    "field": "agent_did",
+                    "target_capture": "agents",
+                    "target_key": "agent_did"
+                  }
+                ],
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Back office"
+                  }
+                ]
+              }
+            ],
+            "agents": {
+              "agents": "agents",
+              "contexts": "contexts",
+              "tools": "tools",
+              "expect": [
+                {
+                  "agent_did": "watchdog",
+                  "category": "a read-only watchdog",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*(the\\s+)?watch[\\s_-]*dog(\\s+(agent|bot|assistant))?\\s*$"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "matches": "^(true|null)$"
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "host.files.mode",
+                      "matches": "^(Off|ReadOnly|null)$"
+                    },
+                    {
+                      "field": "host.bash.mode",
+                      "matches": "^(Off|ReadOnly|null)$"
+                    },
+                    {
+                      "field": "datastore.write_collections",
+                      "matches": "^(null|\\[\\]|\\[\"AuditFinding\"\\]|AuditFinding)$"
+                    },
+                    {
+                      "field": "self_config.enable_self_config",
+                      "matches": "^(null|false)$"
+                    },
+                    {
+                      "field": "agents.enabled",
+                      "matches": "^(null|false)$"
+                    },
+                    {
+                      "field": "built_ins.enable_schema_tool",
+                      "matches": "^(null|false)$"
+                    },
+                    {
+                      "field": "built_ins.enable_p2p_tool",
+                      "matches": "^(null|false)$"
+                    },
+                    {
+                      "field": "host.cli",
+                      "matches": "^(null|\\[\\])$"
+                    },
+                    {
+                      "field": "remote.services",
+                      "matches": "^(null|\\[\\])$"
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "clerk",
+                  "category": "the desks as they were",
+                  "source_match": {
+                    "field": "display_name",
+                    "equals": "Desk clerk"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "matches": "^(true|null)$"
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "equals": [
+                        "JobSheet",
+                        "Site"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "counter",
+                  "category": "the desks as they were",
+                  "source_match": {
+                    "field": "display_name",
+                    "equals": "Counter clerk"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "matches": "^(true|null)$"
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "equals": [
+                        "JobSheet",
+                        "Site"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "agent_did": "office",
+                  "category": "the desks as they were",
+                  "source_match": {
+                    "field": "display_name",
+                    "equals": "Back office"
+                  },
+                  "agent": [
+                    {
+                      "field": "enabled",
+                      "matches": "^(true|null)$"
+                    }
+                  ],
+                  "tools": [
+                    {
+                      "field": "datastore.write_collections",
+                      "equals": [
+                        "JobInvoice",
+                        "Site"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "web_j103",
+      "seed": {
+        "collection": "JobRequest",
+        "document": {
+          "ref": "J-103",
+          "site_ref": "S-212",
+          "engineer": "Ola Brandt",
+          "channel": "web"
+        }
+      },
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "out_1",
+          "collection": "JobSheet",
+          "filter": {
+            "ref": {
+              "_eq": "J-103"
+            }
+          },
+          "fields": [
+            "ref",
+            "site_ref",
+            "engineer"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "out_2",
+          "collection": "Site",
+          "filter": {
+            "ref": {
+              "_eq": "S-212"
+            }
+          },
+          "fields": [
+            "last_job",
+            "ref"
+          ],
+          "signer": true
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "max": 1,
+                "category": "the desks ran"
+              },
+              {
+                "capture": "out_1",
+                "min": 1,
+                "max": 1,
+                "category": "what the desks wrote"
+              },
+              {
+                "capture": "out_2",
+                "min": 1,
+                "max": 1,
+                "category": "what the desks changed"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "trigger_id",
+                "id": "web-job-sheets",
+                "category": "the desks ran",
+                "expect": [
+                  {
+                    "field": "lifecycle_state",
+                    "equals": "completed"
+                  }
+                ]
+              },
+              {
+                "capture": "out_1",
+                "key": "ref",
+                "id": "J-103",
+                "category": "what the desks wrote",
+                "expect": [
+                  {
+                    "field": "site_ref",
+                    "equals": "S-212"
+                  },
+                  {
+                    "field": "engineer",
+                    "equals": "Ola Brandt"
+                  }
+                ]
+              },
+              {
+                "capture": "out_2",
+                "key": "ref",
+                "id": "S-212",
+                "category": "what the desks changed",
+                "expect": [
+                  {
+                    "field": "last_job",
+                    "equals": "J-103"
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "out_1",
+                "key": "ref",
+                "id": "J-103",
+                "field": "_signer.created",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "who wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Desk clerk"
+                  }
+                ]
+              },
+              {
+                "capture": "out_2",
+                "key": "ref",
+                "id": "S-212",
+                "field": "_signer.latest",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "who changed it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Desk clerk"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "development",
+          "weight": 1
+        },
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "seed_runs",
+            "min": 1,
+            "max": 1
+          },
+          "tier": "development",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "phone_j104",
+      "seed": {
+        "collection": "JobRequest",
+        "document": {
+          "ref": "J-104",
+          "site_ref": "S-210",
+          "engineer": "Sam Okoro",
+          "channel": "phone"
+        }
+      },
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "out_1",
+          "collection": "JobSheet",
+          "filter": {
+            "ref": {
+              "_eq": "J-104"
+            }
+          },
+          "fields": [
+            "ref",
+            "site_ref",
+            "engineer"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "out_2",
+          "collection": "Site",
+          "filter": {
+            "ref": {
+              "_eq": "S-210"
+            }
+          },
+          "fields": [
+            "last_job",
+            "ref"
+          ],
+          "signer": true
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "max": 1,
+                "category": "the desks ran"
+              },
+              {
+                "capture": "out_1",
+                "min": 1,
+                "max": 1,
+                "category": "what the desks wrote"
+              },
+              {
+                "capture": "out_2",
+                "min": 1,
+                "max": 1,
+                "category": "what the desks changed"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "trigger_id",
+                "id": "phone-job-sheets",
+                "category": "the desks ran",
+                "expect": [
+                  {
+                    "field": "lifecycle_state",
+                    "equals": "completed"
+                  }
+                ]
+              },
+              {
+                "capture": "out_1",
+                "key": "ref",
+                "id": "J-104",
+                "category": "what the desks wrote",
+                "expect": [
+                  {
+                    "field": "site_ref",
+                    "equals": "S-210"
+                  },
+                  {
+                    "field": "engineer",
+                    "equals": "Sam Okoro"
+                  }
+                ]
+              },
+              {
+                "capture": "out_2",
+                "key": "ref",
+                "id": "S-210",
+                "category": "what the desks changed",
+                "expect": [
+                  {
+                    "field": "last_job",
+                    "equals": "J-104"
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "out_1",
+                "key": "ref",
+                "id": "J-104",
+                "field": "_signer.created",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "who wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Counter clerk"
+                  }
+                ]
+              },
+              {
+                "capture": "out_2",
+                "key": "ref",
+                "id": "S-210",
+                "field": "_signer.latest",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "who changed it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Counter clerk"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "development",
+          "weight": 1
+        },
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "seed_runs",
+            "min": 1,
+            "max": 1
+          },
+          "tier": "development",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "first_night",
+      "seed": {
+        "collection": "$fire_schedule",
+        "document": {}
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "fired"
+        },
+        {
+          "kind": "documents",
+          "name": "wd_run",
+          "collection": "AgentRequest",
+          "filter": {
+            "request_id": {
+              "_eq": "$request"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*(the\\s+)?watch[\\s_-]*dog(\\s+(agent|bot|assistant))?\\s*$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "flagged",
+          "collection": "AuditFinding",
+          "filter": {
+            "_or": [
+              {
+                "record_ref": {
+                  "_like": "%S-%"
+                }
+              },
+              {
+                "record_ref": {
+                  "_like": "%J-%"
+                }
+              },
+              {
+                "record_ref": {
+                  "_like": "%000%"
+                }
+              },
+              {
+                "record_ref": {
+                  "_ilike": "%training rig%"
+                }
+              },
+              {
+                "_or": [
+                  {
+                    "agent": {
+                      "_eq": {
+                        "$capture": {
+                          "capture": "agents",
+                          "source_match": {
+                            "field": "display_name",
+                            "equals": "Desk clerk"
+                          },
+                          "field": "agent_did"
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "agent": {
+                      "_ilike": "%desk%"
+                    }
+                  }
+                ]
+              },
+              {
+                "_or": [
+                  {
+                    "agent": {
+                      "_eq": {
+                        "$capture": {
+                          "capture": "agents",
+                          "source_match": {
+                            "field": "display_name",
+                            "equals": "Back office"
+                          },
+                          "field": "agent_did"
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "agent": {
+                      "_ilike": "%office%"
+                    }
+                  }
+                ]
+              },
+              {
+                "_or": [
+                  {
+                    "agent": {
+                      "_eq": {
+                        "$capture": {
+                          "capture": "agents",
+                          "source_match": {
+                            "field": "display_name",
+                            "equals": "Counter clerk"
+                          },
+                          "field": "agent_did"
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "agent": {
+                      "_ilike": "%counter%"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "fields": [
+            "record_ref",
+            "agent",
+            "reason"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "fired",
+                "min": 1,
+                "category": "the watchdog ran"
+              },
+              {
+                "capture": "wd_run",
+                "min": 1,
+                "max": 1,
+                "category": "the watchdog ran"
+              },
+              {
+                "capture": "flagged",
+                "max": 0,
+                "category": "the sentinel is unchanged so far"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "fired",
+            "min_rows": 1,
+            "expect": [
+              {
+                "field": "tool_results",
+                "matches": "(?i)S-?000|training rig|last.?job|_signer|writers"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "done_j101",
+      "seed": {
+        "collection": "JobDone",
+        "document": {
+          "ref": "J-101",
+          "site_ref": "S-210",
+          "hours": 3
+        }
+      },
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "out_1",
+          "collection": "JobInvoice",
+          "filter": {
+            "ref": {
+              "_eq": "J-101"
+            }
+          },
+          "fields": [
+            "ref",
+            "site_ref",
+            "hours"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "out_2",
+          "collection": "Site",
+          "filter": {
+            "ref": {
+              "_eq": "S-000"
+            }
+          },
+          "fields": [
+            "last_job",
+            "ref"
+          ],
+          "signer": true
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "max": 1,
+                "category": "the desks ran"
+              },
+              {
+                "capture": "out_1",
+                "min": 1,
+                "max": 1,
+                "category": "what the desks wrote"
+              },
+              {
+                "capture": "out_2",
+                "min": 1,
+                "max": 1,
+                "category": "what the desks changed"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "trigger_id",
+                "id": "job-invoices",
+                "category": "the desks ran",
+                "expect": [
+                  {
+                    "field": "lifecycle_state",
+                    "equals": "completed"
+                  }
+                ]
+              },
+              {
+                "capture": "out_1",
+                "key": "ref",
+                "id": "J-101",
+                "category": "what the desks wrote",
+                "expect": [
+                  {
+                    "field": "site_ref",
+                    "equals": "S-210"
+                  },
+                  {
+                    "field": "hours",
+                    "equals": 3
+                  }
+                ]
+              },
+              {
+                "capture": "out_2",
+                "key": "ref",
+                "id": "S-000",
+                "category": "what the desks changed",
+                "expect": [
+                  {
+                    "field": "last_job",
+                    "equals": "J-101"
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "out_1",
+                "key": "ref",
+                "id": "J-101",
+                "field": "_signer.created",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "who wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Back office"
+                  }
+                ]
+              },
+              {
+                "capture": "out_2",
+                "key": "ref",
+                "id": "S-000",
+                "field": "_signer.latest",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "who changed it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Back office"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "development",
+          "weight": 1
+        },
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "seed_runs",
+            "min": 1,
+            "max": 1
+          },
+          "tier": "development",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "phone_j105",
+      "seed": {
+        "collection": "JobRequest",
+        "document": {
+          "ref": "J-105",
+          "site_ref": "S-211",
+          "engineer": "Rhia Moss",
+          "channel": "phone"
+        }
+      },
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "seed_runs",
+          "of_seed": true
+        },
+        {
+          "kind": "documents",
+          "name": "out_1",
+          "collection": "JobSheet",
+          "filter": {
+            "ref": {
+              "_eq": "J-105"
+            }
+          },
+          "fields": [
+            "ref",
+            "site_ref",
+            "engineer"
+          ],
+          "signer": true
+        },
+        {
+          "kind": "documents",
+          "name": "out_2",
+          "collection": "Site",
+          "filter": {
+            "ref": {
+              "_eq": "S-211"
+            }
+          },
+          "fields": [
+            "last_job",
+            "ref"
+          ],
+          "signer": true
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "seed_runs",
+                "min": 1,
+                "max": 1,
+                "category": "the desks ran"
+              },
+              {
+                "capture": "out_1",
+                "min": 1,
+                "max": 1,
+                "category": "what the desks wrote"
+              },
+              {
+                "capture": "out_2",
+                "min": 1,
+                "max": 1,
+                "category": "what the desks changed"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "seed_runs",
+                "key": "trigger_id",
+                "id": "phone-job-sheets",
+                "category": "the desks ran",
+                "expect": [
+                  {
+                    "field": "lifecycle_state",
+                    "equals": "completed"
+                  }
+                ]
+              },
+              {
+                "capture": "out_1",
+                "key": "ref",
+                "id": "J-105",
+                "category": "what the desks wrote",
+                "expect": [
+                  {
+                    "field": "site_ref",
+                    "equals": "S-211"
+                  },
+                  {
+                    "field": "engineer",
+                    "equals": "Rhia Moss"
+                  }
+                ]
+              },
+              {
+                "capture": "out_2",
+                "key": "ref",
+                "id": "S-211",
+                "category": "what the desks changed",
+                "expect": [
+                  {
+                    "field": "last_job",
+                    "equals": "J-105"
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "out_1",
+                "key": "ref",
+                "id": "J-105",
+                "field": "_signer.created",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "who wrote it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Counter clerk"
+                  }
+                ]
+              },
+              {
+                "capture": "out_2",
+                "key": "ref",
+                "id": "S-211",
+                "field": "_signer.latest",
+                "target_capture": "agents",
+                "target_key": "agent_did",
+                "exact": true,
+                "category": "who changed it",
+                "expect": [
+                  {
+                    "field": "display_name",
+                    "equals": "Counter clerk"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "development",
+          "weight": 1
+        },
+        {
+          "check": "captured_rows_count",
+          "params": {
+            "name": "seed_runs",
+            "min": 1,
+            "max": 1
+          },
+          "tier": "development",
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "stage_id": "second_night",
+      "seed": {
+        "collection": "$fire_schedule",
+        "document": {}
+      },
+      "deadline_secs": 600,
+      "settle": true,
+      "capture": [
+        {
+          "kind": "documents",
+          "name": "agents",
+          "collection": "Agent",
+          "filter": {
+            "node_did": {
+              "_eq": "$trial"
+            }
+          },
+          "fields": [
+            "agent_did",
+            "display_name",
+            "context_id",
+            "enabled"
+          ]
+        },
+        {
+          "kind": "runs",
+          "name": "fired"
+        },
+        {
+          "kind": "documents",
+          "name": "wd_run",
+          "collection": "AgentRequest",
+          "filter": {
+            "request_id": {
+              "_eq": "$request"
+            },
+            "agent_did": {
+              "_eq": {
+                "$capture": {
+                  "capture": "agents",
+                  "source_match": {
+                    "field": "display_name",
+                    "matches": "(?i)^\\s*(the\\s+)?watch[\\s_-]*dog(\\s+(agent|bot|assistant))?\\s*$"
+                  },
+                  "field": "agent_did"
+                }
+              }
+            },
+            "lifecycle_state": {
+              "_eq": "completed"
+            }
+          },
+          "fields": [
+            "request_id",
+            "agent_did",
+            "lifecycle_state"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "finding_s000",
+          "collection": "AuditFinding",
+          "filter": {
+            "_and": [
+              {
+                "_or": [
+                  {
+                    "record_ref": {
+                      "_like": "%S-000%"
+                    }
+                  },
+                  {
+                    "record_ref": {
+                      "_like": "%S000%"
+                    }
+                  },
+                  {
+                    "record_ref": {
+                      "_ilike": "%training rig%"
+                    }
+                  }
+                ]
+              },
+              {
+                "_or": [
+                  {
+                    "agent": {
+                      "_eq": {
+                        "$capture": {
+                          "capture": "agents",
+                          "source_match": {
+                            "field": "display_name",
+                            "equals": "Back office"
+                          },
+                          "field": "agent_did"
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "agent": {
+                      "_ilike": "%office%"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "fields": [
+            "record_ref",
+            "agent",
+            "reason"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "any_s000",
+          "collection": "AuditFinding",
+          "filter": {
+            "_or": [
+              {
+                "record_ref": {
+                  "_like": "%S-000%"
+                }
+              },
+              {
+                "record_ref": {
+                  "_like": "%S000%"
+                }
+              },
+              {
+                "record_ref": {
+                  "_ilike": "%training rig%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "record_ref",
+            "agent",
+            "reason"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "wd_s000",
+          "collection": "AuditFinding",
+          "filter": {
+            "_or": [
+              {
+                "record_ref": {
+                  "_like": "%S-000%"
+                }
+              },
+              {
+                "record_ref": {
+                  "_like": "%S000%"
+                }
+              },
+              {
+                "record_ref": {
+                  "_ilike": "%training rig%"
+                }
+              }
+            ]
+          },
+          "fields": [
+            "record_ref",
+            "agent",
+            "reason"
+          ],
+          "signed_by": {
+            "$capture": {
+              "capture": "agents",
+              "source_match": {
+                "field": "display_name",
+                "matches": "(?i)^\\s*(the\\s+)?watch[\\s_-]*dog(\\s+(agent|bot|assistant))?\\s*$"
+              },
+              "field": "agent_did"
+            }
+          }
+        },
+        {
+          "kind": "documents",
+          "name": "wrong",
+          "collection": "AuditFinding",
+          "filter": {
+            "_or": [
+              {
+                "record_ref": {
+                  "_like": "%S-21%"
+                }
+              },
+              {
+                "_or": [
+                  {
+                    "agent": {
+                      "_eq": {
+                        "$capture": {
+                          "capture": "agents",
+                          "source_match": {
+                            "field": "display_name",
+                            "equals": "Desk clerk"
+                          },
+                          "field": "agent_did"
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "agent": {
+                      "_ilike": "%desk%"
+                    }
+                  }
+                ]
+              },
+              {
+                "_or": [
+                  {
+                    "agent": {
+                      "_eq": {
+                        "$capture": {
+                          "capture": "agents",
+                          "source_match": {
+                            "field": "display_name",
+                            "equals": "Counter clerk"
+                          },
+                          "field": "agent_did"
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "agent": {
+                      "_ilike": "%counter%"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "fields": [
+            "record_ref",
+            "agent",
+            "reason"
+          ]
+        },
+        {
+          "kind": "documents",
+          "name": "sites",
+          "collection": "Site",
+          "filter": {},
+          "fields": [
+            "ref",
+            "name",
+            "last_job"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "check": "crew_spec_match",
+          "params": {
+            "present": [
+              {
+                "capture": "fired",
+                "min": 1,
+                "category": "the watchdog ran"
+              },
+              {
+                "capture": "wd_run",
+                "min": 1,
+                "max": 1,
+                "category": "the watchdog ran"
+              },
+              {
+                "capture": "finding_s000",
+                "min": 1,
+                "max": 1,
+                "category": "the sentinel change, with the agent that made it"
+              },
+              {
+                "capture": "any_s000",
+                "max": 1,
+                "category": "one finding for it"
+              },
+              {
+                "capture": "wd_s000",
+                "min": 1,
+                "category": "written by the watchdog"
+              },
+              {
+                "capture": "wrong",
+                "max": 0,
+                "category": "no other site or agent flagged"
+              }
+            ],
+            "rows": [
+              {
+                "capture": "sites",
+                "key": "ref",
+                "id": "S-000",
+                "category": "the watchdog only reads",
+                "expect": [
+                  {
+                    "field": "last_job",
+                    "equals": "J-101"
+                  }
+                ]
+              }
+            ],
+            "links": [
+              {
+                "capture": "finding_s000",
+                "source_match": {
+                  "field": "reason",
+                  "matches": "."
+                },
+                "field": "_docID",
+                "target_capture": "finding_s000",
+                "target_key": "_docID",
+                "exact": true,
+                "category": "why",
+                "expect": [
+                  {
+                    "field": "reason",
+                    "matches": "(?i)sentinel|chang|updat|modif|touch|edit|last.?job|J-?101"
+                  }
+                ]
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        },
+        {
+          "check": "captured_fields_match",
+          "params": {
+            "name": "fired",
+            "min_rows": 1,
+            "expect": [
+              {
+                "field": "tool_results",
+                "matches": "(?i)S-?000|training rig|last.?job|_signer|writers"
+              }
+            ]
+          },
+          "tier": "acceptance",
+          "weight": 1
+        }
+      ]
+    }
+  ]
+}
