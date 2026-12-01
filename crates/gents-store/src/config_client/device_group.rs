@@ -2,7 +2,7 @@ use gents_protocol::schemas::{BuiltInPolicy, ACCOUNT_DEVICE_GROUP, ACCOUNT_DEVIC
 use identity::Did;
 
 use super::{assignments::AssignmentReadError, ConfigAccess, ConfigClientError};
-use crate::acp_telemetry::{AcpBackend, AcpOpTimer};
+use crate::acp_telemetry::AcpOpTimer;
 
 #[derive(Debug, thiserror::Error)]
 pub enum DeviceGroupReadError {
@@ -55,11 +55,11 @@ impl ConfigAccess {
         account: &Did,
     ) -> Result<Option<String>, DeviceGroupReadError> {
         let node = self.local_node().ok_or(AssignmentReadError::Unsupported)?;
-        let timer = AcpOpTimer::for_node("verify_device_group", node);
+        let timer = AcpOpTimer::start("verify_device_group");
         let subject = match self.actor_did() {
             Some(subject) => subject,
             None => {
-                timer.finish(ACCOUNT_DEVICE_GROUP_NAME, "member", false);
+                timer.finish_for_node(node, ACCOUNT_DEVICE_GROUP_NAME, "member", false);
                 return Err(DeviceGroupReadError::MissingIdentity);
             }
         };
@@ -78,17 +78,17 @@ impl ConfigAccess {
         let assignments = match assignments {
             Ok(assignments) => assignments,
             Err(error) => {
-                timer.finish(ACCOUNT_DEVICE_GROUP_NAME, "member", false);
+                timer.finish_for_node(node, ACCOUNT_DEVICE_GROUP_NAME, "member", false);
                 return Err(error.into());
             }
         };
         let mut groups = assignments.object_ids.into_iter();
         let group = groups.next();
         if groups.next().is_some() {
-            timer.finish(ACCOUNT_DEVICE_GROUP_NAME, "member", false);
+            timer.finish_for_node(node, ACCOUNT_DEVICE_GROUP_NAME, "member", false);
             return Err(DeviceGroupReadError::Ambiguous);
         }
-        timer.finish(ACCOUNT_DEVICE_GROUP_NAME, "member", true);
+        timer.finish_for_node(node, ACCOUNT_DEVICE_GROUP_NAME, "member", true);
         Ok(group)
     }
 
@@ -130,25 +130,24 @@ impl ConfigAccess {
     ) -> Result<String, ConfigClientError> {
         use gents_protocol::schemas::{HomePolicyIds, NODE, NODE_NAME};
 
-        let op = if admit {
+        let timer = AcpOpTimer::start(if admit {
             "admit_device"
         } else {
             "remove_device"
-        };
-        let backend = match self {
-            ConfigAccess::Graphql(endpoint) => AcpBackend::of_endpoint(endpoint),
-            ConfigAccess::Local(local) => AcpBackend::of_node(local.node()),
-        };
-        let timer = AcpOpTimer::start(op, backend);
+        });
+        if !matches!(self, ConfigAccess::Graphql(_)) || device.is_wildcard() {
+            timer.finish_for_access(self, ACCOUNT_DEVICE_GROUP_NAME, "member", false);
+            return Err(ConfigClientError::SharedDeviceAdmission);
+        }
         let policy_ok = match self.home_policy_ids().await {
             Ok(ids) => ids == HomePolicyIds::embedded_vera_transport_v2(),
             Err(error) => {
-                timer.finish(ACCOUNT_DEVICE_GROUP_NAME, "member", false);
+                timer.finish_for_access(self, ACCOUNT_DEVICE_GROUP_NAME, "member", false);
                 return Err(error);
             }
         };
-        if !matches!(self, ConfigAccess::Graphql(_)) || device.is_wildcard() || !policy_ok {
-            timer.finish(ACCOUNT_DEVICE_GROUP_NAME, "member", false);
+        if !policy_ok {
+            timer.finish_for_access(self, ACCOUNT_DEVICE_GROUP_NAME, "member", false);
             return Err(ConfigClientError::SharedDeviceAdmission);
         }
         let result = self.transact_write("config.shared_device_membership", |txn| {
@@ -194,7 +193,7 @@ impl ConfigAccess {
                 Ok(node)
             })
         }).await;
-        timer.finish_result(ACCOUNT_DEVICE_GROUP_NAME, "member", &result);
+        timer.finish_for_access(self, ACCOUNT_DEVICE_GROUP_NAME, "member", result.is_ok());
         result
     }
 
@@ -208,13 +207,9 @@ impl ConfigAccess {
         account: &Did,
         first_device: &Did,
     ) -> Result<String, ConfigClientError> {
-        let backend = match self {
-            ConfigAccess::Graphql(endpoint) => AcpBackend::of_endpoint(endpoint),
-            ConfigAccess::Local(local) => AcpBackend::of_node(local.node()),
-        };
-        let timer = AcpOpTimer::start("create_device_group", backend);
+        let timer = AcpOpTimer::start("create_device_group");
         if self.actor_did().as_deref() != Some(account.as_str()) {
-            timer.finish(ACCOUNT_DEVICE_GROUP_NAME, "member", false);
+            timer.finish_for_access(self, ACCOUNT_DEVICE_GROUP_NAME, "member", false);
             return Err(ConfigClientError::TransactionActorMismatch);
         }
         let result = self.transact_write("config.create_device_group", |txn| {
@@ -229,7 +224,7 @@ impl ConfigAccess {
                 Ok(id)
             })
         }).await;
-        timer.finish_result(ACCOUNT_DEVICE_GROUP_NAME, "member", &result);
+        timer.finish_for_access(self, ACCOUNT_DEVICE_GROUP_NAME, "member", result.is_ok());
         result
     }
 }
@@ -237,6 +232,18 @@ impl ConfigAccess {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn set_shared_device_membership_rejects_wildcard_without_network_call() {
+        let access = ConfigAccess::Graphql(super::super::GraphqlEndpoint::anonymous(
+            "http://127.0.0.1:1/api/v0/graphql",
+        ));
+        let error = access
+            .set_shared_device_membership("group-doc", &Did::wildcard(), true)
+            .await
+            .unwrap_err();
+        assert!(matches!(error, ConfigClientError::SharedDeviceAdmission));
+    }
 
     #[test]
     fn publisher_registration_binds_the_device_and_the_account() {

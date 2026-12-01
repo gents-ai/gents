@@ -323,71 +323,86 @@ impl ConfigAccess {
                 Ok(())
             }
             WriteRoute::Http(endpoint) => {
-                let timer = crate::acp_telemetry::AcpOpTimer::start(
-                    if delete {
-                        "delete_relationship_http"
-                    } else {
-                        "add_relationship_http"
-                    },
-                    crate::acp_telemetry::AcpBackend::of_endpoint(endpoint),
-                );
-                if endpoint.is_anonymous() {
-                    timer.finish(collection, relation, false);
-                    return Err(ConfigClientError::RelationshipActorRequired);
-                }
-                let path = if grants_member_admin {
-                    super::owner_staged_route::ADMIN_GRANT_PATH
+                let timer = crate::acp_telemetry::AcpOpTimer::start(if delete {
+                    "delete_relationship_http"
                 } else {
-                    "/acp/document/relationship"
-                };
-                let url = format!("{}{path}", graphql_api_base(endpoint.url())?);
-                let client = graphql::http_client().await?;
-                let method = if delete {
-                    reqwest::Method::DELETE
-                } else {
-                    reqwest::Method::POST
-                };
-                let body = serde_json::json!({
-                    "collection": collection, "doc_id": doc_id, "relation": relation, "target_actor": target,
+                    "add_relationship_http"
                 });
-                let response = endpoint
-                    .send_resolving(|endpoint| {
-                        let mut request = client.request(method.clone(), &url).json(&body);
-                        if !delete {
-                            if let Some(baseline_epoch) = detached_baseline {
-                                request = request.header(
-                                    DETACHED_GRANT_EPOCH_HEADER,
-                                    baseline_epoch.to_string(),
-                                );
-                            }
-                        }
-                        endpoint.authorize(request)
-                    })
-                    .await;
-                let response = match response {
-                    Ok(Ok(response)) => response,
-                    Ok(Err(error)) => {
-                        timer.finish(collection, relation, false);
-                        return Err(error.into());
-                    }
-                    Err(error) => {
-                        timer.finish(collection, relation, false);
-                        return Err(error);
-                    }
-                };
-                let status = response.status();
-                if !status.is_success() {
-                    timer.finish(collection, relation, false);
-                    return Err(ConfigClientError::DocumentRelationshipStatus {
-                        status,
-                        body: response.text().await?,
-                    });
-                }
-                timer.finish(collection, relation, true);
-                Ok(())
+                let result = change_document_relationship_http(
+                    endpoint,
+                    HttpRelationshipRequest {
+                        collection,
+                        doc_id,
+                        relation,
+                        target,
+                        delete,
+                        detached_baseline,
+                        grants_member_admin,
+                    },
+                )
+                .await;
+                timer.finish_for_endpoint(endpoint, collection, relation, result.is_ok());
+                result
             }
         }
     }
+}
+
+struct HttpRelationshipRequest<'a> {
+    collection: &'a str,
+    doc_id: &'a str,
+    relation: &'a str,
+    target: &'a str,
+    delete: bool,
+    detached_baseline: Option<u64>,
+    grants_member_admin: bool,
+}
+
+async fn change_document_relationship_http(
+    endpoint: &super::GraphqlEndpoint,
+    request: HttpRelationshipRequest<'_>,
+) -> Result<(), ConfigClientError> {
+    if endpoint.is_anonymous() {
+        return Err(ConfigClientError::RelationshipActorRequired);
+    }
+    let path = if request.grants_member_admin {
+        super::owner_staged_route::ADMIN_GRANT_PATH
+    } else {
+        "/acp/document/relationship"
+    };
+    let url = format!("{}{path}", graphql_api_base(endpoint.url())?);
+    let client = graphql::http_client().await?;
+    let method = if request.delete {
+        reqwest::Method::DELETE
+    } else {
+        reqwest::Method::POST
+    };
+    let body = serde_json::json!({
+        "collection": request.collection,
+        "doc_id": request.doc_id,
+        "relation": request.relation,
+        "target_actor": request.target,
+    });
+    let response = endpoint
+        .send_resolving(|endpoint| {
+            let mut http_request = client.request(method.clone(), &url).json(&body);
+            if !request.delete {
+                if let Some(baseline_epoch) = request.detached_baseline {
+                    http_request = http_request
+                        .header(DETACHED_GRANT_EPOCH_HEADER, baseline_epoch.to_string());
+                }
+            }
+            endpoint.authorize(http_request)
+        })
+        .await??;
+    let status = response.status();
+    if !status.is_success() {
+        return Err(ConfigClientError::DocumentRelationshipStatus {
+            status,
+            body: response.text().await?,
+        });
+    }
+    Ok(())
 }
 
 pub(super) fn resource_target(resource: &str, doc_id: &str) -> Result<String, ConfigClientError> {

@@ -176,13 +176,13 @@ pub(super) async fn verify(
             .ok_or(SchemaError::MissingNodeIdentity)?
             .into(),
     };
-    let timer = crate::acp_telemetry::AcpOpTimer::for_node("verify_transport_sentinel", node);
+    let timer = crate::acp_telemetry::AcpOpTimer::start("verify_transport_sentinel");
     let verified = node
         .document_acp()
         .verify_transport_sentinel(&selection)
         .await
         .map_err(defra_node::Error::from);
-    timer.finish_result(entry.name, "parent", &verified);
+    timer.finish_for_node(node, entry.name, "parent", matches!(verified, Ok(true)));
     if !verified? {
         return Err(refused());
     }

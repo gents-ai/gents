@@ -8,20 +8,20 @@ use gents_protocol::schemas::{
 use identity::Did;
 
 use super::{ConfigAccess, DeviceGroupReadError};
-use crate::acp_telemetry::{AcpBackend, AcpOpTimer};
+use crate::acp_telemetry::AcpOpTimer;
 
 #[derive(Clone)]
 pub(crate) struct TransportReplica(ReplicaGroup);
 
 impl TransportReplica {
     pub(crate) async fn check_receiver(&self, node: &defra_node::Node) -> acp::Result<bool> {
-        let timer = AcpOpTimer::for_node("replica_group_member", node);
         let provider = node.document_acp();
         let receiver = provider
             .own_actor()
             .ok_or(acp::Error::UnsupportedReplicaMembership)?;
+        let timer = AcpOpTimer::start("replica_group_member");
         let result = provider.replica_group_member(&self.0, &receiver).await;
-        timer.finish_result(&self.0.resource, &self.0.relation, &result);
+        timer.finish_result_for_node(node, &self.0.resource, &self.0.relation, &result);
         result
     }
 
@@ -63,9 +63,9 @@ impl ReplicaOwnership for TransportReplica {
         {
             return Ok(false);
         }
-        let timer = AcpOpTimer::start("replica_group_member", AcpBackend::of_provider(provider));
+        let timer = AcpOpTimer::start("replica_group_member");
         let result = provider.replica_group_member(&self.0, creator).await;
-        timer.finish_result(&self.0.resource, &self.0.relation, &result);
+        timer.finish_for_provider(provider, &self.0.resource, &self.0.relation, result.is_ok());
         let member = result?;
         Ok(!member)
     }

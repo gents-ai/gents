@@ -7,9 +7,12 @@
 
 use std::time::Instant;
 
+use crate::config_client::{ConfigAccess, GraphqlEndpoint};
 use crate::local::document_acp::{provider_of, DocumentAcp};
 
 pub const ACP_OP_EVENT_TARGET: &str = "gents_store::acp";
+
+const MAX_COLLECTION_LEN: usize = 64;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AcpBackend {
@@ -33,11 +36,18 @@ impl AcpBackend {
         }
     }
 
-    pub fn of_endpoint(endpoint: &crate::config_client::GraphqlEndpoint) -> Self {
-        if endpoint.mints_delegations() {
+    pub fn of_endpoint(endpoint: &GraphqlEndpoint) -> Self {
+        if endpoint.is_vera_backend() {
             Self::Vera
         } else {
             Self::Local
+        }
+    }
+
+    pub fn of_access(access: &ConfigAccess) -> Self {
+        match access {
+            ConfigAccess::Graphql(endpoint) => Self::of_endpoint(endpoint),
+            ConfigAccess::Local(local) => Self::of_node(local.node()),
         }
     }
 
@@ -52,35 +62,39 @@ impl AcpBackend {
 pub struct AcpOpTimer {
     started: Option<Instant>,
     acp_op: &'static str,
-    backend: AcpBackend,
 }
 
 impl AcpOpTimer {
     #[inline]
-    pub fn start(acp_op: &'static str, backend: AcpBackend) -> Self {
-        let started = tracing::enabled!(target: ACP_OP_EVENT_TARGET, tracing::Level::DEBUG)
-            .then(Instant::now);
-        Self {
-            started,
-            acp_op,
-            backend,
-        }
+    pub fn is_enabled() -> bool {
+        tracing::enabled!(target: ACP_OP_EVENT_TARGET, tracing::Level::DEBUG)
     }
 
     #[inline]
-    pub fn for_node(acp_op: &'static str, node: &defra_node::Node) -> Self {
-        let started = tracing::enabled!(target: ACP_OP_EVENT_TARGET, tracing::Level::DEBUG)
-            .then(Instant::now);
-        let backend = if started.is_some() {
-            AcpBackend::of_node(node)
-        } else {
-            AcpBackend::Local
+    pub fn start(acp_op: &'static str) -> Self {
+        let started = Self::is_enabled().then(Instant::now);
+        Self { started, acp_op }
+    }
+
+    #[inline]
+    pub(crate) fn start_graphql(query: &str) -> (Self, &str) {
+        let Some(started) = Self::is_enabled().then(Instant::now) else {
+            return (
+                Self {
+                    started: None,
+                    acp_op: "",
+                },
+                "",
+            );
         };
-        Self {
-            started,
-            acp_op,
-            backend,
-        }
+        let (acp_op, collection) = graphql_op_summary(query);
+        (
+            Self {
+                started: Some(started),
+                acp_op,
+            },
+            collection,
+        )
     }
 
     #[inline]
@@ -89,10 +103,107 @@ impl AcpOpTimer {
     }
 
     #[inline]
-    pub fn finish(self, collection: &str, relation: &str, ok: bool) {
+    pub fn finish(self, backend: AcpBackend, collection: &str, relation: &str, ok: bool) {
         let Some(started) = self.started else {
             return;
         };
+        self.emit(started, backend, collection, relation, ok);
+    }
+
+    #[inline]
+    pub fn finish_for_node(
+        self,
+        node: &defra_node::Node,
+        collection: &str,
+        relation: &str,
+        ok: bool,
+    ) {
+        let Some(started) = self.started else {
+            return;
+        };
+        self.emit(started, AcpBackend::of_node(node), collection, relation, ok);
+    }
+
+    #[inline]
+    pub fn finish_result_for_node<T, E>(
+        self,
+        node: &defra_node::Node,
+        collection: &str,
+        relation: &str,
+        result: &Result<T, E>,
+    ) {
+        self.finish_for_node(node, collection, relation, result.is_ok());
+    }
+
+    #[inline]
+    pub fn finish_for_provider(
+        self,
+        provider: &dyn acp::DocumentACP,
+        collection: &str,
+        relation: &str,
+        ok: bool,
+    ) {
+        let Some(started) = self.started else {
+            return;
+        };
+        self.emit(
+            started,
+            AcpBackend::of_provider(provider),
+            collection,
+            relation,
+            ok,
+        );
+    }
+
+    #[inline]
+    pub fn finish_for_endpoint(
+        self,
+        endpoint: &GraphqlEndpoint,
+        collection: &str,
+        relation: &str,
+        ok: bool,
+    ) {
+        let Some(started) = self.started else {
+            return;
+        };
+        self.emit(
+            started,
+            AcpBackend::of_endpoint(endpoint),
+            collection,
+            relation,
+            ok,
+        );
+    }
+
+    #[inline]
+    pub fn finish_for_access(
+        self,
+        access: &ConfigAccess,
+        collection: &str,
+        relation: &str,
+        ok: bool,
+    ) {
+        let Some(started) = self.started else {
+            return;
+        };
+        self.emit(
+            started,
+            AcpBackend::of_access(access),
+            collection,
+            relation,
+            ok,
+        );
+    }
+
+    #[inline]
+    fn emit(
+        self,
+        started: Instant,
+        backend: AcpBackend,
+        collection: &str,
+        relation: &str,
+        ok: bool,
+    ) {
         let elapsed = started.elapsed();
         let duration_ms = u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX);
         let duration_us = u64::try_from(elapsed.as_micros()).unwrap_or(u64::MAX);
@@ -104,15 +215,10 @@ impl AcpOpTimer {
             relation,
             duration_ms,
             duration_us,
-            backend = self.backend.as_str(),
+            backend = backend.as_str(),
             outcome,
             "acp operation"
         );
-    }
-
-    #[inline]
-    pub fn finish_result<T, E>(self, collection: &str, relation: &str, result: &Result<T, E>) {
-        self.finish(collection, relation, result.is_ok());
     }
 }
 
@@ -127,13 +233,13 @@ pub(crate) fn access_mode_relation(mode: &query::owners::DocumentAccessMode) -> 
 /// Best-effort low-cardinality `(acp_op, collection)` classification for a
 /// GraphQL document, invoked only when `gents_store::acp` debug tracing is active.
 pub(crate) fn graphql_op_summary(query: &str) -> (&'static str, &str) {
-    let trimmed = query.trim_start();
+    let trimmed = skip_ws_and_comments(query);
     let Some(body_start) = trimmed.find('{') else {
         return ("graphql_query", "");
     };
     let header = &trimmed[..body_start];
-    let is_mutation = header.contains("mutation");
-    let after_brace = trimmed[body_start + 1..].trim_start();
+    let is_mutation = starts_with_graphql_keyword(header, "mutation");
+    let after_brace = skip_ws_and_comments(&trimmed[body_start + 1..]);
     let field = first_graphql_field(after_brace);
     if is_mutation {
         for (prefix, op) in [
@@ -143,30 +249,55 @@ pub(crate) fn graphql_op_summary(query: &str) -> (&'static str, &str) {
             ("delete_", "delete_document"),
         ] {
             if let Some(collection) = field.strip_prefix(prefix) {
-                return (op, collection);
+                return (op, cap_collection(collection));
             }
         }
-        return ("graphql_mutation", field);
+        return ("graphql_mutation", cap_collection(field));
     }
     if field == "_cursor" {
         if let Some(nested) = after_brace.find('{') {
-            let inner = first_graphql_field(after_brace[nested + 1..].trim_start());
-            return ("query_documents", inner);
+            let inner = first_graphql_field(skip_ws_and_comments(&after_brace[nested + 1..]));
+            return ("query_documents", cap_collection(inner));
         }
     }
-    ("query_documents", field)
+    ("query_documents", cap_collection(field))
+}
+
+fn skip_ws_and_comments(mut input: &str) -> &str {
+    loop {
+        input = input.trim_start();
+        if let Some(rest) = input.strip_prefix('#') {
+            match rest.find('\n') {
+                Some(newline) => input = &rest[newline + 1..],
+                None => return "",
+            }
+        } else {
+            return input;
+        }
+    }
+}
+
+fn starts_with_graphql_keyword(header: &str, keyword: &str) -> bool {
+    let Some(rest) = header.strip_prefix(keyword) else {
+        return false;
+    };
+    rest.is_empty() || rest.starts_with(|c: char| c.is_whitespace() || matches!(c, '(' | '{' | '#'))
+}
+
+fn cap_collection(name: &str) -> &str {
+    &name[..name.len().min(MAX_COLLECTION_LEN)]
 }
 
 fn first_graphql_field(input: &str) -> &str {
-    let mut rest = input.trim_start();
+    let mut rest = skip_ws_and_comments(input);
     loop {
         let token = rest
             .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
             .next()
             .unwrap_or("");
-        let after = rest[token.len()..].trim_start();
+        let after = skip_ws_and_comments(&rest[token.len()..]);
         if let Some(aliased) = after.strip_prefix(':') {
-            rest = aliased.trim_start();
+            rest = skip_ws_and_comments(aliased);
             continue;
         }
         return token;
@@ -272,6 +403,23 @@ mod tests {
             graphql_op_summary("query($did: String!) { node: Node(filter: {}) { _docID } }"),
             ("query_documents", "Node")
         );
+        assert_eq!(
+            graphql_op_summary(
+                "query($mutation_id: String!) { Node(filter: {node_did: {_eq: $mutation_id}}) { _docID } }"
+            ),
+            ("query_documents", "Node")
+        );
+        assert_eq!(
+            graphql_op_summary(
+                "# leading comment\n# second\nmutation { create_Goal(input: {}) { _docID } }"
+            ),
+            ("create_document", "Goal")
+        );
+        let long_name = "A".repeat(120);
+        let query = format!("mutation {{ create_{long_name}(input: {{}}) {{ _docID }} }}");
+        let (op, col) = graphql_op_summary(&query);
+        assert_eq!(op, "create_document");
+        assert_eq!(col.len(), MAX_COLLECTION_LEN);
     }
 
     #[test]
@@ -282,9 +430,9 @@ mod tests {
                 events: Arc::new(Mutex::new(Vec::new())),
             });
         tracing::subscriber::with_default(subscriber, || {
-            let timer = AcpOpTimer::start("add_relationship", AcpBackend::Local);
+            let timer = AcpOpTimer::start("add_relationship");
             assert!(!timer.is_active());
-            timer.finish("Agent", "parent", true);
+            timer.finish(AcpBackend::Local, "Agent", "parent", true);
         });
     }
 

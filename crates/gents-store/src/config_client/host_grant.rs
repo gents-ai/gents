@@ -143,22 +143,22 @@ pub(super) async fn submit(
     account: &identity::Did,
     grant: &HostGrant,
 ) -> Result<(), HostGrantError> {
-    let timer = AcpOpTimer::for_node("grant_host", node);
+    let timer = AcpOpTimer::start("grant_host");
     if provider_of(node) != DocumentAcp::Vera {
-        timer.finish("Agent", HOST_RELATION, false);
+        timer.finish_for_node(node, "Agent", HOST_RELATION, false);
         return Err(HostGrantError::NotVera);
     }
     let target = match identity::Did::new(&grant.node) {
         Ok(target) if !target.is_wildcard() => target,
         _ => {
-            timer.finish("Agent", HOST_RELATION, false);
+            timer.finish_for_node(node, "Agent", HOST_RELATION, false);
             return Err(HostGrantError::Target);
         }
     };
     let policy = match agent_host_policy(node) {
         Ok(policy) => policy,
         Err(error) => {
-            timer.finish("Agent", HOST_RELATION, false);
+            timer.finish_for_node(node, "Agent", HOST_RELATION, false);
             return Err(error);
         }
     };
@@ -176,7 +176,7 @@ pub(super) async fn submit(
         )
         .await
         .map_err(HostGrantError::Provider);
-    timer.finish_result("Agent", HOST_RELATION, &result);
+    timer.finish_result_for_node(node, "Agent", HOST_RELATION, &result);
     result?;
     Ok(())
 }
