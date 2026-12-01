@@ -207,13 +207,6 @@ impl ToolSet {
                 NativeTool::Grep {
                     max_matches: DEFAULT_MAX_MATCHES,
                 },
-                NativeTool::BashReadOnly {
-                    timeout: Duration::from_secs(DEFAULT_COMMAND_TIMEOUT_SECS),
-                    timeout_max: Duration::from_secs(DEFAULT_COMMAND_TIMEOUT_SECS),
-                    max_output_chars: DEFAULT_MAX_COMMAND_CHARS,
-                    allowlist: default_read_only_commands(),
-                    policy: CommandExecutionPolicy::read_only(default_read_only_commands()),
-                },
                 NativeTool::WriteFile { root: root.clone() },
                 NativeTool::EditFile { root: root.clone() },
                 NativeTool::BashUnrestricted {
@@ -429,7 +422,7 @@ impl Default for FileToolLimits {
 }
 
 pub fn is_bash_tool_name(name: &str) -> bool {
-    name == NativeTool::BASH_NAME || name == NativeTool::BASH_UNRESTRICTED_NAME
+    name == NativeTool::BASH_NAME
 }
 
 impl NativeTool {
@@ -440,8 +433,6 @@ impl NativeTool {
     const WRITE_FILE_NAME: &'static str = <WriteFileTool as gents_loop::tool::Tool>::NAME;
     const EDIT_FILE_NAME: &'static str = <EditFileTool as gents_loop::tool::Tool>::NAME;
     const BASH_NAME: &'static str = <ReadOnlyBashTool as gents_loop::tool::Tool>::NAME;
-    const BASH_UNRESTRICTED_NAME: &'static str =
-        <UnrestrictedBashTool as gents_loop::tool::Tool>::NAME;
 
     pub fn tool_name(&self) -> String {
         match self {
@@ -451,8 +442,9 @@ impl NativeTool {
             Self::Grep { .. } => Self::GREP_NAME.to_string(),
             Self::WriteFile { .. } => Self::WRITE_FILE_NAME.to_string(),
             Self::EditFile { .. } => Self::EDIT_FILE_NAME.to_string(),
-            Self::BashReadOnly { .. } => Self::BASH_NAME.to_string(),
-            Self::BashUnrestricted { .. } => Self::BASH_UNRESTRICTED_NAME.to_string(),
+            Self::BashReadOnly { .. } | Self::BashUnrestricted { .. } => {
+                Self::BASH_NAME.to_string()
+            }
             Self::Cli(tool) => tool.name.clone(),
         }
     }

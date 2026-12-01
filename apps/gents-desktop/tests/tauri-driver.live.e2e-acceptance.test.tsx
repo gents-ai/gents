@@ -17,7 +17,7 @@ const E2E_NOTE_RELATIVE = "workspace/e2e-acceptance-note.md";
 const FIXTURE_DEFAULT_AGENT_DISPLAY_NAME = "Live Repo Audit Default";
 
 const e2eAcceptancePrompt = (sentinel: string) =>
-  `Engineering acceptance check. You MUST call the bash_unrestricted tool once to create the file ${E2E_NOTE_RELATIVE} containing exactly one line: ${sentinel}. The file must contain exactly ${sentinel} followed by a single newline and nothing else; use a shell printf or echo redirect, not any other file tool. Then call read_file on ${E2E_NOTE_RELATIVE} to confirm the write. Finally explain the write and read-back verification in twenty numbered paragraphs, with two complete sentences in each paragraph, including ${sentinel}. The long explanation is required to exercise live streaming before completion.`;
+  `Engineering acceptance check. You MUST call the bash tool once to create the file ${E2E_NOTE_RELATIVE} containing exactly one line: ${sentinel}. The file must contain exactly ${sentinel} followed by a single newline and nothing else; use a shell printf or echo redirect, not any other file tool. Then call read on ${E2E_NOTE_RELATIVE} to confirm the write. Finally explain the write and read-back verification in twenty numbered paragraphs, with two complete sentences in each paragraph, including ${sentinel}. The long explanation is required to exercise live streaming before completion.`;
 
 describeLive("Tauri app native e2e acceptance (live fixture runtime)", () => {
   it("writes and reads back a sentinel file through the fixture tool surface, observes real streaming, and survives a session reload", async () => {
@@ -144,12 +144,10 @@ describeLive("Tauri app native e2e acceptance (live fixture runtime)", () => {
       const toolCalls = session.timelineItems.flatMap((item) =>
         item.kind === "toolGroup" ? item.tools : [],
       );
-      const bashCall = toolCalls.find((tool) =>
-        /bash_unrestricted/i.test(tool.toolName),
-      );
+      const bashCall = toolCalls.find((tool) => /^bash$/i.test(tool.toolName));
       expect(
         bashCall,
-        `expected a bash_unrestricted tool call; saw tool names=${JSON.stringify(
+        `expected a bash tool call; saw tool names=${JSON.stringify(
           toolCalls.map((tool) => tool.toolName),
         )}`,
       ).toBeDefined();
@@ -165,10 +163,10 @@ describeLive("Tauri app native e2e acceptance (live fixture runtime)", () => {
         ).toBe(false);
         expect(bashPresentation.exitCode).toBe(0);
       }
-      const readBack = toolCalls.find((tool) => /read_file/i.test(tool.toolName));
+      const readBack = toolCalls.find((tool) => /^read$/i.test(tool.toolName));
       expect(
         readBack,
-        `expected a read_file read-back call; saw tool names=${JSON.stringify(
+        `expected a read read-back call; saw tool names=${JSON.stringify(
           toolCalls.map((tool) => tool.toolName),
         )}`,
       ).toBeDefined();
@@ -179,7 +177,7 @@ describeLive("Tauri app native e2e acceptance (live fixture runtime)", () => {
       if (readBack?.presentation.kind === "fileRead") {
         expect(
           readBack.presentation.body,
-          `read-back body must be the canonical read_file rendering of the single sentinel line: ${JSON.stringify(readBack.presentation)}`,
+          `read-back body must be the canonical read rendering of the single sentinel line: ${JSON.stringify(readBack.presentation)}`,
         ).toBe(`content:\nL1: ${sentinel}`);
       }
 
@@ -222,7 +220,7 @@ describeLive("Tauri app native e2e acceptance (live fixture runtime)", () => {
         item.kind === "toolGroup" ? item.tools.map((tool) => tool.toolName) : [],
       );
       expect(
-        reloadedToolNames?.some((name) => /bash_unrestricted/i.test(name)),
+        reloadedToolNames?.some((name) => /^bash$/i.test(name)),
         `reloaded session lost the tool call: ${JSON.stringify(reloadedToolNames)}`,
       ).toBe(true);
       expect(

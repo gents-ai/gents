@@ -13,7 +13,7 @@ function tool(itemKey: string, statusKind = "success"): RenderedToolCallView {
   return {
     itemKey,
     statusKind,
-    toolName: "read_file",
+    toolName: "read",
     requestTurn: {
       requestDocId: "physical-request",
       requestId: "request",
@@ -22,7 +22,7 @@ function tool(itemKey: string, statusKind = "success"): RenderedToolCallView {
     reconstruction: { state: "ready" },
     presentation: {
       kind: "fileRead",
-      operation: "read_file",
+      operation: "read",
       target: "README.md",
       returnedCount: 1,
       totalCount: 1,

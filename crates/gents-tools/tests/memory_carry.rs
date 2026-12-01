@@ -495,11 +495,11 @@ async fn carry_copies_once_and_lands_on_the_existing_problem() {
     assert_eq!(count(&db, "AgentMemory").await, 0);
 }
 
-async fn enable_memory_for_agent(db: &AgentHome, agent_did: &str) {
+async fn set_memory_for_agent(db: &AgentHome, agent_did: &str, enabled: bool) {
     let node_did = db.node_did().to_owned();
     let agent_did = agent_did.to_owned();
     db.user_access
-        .transact_write("test.enable_memory", move |txn| {
+        .transact_write("test.set_memory", move |txn| {
             let node_did = node_did.clone();
             let agent_did = agent_did.clone();
             Box::pin(async move {
@@ -510,7 +510,7 @@ async fn enable_memory_for_agent(db: &AgentHome, agent_did: &str) {
                 tools
                     .built_ins
                     .get_or_insert_with(Default::default)
-                    .enable_memory_tool = Some(true);
+                    .enable_memory_tool = Some(enabled);
                 let value = serde_json::to_value(&tools)?;
                 let plan = gents_documents::DesiredStateApplyPlan::new(vec![
                     gents_documents::DesiredStateApplyDocument {
@@ -528,18 +528,19 @@ async fn enable_memory_for_agent(db: &AgentHome, agent_did: &str) {
             })
         })
         .await
-        .expect("enabling memory on the agent succeeds");
+        .expect("updating memory setting on the agent succeeds");
 }
 
 #[tokio::test]
-async fn cloning_a_default_agent_does_not_share_memory() {
-    let db = AgentHome::start("memory-carry-clone-default-off").await;
+async fn cloning_a_memory_disabled_agent_does_not_share_memory() {
+    let db = AgentHome::start("memory-carry-clone-disabled").await;
     let source_binding = db
         .create_agent(
-            "Default source",
+            "Disabled source",
             &gents_inference::resolved::ProviderProfilePolicy,
         )
         .await;
+    set_memory_for_agent(&db, &source_binding.agent_did, false).await;
     let profile = db
         .user_access
         .execute(&format!(
@@ -561,14 +562,14 @@ async fn cloning_a_default_agent_does_not_share_memory() {
             action: "clone".to_owned(),
             identity_binding: Some(clone_binding.clone()),
             clone_from: Some(source_binding.agent_did.clone()),
-            display_name: StringUpdate::Set("Default clone".to_owned()),
+            display_name: StringUpdate::Set("Disabled clone".to_owned()),
             profile_id: StringUpdate::Set(profile),
             ..Default::default()
         },
         &SelfConfigProcessCeiling::default(),
     )
     .await
-    .expect("the User clones the default source agent");
+    .expect("the User clones the memory-disabled source agent");
     assert!(
         receipt.memory.is_none(),
         "a clone of a memory-disabled agent emits no memory share: {:?}",
@@ -596,7 +597,6 @@ async fn cloning_grants_memory_reader_and_the_clone_carries() {
             &gents_inference::resolved::ProviderProfilePolicy,
         )
         .await;
-    enable_memory_for_agent(&db, &source_binding.agent_did).await;
     let _source = seed_source(&db, &source_binding).await;
     let profile = db
         .user_access

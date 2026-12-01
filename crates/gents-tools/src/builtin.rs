@@ -1,3 +1,4 @@
+pub mod db;
 pub mod defra_query;
 pub mod defra_write;
 pub mod p2p;

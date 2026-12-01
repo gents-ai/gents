@@ -424,7 +424,7 @@ async fn agent_session_read_surfaces_failed_tool_error_previews_in_one_hop() {
         identity.did(),
         AcceptedFixtureCall {
             turn: 0,
-            tool_name: "read_file",
+            tool_name: "read",
             tool_call_id: "worker-ok",
             arguments: json!({"path": "rules.json"}),
             await_mode: AwaitMode::Foreground,
@@ -533,6 +533,7 @@ async fn agent_session_read_surfaces_failed_tool_error_previews_in_one_hop() {
             view: ReadView::Recent,
             limit: Some(6),
             cursor: None,
+            request_id: None,
         },
     )
     .await
@@ -572,8 +573,8 @@ async fn agent_session_read_surfaces_failed_tool_error_previews_in_one_hop() {
         .filter(|msg| msg["role"] == "TOOL")
         .filter_map(|msg| msg["tools"]["items"].as_array())
         .flatten()
-        .find(|tool| tool["name"] == "read_file")
-        .expect("successful read_file summary");
+        .find(|tool| tool["name"] == "read")
+        .expect("successful read summary");
     assert_eq!(ok_result["status"], "completed");
     assert_eq!(ok_result["result_preview"], "S".repeat(TOOL_PREVIEW_CHARS));
     assert_eq!(ok_result["preview_truncated"], true);
@@ -581,6 +582,190 @@ async fn agent_session_read_surfaces_failed_tool_error_previews_in_one_hop() {
     assert!(ok_result.get("error_preview").is_none());
 
     drop(worker);
+    node.shutdown().await.expect("shut down test node");
+    std::fs::remove_dir_all(&message.admission.path).unwrap();
+}
+
+#[tokio::test]
+async fn agent_session_read_with_request_id_returns_targeted_request_after_newer_request_completes()
+{
+    use gents_store::identity::NodeIdentity;
+
+    let (message, caller, _) = gents_toolcalls::call::lifecycle::admission_fixture::started(
+        "agent-session-read-request-id",
+        gents_session::test_support::no_lifecycle_plugins(),
+    )
+    .await;
+    let node = message.admission.node.clone();
+    let identity = gents_store::identity::KeyIdentity::load_existing(
+        message.admission.path.join("node.key"),
+        None,
+    )
+    .unwrap();
+    let caller_access = message.admission.tool.access().unwrap();
+    let signer = caller_access.managed_agent_signer().unwrap();
+    caller_access
+        .transact_write("test.inspection.request_id_session", |txn| {
+            Box::pin(gents_session::session::ensure_session_in_txn(
+                txn,
+                gents_session::session::NewAgentSession {
+                    session_id: "multi-req-worker",
+                    node_did: identity.did(),
+                    agent_did: signer.did(),
+                    requester_did: Some(signer.did()),
+                    title: None,
+                    provenance: None,
+                    created_at: "2026-11-04T00:00:00Z",
+                },
+            ))
+        })
+        .await
+        .unwrap();
+
+    for (req_id, created_at, reply_text) in [
+        ("req-first", "2026-11-04T00:00:01Z", "first reply"),
+        ("req-second", "2026-11-04T00:00:05Z", "second reply"),
+    ] {
+        let mut create = gents_protocol::request_admission::AgentRequestCreate::base(
+            gents_protocol::request_admission::RequestPurpose::Normal,
+            req_id,
+            gents_protocol::request_admission::RequestScope::new(
+                identity.did(),
+                signer.did(),
+                signer.did(),
+                "multi-req-worker",
+            ),
+            "work",
+            "interactive",
+            created_at,
+            gents_protocol::request_admission::AgentRequestAdmissionRecord::local_self(
+                signer.did(),
+            ),
+        );
+        gents_session::request::admission::sign_agent_request_create(&signer, &mut create)
+            .await
+            .unwrap();
+        let created = caller_access
+            .write("test.inspection.req", &create.graphql_mutation().unwrap())
+            .await
+            .unwrap();
+        let doc_id = gents_store::graphql::created_doc_id(&created, "AgentRequest").unwrap();
+        let escaped = escape_graphql_string(&doc_id);
+        let row = caller_access
+            .execute(&format!(
+                r#"{{AgentRequest(filter: {{_docID: {{_eq: "{escaped}"}}}}) {{{}}}}}"#,
+                gents_protocol::row::AGENT_REQUEST_FIELDS
+            ))
+            .await
+            .unwrap();
+        let row: gents_protocol::row::AgentRequestRow =
+            serde_json::from_value(row["data"]["AgentRequest"][0].clone()).unwrap();
+        let mut lifecycle = gents_session::request::lifecycle::RequestLifecycle::new_with_node_did(
+            node.clone(),
+            row.try_into().unwrap(),
+            60,
+        );
+        lifecycle.bind_managed_agent(&signer).unwrap();
+        assert_eq!(
+            lifecycle.claim().await.unwrap(),
+            gents_session::request::lifecycle::ClaimOutcome::Claimed
+        );
+        let writer = gents_session::request::streaming::DefraStreamWriter::new_for_lifecycle(
+            node.clone(),
+            &lifecycle,
+            std::time::Duration::ZERO,
+        )
+        .unwrap();
+        lifecycle.begin_owned_execution(&writer).await.unwrap();
+        writer
+            .start_provider_attempt(
+                &lifecycle.request().doc_id,
+                0,
+                0,
+                "inference.1".parse().unwrap(),
+            )
+            .await;
+        let reply = Message::Assistant {
+            request_id: None,
+            id: None,
+            content: vec![AssistantContent::Text(gents_protocol::message::Text {
+                text: reply_text.to_owned(),
+            })],
+        };
+        let published = writer
+            .publish_native_turn(&lifecycle, 0, 0, &reply)
+            .await
+            .unwrap();
+        lifecycle
+            .terminalize_owned(
+                gents_session::request::lifecycle::RequestTerminalOutcome::Completed,
+                gents_protocol::output::TerminalOutput::Message {
+                    message_doc_id: published.message_doc_id,
+                },
+                None,
+            )
+            .await
+            .unwrap();
+    }
+
+    let tools = AgentToolConfig {
+        enabled: true,
+        targets: Vec::new(),
+    };
+
+    let latest = agent_session_read(
+        &node,
+        &ReadWorkerGoal,
+        &caller,
+        &tools,
+        &AgentSessionReadArgs {
+            session_id: "multi-req-worker".to_owned(),
+            view: ReadView::Last,
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(latest["request"]["request_id"], "req-second");
+    assert_eq!(latest["messages"]["items"][0]["text"], "second reply");
+
+    let first = agent_session_read(
+        &node,
+        &ReadWorkerGoal,
+        &caller,
+        &tools,
+        &AgentSessionReadArgs {
+            session_id: "multi-req-worker".to_owned(),
+            view: ReadView::Last,
+            request_id: Some("req-first".to_owned()),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(first["request"]["request_id"], "req-first");
+    assert_eq!(first["request"]["lifecycle_state"], "completed");
+    assert!(first["request"]["terminalized_at"].is_string());
+    assert_eq!(first["messages"]["items"].as_array().unwrap().len(), 1);
+    assert_eq!(first["messages"]["items"][0]["text"], "first reply");
+
+    let missing = agent_session_read(
+        &node,
+        &ReadWorkerGoal,
+        &caller,
+        &tools,
+        &AgentSessionReadArgs {
+            session_id: "multi-req-worker".to_owned(),
+            view: ReadView::Last,
+            request_id: Some("req-unknown".to_owned()),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    assert!(missing["request"].is_null());
+    assert_eq!(missing["messages"]["items"], json!([]));
+
     node.shutdown().await.expect("shut down test node");
     std::fs::remove_dir_all(&message.admission.path).unwrap();
 }

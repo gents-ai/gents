@@ -301,11 +301,8 @@ async fn list_background_tools_reports_running_live_output_bytes() {
         .build()
         .build_native_tools()
         .expect("native tools should build");
-    let (_db, hook, _session_id, _request_id) = setup_hook(
-        "r4c-list-bg-live-output",
-        registry(tools, &["bash_unrestricted"]),
-    )
-    .await;
+    let (_db, hook, _session_id, _request_id) =
+        setup_hook("r4c-list-bg-live-output", registry(tools, &["bash"])).await;
     // Byte semantics under test (explicit contract):
     // - `stdout_bytes` / `stderr_bytes` are the DEPRECATED COMBINED LEGACY
     //   fields: they carry the length of the CANONICAL rendering of all
@@ -343,7 +340,7 @@ async fn list_background_tools_reports_running_live_output_bytes() {
     let handle = background_tool_with_args(
         &hook,
         "bg-live-output",
-        "bash_unrestricted",
+        "bash",
         json!({
             "command": "/bin/sh",
             "args": [script_path.to_string_lossy().to_string()],
@@ -408,7 +405,7 @@ async fn list_background_tools_reports_running_live_output_bytes() {
         .find(|entry| entry["tool_call_id"].as_str() == Some(tool_call_id))
         .expect("live background entry")
         .clone();
-    assert_eq!(entry["tool_name"].as_str(), Some("bash_unrestricted"));
+    assert_eq!(entry["tool_name"].as_str(), Some("bash"));
     assert_eq!(entry["status"].as_str(), Some("running"));
     assert_eq!(
         entry["stdout_bytes"].as_u64(),

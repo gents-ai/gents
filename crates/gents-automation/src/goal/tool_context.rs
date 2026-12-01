@@ -14,12 +14,16 @@ impl GoalToolContext {
             if self.current.as_ref().is_some_and(|current| same_goal_assignment(goal, current)))
     }
 
-    pub(super) fn can_create(&self) -> bool {
+    pub(crate) fn can_create(&self) -> bool {
         match self.assignment {
             RequestAssignmentObservation::None => self.current.is_none(),
             RequestAssignmentObservation::Unknown => false,
             RequestAssignmentObservation::Assigned(_) => self.can_write(),
         }
+    }
+
+    pub(crate) fn current_goal(&self) -> Option<&GoalDocument> {
+        self.current.as_ref()
     }
 
     pub(crate) fn observe_current(&mut self, current: Option<GoalDocument>) {

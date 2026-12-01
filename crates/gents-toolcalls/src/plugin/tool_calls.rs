@@ -128,11 +128,12 @@ impl Session {
         self.definitions.as_deref().unwrap_or_default()
     }
 
-    /// The names on the surface, or the definition of the tool `name`.
+    /// The names on the surface (sorted deterministically), or the definition of the tool `name`.
     pub async fn describe(&mut self, name: Option<&str>) -> Value {
         let definitions = self.definitions().await;
         let Some(name) = name else {
-            let names: Vec<&str> = definitions.iter().map(|tool| tool.name.as_str()).collect();
+            let mut names: Vec<&str> = definitions.iter().map(|tool| tool.name.as_str()).collect();
+            names.sort_unstable();
             return json!({ "result": names });
         };
         match definitions.iter().find(|tool| tool.name == name) {
@@ -141,6 +142,25 @@ impl Session {
                 json!({"error": format!("tool '{name}' is not in this request's granted tool surface")})
             }
         }
+    }
+
+    /// All definitions on the surface, sorted deterministically by name.
+    pub async fn describe_all(&mut self) -> Value {
+        let mut definitions = self.definitions().await.to_vec();
+        definitions.sort_by(|a, b| a.name.cmp(&b.name));
+        let answer = json!({ "result": definitions });
+        let bytes = serde_json::to_vec(&answer)
+            .map(|b| b.len())
+            .unwrap_or(usize::MAX);
+        if !result_fits(bytes) {
+            return json!({
+                "error": format!(
+                    "the tool catalog exceeds {} MiB; describe tools individually",
+                    MAX_PAYLOAD_BYTES >> 20
+                )
+            });
+        }
+        answer
     }
 
     async fn prepare(

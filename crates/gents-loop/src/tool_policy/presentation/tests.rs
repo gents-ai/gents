@@ -88,23 +88,18 @@ fn default_hidden_tools_conform_to_lean() {
 }
 
 #[tokio::test]
-async fn hiding_keeps_the_tool_callable_and_names_it_once_in_script() {
-    let shown = present_tools(surface(&["script", "query"]), &[]);
-    assert_eq!(
-        shown[0].definition(String::new()).await.description,
-        "contract"
-    );
-    let tools = present_tools(
-        surface(&["script", "query", "read_file"]),
-        &["query".into()],
-    );
+async fn hiding_keeps_the_tool_callable_and_script_description_is_cache_invariant() {
+    let expected_script_desc = format!("contract\n{}", script_hint());
+    let shown = present_tools(surface(&["script", "db", "config"]), &[]);
+    let desc_empty = shown[0].definition(String::new()).await.description;
+    assert_eq!(desc_empty, expected_script_desc);
+
+    let tools = present_tools(surface(&["script", "db", "read"]), &["db".into()]);
     assert!(!tools[0].hidden());
     assert!(tools[1].hidden());
     assert!(!tools[2].hidden());
-    assert_eq!(
-        tools[0].definition(String::new()).await.description,
-        "contract\nOffered only here, not as direct tools: query. Read `tools.NAME.description` and `tools.NAME.parameters` before the first call, then `await tools.NAME({...})`."
-    );
+    let desc_one = tools[0].definition(String::new()).await.description;
+    assert_eq!(desc_one, desc_empty);
     assert_eq!(
         tools[1].definition(String::new()).await.description,
         "contract"
@@ -116,15 +111,24 @@ async fn hiding_keeps_the_tool_callable_and_names_it_once_in_script() {
             .unwrap(),
         "called"
     );
+
+    let many_hidden = present_tools(
+        surface(&["script", "db", "config", "sessions", "read"]),
+        &["db".into(), "config".into(), "sessions".into()],
+    );
+    let desc_many = many_hidden[0].definition(String::new()).await.description;
+    assert_eq!(desc_many, desc_empty);
+    assert!(!desc_many.contains("schema"));
+    assert!(!desc_many.contains("config"));
+    assert!(!desc_many.contains("p2p"));
+
     let nothing_listed_is_present =
         present_tools(surface(&["script", "query"]), &["absent".into()]);
-    assert_eq!(
-        nothing_listed_is_present[0]
-            .definition(String::new())
-            .await
-            .description,
-        "contract"
-    );
+    let desc_absent = nothing_listed_is_present[0]
+        .definition(String::new())
+        .await
+        .description;
+    assert_eq!(desc_absent, desc_empty);
 }
 
 #[test]

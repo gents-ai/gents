@@ -35,7 +35,6 @@ fn reserved_names_cover_native_and_meta_tools() {
         );
     }
     assert!(is_reserved_builtin_tool_name("bash"));
-    assert!(is_reserved_builtin_tool_name("bash_unrestricted"));
     assert!(is_reserved_builtin_tool_name("lsp"));
 
     for meta in gents_protocol::tool_names::META_TOOL_NAMES {

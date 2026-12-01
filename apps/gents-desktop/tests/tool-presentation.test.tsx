@@ -69,7 +69,7 @@ describe("unified tool presentation", () => {
     renderTool(
       baseTool({
         kind: "fileEdit",
-        operation: "edit_file",
+        operation: "edit",
         path: "src/main.rs",
         created: false,
         replacementsApplied: 2,
@@ -115,7 +115,7 @@ describe("unified tool presentation", () => {
         {
           kind: "process",
           action: "spawn",
-          target: "bash_unrestricted",
+          target: "bash",
           description: '{"command":"cargo test"}',
           output: null,
         },

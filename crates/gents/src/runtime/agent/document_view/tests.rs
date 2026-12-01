@@ -430,7 +430,7 @@ async fn apply_control_update_reconciles_tool_selection_via_doc_id() {
         .get(&env.agent_did)
         .expect("tool surface for default agent");
     let tool_names = tool_surface.tool_names();
-    assert!(tool_names.contains(&"read_file".to_string()));
+    assert!(tool_names.contains(&"read".to_string()));
     assert!(tool_names.contains(&"list_files".to_string()));
 }
 
@@ -448,7 +448,7 @@ async fn resolve_composes_explicitly_selected_skill_into_prompt() {
                 "skill_id": "skill-research", "node_did": env.node_did(),
                 "name": "Research", "description": "Find and cite sources",
                 "instructions": "Always cite your sources.",
-                "tool_refs": ["read_file", "definitely_not_a_tool"],
+                "tool_refs": ["read", "definitely_not_a_tool"],
                 "covers": ["config trigger"], "enabled": true,
             }),
         )],

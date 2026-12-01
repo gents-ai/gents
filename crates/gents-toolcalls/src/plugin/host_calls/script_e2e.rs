@@ -33,7 +33,7 @@ async fn script_discovers_batches_and_reads_objects_on_a_scratch_home() {
     let files = Arc::new(files);
     let input = json!({"script": r#"
             const names = Object.keys(tools);
-            const files = await Promise.all([tools.read_file({path: 'a.json'}), tools.read_file({path: 'b.txt'})]);
+            const files = await Promise.all([tools.read({path: 'a.json'}), tools.read({path: 'b.txt'})]);
             return {names, types: files.map(f => typeof f), rows: JSON.parse(files[0].content).rows, text: files[1].content, ok: files.every(f => f.ok)};
         "#});
     let envelope = gents_loop::tool::ToolCallEnvelope::default()
@@ -60,14 +60,14 @@ async fn script_discovers_batches_and_reads_objects_on_a_scratch_home() {
     );
     assert_eq!(
         result.outcome.output,
-        json!({"names": ["read_file"], "types": ["object", "object"], "rows": [1, 2], "text": "beta\r\ngamma", "ok": true})
+        json!({"names": ["read"], "types": ["object", "object"], "rows": [1, 2], "text": "beta\r\ngamma", "ok": true})
     );
     let oversized = executor
         .call_data_bound_for(
             &record,
             json!({"script": r#"
             const path = 'x'.repeat(600000);
-            await Promise.all([tools.read_file({path}), tools.read_file({path})]);
+            await Promise.all([tools.read({path}), tools.read({path})]);
         "#}),
             super::super::executor::ToolInvocation {
                 tool_root: None,

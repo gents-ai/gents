@@ -104,7 +104,7 @@ async fn reconciled_runtime_sends_generation_two_tools_and_completes_tool_loop()
     let system_prompt = tempdir.path().join("system_prompt.txt");
     fs::write(
         &system_prompt,
-        "When the user asks you to read a local file, call read_file and respond with only the token from that file.",
+        "When the user asks you to read a local file, call read and respond with only the token from that file.",
     )?;
 
     let model_name = format!("mock-tool-model-{}", Uuid::new_v4().simple());
@@ -116,11 +116,7 @@ async fn reconciled_runtime_sends_generation_two_tools_and_completes_tool_loop()
                 Some(if request_has_tool_result_message(request) {
                     StreamResponse::text(final_token.clone())
                 } else {
-                    StreamResponse::tool_call(
-                        "call-read-file",
-                        "read_file",
-                        r#"{"path":"notes.txt"}"#,
-                    )
+                    StreamResponse::tool_call("call-read-file", "read", r#"{"path":"notes.txt"}"#)
                 })
             })
             .start()?;
@@ -200,8 +196,7 @@ async fn reconciled_runtime_sends_generation_two_tools_and_completes_tool_loop()
     assert_eq!(host["files"]["mode"], "ReadOnly");
     wait_for_runtime_quiescence(&graphql, &node_did, 2, Duration::from_secs(6)).await?;
 
-    let prompt =
-        "Use the read_file tool to read notes.txt. Reply with only the token from that file.";
+    let prompt = "Use the read tool to read notes.txt. Reply with only the token from that file.";
     let result = run_cli_json(
         &home_dir,
         &[
@@ -241,8 +236,7 @@ async fn reconciled_runtime_sends_generation_two_tools_and_completes_tool_loop()
         .find(|request| {
             !request_has_tool_result_message(request)
                 && request_system_message(request).is_some_and(|system| {
-                    system.contains("You have access to these tools")
-                        && system.contains("read_file")
+                    system.contains("You have access to these tools") && system.contains("read")
                 })
         })
         .ok_or_else(|| anyhow!("missing initial chat completion request"))?;
@@ -251,8 +245,7 @@ async fn reconciled_runtime_sends_generation_two_tools_and_completes_tool_loop()
         .find(|request| {
             request_has_tool_result_message(request)
                 && request_system_message(request).is_some_and(|system| {
-                    system.contains("You have access to these tools")
-                        && system.contains("read_file")
+                    system.contains("You have access to these tools") && system.contains("read")
                 })
         })
         .ok_or_else(|| anyhow!("missing follow-up chat completion request with tool result"))?;
@@ -263,8 +256,8 @@ async fn reconciled_runtime_sends_generation_two_tools_and_completes_tool_loop()
     );
     let initial_tool_names = request_tool_names(initial_request);
     assert!(
-        initial_tool_names.contains(&"read_file".to_string()),
-        "expected initial request to include read_file, got tools {:?} in request {initial_request}",
+        initial_tool_names.contains(&"read".to_string()),
+        "expected initial request to include read, got tools {:?} in request {initial_request}",
         initial_tool_names
     );
     assert!(
@@ -275,12 +268,12 @@ async fn reconciled_runtime_sends_generation_two_tools_and_completes_tool_loop()
     assert!(
         request_system_message(initial_request)
             .is_some_and(|system| system.contains("You have access to these tools")
-                && system.contains("read_file")),
+                && system.contains("read")),
         "expected initial system message to advertise direct tools: {initial_request}"
     );
 
     let followup_tool_names = request_tool_names(tool_result_request);
-    assert!(followup_tool_names.contains(&"read_file".to_string()));
+    assert!(followup_tool_names.contains(&"read".to_string()));
     assert!(
         request_tool_result_text(tool_result_request)
             .is_some_and(|content| content.contains(&token)),
@@ -291,7 +284,7 @@ async fn reconciled_runtime_sends_generation_two_tools_and_completes_tool_loop()
         wait_for_request(&graphql, &node_did, prompt).await?;
     assert!(!agent_did.is_empty(), "request should be pinned to a agent");
 
-    let tool_call = wait_for_tool_call(&graphql, &session_id, "read_file").await?;
+    let tool_call = wait_for_tool_call(&graphql, &session_id, "read").await?;
     assert_eq!(
         tool_call.get("lifecycle_state").and_then(Value::as_str),
         Some("completed")

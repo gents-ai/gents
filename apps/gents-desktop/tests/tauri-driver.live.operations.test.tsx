@@ -9,7 +9,7 @@ import {
 } from "./tauri-driver-live/helpers";
 
 const NATIVE_BACKGROUND_PROMPT =
-  'Launch a native background process now. You MUST call process exactly once with argv ["spawn", "bash_unrestricted"] and options {"arguments": {"command": "sleep 20; printf live-native-background-smoke", "args": [], "timeout_secs": 25}}. Do not call process wait, read, list, cancel, or any other tool. Reply immediately with one short sentence after process returns.';
+  'Launch a native background process now. You MUST call process exactly once with argv ["spawn", "bash"] and options {"arguments": {"command": "sleep 20; printf live-native-background-smoke", "args": [], "timeout_secs": 25}}. Do not call process wait, read, list, cancel, or any other tool. Reply immediately with one short sentence after process returns.';
 
 describeLive("Tauri app live operations snapshot", () => {
   it("projects a live native background process through the bridge", async () => {
@@ -45,7 +45,7 @@ describeLive("Tauri app live operations snapshot", () => {
           const row = snapshot.backgroundedTools.find(
             (candidate) =>
               candidate.requestId === submitted.requestId &&
-              candidate.toolName === "bash_unrestricted",
+              candidate.toolName === "bash",
           );
           expect(
             row,

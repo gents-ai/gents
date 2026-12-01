@@ -431,12 +431,10 @@ mod tests {
                 "background_timeout_secs": 120, "max_wait_timeout_secs": 900}]}
         })))
         .background;
-        for bash in ["bash", "bash_unrestricted"] {
-            let policy = timeouts.for_execution(bash, None);
-            assert_eq!(policy.lifetime, Duration::from_secs(60));
-            assert_eq!(policy.wait.default, Duration::from_secs(5));
-            assert_eq!(policy.wait.maximum, Duration::from_secs(600));
-        }
+        let policy = timeouts.for_execution("bash", None);
+        assert_eq!(policy.lifetime, Duration::from_secs(60));
+        assert_eq!(policy.wait.default, Duration::from_secs(5));
+        assert_eq!(policy.wait.maximum, Duration::from_secs(600));
         let remote = timeouts.for_execution("call_tool", Some("search"));
         assert_eq!(remote.lifetime, Duration::from_secs(120));
         assert_eq!(remote.wait.default, Duration::from_secs(30));

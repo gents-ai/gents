@@ -401,7 +401,7 @@ mod tests {
 
     #[test]
     fn progress_never_moves_back_in_time_across_samples() {
-        let running_read = || vec![tool_call("req-1", "tc-1", "read_file", -1, None, None)];
+        let running_read = || vec![tool_call("req-1", "tc-1", "read", -1, None, None)];
         let samples = vec![
             (0, running_read(), vec![tool_activity("req-1", -1, None)]),
             (5, Vec::new(), vec![tool_activity("req-1", -1, Some(2))]),

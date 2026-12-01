@@ -151,17 +151,14 @@ async fn read_tool_output_running_returns_live_stream_tail() {
         .build()
         .build_native_tools()
         .expect("native tools should build");
-    let (_db, hook, _session_id, _request_id) = setup_hook(
-        "r4c-read-output-running",
-        registry(tools, &["bash_unrestricted"]),
-    )
-    .await;
+    let (_db, hook, _session_id, _request_id) =
+        setup_hook("r4c-read-output-running", registry(tools, &["bash"])).await;
     let gate = tempfile::NamedTempFile::new_in(tempdir.path()).expect("process release gate");
     let gate_name = gate.path().file_name().unwrap().to_str().unwrap();
     let handle = background_tool_with_args(
         &hook,
         "bg-running",
-        "bash_unrestricted",
+        "bash",
         json!({
             "command": format!("printf live; while [ -e '{gate_name}' ]; do sleep 0.01; done; printf done"),
             "args": [],
@@ -207,7 +204,7 @@ async fn read_tool_output_running_returns_live_stream_tail() {
     let result = read_tool_output(&hook, "read-running", tool_call_id, json!({})).await;
 
     assert_eq!(result["status"].as_str(), Some("running"));
-    assert_eq!(result["tool_name"].as_str(), Some("bash_unrestricted"));
+    assert_eq!(result["tool_name"].as_str(), Some("bash"));
     assert_eq!(result["output"].as_str(), Some("live"));
     assert_eq!(result["next_offset"].as_u64(), Some(4));
     assert_eq!(result["total_bytes"].as_u64(), Some(4));

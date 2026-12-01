@@ -105,6 +105,12 @@ struct DescribeRequest {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct DescribeAllRequest {
+    describe_all: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct BatchRequest {
     batch: Vec<Value>,
 }
@@ -114,6 +120,7 @@ struct BatchRequest {
 enum Request {
     Effect(Effect),
     Describe(DescribeRequest),
+    DescribeAll(DescribeAllRequest),
     Batch(BatchRequest),
 }
 
@@ -190,6 +197,14 @@ async fn describe(name: Value, tools: &mut Option<tool_calls::Session>) -> Value
     }
 }
 
+async fn describe_all(enabled: bool, tools: &mut Option<tool_calls::Session>) -> Value {
+    match (tools, enabled) {
+        (None, _) => tool_access_disabled(),
+        (Some(tools), true) => tools.describe_all().await,
+        (Some(_), false) => json!({"error": "describe_all must be true"}),
+    }
+}
+
 async fn perform_tools(
     requests: Vec<(String, Map<String, Value>)>,
     tools: &mut Option<tool_calls::Session>,
@@ -214,6 +229,7 @@ async fn serve(
     match serde_json::from_slice::<Request>(bytes) {
         Ok(Request::Effect(effect)) => perform(effect, tools, deadline).await,
         Ok(Request::Describe(request)) => Ok(describe(request.describe, tools).await),
+        Ok(Request::DescribeAll(request)) => Ok(describe_all(request.describe_all, tools).await),
         Ok(Request::Batch(request)) => {
             let mut results = Vec::with_capacity(request.batch.len());
             let mut pending = Vec::new();
@@ -237,7 +253,7 @@ async fn serve(
             Ok(json!({ "results": results }))
         }
         Err(error) => Ok(
-            json!({"error": format!("expected {EFFECT_SHAPES}, {{describe}} or {{batch}}: {error}")}),
+            json!({"error": format!("expected {EFFECT_SHAPES}, {{describe}}, {{describe_all}} or {{batch}}: {error}")}),
         ),
     }
 }
@@ -554,11 +570,53 @@ mod tests {
             json!({"result": {"name": "query", "description": "Reads rows.",
                 "parameters": {"type": "object"}}})
         );
+        let outcome = execute(json!({"describe_all": true}), 1, true, json!({})).await;
+        assert_eq!(
+            outcome.output,
+            json!({"result": [{"name": "query", "description": "Reads rows.",
+                "parameters": {"type": "object"}}]})
+        );
+        let outcome = execute(json!({"describe_all": false}), 1, true, json!({})).await;
+        assert_eq!(
+            outcome.output,
+            json!({"error": "describe_all must be true"})
+        );
+        let outcome = execute(json!({"describe_all": true}), 1, false, json!({})).await;
+        assert_eq!(
+            outcome.output,
+            json!({"error": "tool access is disabled for this invocation"})
+        );
         let outcome = execute(json!({"describe": 1}), 1, true, json!({})).await;
         assert!(outcome.output["error"]
             .as_str()
             .unwrap()
             .starts_with("describe takes a tool name"));
+    }
+
+    #[tokio::test]
+    async fn describe_all_returns_sorted_full_catalog_in_one_call() {
+        use crate::test_support::doubles::FormCheckingToolEffects;
+        let parent = gents_loop::tool::ToolCallEnvelope::default()
+            .with_effects(Some(
+                Arc::new(FormCheckingToolEffects::default()) as Arc<dyn ToolEffectDispatcher>
+            ));
+        let mut tools = tool_calls::Session::for_call(true, &parent);
+        let answer = serve(
+            br#"{"describe_all":true}"#,
+            &mut tools,
+            tokio::time::Instant::now() + Duration::from_secs(60),
+        )
+        .await
+        .unwrap();
+        let catalog = answer["result"].as_array().unwrap();
+        let names: Vec<&str> = catalog
+            .iter()
+            .map(|item| item["name"].as_str().unwrap())
+            .collect();
+        assert_eq!(names, ["files", "named", "plain"]);
+        assert!(catalog
+            .iter()
+            .all(|item| item["description"].is_string() && item["parameters"].is_object()));
     }
 
     #[tokio::test]

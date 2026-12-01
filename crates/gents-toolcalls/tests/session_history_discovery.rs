@@ -349,7 +349,7 @@ async fn transcript_inlines_failed_tool_error_previews_and_stubs_large_successes
         &node_did,
         AcceptedFixtureCall {
             turn: 0,
-            tool_name: "read_file",
+            tool_name: "read",
             tool_call_id: "call-large-ok",
             arguments: json!({"path": "rules.json"}),
             await_mode: AwaitMode::Foreground,
@@ -465,7 +465,7 @@ async fn transcript_inlines_failed_tool_error_previews_and_stubs_large_successes
         *ok_assistant,
         &json!({
             "call_id": "fixture-provider-call-0",
-            "tool": "read_file",
+            "tool": "read",
         })
     );
 

@@ -32,7 +32,7 @@ mod tests {
             .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
                 "data": { "AgentToolCall": [{
                     "_docID": "tool-doc", "request_doc_id": "request-doc",
-                    "tool_name": "bash_unrestricted", "lifecycle_state": "running",
+                    "tool_name": "bash", "lifecycle_state": "running",
                     "await_mode": "foreground", "background_requested_at": "2026-10-22T00:00:00Z"
                 }] }
             })))

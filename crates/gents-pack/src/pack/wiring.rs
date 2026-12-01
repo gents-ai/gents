@@ -232,10 +232,62 @@ impl PluginWiring {
             consent_tool_calls(&mut tools, &self.coordinate(), &mut report);
         }
         let listed = tools.hidden_tool_names.clone();
-        tools.list_hidden_after_wiring(before);
+        let before_surface_tools = self.surface_tool_names(txn, before).await?;
+        let after_surface_tools = if tools.datastore == before.datastore {
+            before_surface_tools.clone()
+        } else {
+            self.surface_tool_names(txn, &tools).await?
+        };
+        tools.list_hidden_after_wiring_with_surface_tools(
+            before,
+            &before_surface_tools,
+            &after_surface_tools,
+        );
         report_presentation(&mut report, &listed, &tools.hidden_tool_names);
         tools.validate()?;
         Ok((tools, context, report))
+    }
+
+    async fn surface_tool_names(
+        &self,
+        txn: &ConfigApplyTxn<'_>,
+        tools: &Tools,
+    ) -> Result<Vec<String>> {
+        let Some(ids) = tools
+            .datastore
+            .as_ref()
+            .and_then(|datastore| datastore.datastore_tool_surface_ids.as_deref())
+            .filter(|ids| !ids.is_empty())
+        else {
+            return Ok(Vec::new());
+        };
+        let id_refs: Vec<&str> = ids.iter().map(String::as_str).collect();
+        let mut documents = read_desired_state_records_in_txn(
+            txn,
+            Collection::DatastoreToolSurface,
+            &self.owner,
+            &id_refs,
+        )
+        .await?;
+        let mut names = Vec::new();
+        for id in ids {
+            let Some((_, value)) = documents.remove(id.as_str()) else {
+                continue;
+            };
+            let surface: gents_documents::DatastoreToolSurfaceDocument =
+                serde_json::from_value(value)
+                    .with_context(|| format!("decoding DatastoreToolSurface document {id}"))?;
+            if !surface.enabled {
+                continue;
+            }
+            for entry in surface.entries.as_deref().unwrap_or(&[]) {
+                let name = entry.tool_name();
+                if !names.iter().any(|existing| existing == name) {
+                    names.push(name.to_owned());
+                }
+            }
+        }
+        Ok(names)
     }
 
     /// The `job` block of the first entry for this plugin in its pack's own

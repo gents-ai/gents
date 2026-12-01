@@ -667,7 +667,7 @@ impl ToolPolicySurface {
             .iter()
             .filter(|collection| {
                 let key = (
-                    gents_protocol::plugin::WRITE_TOOL_NAME.to_string(),
+                    APPLICATION_WRITE_POLICY_KEY.to_string(),
                     (*collection).clone(),
                 );
                 match &self.write_tools {
@@ -920,6 +920,10 @@ fn network_mode_rank(mode: CommandNetworkMode) -> u8 {
     }
 }
 
+/// Internal policy key for generic application document writes (`db mutate`),
+/// matching Lean `ToolPolicy.ContractCases`.
+const APPLICATION_WRITE_POLICY_KEY: &str = "write";
+
 fn write_scope_from_selection(
     selection: &ResolvedToolSelection,
 ) -> EndpointScope<(String, String), BTreeSet<String>> {
@@ -927,10 +931,7 @@ fn write_scope_from_selection(
     if let EndpointScope::Only(grants) = &mut scope {
         for collection in &selection.application_write_collections {
             grants.insert(
-                (
-                    gents_protocol::plugin::WRITE_TOOL_NAME.into(),
-                    collection.clone(),
-                ),
+                (APPLICATION_WRITE_POLICY_KEY.into(), collection.clone()),
                 BTreeSet::from(["*".into()]),
             );
         }

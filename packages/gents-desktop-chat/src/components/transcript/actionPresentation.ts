@@ -87,7 +87,6 @@ export function toolLabel(name: string) {
     case "mailbox":
       return "Inbox update";
     case "bash":
-    case "bash_unrestricted":
     case "gents_exec":
     case "exec_command":
       return "Shell command";
@@ -95,11 +94,11 @@ export function toolLabel(name: string) {
       return "Background process";
     case "agent":
       return "Agent";
-    case "read_file":
+    case "read":
       return "Read file";
-    case "write_file":
+    case "write":
       return "Write file";
-    case "edit_file":
+    case "edit":
       return "Edit file";
     case "list_files":
       return "List files";
@@ -227,7 +226,7 @@ export function runningAction(entry: ActionEntry) {
     switch (tool.presentation.kind) {
       case "fileRead": {
         const operation = tool.presentation.operation;
-        return `${operation === "grep" ? "Searching" : operation === "read_file" ? "Reading" : "Exploring"} ${title}`;
+        return `${operation === "grep" ? "Searching" : operation === "read" ? "Reading" : "Exploring"} ${title}`;
       }
       case "fileEdit":
         return `Editing ${title}`;

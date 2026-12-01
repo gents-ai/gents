@@ -1,7 +1,7 @@
 use anyhow::Result;
 use gents_protocol::tool_names::{
-    AGENT_TOOL_NAMES, CONTEXT_BUDGET_TOOL_NAME, DEFRA_QUERY_TOOL_NAME, MEMORY_TOOL_NAME,
-    META_TOOL_NAMES, PROCESS_TOOL_NAMES, SESSION_HISTORY_TOOL_NAME,
+    AGENT_TOOL_NAMES, CONTEXT_BUDGET_TOOL_NAME, DB_TOOL_NAME, MEMORY_TOOL_NAME, META_TOOL_NAMES,
+    PROCESS_TOOL_NAMES, SESSION_HISTORY_TOOL_NAME,
 };
 
 /// `name` is trimmed at deserialization; the field name is interpolated verbatim
@@ -460,12 +460,10 @@ pub fn is_reserved_builtin_tool_name(name: &str) -> bool {
     let name = name.trim();
 
     const SINGLETON_TOOL_NAMES: &[&str] = &[
-        DEFRA_QUERY_TOOL_NAME,
-        gents_protocol::plugin::WRITE_TOOL_NAME,
+        DB_TOOL_NAME,
         CONTEXT_BUDGET_TOOL_NAME,
         SESSION_HISTORY_TOOL_NAME,
         MEMORY_TOOL_NAME,
-        gents_protocol::tool_names::SCHEMA_TOOL_NAME,
         gents_protocol::goal_names::GOAL_TOOL_NAME,
     ];
 

@@ -68,16 +68,62 @@ impl PackInstaller {
             .iter()
             .map(|plugin| json!({"argv": ["plugin", "get", format!("{}/{}", plugin.namespace, plugin.name)]}))
             .collect::<Vec<_>>();
-        let single = discovery.first().cloned().unwrap_or(json!(null));
+        let (next_call, guidance) = plugins_pack_install_next_step(
+            &installed.record.coordinate,
+            !installed.plugins.is_empty(),
+        );
         Ok(ordered! {
             "committed": true,
             "installed": installed.record,
-            "next_call": single,
+            "next_call": next_call,
             "next_calls": discovery,
-            "guidance": if installed.plugins.is_empty() { "The pack's assets and pages are installed; a page appears in ux list." } else { "Installation installs every plugin in `plugins` but selects no tool: installed is not selected. Read the current Tools document first and preserve its full `integrations` object, including every existing entry and plugin; do not generate a replacement patch or overwrite the whole object. Then explicitly select each installed plugin by name in `Tools.integrations.plugins`, one entry per plugin. Read config tools get and config get after selection; call each selected plugin from your next turn." },
+            "guidance": guidance,
             "granted_authority": plan.authority,
             "plugins": installed.plugins,
             "artifact_digest": distribution.digest(),
-        }.pretty()?)
+        }
+        .pretty()?)
+    }
+}
+
+fn plugins_pack_install_next_step(coordinate: &str, has_plugins: bool) -> (Value, String) {
+    if !has_plugins {
+        return (
+            json!(null),
+            "The pack's assets and pages are installed; a page appears in ux list.".to_owned(),
+        );
+    }
+    (
+        json!({"argv": ["pack", "preview", "wire", coordinate]}),
+        format!(
+            "Installed is not selected: pack wire {coordinate} selects its plugins (and any reviewed job block, agent targets and skills) on your Tools in one call and rebinds your tool surface for the next tool call in this response. Run next_call to preview or [\"pack\",\"wire\",{coordinate:?}] to select them."
+        ),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn plugins_pack_install_steers_to_pack_wire() {
+        let (next_call, guidance) = plugins_pack_install_next_step("acme/demo", true);
+        assert_eq!(
+            next_call,
+            json!({"argv": ["pack", "preview", "wire", "acme/demo"]})
+        );
+        assert!(
+            guidance.contains("Installed is not selected: pack wire acme/demo")
+                && guidance.contains(r#"["pack","wire","acme/demo"]"#)
+                && !guidance.contains("Tools.integrations.plugins"),
+            "{guidance}"
+        );
+    }
+
+    #[test]
+    fn assets_only_pack_install_omits_pack_wire_next_call() {
+        let (next_call, guidance) = plugins_pack_install_next_step("acme/pages", false);
+        assert_eq!(next_call, json!(null));
+        assert!(guidance.contains("ux list"), "{guidance}");
     }
 }

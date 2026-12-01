@@ -190,14 +190,7 @@ async fn job_rows_project_progress_paused_non_job_and_omitted_step_state() {
         None,
     )
     .await;
-    seed_served_tool_call(
-        &served,
-        "sess_parent",
-        "req-call-job",
-        "call-plain",
-        "read_file",
-    )
-    .await;
+    seed_served_tool_call(&served, "sess_parent", "req-call-job", "call-plain", "read").await;
     let mixed = snapshot_of(&served, "sess_parent", &["req-call-job"]).await;
     let plain_wire = rendered(&mixed, "call-plain");
     assert_eq!(plain_wire.job_progress, None);

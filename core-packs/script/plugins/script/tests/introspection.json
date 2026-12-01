@@ -1,0 +1,105 @@
+{
+  "input": {
+    "script": "const forIn = []; for (const k in tools.config) forIn.push(k); return {toolsKeys: Object.keys(tools), cmdKeys: Object.keys(tools.config), subKeys: Object.keys(tools.config.agent), flatKeys: Object.keys(tools.read_file), entriesKeys: Object.entries(tools.config).map(([k]) => k), forIn, rootStr: String(tools.config), subStr: String(tools.config.agent), jsonTools: JSON.stringify(tools), jsonConfig: JSON.stringify(tools.config) ?? 'undefined', spreadName: ({...tools.read_file}).name, spreadExample: ({...tools.read_file}).example, cmdExample: describeTool('config').example, flatExample: describeTool('read_file').example};"
+  },
+  "tools": {
+    "definitions": [
+      {
+        "name": "config",
+        "description": "Manage config. List agents via [\"agent\",\"list\"].",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "argv": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "agent",
+                  "tools"
+                ]
+              }
+            },
+            "options": {
+              "type": "object"
+            }
+          },
+          "required": [
+            "argv"
+          ]
+        }
+      },
+      {
+        "name": "read_file",
+        "description": "Read a UTF-8 file.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "path"
+          ]
+        }
+      }
+    ],
+    "calls": []
+  },
+  "expect": {
+    "cmdExample": "await tools.config.agent()",
+    "cmdKeys": [
+      "name",
+      "description",
+      "parameters",
+      "signature",
+      "example",
+      "agent",
+      "tools"
+    ],
+    "entriesKeys": [
+      "name",
+      "description",
+      "parameters",
+      "signature",
+      "example",
+      "agent",
+      "tools"
+    ],
+    "flatExample": "await tools.read_file({ path: \"...\" })",
+    "flatKeys": [
+      "name",
+      "description",
+      "parameters",
+      "signature",
+      "example"
+    ],
+    "forIn": [
+      "name",
+      "description",
+      "parameters",
+      "signature",
+      "example",
+      "agent",
+      "tools"
+    ],
+    "jsonConfig": "undefined",
+    "jsonTools": "{}",
+    "rootStr": "[tool config]",
+    "spreadExample": "await tools.read_file({ path: \"...\" })",
+    "spreadName": "read_file",
+    "subKeys": [
+      "name",
+      "description",
+      "parameters",
+      "signature",
+      "example"
+    ],
+    "subStr": "[tool config.agent]",
+    "toolsKeys": [
+      "config",
+      "read_file"
+    ]
+  }
+}

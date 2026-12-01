@@ -1,7 +1,6 @@
 use serde_json::Value;
 
-pub const DEFRA_QUERY_TOOL_NAME: &str = "query";
-pub const SCHEMA_TOOL_NAME: &str = "schema";
+pub const DB_TOOL_NAME: &str = "db";
 pub const CONFIG_TOOL_NAME: &str = "config";
 
 pub const SELF_CONFIG_TOOL_NAMES: [&str; 1] = [CONFIG_TOOL_NAME];
@@ -20,14 +19,13 @@ pub const PROCESS_TOOL_NAME: &str = "process";
 pub const PROCESS_TOOL_NAMES: [&str; 1] = [PROCESS_TOOL_NAME];
 
 pub const LIST_FILES_TOOL_NAME: &str = "list_files";
-pub const READ_FILE_TOOL_NAME: &str = "read_file";
+pub const READ_FILE_TOOL_NAME: &str = "read";
 pub const GLOB_TOOL_NAME: &str = "glob";
 pub const GREP_TOOL_NAME: &str = "grep";
-pub const WRITE_FILE_TOOL_NAME: &str = "write_file";
-pub const EDIT_FILE_TOOL_NAME: &str = "edit_file";
+pub const WRITE_FILE_TOOL_NAME: &str = "write";
+pub const EDIT_FILE_TOOL_NAME: &str = "edit";
 pub const BASH_TOOL_NAME: &str = "bash";
-pub const BASH_UNRESTRICTED_TOOL_NAME: &str = "bash_unrestricted";
-pub const NATIVE_TOOL_NAMES: [&str; 8] = [
+pub const NATIVE_TOOL_NAMES: [&str; 7] = [
     LIST_FILES_TOOL_NAME,
     READ_FILE_TOOL_NAME,
     GLOB_TOOL_NAME,
@@ -35,7 +33,6 @@ pub const NATIVE_TOOL_NAMES: [&str; 8] = [
     WRITE_FILE_TOOL_NAME,
     EDIT_FILE_TOOL_NAME,
     BASH_TOOL_NAME,
-    BASH_UNRESTRICTED_TOOL_NAME,
 ];
 
 /// Lean `ToolPolicy.CommandVerbs.isHelpArgv`.
@@ -167,6 +164,96 @@ impl ProcessVerb {
     pub fn is_read_footprint(self) -> bool {
         matches!(self, Self::Help | Self::List | Self::Read)
     }
+}
+
+/// Lean `ToolPolicy.CommandVerbs.DbVerb`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DbVerb {
+    Help,
+    Schema,
+    Query,
+    Mutate,
+    P2p,
+    Unknown,
+}
+
+impl DbVerb {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Help => "help",
+            Self::Schema => "schema",
+            Self::Query => "query",
+            Self::Mutate => "mutate",
+            Self::P2p => "p2p",
+            Self::Unknown => "unknown",
+        }
+    }
+
+    /// Lean `ToolPolicy.CommandVerbs.classifyDbArgv`.
+    pub fn classify_argv(argv: &[String]) -> Self {
+        if is_help_argv(argv) {
+            return Self::Help;
+        }
+        match argv.first().map(String::as_str) {
+            Some("schema") => Self::Schema,
+            Some("query") => Self::Query,
+            Some("mutate") => Self::Mutate,
+            Some("p2p") => Self::P2p,
+            _ => Self::Unknown,
+        }
+    }
+}
+
+/// Lean `ToolPolicy.CommandVerbs.schemaSubcommandIsRead`.
+fn schema_subcommand_is_read(rest: &[String]) -> bool {
+    let words: Vec<&str> = rest.iter().map(String::as_str).collect();
+    matches!(
+        words.as_slice(),
+        ["collection", "list" | "get" | "preview", ..]
+            | ["version", "list" | "get" | "preview", ..]
+            | ["view", "preview", ..]
+            | ["migration", "preview", ..]
+    )
+}
+
+/// Lean `ToolPolicy.CommandVerbs.p2pSubcommandIsRead`.
+fn p2p_subcommand_is_read(rest: &[String]) -> bool {
+    let words: Vec<&str> = rest.iter().map(String::as_str).collect();
+    matches!(
+        words.as_slice(),
+        ["status"]
+            | ["network", "list"]
+            | ["network", "get", ..]
+            | ["pairings", "list"]
+            | ["pairings", "get" | "preview", ..]
+            | ["enrollment", "pending" | "history"]
+    )
+}
+
+/// Lean `ToolPolicy.CommandVerbs.dbIsReadFootprint`.
+pub fn db_is_read_footprint(argv: &[String]) -> bool {
+    if is_help_argv(argv) {
+        return true;
+    }
+    match argv.first().map(String::as_str) {
+        Some("query") => true,
+        Some("schema") => schema_subcommand_is_read(&argv[1..]),
+        Some("p2p") => p2p_subcommand_is_read(&argv[1..]),
+        _ => false,
+    }
+}
+
+pub fn db_verb_from_value(arguments: &Value) -> DbVerb {
+    extract_argv(arguments)
+        .as_deref()
+        .map(DbVerb::classify_argv)
+        .unwrap_or(DbVerb::Unknown)
+}
+
+pub fn db_verb_from_str(arguments: &str) -> DbVerb {
+    serde_json::from_str::<Value>(arguments)
+        .map(|value| db_verb_from_value(&value))
+        .unwrap_or(DbVerb::Unknown)
 }
 
 fn extract_argv(arguments: &Value) -> Option<Vec<String>> {

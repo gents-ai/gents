@@ -102,6 +102,12 @@ impl PolicyRefusal {
 
 const DOCUMENT_PERMISSIONS: [&str; 3] = ["read", "update", "delete"];
 
+impl ApplicationPolicy {
+    /// Standard document permissions DefraDB requires every policy-bound
+    /// resource to declare (Lean `Identity.ApplicationPolicy.documentPermissions`).
+    pub const DOCUMENT_PERMISSIONS: [&'static str; 3] = DOCUMENT_PERMISSIONS;
+}
+
 fn valid_name(name: &str) -> bool {
     name.chars().count() <= 64
         && name.chars().next().is_some_and(|c| c.is_ascii_alphabetic())

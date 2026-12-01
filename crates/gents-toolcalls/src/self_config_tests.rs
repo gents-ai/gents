@@ -1362,21 +1362,23 @@ async fn outcome_schema_error_returns_an_executable_schema_recovery() {
         panic!("{error}")
     };
     let failure: Value = serde_json::from_str(&error.to_string()).unwrap();
-    assert_eq!(failure["recovery"]["tool"], "schema");
+    assert_eq!(failure["recovery"]["tool"], "db");
     assert_eq!(
         failure["recovery"]["next_call"]["argv"],
-        json!(["collection", "preview", "update", "Delivery"])
+        json!(["schema", "collection", "preview", "update", "Delivery"])
     );
-    let schema = gents_tools::builtin::schema_help::SchemaTool::for_managed_agent(
-        fixture.db.node.clone(),
-        fixture.db.node_identity.did(),
-        None,
-        fixture.agent.as_ref(),
-    )
-    .unwrap();
+    let db_tool = gents_tools::builtin::db::DbTool::for_schema(
+        gents_tools::builtin::schema_help::SchemaTool::for_managed_agent(
+            fixture.db.node.clone(),
+            fixture.db.node_identity.did(),
+            None,
+            fixture.agent.as_ref(),
+        )
+        .unwrap(),
+    );
     let preview: Value = serde_json::from_str(
         &Tool::call(
-            &schema,
+            &db_tool,
             serde_json::from_value(failure["recovery"]["next_call"].clone()).unwrap(),
             &gents_loop::tool::ToolCallEnvelope::default(),
         )
@@ -1385,7 +1387,7 @@ async fn outcome_schema_error_returns_an_executable_schema_recovery() {
     )
     .unwrap();
     Tool::call(
-        &schema,
+        &db_tool,
         serde_json::from_value(preview["next_call"]["args"].clone()).unwrap(),
         &gents_loop::tool::ToolCallEnvelope::default(),
     )

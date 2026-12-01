@@ -32,6 +32,8 @@ tool_name, and arguments object.
 Workflow: discover_tools -> describe_tool -> call_tool
 ";
 
+const SCRIPT_TOOL_DISCOVERY_POINTER: &str = "Additional granted tools are available inside `script`; discover them with `listTools()`, `searchTools(query)`, `describeTool(name)` (or `{\"discover\": \"list\"}`), and invoke them via `await tools.NAME({...})` or chained `await tools.NAME.sub(...)`.";
+
 const SOURCE_HEADER_GUIDANCE: &str = "\
 ## Message sources
 A user turn that opens with a bracketed header such as \
@@ -73,13 +75,10 @@ impl LayeredPromptBuilder {
     ) -> Self {
         let advertised = tool_surface.advertised_tool_names();
         let tool_refs = advertised.iter().map(String::as_str).collect::<Vec<_>>();
-        let hidden = tool_surface.effective_hidden_tool_names();
-        let hidden_refs = hidden.iter().map(String::as_str).collect::<Vec<_>>();
-        let mut builder = Self::for_agent_with_hidden_tools(
+        let mut builder = Self::for_agent(
             &agent.system_prompt,
             &agent.agent_did,
             &tool_refs,
-            &hidden_refs,
             tool_surface.includes_meta_tools(),
             allowed_targets,
         );
@@ -134,15 +133,14 @@ impl LayeredPromptBuilder {
         system_prompt: &str,
         agent_did: &str,
         tool_names: &[&str],
-        hidden_tool_names: &[&str],
+        _hidden_tool_names: &[&str],
         include_meta_tool_guidance: bool,
         allowed_targets: &[(String, String)],
     ) -> Self {
-        let preamble = build_preamble_with_targets_and_hidden(
+        let preamble = build_preamble_with_targets(
             system_prompt,
             agent_did,
             tool_names,
-            hidden_tool_names,
             include_meta_tool_guidance,
             allowed_targets,
         );
@@ -187,29 +185,10 @@ pub use gents_loop::prompt::{
     compaction_summary_message, continuation_checkpoint_reminder, join_compaction_summaries,
 };
 
-#[cfg(test)]
 pub(crate) fn build_preamble_with_targets(
     system_prompt: &str,
     agent_did: &str,
     tool_names: &[&str],
-    include_meta_tool_guidance: bool,
-    allowed_targets: &[(String, String)],
-) -> String {
-    build_preamble_with_targets_and_hidden(
-        system_prompt,
-        agent_did,
-        tool_names,
-        &[],
-        include_meta_tool_guidance,
-        allowed_targets,
-    )
-}
-
-fn build_preamble_with_targets_and_hidden(
-    system_prompt: &str,
-    agent_did: &str,
-    tool_names: &[&str],
-    hidden_tool_names: &[&str],
     include_meta_tool_guidance: bool,
     allowed_targets: &[(String, String)],
 ) -> String {
@@ -231,7 +210,7 @@ fn build_preamble_with_targets_and_hidden(
     {
         parts.push(TOOL_DISCOVERY_GUIDANCE.to_string());
     }
-    parts.push(direct_tool_guidance(tool_names, hidden_tool_names));
+    parts.push(direct_tool_guidance(tool_names));
     parts.push(SOURCE_HEADER_GUIDANCE.to_string());
 
     if !allowed_targets.is_empty() {
@@ -285,19 +264,16 @@ fn strip_title_generation_suffix(system_prompt: &str) -> &str {
     }
 }
 
-fn direct_tool_guidance(tool_names: &[&str], hidden_tool_names: &[&str]) -> String {
+fn direct_tool_guidance(tool_names: &[&str]) -> String {
     let base = if tool_names.is_empty() {
         "You do not have any configured tools.".to_string()
     } else {
         format!("You have access to these tools: {}.", tool_names.join(", "))
     };
-    if hidden_tool_names.is_empty() || !tool_names.contains(&"script") {
-        base
+    if tool_names.contains(&"script") {
+        format!("{base} {SCRIPT_TOOL_DISCOVERY_POINTER}")
     } else {
-        format!(
-            "{base} Additional granted tools are hidden inside `script`: {}; inspect `tools.NAME.description` and `tools.NAME.parameters`, then call `await tools.NAME({{...}})`.",
-            hidden_tool_names.join(", ")
-        )
+        base
     }
 }
 

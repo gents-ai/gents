@@ -8,7 +8,7 @@ impl ConfigCommandTool {
         limit: usize,
         cursor: Option<&str>,
     ) -> Result<String> {
-        let rows = self.automation_rows(target, true, None).await?;
+        let rows = self.automation_rows(target, false, None).await?;
         let total = rows.len();
         let mut selected = rows
             .iter()
@@ -41,7 +41,7 @@ impl ConfigCommandTool {
                 "truncated": truncated,
                 "next_cursor": next_cursor,
             }),
-            "note": "Inventory is read-only and scoped to the calling agent.",
+            "note": "Inventory is read-only and does not rebind any agent.",
             "scope_note": super::inventory::empty_acp_scope_note(total),
         }
         .pretty()
@@ -76,17 +76,17 @@ impl ConfigCommandTool {
         task_id: Option<&str>,
     ) -> Result<Vec<Value>> {
         let access = self.core.access()?;
+        let scope = if calling_agent {
+            gents_documents::views::tasks::TaskInventoryScope::CallingAgent
+        } else {
+            gents_documents::views::tasks::TaskInventoryScope::OwnNode
+        };
         let inventory = access
             .transact_readonly("self_config.automation_inventory", |txn| {
                 Box::pin(async move {
-                    gents_documents::views::tasks::inventory(
-                        txn,
-                        &self.node_did,
-                        calling_agent,
-                        task_id,
-                    )
-                    .await
-                    .map_err(anyhow::Error::from)
+                    gents_documents::views::tasks::inventory(txn, &self.node_did, scope, task_id)
+                        .await
+                        .map_err(anyhow::Error::from)
                 })
             })
             .await?;

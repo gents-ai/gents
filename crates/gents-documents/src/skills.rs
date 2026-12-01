@@ -369,8 +369,8 @@ mod tests {
 
     #[test]
     fn source_directory_informs_references_without_granting_tools() {
-        let mut imported = skill("review", "did:p", &["read_file", "bash"]);
-        let ceiling = ceiling(&["read_file"]);
+        let mut imported = skill("review", "did:p", &["read", "bash"]);
+        let ceiling = ceiling(&["read"]);
         let before = skill_tools(&imported, &ceiling)
             .into_iter()
             .map(str::to_owned)

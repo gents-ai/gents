@@ -1158,12 +1158,25 @@ pub(crate) mod tests {
         assert_eq!(report["not_installed"], json!([]), "{report}");
         let at_init = observed(home.path(), &report["installed"]).await;
         replay_init_wiring(&at_init);
+        let expected_hidden = [
+            "browser_exec",
+            "config",
+            "grep",
+            "glob",
+            "list_files",
+            "db",
+            "sessions",
+            "goal",
+            "memory",
+            "provider_limits",
+            "mailbox",
+        ];
         assert_eq!(
             engineer_hidden_tools(home.path()).await,
-            ["browser_exec", "p2p", "provider_limits"],
-            "script wired after web hides browser_exec and default-hidden built-ins"
+            expected_hidden,
+            "script wired after web hides browser_exec, mailbox, and default-hidden built-ins"
         );
-        let (explained, _, _) = explained_engineer(home.path()).await;
+        let (explained, context, _) = explained_engineer(home.path()).await;
         assert!(
             !explained
                 .tool_names
@@ -1171,6 +1184,68 @@ pub(crate) mod tests {
                 .any(|name| name == "context_budget"),
             "context_budget is not granted to the default Engineer: {:?}",
             explained.tool_names
+        );
+        let direct_tools: Vec<&str> = explained
+            .tool_names
+            .iter()
+            .filter(|name| !explained.hidden_tool_names.contains(name))
+            .map(String::as_str)
+            .collect();
+        let allowed_turn_zero = [
+            "read",
+            "write",
+            "edit",
+            "bash",
+            "agent",
+            "process",
+            "script",
+            "load_skill",
+        ];
+        assert!(
+            direct_tools
+                .iter()
+                .all(|name| allowed_turn_zero.contains(name)),
+            "fresh Engineer direct tools must be a subset of the 8 Turn-0 core tools: {direct_tools:?}"
+        );
+        assert_eq!(
+            direct_tools,
+            [
+                "read",
+                "write",
+                "edit",
+                "bash",
+                "agent",
+                "process",
+                "script",
+            ],
+            "fresh Engineer direct Turn-0 surface tools (+ load_skill from skills): {direct_tools:?}"
+        );
+        assert!(
+            !context.skill_ids.is_empty(),
+            "fresh Engineer carries core skills so load_skill is offered on Turn 0"
+        );
+        for hidden in expected_hidden {
+            assert!(
+                explained.tool_names.iter().any(|name| name == hidden),
+                "hidden tool {hidden} remains on the granted surface: {:?}",
+                explained.tool_names
+            );
+            assert!(
+                explained
+                    .hidden_tool_names
+                    .iter()
+                    .any(|name| name == hidden),
+                "default-hidden tool {hidden} is hidden from direct calls: {:?}",
+                explained.hidden_tool_names
+            );
+        }
+        assert!(
+            !explained
+                .warnings
+                .iter()
+                .any(|warning| warning.code == "hidden_tool_names_inactive"),
+            "every listed default-hidden tool is active on the Engineer surface: {:?}",
+            explained.warnings
         );
 
         let listed = status(home.path(), &archives).await.unwrap();
@@ -1199,7 +1274,7 @@ pub(crate) mod tests {
         );
         assert_eq!(
             engineer_hidden_tools(home.path()).await,
-            ["browser_exec", "p2p", "provider_limits"],
+            expected_hidden,
             "wiring again leaves the list as it was"
         );
         let workflows = enabled["enabled"]

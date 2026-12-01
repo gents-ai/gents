@@ -382,7 +382,7 @@ async fn plugin_file_effect_entries_are_ordered() -> bool {
             "overwrite": true, "raw_json": true})
         .to_string();
         let mut effect = parent
-            .admit_plugin_effect(ordinal, "write_file", &arguments)
+            .admit_plugin_effect(ordinal, "write", &arguments)
             .await
             .unwrap();
         effect.start_running().await.unwrap();
@@ -412,7 +412,7 @@ async fn plugin_file_effect_entries_are_ordered() -> bool {
         effect.stage_deferred_writes(registry.deferred_writes(&document).await);
         effect.complete(&output).await.unwrap();
         let replayed = parent
-            .admit_plugin_effect(ordinal, "write_file", &arguments)
+            .admit_plugin_effect(ordinal, "write", &arguments)
             .await
             .unwrap();
         assert_eq!(replayed.doc_id(), Some(document.as_str()));
@@ -528,7 +528,7 @@ async fn native_images_commit_with_their_physical_terminal_and_stay_out_of_tool_
     let admission = published_admission(PublishedAdmissionOptions {
         name: "file-change-native-terminal".into(),
         real_identity: true,
-        tool_name: Some("write_file".into()),
+        tool_name: Some("write".into()),
         paired_client: true,
         composition: gents_automation::lifecycle_hooks::composition(),
         ..Default::default()

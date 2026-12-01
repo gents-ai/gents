@@ -74,7 +74,7 @@ Work like a strong command-line operator:
 
 You have write-capable local tools. When the user asks you to make a change, you may edit files and use write-capable shell actions deliberately. Read the relevant state first, make the smallest effective change, and report the concrete outcome.
 
-For long-running commands such as builds, test suites, installs, servers, and log tails, prefer `process` (`argv: ["spawn", "bash_unrestricted"]`, `options: {"arguments": {...}}`) instead of shell backgrounding with "&". Use `process` verbs `list`, `read`, `wait`, or `cancel` to inspect, finish, or stop backgrounded work."#;
+For long-running commands such as builds, test suites, installs, servers, and log tails, prefer `process` (`argv: ["spawn", "bash"]`, `options: {"arguments": {...}}`) instead of shell backgrounding with "&". Use `process` verbs `list`, `read`, `wait`, or `cancel` to inspect, finish, or stop backgrounded work."#;
 
 const ENGINEER_SYSTEM_PROMPT: &str = gents_protocol::ENGINEER_PROMPT;
 const ENGINEER_TARGET_ID: &str = "engineer";
@@ -2241,7 +2241,7 @@ mod tests {
     use gents::runtime::embedded::EmbeddedHome;
 
     #[test]
-    fn default_engineer_and_init_packages_leave_memory_disabled() {
+    fn default_engineer_and_init_packages_enable_memory_and_allow_opt_out() {
         for package in [
             ToolPackageArg::Minimal,
             ToolPackageArg::Introspection,
@@ -2259,8 +2259,8 @@ mod tests {
             let selection = gents_tools::surface::ResolvedToolSelection::from_document(&tools)
                 .expect("selection resolves");
             assert!(
-                !selection.enable_memory_tool,
-                "package {package:?} must resolve enable_memory_tool=false"
+                selection.enable_memory_tool,
+                "package {package:?} must resolve enable_memory_tool=true"
             );
             let (mailbox_surface, own_target) =
                 engineer_tools(&mut tools, "did:key:node", "did:key:agent", false);
@@ -2272,20 +2272,20 @@ mod tests {
             let selection = gents_tools::surface::ResolvedToolSelection::from_document(&tools)
                 .expect("engineer selection resolves");
             assert!(
-                !selection.enable_memory_tool,
-                "engineer must resolve enable_memory_tool=false by default"
+                selection.enable_memory_tool,
+                "engineer must resolve enable_memory_tool=true by default"
             );
             let surface_config =
                 gents_tools::surface::AgentToolSurfaceConfig::from_tools_documents(
                     "did:key:agent",
                     &tools,
-                    &[mailbox_surface],
-                    &[own_target],
+                    std::slice::from_ref(&mailbox_surface),
+                    std::slice::from_ref(&own_target),
                     &gents_tools::surface::ToolCeiling::readonly(),
                     Vec::new(),
                 )
                 .expect("engineer surface config resolves");
-            assert!(!surface_config.memory_tool_requested());
+            assert!(surface_config.memory_tool_requested());
             let surface = surface_config.resolve_with_agent_tools_for_runtime_availability(
                 gents_tools::surface::RuntimeToolAvailability::from_online_mcp_services(Vec::<
                     String,
@@ -2294,12 +2294,51 @@ mod tests {
                 gents_documents::AgentToolConfig::default(),
             );
             assert!(
-                !surface
+                surface
                     .tool_names()
                     .iter()
                     .any(|name| name == gents_protocol::tool_names::MEMORY_TOOL_NAME),
-                "default engineer must not expose memory tool: {:?}",
+                "default engineer must include memory tool: {:?}",
                 surface.tool_names()
+            );
+
+            tools
+                .built_ins
+                .get_or_insert_with(Default::default)
+                .enable_memory_tool = Some(false);
+            let disabled_selection =
+                gents_tools::surface::ResolvedToolSelection::from_document(&tools)
+                    .expect("opt-out selection resolves");
+            assert!(
+                !disabled_selection.enable_memory_tool,
+                "explicit enable_memory_tool=false must disable memory"
+            );
+            let disabled_config =
+                gents_tools::surface::AgentToolSurfaceConfig::from_tools_documents(
+                    "did:key:agent",
+                    &tools,
+                    &[mailbox_surface],
+                    &[own_target],
+                    &gents_tools::surface::ToolCeiling::readonly(),
+                    Vec::new(),
+                )
+                .expect("opt-out engineer surface config resolves");
+            assert!(!disabled_config.memory_tool_requested());
+            let disabled_surface = disabled_config
+                .resolve_with_agent_tools_for_runtime_availability(
+                    gents_tools::surface::RuntimeToolAvailability::from_online_mcp_services(Vec::<
+                        String,
+                    >::new(
+                    )),
+                    gents_documents::AgentToolConfig::default(),
+                );
+            assert!(
+                !disabled_surface
+                    .tool_names()
+                    .iter()
+                    .any(|name| name == gents_protocol::tool_names::MEMORY_TOOL_NAME),
+                "explicit opt-out must exclude memory tool: {:?}",
+                disabled_surface.tool_names()
             );
         }
     }
@@ -2752,7 +2791,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_fresh_engineer_gets_agent_new_and_p2p_and_other_presets_do_not() {
-        let p2p = gents_tools::builtin::p2p::P2P_TOOL_NAME;
+        let db = gents_protocol::tool_names::DB_TOOL_NAME;
 
         let engineer = explain_initialized_default_agent(true).await;
         assert!(
@@ -2761,11 +2800,11 @@ mod tests {
             engineer.tool_names
         );
         assert!(
-            engineer.tool_names.iter().any(|name| name == p2p),
+            engineer.tool_names.iter().any(|name| name == db),
             "{:?}",
             engineer.tool_names
         );
-        let effective = &engineer.policy.effective[p2p];
+        let effective = &engineer.policy.effective["p2p"];
         assert!(
             effective.iter().any(|entry| entry == "mutate:true"),
             "{effective:?}"
@@ -2778,9 +2817,11 @@ mod tests {
             default.tool_names
         );
         assert!(
-            !default.tool_names.iter().any(|name| name == p2p),
+            !default.policy.effective["p2p"]
+                .iter()
+                .any(|entry| entry == "read:true"),
             "{:?}",
-            default.tool_names
+            default.policy.effective["p2p"]
         );
     }
 

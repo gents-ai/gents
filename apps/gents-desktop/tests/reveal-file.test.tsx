@@ -20,12 +20,12 @@ vi.mock("../src/lib/nativeShell", () => ({
 
 const edited: RenderedToolCallView = {
   itemKey: "tool-1",
-  toolName: "edit_file",
+  toolName: "edit",
   status: "completed",
   statusKind: "success",
   presentation: {
     kind: "fileEdit",
-    operation: "edit_file",
+    operation: "edit",
     path: "/Users/me/project/src/lib.rs",
     created: false,
     replacementsApplied: 1,

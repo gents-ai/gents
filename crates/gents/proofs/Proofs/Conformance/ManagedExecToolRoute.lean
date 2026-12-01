@@ -17,7 +17,7 @@ structure RouteOutput where
 
 @[conformance_family]
 def route : Family RouteInput RouteOutput where
-  inputs := ["list_files", "glob", "grep", "bash", "bash_unrestricted"].map fun toolName =>
+  inputs := ["list_files", "glob", "grep", "bash"].map fun toolName =>
     { toolName }
   model := fun i => { workClass := ManagedExec.ToolRoute.route i.toolName }
 

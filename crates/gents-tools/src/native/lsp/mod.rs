@@ -131,7 +131,7 @@ fn artifact_scope_denied(call: &gents_loop::tool::ToolCallEnvelope) -> bool {
         .is_some_and(|scope| scope.workspace_artifact.is_some())
 }
 const ARTIFACT_SCOPE_DENIAL: &str = "persistent LSP and supplementary linters are unavailable in artifact-scoped requests; use the sandboxed Bash compiler path";
-const READ_ONLY_DENIAL: &str = "lsp is unavailable under a read-only command policy: a language server writes caches and runs project code. Use grep, glob and read_file to find definitions, references and symbols.";
+const READ_ONLY_DENIAL: &str = "lsp is unavailable under a read-only command policy: a language server writes caches and runs project code. Use grep, glob and read to find definitions, references and symbols.";
 
 #[derive(Clone)]
 pub(crate) struct LspTool {

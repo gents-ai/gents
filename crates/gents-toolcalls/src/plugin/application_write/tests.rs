@@ -251,21 +251,53 @@ async fn changed_targets_and_overbroad_selection_never_apply() {
     update
         .options
         .insert("filter".into(), json!({"status":{"_ne":"missing"}}));
-    assert!(tool
-        .execute(&update)
-        .await
-        .unwrap_err()
-        .to_string()
-        .contains("3 targets"));
+    let over_limit = Tool::call(
+        &tool,
+        update.clone(),
+        &gents_loop::tool::ToolCallEnvelope::default(),
+    )
+    .await
+    .unwrap_err()
+    .to_string();
+    assert!(over_limit.contains("3 targets"), "{over_limit}");
+    assert!(over_limit.contains("Narrow"), "{over_limit}");
+    let over_limit_json: Value = serde_json::from_str(&over_limit).unwrap();
+    assert_eq!(
+        over_limit_json["recovery"]["args"]["argv"],
+        json!(["mutate", "preview", "update"])
+    );
     update
         .options
         .insert("filter".into(), json!({"reference":{"_eq":"none"}}));
-    assert!(tool
-        .execute(&update)
-        .await
-        .unwrap_err()
-        .to_string()
-        .contains("0 targets"));
+    let zero_match = Tool::call(
+        &tool,
+        update.clone(),
+        &gents_loop::tool::ToolCallEnvelope::default(),
+    )
+    .await
+    .unwrap_err()
+    .to_string();
+    assert!(zero_match.contains("0 targets"), "{zero_match}");
+    assert!(zero_match.contains("no matching records"), "{zero_match}");
+    assert!(
+        !zero_match.contains("Narrow"),
+        "0-match must not say Narrow: {zero_match}"
+    );
+    let zero_match_json: Value = serde_json::from_str(&zero_match).unwrap();
+    assert_eq!(
+        zero_match_json["recovery"],
+        json!({
+            "tool": "db",
+            "args": {
+                "argv": ["query", "find"],
+                "options": {
+                    "collection": "Parcel",
+                    "fields": ["_docID"],
+                    "limit": 10
+                }
+            }
+        })
+    );
     for operation in ["update", "delete"] {
         let malformed = call(
             operation,
@@ -484,45 +516,26 @@ async fn run_write_tool(tool: &WriteTool, args: Value) -> std::result::Result<Va
 async fn definition_documents_options_input_filter_max_targets_and_digest() {
     let (db, tool) = fixture().await;
     let node = db.node.clone();
-    let def = Tool::definition(&tool, String::new()).await;
+    let db_tool = gents_tools::builtin::db::DbTool::for_mutate(std::sync::Arc::new(tool));
+    let def = Tool::definition(&db_tool, String::new()).await;
 
-    assert_eq!(def.name, "write");
+    assert_eq!(def.name, "db");
     assert!(
-        def.description.contains("options.input") && def.description.contains("not \"fields\""),
+        def.description.contains("mutate") && def.description.contains("help"),
         "{}",
         def.description
     );
-    let props = &def.parameters["properties"];
-    let option_props = props["options"]["properties"].as_object().unwrap();
-    for key in ["input", "filter", "max_targets", "digest"] {
-        let entry = option_props
-            .get(key)
-            .unwrap_or_else(|| panic!("missing options.{key} in write definition"));
+    let all_help = ["create", "update", "delete"]
+        .into_iter()
+        .map(|verb| gents_tools::builtin::db::mutate_help(Some(verb)).unwrap())
+        .collect::<Vec<_>>()
+        .join("\n");
+    for key in ["input", "filter", "max_targets", "digest", "1–100"] {
         assert!(
-            entry["type"].is_string(),
-            "options.{key} must declare a JSON Schema type: {entry}"
-        );
-        assert!(
-            entry["description"].as_str().is_some_and(|s| !s.is_empty()),
-            "options.{key} must have a description: {entry}"
+            all_help.contains(key),
+            "mutate help must document {key}: {all_help}"
         );
     }
-    assert!(
-        option_props["input"]["description"]
-            .as_str()
-            .unwrap()
-            .contains("not \"fields\""),
-        "{}",
-        option_props["input"]
-    );
-    assert!(
-        option_props["max_targets"]["description"]
-            .as_str()
-            .unwrap()
-            .contains("1–100"),
-        "{}",
-        option_props["max_targets"]
-    );
     node.shutdown().await.expect("node shutdown");
 }
 
@@ -550,7 +563,7 @@ async fn help_with_collection_and_fields_option_mistake_recover_cleanly() {
     .unwrap_err();
     assert_eq!(
         err["recovery"],
-        json!({"tool": "write", "args": {"argv": ["help"]}})
+        json!({"tool": "db", "args": {"argv": ["help", "mutate"]}})
     );
 
     let err = run_write_tool(
@@ -568,7 +581,7 @@ async fn help_with_collection_and_fields_option_mistake_recover_cleanly() {
     );
     assert_eq!(
         err["recovery"],
-        json!({"tool": "write", "args": {"argv": ["preview", "create"], "collection": "Parcel", "options": {"input": {"reference": "S1", "status": "queued"}}}})
+        json!({"tool": "db", "args": {"argv": ["mutate", "preview", "create"], "options": {"collection": "Parcel", "input": {"reference": "S1", "status": "queued"}}}})
     );
     let preview = run_write_tool(&tool, err["recovery"]["args"].clone())
         .await
@@ -583,7 +596,7 @@ async fn help_with_collection_and_fields_option_mistake_recover_cleanly() {
     .unwrap_err();
     assert_eq!(
         err["recovery"]["args"]["argv"],
-        json!(["preview", "create"])
+        json!(["mutate", "preview", "create"])
     );
     assert_eq!(
         err["recovery"]["args"]["options"]["input"],
@@ -608,7 +621,7 @@ async fn help_with_collection_and_fields_option_mistake_recover_cleanly() {
     );
     assert_eq!(
         conflict["recovery"],
-        json!({"tool": "write", "args": {"argv": ["help", "create"]}})
+        json!({"tool": "db", "args": {"argv": ["help", "mutate", "create"]}})
     );
 
     let positional = run_write_tool(
@@ -623,7 +636,7 @@ async fn help_with_collection_and_fields_option_mistake_recover_cleanly() {
     );
     assert_eq!(
         positional["recovery"],
-        json!({"tool": "write", "args": {"argv": ["preview", "create"], "collection": "Parcel", "options": {"input": {"reference": "S3", "status": "queued"}}}})
+        json!({"tool": "db", "args": {"argv": ["mutate", "preview", "create"], "options": {"collection": "Parcel", "input": {"reference": "S3", "status": "queued"}}}})
     );
     run_write_tool(&tool, positional["recovery"]["args"].clone())
         .await

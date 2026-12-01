@@ -293,7 +293,7 @@ fn dynamic_output_obligation_requires_a_model_provided_required_field() {
 fn validate_rejects_write_tool_name_colliding_with_builtin() {
     let decls = vec![WriteToolDecl {
         notification: None,
-        tool_name: "read_file".to_string(),
+        tool_name: "read".to_string(),
         collection: "AuditLog".to_string(),
         description: String::new(),
         fields: vec![WriteToolField {
@@ -311,16 +311,16 @@ fn validate_rejects_write_tool_name_colliding_with_builtin() {
     );
     let err = format!("{}", result.unwrap_err());
     assert!(
-        err.contains("read_file") && err.contains("built-in"),
+        err.contains("read") && err.contains("built-in"),
         "error must name the colliding tool and the reason: {err}"
     );
 }
 
 #[test]
-fn validate_rejects_write_tool_name_colliding_with_defra_query() {
+fn validate_rejects_write_tool_name_colliding_with_db() {
     let decls = vec![WriteToolDecl {
         notification: None,
-        tool_name: "query".to_string(),
+        tool_name: "db".to_string(),
         collection: "AuditLog".to_string(),
         description: String::new(),
         fields: Vec::new(),
@@ -329,7 +329,7 @@ fn validate_rejects_write_tool_name_colliding_with_defra_query() {
     }];
     assert!(
         validate_write_tools(&decls).is_err(),
-        "collision with the built-in defra_query tool must be rejected"
+        "collision with the built-in db tool must be rejected"
     );
 }
 

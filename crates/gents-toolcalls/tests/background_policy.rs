@@ -384,10 +384,10 @@ async fn call_tool_persists_concrete_dispatch_identity_without_rewriting_alias()
         Some("query_metrics")
     );
 
-    accept_hook_tool_call(&hook, "call-native", "read_file", "{}", None).await;
+    accept_hook_tool_call(&hook, "call-native", "read", "{}", None).await;
     assert!(matches!(
         hook.on_tool_call(
-            "read_file",
+            "read",
             None,
             "call-native",
             "{}",

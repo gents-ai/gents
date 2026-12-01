@@ -560,7 +560,7 @@ async fn client_cancels_released_native_future_without_process_record() {
         let (admission, request_owner) =
             published_admission_with_owner(PublishedAdmissionOptions {
                 name: "operator-generic-native-stop".into(),
-                tool_name: Some("read_file".into()),
+                tool_name: Some("read".into()),
                 real_identity: true,
                 await_mode: AwaitMode::Background,
                 ..Default::default()

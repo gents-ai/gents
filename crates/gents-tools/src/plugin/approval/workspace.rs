@@ -194,8 +194,8 @@ impl BindingAction {
             )),
             Self::FileMutation { tool, path, .. } => Some(super::FilesystemApproval::new(
                 match tool.as_str() {
-                    "write_file" => "Write file",
-                    "edit_file" => "Edit file",
+                    "write" => "Write file",
+                    "edit" => "Edit file",
                     "lsp_edit" => "Language-server edit",
                     _ => tool,
                 },

@@ -10,7 +10,7 @@ const tool = (
   state: RenderedToolCallView["reconstruction"]["state"],
 ): RenderedToolCallView => ({
   itemKey: "tool-physical",
-  toolName: "read_file",
+  toolName: "read",
   statusKind: "success",
   presentation: {
     kind: "generic",

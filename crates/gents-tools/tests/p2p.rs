@@ -1,17 +1,39 @@
 use gents_loop::tool::Tool;
 use gents_p2p::test_support::enrollment::{signed_enrollment_offer, wait_for_peer_identity};
+use gents_tools::builtin::db::DbTool;
 use gents_tools::builtin::p2p::*;
 use serde_json::{json, Value};
 use std::sync::Arc;
 
+async fn call_raw(tool: &P2pTool, value: Value) -> Result<String, String> {
+    let is_db_prefixed = value
+        .get("argv")
+        .and_then(Value::as_array)
+        .is_some_and(|argv| {
+            argv.first().and_then(Value::as_str) == Some("p2p")
+                || (argv.first().and_then(Value::as_str) == Some("help")
+                    && argv.get(1).and_then(Value::as_str) == Some("p2p"))
+        });
+    if is_db_prefixed {
+        Tool::call(
+            &DbTool::for_p2p(tool.clone()),
+            serde_json::from_value(value).unwrap(),
+            &gents_loop::tool::ToolCallEnvelope::default(),
+        )
+        .await
+        .map_err(|error| error.to_string())
+    } else {
+        tool.call_p2p(
+            serde_json::from_value(value).unwrap(),
+            &gents_loop::tool::ToolCallEnvelope::default(),
+        )
+        .await
+        .map_err(|error| error.to_string())
+    }
+}
+
 async fn call(tool: &P2pTool, value: Value) -> Value {
-    let output = Tool::call(
-        tool,
-        serde_json::from_value(value).unwrap(),
-        &gents_loop::tool::ToolCallEnvelope::default(),
-    )
-    .await
-    .unwrap();
+    let output = call_raw(tool, value).await.unwrap();
     serde_json::from_str(&output).unwrap()
 }
 
@@ -47,26 +69,18 @@ async fn node_requested_enrollment_is_approved_by_the_offering_node() {
         None,
         false,
     );
-    assert!(Tool::call(
+    assert!(
+        call_raw(&server_readonly, json!({"argv":["enrollment","offer"]}))
+            .await
+            .unwrap_err()
+            .contains("mutations are disabled")
+    );
+    assert!(call_raw(
         &server_readonly,
-        serde_json::from_value(json!({"argv":["enrollment","offer"]})).unwrap(),
-        &gents_loop::tool::ToolCallEnvelope::default(),
+        json!({"argv":["enrollment","renewal-policy"],"options":{"auto_renew":true}}),
     )
     .await
     .unwrap_err()
-    .to_string()
-    .contains("mutations are disabled"));
-    assert!(Tool::call(
-        &server_readonly,
-        serde_json::from_value(
-            json!({"argv":["enrollment","renewal-policy"],"options":{"auto_renew":true}})
-        )
-        .unwrap(),
-        &gents_loop::tool::ToolCallEnvelope::default(),
-    )
-    .await
-    .unwrap_err()
-    .to_string()
     .contains("mutations are disabled"));
     let policy = call(
         &server_tool,
@@ -93,15 +107,10 @@ async fn node_requested_enrollment_is_approved_by_the_offering_node() {
         None,
         false,
     );
-    assert!(Tool::call(
-        &readonly,
-        serde_json::from_value(request.clone()).unwrap(),
-        &gents_loop::tool::ToolCallEnvelope::default()
-    )
-    .await
-    .unwrap_err()
-    .to_string()
-    .contains("mutations are disabled"));
+    assert!(call_raw(&readonly, request.clone())
+        .await
+        .unwrap_err()
+        .contains("mutations are disabled"));
     let requested = call(&candidate_tool, request.clone()).await;
     let request_id = requested["outcome"]["request_id"]
         .as_str()
@@ -130,30 +139,20 @@ async fn node_requested_enrollment_is_approved_by_the_offering_node() {
     assert_eq!(entry["peer_id"], candidate_peer);
     assert_eq!(entry["peer_did"], candidate.node_identity.did());
     for invalid in [json!(0), json!(7_776_001), json!(-1), json!(1.5)] {
-        let error = Tool::call(
+        let error = call_raw(
             &server_tool,
-            serde_json::from_value(json!({
+            json!({
                 "argv": ["enrollment", "approve", request_id],
                 "options": { "lease_seconds": invalid }
-            }))
-            .unwrap(),
-            &gents_loop::tool::ToolCallEnvelope::default(),
+            }),
         )
         .await
-        .unwrap_err()
-        .to_string();
+        .unwrap_err();
         assert!(error.contains("lease_seconds"), "{error}");
     }
     let mut approve = approve;
     approve["options"] = json!({"lease_seconds": 7_776_000});
-    let refused = Tool::call(
-        &server_tool,
-        serde_json::from_value(approve).unwrap(),
-        &gents_loop::tool::ToolCallEnvelope::default(),
-    )
-    .await
-    .unwrap_err()
-    .to_string();
+    let refused = call_raw(&server_tool, approve).await.unwrap_err();
     assert!(refused.contains("no Agent identity"), "{refused}");
     gents_p2p::p2p_reconcile::GraphqlEnrollmentStore::new(
         server.node.clone(),
@@ -189,18 +188,15 @@ async fn node_requested_enrollment_is_approved_by_the_offering_node() {
         paired["observations"]["enrolled_peers"][0]["peer_id"],
         candidate_peer
     );
-    let unbound = Tool::call(
+    let unbound = call_raw(
         &server_tool,
-        serde_json::from_value(json!({
+        json!({
             "argv": ["pairings", "preview", candidate_peer],
             "options": {"peer_did": candidate.node_identity.did(), "collections": ["DeploymentNote"]}
-        }))
-        .unwrap(),
-        &gents_loop::tool::ToolCallEnvelope::default(),
+        }),
     )
     .await
-    .unwrap_err()
-    .to_string();
+    .unwrap_err();
     assert!(unbound.contains("not registered"), "{unbound}");
 }
 
@@ -243,23 +239,16 @@ async fn p2p_administration_admits_as_the_lean_model() {
             "network_get" => json!({"argv":["network","get"],"options":{"peer_id":peer}}),
             other => panic!("unknown command {other}"),
         };
-        let outcome = match Tool::call(
-            &tool,
-            serde_json::from_value(arguments).unwrap(),
-            &gents_loop::tool::ToolCallEnvelope::default(),
-        )
-        .await
-        {
+        let outcome = match call_raw(&tool, arguments).await {
             Ok(_) => "answered",
-            Err(error) => {
-                let text = error.to_string();
+            Err(text) => {
                 if text.contains("running node identity is unavailable") {
                     "identity_unavailable"
                 } else if text.contains("requires the running node DID") {
                     "foreign_actor"
                 } else if text.contains("invalid transport peer ID") {
                     assert!(
-                        text.contains(r#"next call: p2p {"argv":["network","list"]}"#),
+                        text.contains(r#"next call: db {"argv":["p2p","network","list"]}"#),
                         "{text}"
                     );
                     "malformed_peer"
@@ -277,27 +266,13 @@ async fn help_scopes_pairing_to_explicit_application_opt_in() {
     let db = gents_session::test_support::test_p2p_db("engineer-p2p-discovery").await;
     let tool = P2pTool::new(db.node.clone(), Some(db.node_identity.clone()), None, false);
     for argv in [json!(["help", "sync"]), json!(["help", "documents"])] {
-        let error = Tool::call(
-            &tool,
-            serde_json::from_value(json!({"argv":argv})).unwrap(),
-            &gents_loop::tool::ToolCallEnvelope::default(),
-        )
-        .await
-        .unwrap_err()
-        .to_string();
-        assert!(error.contains(r#"{"argv":["help"]}"#), "{error}");
+        let error = call_raw(&tool, json!({"argv":argv})).await.unwrap_err();
+        assert!(error.contains(r#"{"argv":["help","p2p"]}"#), "{error}");
     }
     for argv in [json!(["replicators", "list"]), json!(["sync", "documents"])] {
-        let unknown = Tool::call(
-            &tool,
-            serde_json::from_value(json!({"argv":argv})).unwrap(),
-            &gents_loop::tool::ToolCallEnvelope::default(),
-        )
-        .await
-        .unwrap_err()
-        .to_string();
+        let unknown = call_raw(&tool, json!({"argv":argv})).await.unwrap_err();
         assert!(
-            unknown.contains(r#"next call: p2p {"argv":["help"]}"#),
+            unknown.contains(r#"next call: db {"argv":["help","p2p"]}"#),
             "{unknown}"
         );
     }
@@ -326,7 +301,8 @@ async fn help_scopes_pairing_to_explicit_application_opt_in() {
 async fn argv_options_schema_and_progressive_help_guide_p2p_calls() {
     let db = gents_session::test_support::test_p2p_db("engineer-p2p-typed").await;
     let tool = P2pTool::new(db.node.clone(), Some(db.node_identity.clone()), None, true);
-    let schema = Tool::definition(&tool, String::new()).await.parameters;
+    let db_tool = DbTool::for_p2p(tool.clone());
+    let schema = Tool::definition(&db_tool, String::new()).await.parameters;
     assert_eq!(schema["required"], json!(["argv"]));
     assert_eq!(schema["additionalProperties"], false);
     assert!(schema["properties"].get("argv").is_some());
@@ -342,22 +318,23 @@ async fn argv_options_schema_and_progressive_help_guide_p2p_calls() {
     let status = call(&tool, json!({"argv":["status"]})).await;
     assert_eq!(
         status["observations"]["details_call"],
-        json!({"argv":["status"],"options":{"details":true}})
+        json!({"argv":["p2p","status"],"options":{"details":true}})
     );
     let help = call(&tool, json!({"argv":["help","enrollment"]})).await;
     assert!(help["outcome"]["help"]
         .as_str()
         .unwrap()
-        .contains(r#"{"argv":["enrollment","offer"]}"#));
-    let description = Tool::definition(&tool, String::new()).await.description;
+        .contains(r#"{"argv":["p2p","enrollment","offer"]}"#));
+    let description = Tool::definition(&db_tool, String::new()).await.description;
     assert!(
-        description.contains(r#"["help","enrollment"]"#)
+        description.contains("p2p")
+            && description.contains(r#"["help",SUB]"#)
             && !description.contains("enrollment_pending and enrollment_approve;"),
         "the joining steps live only in help topic enrollment: {description}"
     );
     assert!(
         gents_protocol::ENGINEER_PROMPT
-            .contains("read `p2p` help topics `enrollment` and `pairings` first")
+            .contains(r#"read `db` help topics `["help", "p2p", "enrollment"]` and `["help", "p2p", "pairings"]` first"#)
             && !gents_protocol::ENGINEER_PROMPT.contains("`enrollment_request` on the joiner"),
         "the Engineer prompt points at help topic enrollment instead of repeating it"
     );
@@ -381,17 +358,10 @@ async fn argv_options_schema_and_progressive_help_guide_p2p_calls() {
             "request_id must be a nonempty string",
         ),
     ] {
-        let error = Tool::call(
-            &tool,
-            serde_json::from_value(args.clone()).unwrap(),
-            &gents_loop::tool::ToolCallEnvelope::default(),
-        )
-        .await
-        .unwrap_err()
-        .to_string();
+        let error = call_raw(&tool, args.clone()).await.unwrap_err();
         assert!(error.contains(expected), "{args}: {error}");
         assert!(
-            error.contains(r#"next call: p2p {"argv":["help""#),
+            error.contains(r#"next call: db {"argv":["help","p2p""#),
             "{args}: {error}"
         );
         assert_eq!(error.matches("next call:").count(), 1, "{args}: {error}");
@@ -440,17 +410,12 @@ async fn deny_is_signed_and_a_shared_offer_names_the_single_use_rule() {
     };
 
     for valid_for_secs in [0, 86401] {
-        let refused = Tool::call(
+        let refused = call_raw(
             &server_tool,
-            serde_json::from_value(
-                json!({"argv":["enrollment","offer"],"options":{"valid_for_secs":valid_for_secs}}),
-            )
-            .unwrap(),
-            &gents_loop::tool::ToolCallEnvelope::default(),
+            json!({"argv":["enrollment","offer"],"options":{"valid_for_secs":valid_for_secs}}),
         )
         .await
-        .unwrap_err()
-        .to_string();
+        .unwrap_err();
         assert!(refused.contains("between 1 and 86400 seconds"), "{refused}");
     }
     let offer = call(
@@ -476,14 +441,12 @@ async fn deny_is_signed_and_a_shared_offer_names_the_single_use_rule() {
         .unwrap()
         .to_owned();
     pending(1).await;
-    let refused_without_agent = Tool::call(
+    let refused_without_agent = call_raw(
         &server_tool_without_agent,
-        serde_json::from_value(json!({"argv":["enrollment","deny",denied_id]})).unwrap(),
-        &gents_loop::tool::ToolCallEnvelope::default(),
+        json!({"argv":["enrollment","deny",denied_id]}),
     )
     .await
-    .unwrap_err()
-    .to_string();
+    .unwrap_err();
     assert!(
         refused_without_agent.contains("no Agent identity"),
         "{refused_without_agent}"
@@ -529,18 +492,16 @@ async fn deny_is_signed_and_a_shared_offer_names_the_single_use_rule() {
             },
         )
         .await;
-    let error = Tool::call(
+    let error = call_raw(
         &server_tool,
-        serde_json::from_value(json!({"argv":["enrollment","approve",ids[1]]})).unwrap(),
-        &gents_loop::tool::ToolCallEnvelope::default(),
+        json!({"argv":["enrollment","approve",ids[1]]}),
     )
     .await
-    .unwrap_err()
-    .to_string();
+    .unwrap_err();
     assert!(error.contains("challenge is reused"), "{error}");
     assert!(error.contains("single use"), "{error}");
     assert!(
-        error.contains(r#"next call: p2p {"argv":["enrollment","offer"]}"#),
+        error.contains(r#"next call: db {"argv":["p2p","enrollment","offer"]}"#),
         "{error}"
     );
 }
@@ -719,14 +680,12 @@ async fn p2p_tool_enrollment_decisions_enforce_acp_node_administrator_standing()
 
     // Without Agent identity, approve, deny and revoke are all refused.
     for verb in ["approve", "deny", "revoke"] {
-        let err = Tool::call(
+        let err = call_raw(
             &base_server_tool,
-            serde_json::from_value(json!({"argv":["enrollment",verb,request1]})).unwrap(),
-            &gents_loop::tool::ToolCallEnvelope::default(),
+            json!({"argv":["enrollment",verb,request1]}),
         )
         .await
-        .unwrap_err()
-        .to_string();
+        .unwrap_err();
         assert!(err.contains("no Agent identity"), "{verb}: {err}");
     }
 
@@ -737,15 +696,11 @@ async fn p2p_tool_enrollment_decisions_enforce_acp_node_administrator_standing()
         ("runtime_reader", &reader_tool),
     ] {
         for verb in ["approve", "deny"] {
-            let err = Tool::call(
-                tool,
-                serde_json::from_value(json!({"argv":["enrollment",verb,request1]})).unwrap(),
-                &gents_loop::tool::ToolCallEnvelope::default(),
-            )
-            .await
-            .unwrap_err();
+            let err = call_raw(tool, json!({"argv":["enrollment",verb,request1]}))
+                .await
+                .unwrap_err();
             assert!(
-                !err.to_string().contains("mutations are disabled"),
+                !err.contains("mutations are disabled"),
                 "{label} {verb} failed for wrong reason: {err}"
             );
         }
@@ -783,15 +738,11 @@ async fn p2p_tool_enrollment_decisions_enforce_acp_node_administrator_standing()
         ("unrelated", &unrelated_tool),
         ("runtime_reader", &reader_tool),
     ] {
-        let err = Tool::call(
-            tool,
-            serde_json::from_value(json!({"argv":["enrollment","revoke",request1]})).unwrap(),
-            &gents_loop::tool::ToolCallEnvelope::default(),
-        )
-        .await
-        .unwrap_err();
+        let err = call_raw(tool, json!({"argv":["enrollment","revoke",request1]}))
+            .await
+            .unwrap_err();
         assert!(
-            !err.to_string().contains("mutations are disabled"),
+            !err.contains("mutations are disabled"),
             "{label} revoke failed for wrong reason: {err}"
         );
     }
@@ -859,31 +810,23 @@ async fn p2p_help_flags_and_options_validation() {
         "{enrollment_help}"
     );
 
-    let with_options_err = Tool::call(
+    let with_options_err = call_raw(
         &tool,
-        serde_json::from_value(json!({"argv":["help","pairings"],"options":{"details":true}}))
-            .unwrap(),
-        &gents_loop::tool::ToolCallEnvelope::default(),
+        json!({"argv":["help","pairings"],"options":{"details":true}}),
     )
     .await
-    .unwrap_err()
-    .to_string();
+    .unwrap_err();
     assert!(
         with_options_err.contains("help does not accept options")
-            && with_options_err.contains(r#"{"argv":["help"]}"#),
+            && with_options_err.contains(r#"{"argv":["help","p2p"]}"#),
         "{with_options_err}"
     );
 
-    let unknown_topic_err = Tool::call(
-        &tool,
-        serde_json::from_value(json!({"argv":["help","bogus"]})).unwrap(),
-        &gents_loop::tool::ToolCallEnvelope::default(),
-    )
-    .await
-    .unwrap_err()
-    .to_string();
+    let unknown_topic_err = call_raw(&tool, json!({"argv":["help","bogus"]}))
+        .await
+        .unwrap_err();
     assert!(
-        unknown_topic_err.contains(r#"{"argv":["help"]}"#),
+        unknown_topic_err.contains(r#"{"argv":["help","p2p"]}"#),
         "{unknown_topic_err}"
     );
 }

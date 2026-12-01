@@ -750,3 +750,81 @@ async fn mailbox_tool_supports_full_crud_updates_help_and_acp_boundaries() {
 
     node.shutdown().await.expect("shut down test node");
 }
+
+#[tokio::test]
+async fn event_file_creates_distinct_notices_in_one_request_and_reuses_exact_retry() {
+    use gents_loop::tool::{AdmittedClientContext, Tool, ToolRequestContext};
+
+    let node = tests::test_node().await;
+    let access = gents_store::test_support::fixture_agent_access(&node, tests::AGENT_NONCE);
+    let context = tests::context("did:test:owner");
+    let tool = MailboxTool::new(node.clone(), MailboxNotificationPolicy::default())
+        .with_access(access.clone());
+    let envelope = gents_loop::tool::ToolCallEnvelope::default();
+    let request_context = ToolRequestContext {
+        request_id: "multi-notice-req".into(),
+        request_doc_id: "request-doc".into(),
+        node_did: context.node_did.clone(),
+        agent_did: context.agent_did.clone(),
+        session_id: "session-multi-notice".into(),
+        caused_by_source_doc_id: None,
+        admitted_client: Some(AdmittedClientContext {
+            signer_did: context.requester_did.clone(),
+            request_doc_id: "request-doc".into(),
+            session_doc_id: "session-doc".into(),
+            agent_doc_id: "agent-doc".into(),
+        }),
+    };
+    let invoke = |value: Value| {
+        let params: MailboxParams = serde_json::from_value(value).unwrap();
+        tool.call_with_request(params, &envelope, &request_context)
+    };
+
+    let first: Value = serde_json::from_str(
+        &invoke(json!({
+            "argv": ["file"],
+            "options": {"title": "First finding", "summary": "A finished", "payload": "one"}
+        }))
+        .await
+        .unwrap(),
+    )
+    .unwrap();
+    let second: Value = serde_json::from_str(
+        &invoke(json!({
+            "argv": ["file"],
+            "options": {"title": "Second finding", "summary": "B finished", "payload": "two"}
+        }))
+        .await
+        .unwrap(),
+    )
+    .unwrap();
+    let retry: Value = serde_json::from_str(
+        &invoke(json!({
+            "argv": ["file"],
+            "options": {"title": "First finding", "summary": "A finished", "payload": "one"}
+        }))
+        .await
+        .unwrap(),
+    )
+    .unwrap();
+
+    assert_eq!(first["outcome"], "created", "{first}");
+    assert_eq!(second["outcome"], "created", "{second}");
+    assert_ne!(
+        first["item"]["_docID"], second["item"]["_docID"],
+        "distinct notices in one request must create distinct items: {first} vs {second}"
+    );
+    assert_eq!(first["item"]["title"], "First finding");
+    assert_eq!(second["item"]["title"], "Second finding");
+    assert_eq!(retry["outcome"], "reused", "{retry}");
+    assert_eq!(
+        retry["item"]["_docID"], first["item"]["_docID"],
+        "exact duplicate retry must reuse the first item: {retry}"
+    );
+
+    let listed: Value =
+        serde_json::from_str(&invoke(json!({"argv":["list"]})).await.unwrap()).unwrap();
+    assert_eq!(listed["count"], 2, "{listed}");
+
+    node.shutdown().await.expect("shut down test node");
+}

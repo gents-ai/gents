@@ -4,7 +4,7 @@ A pack carries an app to another node, or back to this one, in one install. Make
 
 ## Export what you built
 
-1. Clean up first: remove documents, pages, plugins and collections you tried and dropped (`config help cleanup`, `schema` help `collections`). What is live is what ships.
+1. Clean up first: remove documents, pages, plugins and collections you tried and dropped (`config help cleanup`, `db help schema collections`). What is live is what ships.
 2. Run `pack export NAME` (`config help pack`). Select the app's documents by ID, tag or collection. The export follows references, so naming the triggers and the page usually brings the rest. Tagging the app's documents as you build makes this one option.
 3. Read the receipt. It lists what was written and anything it could not carry. Agents become inference slots the installer binds.
 4. `pack check`, then `pack build`. Fix every finding.

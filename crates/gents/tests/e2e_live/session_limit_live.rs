@@ -26,7 +26,7 @@ async fn live_child_without_an_execution_limit_completes_a_six_step_read() {
     let child = live.agent(&target, LiveAgentSpec {
         display_name: "Read worker",
         inference_profile_id: "live-limit-child",
-        system_prompt: "Follow a file chain with read_file. Read one file at a time, then read the next path named in its contents. Never list the directory or guess a path. Complete after the final file.",
+        system_prompt: "Follow a file chain with read. Read one file at a time, then read the next path named in its contents. Never list the directory or guess a path. Complete after the final file.",
         description: None,
         default_for_node: false,
     }).await;
@@ -52,7 +52,7 @@ async fn live_child_without_an_execution_limit_completes_a_six_step_read() {
         let marker = format!("step-result-{}", uuid::Uuid::new_v4());
         let instruction = paths.get(index + 1).map_or_else(
             || "This is the final file. Complete the task now.".to_string(),
-            |next| format!("Next call read_file with path {next}."),
+            |next| format!("Next call read with path {next}."),
         );
         tokio::fs::write(
             workspace.path().join(path),
@@ -117,7 +117,7 @@ async fn live_child_without_an_execution_limit_completes_a_six_step_read() {
     .await
     .unwrap();
     const PARENT_REQUEST: &str = "live-six-step-parent";
-    let worker_prompt = "Read start.txt with read_file, then follow the next filename given inside each file, one read at a time. Complete only after reading the final file. Do not list directories.";
+    let worker_prompt = "Read start.txt with read, then follow the next filename given inside each file, one read at a time. Complete only after reading the final file. Do not list directories.";
     live.request(&parent, PARENT_REQUEST, "live-six-step-parent-session", &format!(
         "Call agent with these arguments, preserving the prompt: {}. Then acknowledge the delegation.",
         json!({"argv":["new","chain-worker"], "options":{"prompt":worker_prompt}}),
@@ -146,7 +146,7 @@ async fn live_child_without_an_execution_limit_completes_a_six_step_read() {
     assert_eq!(request["requester_did"], parent);
     assert_eq!(request["admission_signer_did"], parent);
     let query = format!(
-        r#"{{ AgentToolCall(filter: {{ request_id: {{ _eq: "{}" }}, tool_name: {{ _eq: "read_file" }}, lifecycle_state: {{ _eq: "completed" }} }}) {{ _docID }} }}"#,
+        r#"{{ AgentToolCall(filter: {{ request_id: {{ _eq: "{}" }}, tool_name: {{ _eq: "read" }}, lifecycle_state: {{ _eq: "completed" }} }}) {{ _docID }} }}"#,
         escape_graphql_string(request["request_id"].as_str().unwrap()),
     );
     let calls = live.access.execute(&query).await.unwrap();

@@ -14,7 +14,7 @@ use gents_fs_runner::beneath::{Intent, Located};
 use gents_loop::tool_call_lifecycle::FailureClass;
 use gents_session::file_contents::content_hash;
 
-/// Stale-content guard for write_file, checked under the per-path mutation
+/// Stale-content guard for write, checked under the per-path mutation
 /// lock. No refusal discloses the current hash, so a retry cannot replace
 /// changed content without re-reading.
 async fn guard_existing_file_overwrite(
@@ -53,7 +53,7 @@ async fn guard_existing_file_overwrite(
         return Ok(());
     }
     Err(anyhow!(
-        "{display} already exists and write_file will not replace it blindly. read_file it and pass its content_hash as expected_content_hash (write_file and edit_file results also report the latest hash), use edit_file for a targeted change, or set overwrite=true to replace it regardless of its current content."
+        "{display} already exists and write will not replace it blindly. read it and pass its content_hash as expected_content_hash (write and edit results also report the latest hash), use edit for a targeted change, or set overwrite=true to replace it regardless of its current content."
     )
     .into())
 }
@@ -90,7 +90,7 @@ impl Tool for WriteFileTool {
     async fn definition(&self, _prompt: String) -> ToolDefinition {
         ToolDefinition {
             name: Self::NAME.to_string(),
-            description: "Write a full file under workspace/root (prefer edit_file for edits). Overwriting an existing file requires expected_content_hash or overwrite=true (not both).".to_string(),
+            description: "Write a full file under workspace/root (prefer edit for edits). Overwriting an existing file requires expected_content_hash or overwrite=true (not both).".to_string(),
             parameters: serde_json::json!({
                 "type": "object",
                 "properties": {
@@ -103,7 +103,7 @@ impl Tool for WriteFileTool {
                     },
                     "expected_content_hash": {
                         "type": "string",
-                        "description": "content_hash guard from read_file."
+                        "description": "content_hash guard from read."
                     },
                     "overwrite": {
                         "type": "boolean",
@@ -213,7 +213,7 @@ impl Tool for WriteFileTool {
         };
 
         let mut body = format!(
-            "write_file: wrote {} bytes to {}",
+            "write: wrote {} bytes to {}",
             output.metadata.bytes_written, output.metadata.path
         );
         if let Some(note) = note.filter(|note| !note.is_empty()) {

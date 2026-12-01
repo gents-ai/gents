@@ -260,12 +260,9 @@ async fn tools_explain_reports_the_ceiling_the_running_node_enforces() -> Result
     );
     assert_eq!(live["host_tool_ceiling"]["live"], true, "{live}");
     let live_tools = explained_tool_names(&live, &agent_did)?;
-    assert!(live_tools.iter().any(|name| name == "read_file"), "{live}");
+    assert!(live_tools.iter().any(|name| name == "read"), "{live}");
     assert!(live_tools.iter().any(|name| name == "echo"), "{live}");
-    assert!(
-        !live_tools.iter().any(|name| name == "write_file"),
-        "{live}"
-    );
+    assert!(!live_tools.iter().any(|name| name == "write"), "{live}");
 
     let owner_home = home.join(".gents");
     let owner_home = owner_home.to_str().context("utf-8 owner home")?;
@@ -346,7 +343,7 @@ async fn tools_explain_reports_the_ceiling_the_running_node_enforces() -> Result
     assert_eq!(offline["host_tool_ceiling"]["live"], false, "{offline}");
     let offline_tools = explained_tool_names(&offline, &agent_did)?;
     assert!(
-        offline_tools.iter().any(|name| name == "write_file"),
+        offline_tools.iter().any(|name| name == "write"),
         "{offline}"
     );
     assert!(

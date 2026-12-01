@@ -1,5 +1,13 @@
-`Object.keys(tools)` lists the tools a script may call; `tools.NAME.description` and `tools.NAME.parameters` describe one without calling it. An unknown `tools.NAME`, or `tools` without a tool grant, is `undefined`.
+Discover granted tools progressively without calling them:
+- `listTools(filter?)`: returns `[{name, summary, command}]` (optional substring filter).
+- `searchTools(query, limit?)`: ranked search across names, descriptions and parameters, returning `[{name, summary, signature, score}]` (default limit 8).
+- `describeTool(name)`: returns `{name, summary, signature, example, description, parameters, command}` (or closest matches with signature and example if unknown).
+- Zero-JS mode: call `script` with `{"discover": "list"}`, `{"discover": "list <filter>"}`, `{"discover": "search <query>"}`, or `{"discover": "describe <name>"}`.
+- `Object.keys(tools)`, `Object.keys(tools.NAME)`, `tools.NAME.description`, `tools.NAME.parameters`, `tools.NAME.signature`, and `tools.NAME.example` also inspect the surface directly. An unknown `tools.NAME`, or `tools` without a tool grant, is `undefined`.
 
-`await tools.NAME({...})` runs that tool with the caller's permissions and returns its result, as data where the tool offers JSON. A failed call throws an `Error` carrying the tool's message; catch it to recover.
+Invoke tools with the caller's permissions:
+- Direct call: `await tools.NAME({...})` returns parsed JSON where supported.
+- Chained call (for any `{argv, options}` command tool): `await tools.NAME.sub1.sub2(arg, {opt})` builds `{argv: ["sub1", "sub2", String(arg)], options: {opt}}` (e.g. `await tools.config.agent.list()`, `await tools.sessions.transcript(id, {limit: 20})`). Use bracket syntax for hyphenated segments: `tools.config["event-source"].list()`.
+- A regular tool failure throws an `Error` carrying the tool's message (plus its compact signature and example on argument errors); catch it to recover. Hook-owned `agent` and `process` refusals resolve as `{ok: false, ...}` instead of throwing; check `.ok` (passing a `{ok: false}` receipt to `wait()` throws an `Error` carrying the refusal message and `next_call`).
 
 Calls started before awaiting them (e.g. `Promise.all`) are batched: up to four consecutive calls to read-only tools run together, and every other call (a write, a repeated call, or a call after `sleep`) runs alone, in order.

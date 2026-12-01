@@ -1478,7 +1478,7 @@ fn is_s1_rows(update: &Update) -> bool {
 }
 
 /// An edit of `path` from `before` to `after`, recorded as the runtime records a native file
-/// edit's versions, by `request`'s `edit_file` call at `sequence`.
+/// edit's versions, by `request`'s `edit` call at `sequence`.
 async fn edit(
     node: &ChatNode,
     request: &AgentRequestRow,
@@ -1501,7 +1501,7 @@ async fn edit_in(
 ) -> String {
     let arguments = json!({ "path": path });
     let tool = node
-        .tool(request, sequence, "edit_file", arguments, state, None)
+        .tool(request, sequence, "edit", arguments, state, None)
         .await;
     if state == "completed" {
         record(node, request, &tool, path, before, after).await;

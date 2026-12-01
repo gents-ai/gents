@@ -152,7 +152,7 @@
             },
             "tool_name": {
               "_in": [
-                "read_file",
+                "read",
                 "grep"
               ]
             }
@@ -468,7 +468,7 @@
             },
             "tool_name": {
               "_in": [
-                "read_file",
+                "read",
                 "grep"
               ]
             },

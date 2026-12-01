@@ -101,20 +101,29 @@ structure PolicyWordName where
 structure PolicyWordOutput where
   names : List PolicyWordName
   catalogRefusal : Bool
+  onNode : String
+  onAgent : String
+  onApplication : String
   deriving Lean.ToJson
 
 /-- Every word the Household policy declares, bare and as `resource#name`, with
-what the policy tool resolves it to and whether the catalog refusal says it;
-then words that name nothing, which the tool refuses. -/
+what the policy tool resolves it to, whether the catalog refusal says it, and
+how `classifyPermissionWord` classifies it on the Node, on an Agent document,
+and on an application collection; then words that name nothing in Household
+(including custom application relation words). -/
 @[conformance_family]
 def policyToolWords : Family PolicyWordInput PolicyWordOutput where
   inputs := ((policyNames.map (·.name)).eraseDups ++
     policyNames.map (fun n => n.resource ++ "#" ++ n.name) ++
     ["#", "agent-manager", "manage-agents", "nodes#", "#manage_agents", "nodes#read-document",
-      "node#manage_agents", "nodes#manage_agents#x", "read-document"]).map fun word => { word }
+      "node#manage_agents", "nodes#manage_agents#x", "read-document",
+      "reviewer", "approver", "orders#read", "orders#reader"]).map fun word => { word }
   model := fun i =>
     { names := (resolvePolicyName i.word).map (fun n => ⟨n.resource, n.isPermission⟩)
-      catalogRefusal := catalogRefusalWords.contains i.word }
+      catalogRefusal := catalogRefusalWords.contains i.word
+      onNode := (classifyPermissionWord (.household "nodes") i.word).wire
+      onAgent := (classifyPermissionWord (.household "agents") i.word).wire
+      onApplication := (classifyPermissionWord .application i.word).wire }
 
 structure LockoutRow where
   permission : String

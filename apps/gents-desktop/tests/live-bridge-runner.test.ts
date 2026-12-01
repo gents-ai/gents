@@ -409,7 +409,7 @@ function requestDiagnosticsBundle({
       total: 22,
       completed: turnState === "completed" ? 22 : 21,
       pending: turnState === "completed" ? 0 : 1,
-      latestToolName: "read_file",
+      latestToolName: "read",
       latestStatus: turnState === "completed" ? "completed" : "running",
       latestCompletedAt: turnState === "completed" ? "2026-04-22T00:00:02Z" : null,
     },

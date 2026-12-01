@@ -251,7 +251,7 @@ async fn observer_snapshot_excludes_transcript_while_context_read_stays_authorit
                     tool_call_key: "resident:tool:1",
                     session_id: "resident",
                     message_sequence: 1,
-                    tool_name: "read_file"
+                    tool_name: "read"
                 }) { _docID }
                 compaction: create_CompactionEntry(input: {
                     compaction_key: "resident:compaction:1",

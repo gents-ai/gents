@@ -1,5 +1,5 @@
 use gents_protocol::tool_names::{
-    CONTEXT_BUDGET_TOOL_NAME, DEFRA_QUERY_TOOL_NAME, MEMORY_TOOL_NAME, META_TOOL_NAMES,
+    CONTEXT_BUDGET_TOOL_NAME, DB_TOOL_NAME, MEMORY_TOOL_NAME, META_TOOL_NAMES,
     SESSION_HISTORY_TOOL_NAME,
 };
 use rapidhash::RapidHashSet;
@@ -90,7 +90,7 @@ impl ToolSurfaceExplanation {
                 name == CONTEXT_BUDGET_TOOL_NAME
                     || name == SESSION_HISTORY_TOOL_NAME
                     || name == MEMORY_TOOL_NAME
-                    || name == DEFRA_QUERY_TOOL_NAME
+                    || (name == DB_TOOL_NAME && surface.enable_defra_query)
             })
         {
             builder.warn(
@@ -110,7 +110,7 @@ impl ToolSurfaceExplanation {
         if !inert.is_empty() {
             builder.warn(
                 "hidden_tool_names_inactive",
-                format!("hidden_tool_names {inert:?} are shown to the model: each is not on this surface, is a gateway (script, config, load_skill, process), or script is not on this surface"),
+                format!("hidden_tool_names {inert:?} are shown to the model: each is not on this surface, is a gateway (script, load_skill, process, agent), or script is not on this surface"),
             );
         }
         builder.finish(
@@ -389,17 +389,14 @@ fn explain_builtin_reads(
     }
 
     if surface.enable_schema_tool {
-        builder.include_many(
-            "schema",
-            [gents_protocol::tool_names::SCHEMA_TOOL_NAME.to_string()],
-        );
+        builder.include_many("schema", [DB_TOOL_NAME.to_string()]);
     } else {
-        builder.exclude("schema", gents_protocol::tool_names::SCHEMA_TOOL_NAME);
+        builder.exclude("schema", DB_TOOL_NAME);
     }
     if surface.enable_p2p_tool {
-        builder.include_many("p2p", [crate::builtin::p2p::P2P_TOOL_NAME.to_string()]);
+        builder.include_many("p2p", [DB_TOOL_NAME.to_string()]);
     } else {
-        builder.exclude("p2p", crate::builtin::p2p::P2P_TOOL_NAME);
+        builder.exclude("p2p", DB_TOOL_NAME);
     }
     if surface.enable_session_history_tool {
         builder.include_many("built_in_read", [SESSION_HISTORY_TOOL_NAME.to_string()]);
@@ -413,17 +410,17 @@ fn explain_builtin_reads(
     }
 
     if surface.enable_defra_query {
-        builder.include_many("built_in_read", [DEFRA_QUERY_TOOL_NAME.to_string()]);
+        builder.include_many("built_in_read", [DB_TOOL_NAME.to_string()]);
         if surface.defra_query_scope.is_unrestricted() {
             builder.warn(
                 "defra_query_empty_scope_all",
-                "query has no collection allowlist (scope: all); protected collections and restricted fields remain blocked.",
+                "db query has no collection allowlist (scope: all); protected collections and restricted fields remain blocked.",
             );
         }
     } else if config.defra_query_requested() {
-        builder.unavailable("built_in_read", DEFRA_QUERY_TOOL_NAME);
+        builder.unavailable("built_in_read", DB_TOOL_NAME);
     } else {
-        builder.exclude("built_in_read", DEFRA_QUERY_TOOL_NAME);
+        builder.exclude("built_in_read", DB_TOOL_NAME);
     }
 
     if surface.self_config.enabled {
@@ -480,14 +477,14 @@ fn policy_summary(policy: &ToolPolicySurface) -> BTreeMap<String, Vec<String>> {
             (policy.context_budget, CONTEXT_BUDGET_TOOL_NAME),
             (policy.session_history, SESSION_HISTORY_TOOL_NAME),
             (policy.memory, MEMORY_TOOL_NAME),
-            (policy.include_defra_query(), DEFRA_QUERY_TOOL_NAME),
+            (policy.include_defra_query(), DB_TOOL_NAME),
         ]
         .into_iter()
         .filter_map(|(enabled, name)| enabled.then_some(name.to_string()))
         .collect(),
     );
     summary.insert(
-        DEFRA_QUERY_TOOL_NAME.to_string(),
+        "query".to_string(),
         vec![
             format!("enabled:{}", policy.defra_query),
             format!("collections:{}", policy.defra_collections.kind()),

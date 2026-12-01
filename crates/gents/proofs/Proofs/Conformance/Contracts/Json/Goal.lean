@@ -435,9 +435,9 @@ private def call (tool arguments result : String) : CallPrintWire := ⟨tool, ar
 @[conformance_family]
 def goalProgress : Family GoalProgressInput GoalProgressOutput where
   inputs :=
-    let read := call "read_file" "{\"path\":\"a\"}" "d1"
-    let reread := call "read_file" "{\"path\":\"a\"}" "d2"
-    let other := call "read_file" "{\"path\":\"b\"}" "d1"
+    let read := call "read" "{\"path\":\"a\"}" "d1"
+    let reread := call "read" "{\"path\":\"a\"}" "d2"
+    let other := call "read" "{\"path\":\"b\"}" "d1"
     [ { name := "first_turn_with_a_call", streak := 0, previous := [], calls := [read],
         goal_state_changed := false, live_deadline := none, now := 10 }
     , { name := "repeated_call", streak := 0, previous := [read], calls := [read],
@@ -621,8 +621,8 @@ def goalProgressObservation : Family GoalProgressObservationInput GoalProgressOb
           , fsWalk 9 3 "file a.rs"
           , fsWalk 23 4 "file a.rs\nfile b.rs" ] }
     , { name := "p2p_sync_and_lease_countdowns_pause"
-      , tool := "p2p"
-      , arguments := "{\"argv\":[\"status\"]}"
+      , tool := "db"
+      , arguments := "{\"argv\":[\"p2p\",\"status\"]}"
       , turns :=
           [ p2pStatus 1500 29 0
           , p2pStatus 1200 29 0

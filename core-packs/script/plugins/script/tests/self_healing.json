@@ -1,0 +1,48 @@
+{
+  "input": {
+    "script": "let unknownDesc; try { describeTool('read_fil'); } catch (e) { unknownDesc = e.message; } let badChain; try { await tools.config.agent.get({a: 1}, 'trailing'); } catch (e) { badChain = e.message; } let badFlat; try { await tools.read_file('a.txt'); } catch (e) { badFlat = e.message; } return {unknownDesc, badChain, badFlat};"
+  },
+  "tools": {
+    "definitions": [
+      {
+        "name": "read_file",
+        "description": "Read a UTF-8 file.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "path"
+          ]
+        }
+      },
+      {
+        "name": "config",
+        "description": "Manage config. List agents via [\"agent\",\"list\"].",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "argv": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "argv"
+          ]
+        }
+      }
+    ],
+    "calls": []
+  },
+  "expect": {
+    "badChain": "tools.config.agent.get expects leading primitive arguments and an optional trailing options object; expected config(args: { argv: string[] }) /* also tools.config.<cmd>(...args, options?) */ | Example: await tools.config.agent.list()",
+    "badFlat": "a tool call expects an object of arguments; expected read_file(args: { path: string }) | Example: await tools.read_file({ path: \"...\" })",
+    "unknownDesc": "tool 'read_fil' is not on this request's tool surface; did you mean: read_file? Signature: read_file(args: { path: string }) | Example: await tools.read_file({ path: \"...\" }). Use listTools() or searchTools(query) to discover granted tools."
+  }
+}

@@ -494,7 +494,7 @@ fn stage_tool_sequence_is_fail_closed_at_the_write_boundary() {
         })
     };
     let valid = vec![
-        row(2, "read_file"),
+        row(2, "read"),
         row(2, "grep"),
         row(4, "write_row"),
         row(4, "write_row"),
@@ -505,7 +505,7 @@ fn stage_tool_sequence_is_fail_closed_at_the_write_boundary() {
         .expect("bounded consecutive writes followed by goal completion should pass");
 
     let over_budget = vec![
-        row(2, "read_file"),
+        row(2, "read"),
         row(2, "grep"),
         row(3, "glob"),
         row(4, "write_row"),
@@ -516,7 +516,7 @@ fn stage_tool_sequence_is_fail_closed_at_the_write_boundary() {
     assert!(error.to_string().contains("maximum is 2"));
 
     let oversized_batch = vec![
-        row(2, "read_file"),
+        row(2, "read"),
         row(2, "grep"),
         row(2, "glob"),
         row(4, "write_row"),
@@ -577,7 +577,7 @@ fn stage_tool_sequence_is_fail_closed_at_the_write_boundary() {
     assert!(error.to_string().contains("3 distinct write_row calls"));
 
     let interleaved = vec![
-        row(2, "read_file"),
+        row(2, "read"),
         row(3, "write_row"),
         row(3, "grep"),
         row(3, "write_row"),

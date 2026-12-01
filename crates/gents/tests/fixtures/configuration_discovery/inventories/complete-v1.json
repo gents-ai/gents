@@ -9,7 +9,7 @@
       "selected_root": "/synthetic/codex-user",
       "outcome": "complete",
       "observed_files": 3,
-      "observed_bytes": 376,
+      "observed_bytes": 371,
       "emitted_items": 4,
       "format_note": "Parsed subset: config.toml, AGENTS.md, and SKILL.md; Codex layered configuration, requirements, trust, and policy semantics are not reproduced."
     },
@@ -103,7 +103,7 @@
         "description": "Review code",
         "untrusted_instructions_excerpt": "\nReview carefully. token: [REDACTED]\n",
         "allowed_tools": [
-          "read_file"
+          "read"
         ],
         "declared_model": null
       },

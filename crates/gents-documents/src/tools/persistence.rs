@@ -82,7 +82,7 @@ mod tests {
             "node_did":"did:key:owner", "tools_id":"same",
             "host":{"files":{"mode":"ReadOnly"}},
             "built_ins":{"enable_goal_tools":true}, "tags":["old"],
-            "hidden_tool_names":["read_file"],
+            "hidden_tool_names":["read"],
             "integrations":{"plugins":[{"plugin":"gents/script","tool_calls":true}]}
         }))?;
         let first_id =

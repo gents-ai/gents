@@ -36,7 +36,7 @@ pub fn admit(
 
 /// Lean `ToolPresentation.isGateway`.
 pub fn is_gateway(name: &str) -> bool {
-    matches!(name, "script" | "config" | "load_skill" | "process")
+    matches!(name, "script" | "load_skill" | "process" | "agent")
 }
 
 /// Lean `ToolPresentation.effectiveHidden`.
@@ -49,20 +49,33 @@ pub fn configuration_valid(hides_others: bool, script_selected: bool, hides_gate
     !hides_gateway && (!hides_others || script_selected)
 }
 
-/// What `script` adds to its description while `hidden` are offered only
-/// through it: their names, then how to describe and call one.
-pub fn script_hint(hidden: &[String]) -> String {
-    format!(
-        "Offered only here, not as direct tools: {}. Read `tools.NAME.description` and `tools.NAME.parameters` before the first call, then `await tools.NAME({{...}})`.",
-        hidden.join(", ")
-    )
+/// Static guidance appended to `script`'s description so its provider tool
+/// definition stays byte-identical regardless of which or how many tools are
+/// hidden, preserving Turn-0 prompt caches.
+pub fn script_hint() -> &'static str {
+    "Additional granted tools may be offered only here, not as direct tools. Call `listTools()`, `searchTools(query)`, or `describeTool(name)` (or pass `{\"discover\": \"list\"}`) to inspect them, then `await tools.NAME({...})` or chained `await tools.NAME.sub(...)`."
 }
 
 /// Lean `ToolPresentation.defaultHidden`.
 pub fn default_hidden(name: &str) -> bool {
     matches!(
         name,
-        "charts" | "data_tables" | "browser_exec" | "p2p" | "web_crawl" | "provider_limits"
+        "config"
+            | "grep"
+            | "glob"
+            | "list_files"
+            | "db"
+            | "sessions"
+            | "goal"
+            | "mailbox"
+            | "memory"
+            | "web_search"
+            | "web_fetch"
+            | "web_crawl"
+            | "browser_exec"
+            | "charts"
+            | "data_tables"
+            | "provider_limits"
     )
 }
 
@@ -90,26 +103,27 @@ pub fn hidden_names(names: &[String], listed: &[String]) -> Vec<String> {
         .collect()
 }
 
-/// `tools` as the model is shown them, with `script` saying that some are
-/// offered only through it.
+/// `tools` as the model is shown them, with `script` carrying static discovery
+/// guidance independent of which or how many tools are hidden.
 pub fn present_tools(tools: Vec<Box<dyn ToolDyn>>, listed: &[String]) -> Vec<Box<dyn ToolDyn>> {
-    if listed.is_empty() {
-        return tools;
-    }
     let names: Vec<String> = tools.iter().map(|tool| tool.name()).collect();
-    if !names.iter().any(|name| name == "script") {
+    if !listed.is_empty() && !names.iter().any(|name| name == "script") {
         tracing::warn!(
             hidden_tool_names = ?listed,
             "hidden_tool_names is inactive because script is not on this agent's tool surface; every granted tool is shown"
         );
     }
-    let hidden = hidden_names(&names, listed);
+    let hidden = if listed.is_empty() {
+        Vec::new()
+    } else {
+        hidden_names(&names, listed)
+    };
     tools
         .into_iter()
         .map(|tool| {
             let name = tool.name();
             let hide = hidden.contains(&name);
-            let hint = (!hidden.is_empty() && name == "script").then(|| script_hint(&hidden));
+            let hint = (name == "script").then(|| script_hint().to_owned());
             if hide || hint.is_some() {
                 Box::new(PresentedTool {
                     tool,

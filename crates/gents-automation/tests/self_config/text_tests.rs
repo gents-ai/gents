@@ -272,7 +272,7 @@ async fn guessed_verbs_resolve_or_name_the_working_form() {
         json!({"argv":["schema","apply","install"],"options":{"sdl":"type A { a: String }"}}),
     )
     .await;
-    assert!(schema.contains("schema tool"), "{schema}");
+    assert!(schema.contains("db tool"), "{schema}");
     let automation = refused(&tools, json!({"argv":["automation","apply","task"]})).await;
     assert!(
         automation.contains(r#"automation has no apply verb; use the previewed call with its target_id, options and set, removing \"preview\" from argv and putting \"edit\" in its place when no create or edit follows it"#),
@@ -636,11 +636,12 @@ async fn help_is_layered_and_its_recipes_run_as_written() {
                 }
                 let call: Value = serde_json::from_str(&text).unwrap();
                 let creates_agent = call["argv"] == json!(["agent", "create"]);
-                let result = if call["tool"] == "schema" {
+                let result = if call["tool"] == "db" {
                     let args = call["args"].clone();
-                    let schema_tool = fixture.schema_tool();
+                    let db_tool =
+                        gents_tools::builtin::db::DbTool::for_schema(fixture.schema_tool());
                     let preview = Tool::call(
-                        &schema_tool,
+                        &db_tool,
                         serde_json::from_value(args).unwrap(),
                         &gents_loop::tool::ToolCallEnvelope::default(),
                     )
@@ -648,7 +649,7 @@ async fn help_is_layered_and_its_recipes_run_as_written() {
                     .unwrap();
                     let preview: Value = serde_json::from_str(&preview).unwrap();
                     let applied = Tool::call(
-                        &schema_tool,
+                        &db_tool,
                         serde_json::from_value(preview["next_call"]["args"].clone()).unwrap(),
                         &gents_loop::tool::ToolCallEnvelope::default(),
                     )
@@ -774,7 +775,7 @@ async fn target_id_fills_a_positional_id() {
 #[tokio::test]
 async fn mailbox_help_states_the_identity_choice() {
     let (_fixture, tools) = authenticated_setup("mailbox-help", &["tools"]).await;
-    let choice = "condition identity: one open item per stable finding, updated across requests; event identity: a new item for every request";
+    let choice = "condition identity: one open item per stable finding, updated across requests; event identity: one item per distinct notice in a request (exact retries reuse the same item)";
     for argv in [
         json!(["help", "datastore"]),
         json!(["datastore", "create", "--help"]),
@@ -846,7 +847,10 @@ async fn datastore_help_says_what_fill_means() {
     ] {
         let error = refused(&tools, json!({"argv": argv})).await;
         assert!(
-            error.contains("query") && error.contains("write") && error.contains("schema"),
+            error.contains("db")
+                && error.contains("query")
+                && error.contains("mutate")
+                && error.contains("schema"),
             "{argv}: {error}"
         );
     }
@@ -1629,7 +1633,18 @@ async fn config_usage_errors_return_executable_resource_verb_recovery() {
         assert_eq!(failure["config_execution"]["mutation_entered"], false);
         let recovery = &failure["recovery"]["next_call"];
         assert_ne!(recovery["argv"][0], "get");
-        ok(&tools, recovery.clone()).await;
+        if failure["recovery"]["tool"] == "db" {
+            let db_tool = gents_tools::builtin::db::DbTool::for_schema(fixture.schema_tool());
+            Tool::call(
+                &db_tool,
+                serde_json::from_value(recovery.clone()).unwrap(),
+                &gents_loop::tool::ToolCallEnvelope::default(),
+            )
+            .await
+            .unwrap();
+        } else {
+            ok(&tools, recovery.clone()).await;
+        }
     }
     let failure = structured_failure(
         &tools,

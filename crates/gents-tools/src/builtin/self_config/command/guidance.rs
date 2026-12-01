@@ -127,11 +127,11 @@ impl ConfigCommandTool {
         }
         if let Some(schema) = gents_documents::OutcomeSourceSchemaError::in_error(error) {
             let next = if schema.missing_handoff {
-                json!({"argv":["collection","preview","update",schema.collection],"options":{"patch":[{"op":"add","path":format!("/{}/Fields/-",schema.collection),"value":{"Name":"handoff_id","Kind":"String"}}]}})
+                json!({"argv":["schema","collection","preview","update",schema.collection],"options":{"patch":[{"op":"add","path":format!("/{}/Fields/-",schema.collection),"value":{"Name":"handoff_id","Kind":"String"}}]}})
             } else {
-                json!({"argv":["collection","get",schema.collection]})
+                json!({"argv":["schema","collection","get",schema.collection]})
             };
-            return (message, json!({"tool":"schema","next_call":next}));
+            return (message, json!({"tool":"db","next_call":next}));
         }
         if let Some(missing) = super::ops::MissingConfigDocument::in_error(error) {
             if let Some((resource, _)) = HELP_INDEX
@@ -166,7 +166,7 @@ impl ConfigCommandTool {
         if argv.first().is_some_and(|word| word == "schema") {
             return (
                 message,
-                json!({"tool":"schema","next_call":{"argv":["help"]}}),
+                json!({"tool":"db","next_call":{"argv":["help","schema"]}}),
             );
         }
         if matches!(argv.first().map(String::as_str), Some("pack"))

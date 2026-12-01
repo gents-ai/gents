@@ -244,10 +244,8 @@ fn native_tool_backgroundable_capability_is_explicit() {
     let backgroundable = tools.backgroundable_tool_names();
 
     assert!(backgroundable.contains(&"bash".to_string()));
-    assert!(backgroundable.contains(&"bash_unrestricted".to_string()));
     assert!(tools.is_backgroundable_tool_name("bash"));
-    assert!(tools.is_backgroundable_tool_name("bash_unrestricted"));
-    assert!(!tools.is_backgroundable_tool_name("read_file"));
+    assert!(!tools.is_backgroundable_tool_name("read"));
     assert!(!tools.is_backgroundable_tool_name("glob"));
     assert!(!tools.is_backgroundable_tool_name("grep"));
 }
@@ -278,7 +276,7 @@ async fn process_tool_decodes_only_its_advertised_schema() {
     use gents_session::session::tool_output_rows::{ProcessCommand, ProcessToolParams};
 
     let tools = build_background_tools(BackgroundToolConfig {
-        allowlist: vec!["bash_unrestricted".to_string()],
+        allowlist: vec!["bash".to_string()],
         timeouts: Default::default(),
         limit: Default::default(),
     });
@@ -293,17 +291,17 @@ async fn process_tool_decodes_only_its_advertised_schema() {
     );
     assert_eq!(process.parameters["additionalProperties"], false);
     assert!(
-        process.description.contains("bash_unrestricted"),
+        process.description.contains("bash"),
         "{}",
         process.description
     );
 
     for rejected in [
-        r#"{"tool_name":"bash_unrestricted","args":{}}"#,
-        r#"{"argv":["spawn","bash_unrestricted"],"command":"true"}"#,
-        r#"{"argv":["spawn","bash_unrestricted"],"options":{"arguments":[]}}"#,
-        r#"{"argv":["spawn","bash_unrestricted"],"options":{"arguments":"{\"command\":\"true\"}"}}"#,
-        r#"{"argv":["spawn","bash_unrestricted"],"options":{"command":"true"}}"#,
+        r#"{"tool_name":"bash","args":{}}"#,
+        r#"{"argv":["spawn","bash"],"command":"true"}"#,
+        r#"{"argv":["spawn","bash"],"options":{"arguments":[]}}"#,
+        r#"{"argv":["spawn","bash"],"options":{"arguments":"{\"command\":\"true\"}"}}"#,
+        r#"{"argv":["spawn","bash"],"options":{"command":"true"}}"#,
     ] {
         let parsed = parse_tool_args::<ProcessToolParams>(rejected)
             .ok()
@@ -314,7 +312,7 @@ async fn process_tool_decodes_only_its_advertised_schema() {
         );
     }
     let accepted = parse_tool_args::<ProcessToolParams>(
-        r#"{"argv":["spawn","bash_unrestricted"],"options":{"arguments":{"command":"true","args":[],"timeout_secs":25}}}"#,
+        r#"{"argv":["spawn","bash"],"options":{"arguments":{"command":"true","args":[],"timeout_secs":25}}}"#,
     )
     .unwrap()
     .parse()
@@ -322,7 +320,7 @@ async fn process_tool_decodes_only_its_advertised_schema() {
     let ProcessCommand::Spawn(spawn) = accepted else {
         panic!("expected ProcessCommand::Spawn, got {accepted:?}");
     };
-    assert_eq!(spawn.tool_name, "bash_unrestricted");
+    assert_eq!(spawn.tool_name, "bash");
     assert_eq!(spawn.args["command"], "true");
 }
 
@@ -722,7 +720,7 @@ async fn read_file_returns_compact_numbered_contents() {
     let meta = compact_meta(&output);
     assert_eq!(meta["ok"], true);
     assert_eq!(meta["status"], "success");
-    assert_eq!(meta["tool"], "read_file");
+    assert_eq!(meta["tool"], "read");
     assert_eq!(meta["path"], "notes.txt");
     assert_eq!(meta["start_line"], 2);
     assert_eq!(meta["end_line"], 3);
@@ -815,7 +813,7 @@ async fn write_and_edit_file_work_under_base_within_root() {
     .await
     .unwrap();
     let write_meta = compact_meta(&write_output);
-    assert_eq!(write_meta["tool"], "write_file");
+    assert_eq!(write_meta["tool"], "write");
     assert_eq!(write_meta["path"], "nested/file.txt");
     let resolved = base.join("nested/file.txt").canonicalize().unwrap();
     assert_eq!(
@@ -824,7 +822,7 @@ async fn write_and_edit_file_work_under_base_within_root() {
     );
     assert_eq!(write_meta["bytes_written"], 11);
     assert_eq!(write_meta["created"], true);
-    assert!(write_output.contains("write_file: wrote 11 bytes"));
+    assert!(write_output.contains("write: wrote 11 bytes"));
 
     let edit_output = gents_loop::tool::Tool::call(
         &editor,
@@ -844,7 +842,7 @@ async fn write_and_edit_file_work_under_base_within_root() {
     .await
     .unwrap();
     let edit_meta = compact_meta(&edit_output);
-    assert_eq!(edit_meta["tool"], "edit_file");
+    assert_eq!(edit_meta["tool"], "edit");
     assert_eq!(edit_meta["path"], "nested/file.txt");
     assert_eq!(
         edit_meta["resolved_path"],
@@ -852,7 +850,7 @@ async fn write_and_edit_file_work_under_base_within_root() {
     );
     assert_eq!(edit_meta["replacements_applied"], 1);
     assert_eq!(edit_meta["total_count"], 1);
-    assert!(edit_output.contains("edit_file: edited nested/file.txt"));
+    assert!(edit_output.contains("edit: edited nested/file.txt"));
 
     let content = std::fs::read_to_string(base.join("nested/file.txt")).unwrap();
     assert_eq!(content, "hello amy");
@@ -892,7 +890,7 @@ async fn read_only_workspace_authority_denies_file_writes() {
         .await
     }
     .await
-    .expect_err("ReadOnly workspace authority must deny write_file");
+    .expect_err("ReadOnly workspace authority must deny write");
     assert!(
         error.to_string().contains("does not allow file writes"),
         "{error}"
@@ -3169,16 +3167,6 @@ async fn native_tool_blocking_calls_register_their_managed_executor() {
                     vec!["sleep".into()],
                 )),
                 serde_json::json!({ "command": "sleep", "args": ["30"] }).to_string(),
-            ),
-            "bash_unrestricted" => (
-                Box::new(UnrestrictedBashTool::with_policy(
-                    context.clone(),
-                    Duration::from_secs(60),
-                    Duration::from_secs(60),
-                    DEFAULT_MAX_COMMAND_CHARS,
-                    CommandExecutionPolicy::write_capable(),
-                )),
-                serde_json::json!({ "command": ": > entered; sleep 30" }).to_string(),
             ),
             other => panic!("no native tool scenario for {other}"),
         };

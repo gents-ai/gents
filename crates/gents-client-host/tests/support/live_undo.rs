@@ -54,7 +54,7 @@ impl Undo {
                 "path":file["path"],"content":file["after"],"overwrite":true,"raw_json":true,
             })).collect::<Vec<_>>();
             let instructions = format!(
-                "Call write_file with each of these argument objects exactly: {}. Preserve every other file. After all writes succeed, answer briefly. Do not call goal, create another Goal, or launch background work.",
+                "Call write with each of these argument objects exactly: {}. Preserve every other file. After all writes succeed, answer briefly. Do not call goal, create another Goal, or launch background work.",
                 json!(writes),
             );
             case["prompt"] = if index == 0 {

@@ -4,11 +4,11 @@ DefraDB is what you build apps from. Reach for it before writing code. Most apps
 
 ## What it does for you
 
-| You need | Use | `schema` help topic |
+| You need | Use | `db` `help schema` topic |
 | --- | --- | --- |
 | Find by key, no duplicates | Indexes, unique indexes | `indexes` |
 | Linked records | Relationships | `relationships` |
-| Search text | `@fulltext`, then `query search` | `indexes fulltext` |
+| Search text | `@fulltext`, then `db query search` | `indexes fulltext` |
 | Find similar things | Embeddings and a vector index | `embeddings`, `indexes vector` |
 | Computed results | Views | `views` |
 | Rollups of time series | Downsampling | `collections downsample` |
@@ -22,7 +22,7 @@ A page's `useQuery` refreshes when documents change, so live pages need no extra
 
 ## Shape each collection
 
-While you build you can empty or remove a collection (`schema` help `collections`), so try a shape with real documents and change it if it reads badly. Settle it before others depend on it.
+While you build you can empty or remove a collection (`db` `help schema collections`), so try a shape with real documents and change it if it reads badly. Settle it before others depend on it.
 
 - **A copy of something external** (a ticket): one document per thing, keyed by its external ID.
 - **Something that happened** (a move, a payment): append-only. Derive current state from the log.

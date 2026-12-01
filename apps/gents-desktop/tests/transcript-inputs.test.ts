@@ -54,10 +54,7 @@ describe("goal continuation labels", () => {
 });
 
 describe("naming a background result", () => {
-  const completion = (
-    status: string,
-    tool = "bash_unrestricted",
-  ): RequestOriginView => ({
+  const completion = (status: string, tool = "bash"): RequestOriginView => ({
     kind: "backgroundCompletion",
     notification: true,
     toolCallId: "call-1",
@@ -70,7 +67,7 @@ describe("naming a background result", () => {
   const step = (presentation: object) =>
     ({
       itemKey: "t",
-      toolName: "bash_unrestricted",
+      toolName: "bash",
       statusKind: "success",
       awaitMode: "background",
       presentation,
@@ -122,10 +119,10 @@ describe("naming a background result", () => {
 
   it("names an undrawn call by its tool", () => {
     expect(backgroundText(backgroundName(completion("failed"), null))).toBe(
-      "bash_unrestricted failed",
+      "bash failed",
     );
     expect(backgroundText(backgroundName(completion("cancelled"), null))).toBe(
-      "bash_unrestricted cancelled",
+      "bash cancelled",
     );
   });
 
@@ -147,7 +144,7 @@ describe("naming a background result", () => {
       ({ item: { origin }, call: null, prompts: [] }) as unknown as BackgroundResult;
     const other = result(null);
     expect(backgroundRunLabel([result(completion("completed")), other])).toBe(
-      "bash_unrestricted finished",
+      "bash finished",
     );
     expect(
       backgroundRunLabel([

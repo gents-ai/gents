@@ -96,7 +96,7 @@ pub(super) async fn agent_list(
         "default_agent_did": default_agent_did,
         "agents": agents,
     });
-    if let Some(scope_note) = command::inventory::empty_acp_scope_note(catalog.total) {
+    if let Some(scope_note) = command::inventory::empty_list_scope_note(catalog.total, "agent") {
         snapshot["scope_note"] = json!(scope_note);
     }
     serde_json::to_string_pretty(&snapshot).map_err(|error| anyhow!("serialize catalog: {error}"))

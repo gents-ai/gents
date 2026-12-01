@@ -52,7 +52,8 @@
             "s-1"
           ],
           "options": {
-            "view": "last"
+            "view": "last",
+            "request_id": "r-1"
           }
         },
         "result": {
@@ -79,5 +80,5 @@
       }
     ]
   },
-  "expect": "the run is still running after 0 ms; call wait again with a larger timeout_ms, or return and read it later with agent({argv: [\"read\", \"s-1\"], options: {view: \"last\"}})"
+  "expect": "the run is still running after 0 ms; call wait again with a larger timeout_ms, or return and read it later with agent({argv: [\"read\", \"s-1\"], options: {view: \"last\", request_id: \"r-1\"}})"
 }

@@ -35,7 +35,7 @@ function activityKind(entry: ActionEntry): ActivityKind {
     case "fileRead":
       if (actionStatus(tool) !== "success") return "fileAction";
       switch (tool.presentation.operation) {
-        case "read_file":
+        case "read":
           return "read";
         case "grep":
         case "glob":

@@ -99,6 +99,56 @@ pub(super) fn resolve(word: &str) -> Result<Vec<HouseholdName>> {
     })
 }
 
+/// Lean `SelfConfig.PermissionScope`: whether `--permission WORD` targets a
+/// Household-bound resource (`"nodes"` when no document is named) or an
+/// application collection with no Household binding.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum PermissionScope<'a> {
+    Household(&'a str),
+    Application,
+}
+
+/// Lean `SelfConfig.PermissionClassification`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum PermissionClassification {
+    HouseholdPermission(HouseholdName),
+    HouseholdRelation(HouseholdName),
+    HouseholdMisplaced(Vec<HouseholdName>),
+    HouseholdUnknown,
+    ApplicationPermission(String),
+    ApplicationUseRelation,
+}
+
+/// Lean `SelfConfig.classifyPermissionWord`: classifies `--permission WORD`
+/// against the target's policy scope without consulting Household resource
+/// names on application collections.
+pub(super) fn classify(scope: PermissionScope<'_>, word: &str) -> Result<PermissionClassification> {
+    match scope {
+        PermissionScope::Household(resource) => {
+            let names = resolve(word)?;
+            if names.is_empty() {
+                return Ok(PermissionClassification::HouseholdUnknown);
+            }
+            match names.iter().find(|name| name.resource == resource).cloned() {
+                Some(name) if name.is_permission => {
+                    Ok(PermissionClassification::HouseholdPermission(name))
+                }
+                Some(name) => Ok(PermissionClassification::HouseholdRelation(name)),
+                None => Ok(PermissionClassification::HouseholdMisplaced(names)),
+            }
+        }
+        PermissionScope::Application => {
+            if gents_store::identity::ApplicationPolicy::DOCUMENT_PERMISSIONS.contains(&word) {
+                Ok(PermissionClassification::ApplicationPermission(
+                    word.to_owned(),
+                ))
+            } else {
+                Ok(PermissionClassification::ApplicationUseRelation)
+            }
+        }
+    }
+}
+
 /// The permissions of `resource` whose expression names `relation`.
 pub(super) fn permissions_given_by(resource: &str, relation: &str) -> Result<Vec<String>> {
     Ok(household_names()?

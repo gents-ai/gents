@@ -374,8 +374,35 @@ deriving instance ToJson for ToolPolicy.QuerySelection.Kind
 deriving instance ToJson for ToolPolicy.QuerySelection.Segment
 deriving instance ToJson for ToolPolicy.QuerySelection.Decision
 deriving instance ToJson for ToolPolicy.QuerySelection.Ranking
+deriving instance ToJson for ToolPolicy.QuerySelection.PageLimitDecision
 
 attribute [conformance_function] ToolPolicy.QuerySelection.ranking
+
+structure QueryPageCapInput where
+  requestedLimit : Option Nat
+  offset : Nat
+  scanned : Nat
+  deriving ToJson
+
+structure QueryPageCapOutput where
+  limitDecision : ToolPolicy.QuerySelection.PageLimitDecision
+  effectiveLimit : Nat
+  hitCap : Bool
+  nextOffset : Option Nat
+  deriving ToJson
+
+@[conformance_family]
+def queryPageCap : Family QueryPageCapInput QueryPageCapOutput where
+  inputs :=
+    ([none, some 0, some 1, some 50, some 1000, some 1001, some 5000] : List (Option Nat)).flatMap fun requestedLimit =>
+      [0, 50, 99950, 100000].flatMap fun offset =>
+        [0, 1, 49, 50, 1000].map fun scanned =>
+          { requestedLimit, offset, scanned }
+  model := fun i =>
+    let (limitDecision, effectiveLimit) := ToolPolicy.QuerySelection.resolvePageLimit i.requestedLimit
+    let hitCap := ToolPolicy.QuerySelection.pageHitCap effectiveLimit i.scanned
+    let nextOffset := ToolPolicy.QuerySelection.nextPageOffset i.offset effectiveLimit i.scanned
+    { limitDecision, effectiveLimit, hitCap, nextOffset }
 
 structure QuerySelectionInput where
   segments : List ToolPolicy.QuerySelection.Segment

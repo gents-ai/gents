@@ -385,7 +385,7 @@ async fn accepted_pending_tool_uses_authoritative_lifecycle_state_when_status_is
             id: "pending-tool-native-id".to_owned(),
             call_id: Some("pending-tool-runtime-id".to_owned()),
             function: ToolFunction::new(
-                "read_file".to_owned(),
+                "read".to_owned(),
                 serde_json::json!({"path":"/tmp/pending-tool"}),
             ),
             signature: None,
