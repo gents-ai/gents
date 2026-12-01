@@ -24,7 +24,7 @@ pub use enrollment::{
 pub use external_vera::{
     normalize_rpc_urls, parse_rpc_url, select_healthy_rpc_url, select_healthy_rpc_url_with_timeout,
     validate_chain_id, validate_consensus_key, SelectedRpcEndpoint, VeraNodeStatus,
-    CONSENSUS_KEY_BYTES, DEFAULT_RPC_PROBE_TIMEOUT,
+    CONSENSUS_KEY_BYTES, DEFAULT_RPC_PROBE_TIMEOUT, MAX_NODE_STATUS_RESPONSE_BYTES,
 };
 pub use http_edge::HttpEdge;
 

@@ -335,7 +335,7 @@ fn init_parses_repeatable_and_comma_delimited_vera_rpc_urls() {
         "--document-acp",
         "vera",
         "--vera-rpc-url",
-        "http://minisforum-1:9845",
+        "HTTP://MINISFORUM-1:9845/",
         "--vera-rpc-url",
         "http://minisforum-2:9845",
         "--vera-cluster-trust",
@@ -394,6 +394,12 @@ fn init_rejects_invalid_or_conflicting_external_vera_flags() {
         &["gents", "init", "--vera-rpc-url", "ftp://minisforum-1:9845"][..],
         &["gents", "init", "--vera-rpc-url", "ws://minisforum-1:9845"][..],
         &["gents", "init", "--vera-rpc-url", "not-a-url"][..],
+        &[
+            "gents",
+            "init",
+            "--vera-rpc-url",
+            "http://minisforum-1:9845?token=secret",
+        ][..],
         // Mutually exclusive with --vera-rpc-port and --identity-only.
         &[
             "gents",

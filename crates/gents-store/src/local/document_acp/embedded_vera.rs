@@ -168,8 +168,9 @@ pub(super) fn delegation_audience(
 }
 
 impl super::VeraDeploymentAnchor {
-    /// Read the hosted provider's locally verified genesis. A remote provider
-    /// cannot export an anchor through this entry point.
+    /// Read the host's locally verified genesis for exporting a follower anchor.
+    /// Both embedded (`Host`) and standalone (`ExternalHost`) hosts may export an
+    /// anchor; followers and solo homes return `Ok(None)`.
     pub fn from_host(
         node: &defra_node::Node,
         data: &Path,
@@ -280,10 +281,11 @@ pub(super) fn configure_external(
             node: node.did().to_owned(),
         });
     }
+    let consensus_key = super::validate_consensus_key(target.consensus_key)?;
     let root = super::vera_dir(data);
     Ok(builder.with_vera(defra_node::VeraConfig {
         rpc_address: target.rpc_url.to_owned(),
-        consensus_key: target.consensus_key.to_owned(),
+        consensus_key,
         deployment_id: target.deployment_id,
         genesis_id: target.genesis_id,
         actor: defra_node::VeraActor::Signer(Arc::new(NodeSigner {

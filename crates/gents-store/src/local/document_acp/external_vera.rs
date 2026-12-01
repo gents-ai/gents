@@ -13,6 +13,7 @@ mod tests;
 
 pub const CONSENSUS_KEY_BYTES: usize = 96;
 pub const DEFAULT_RPC_PROBE_TIMEOUT: Duration = Duration::from_secs(3);
+pub const MAX_NODE_STATUS_RESPONSE_BYTES: usize = 64 * 1024;
 
 /// Subset of `vera_nodeStatus` telemetry used to select a healthy validator endpoint.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -84,13 +85,27 @@ pub fn parse_rpc_url(raw: &str) -> Result<String, DocumentAcpError> {
             reason: "URL must not embed credentials".to_owned(),
         });
     }
+    if parsed.query().is_some() {
+        return Err(DocumentAcpError::InvalidRpcUrl {
+            url: raw.to_owned(),
+            reason: "URL must not include a query string".to_owned(),
+        });
+    }
     if parsed.fragment().is_some() {
         return Err(DocumentAcpError::InvalidRpcUrl {
             url: raw.to_owned(),
             reason: "URL must not include a fragment".to_owned(),
         });
     }
-    Ok(trimmed.to_owned())
+    // Canonicalize scheme and host to lowercase so downstream `derive_ws_url`
+    // and deduplication behave identically across equivalent URL spellings.
+    let canonical = parsed.as_str();
+    let canonical = if parsed.path() == "/" {
+        canonical.strip_suffix('/').unwrap_or(canonical)
+    } else {
+        canonical
+    };
+    Ok(canonical.to_owned())
 }
 
 /// Validate and deduplicate external Vera RPC URLs, preserving caller order.
@@ -223,6 +238,8 @@ pub async fn select_healthy_rpc_url_with_timeout(
     let urls = normalize_rpc_urls(urls)?;
     let client = reqwest::Client::builder()
         .timeout(timeout)
+        .connect_timeout(timeout)
+        .redirect(reqwest::redirect::Policy::none())
         .build()
         .map_err(|error| DocumentAcpError::ExternalEndpointUnavailable {
             details: format!("failed to construct HTTP client for Vera health probe: {error}"),
@@ -308,7 +325,16 @@ async fn probe_endpoint(
             reason: format!("HTTP {status_code}"),
         };
     }
-    let rpc: JsonRpcResponse = match response.json().await {
+    let bytes = match read_bounded_body(response, MAX_NODE_STATUS_RESPONSE_BYTES).await {
+        Ok(bytes) => bytes,
+        Err(reason) => {
+            return ProbeOutcome::Unhealthy {
+                url: url.to_owned(),
+                reason,
+            };
+        }
+    };
+    let rpc: JsonRpcResponse = match serde_json::from_slice(&bytes) {
         Ok(parsed) => parsed,
         Err(error) => {
             return ProbeOutcome::Unhealthy {
@@ -358,6 +384,34 @@ async fn probe_endpoint(
         url: url.to_owned(),
         status: node_status,
     }
+}
+
+async fn read_bounded_body(
+    mut response: reqwest::Response,
+    max_bytes: usize,
+) -> Result<Vec<u8>, String> {
+    if response
+        .content_length()
+        .is_some_and(|size| size > max_bytes as u64)
+    {
+        return Err(format!(
+            "vera_nodeStatus response exceeds {max_bytes}-byte limit"
+        ));
+    }
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .map_err(|error| format!("reading vera_nodeStatus response failed: {error}"))?
+    {
+        if chunk.len() > max_bytes - bytes.len() {
+            return Err(format!(
+                "vera_nodeStatus response exceeds {max_bytes}-byte limit"
+            ));
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    Ok(bytes)
 }
 
 fn choose_best_candidate(

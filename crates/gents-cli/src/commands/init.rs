@@ -234,7 +234,10 @@ pub(crate) async fn init_home_with_core_packs(
         !args.create_transport_group || !requested_acp.is_local(),
         "--create-transport-group requires a Vera home"
     );
-    validate_vera_init_args_preflight(&args, requested_acp)?;
+    // Validate flags and load/validate trust, anchor, and admission files before
+    // lock_init_store so --dangerously-overwrite cannot wipe an existing home on
+    // a missing or malformed external Vera input.
+    let prepared_vera = prepare_vera_connection(&args, requested_acp).await?;
     crate::interactive_backend::resolve_backend_interactively(&mut args, || {}).await?;
     if !args.identity_only {
         resolve_init_model_name(&args)?;
@@ -375,7 +378,7 @@ pub(crate) async fn init_home_with_core_packs(
         gents_service::home_state::client_identity_in(&home_dir, &client_identity.paths).await?
     };
     let connection = if fresh_store {
-        resolve_vera_connection(&args, client_identity.did()).await?
+        prepared_vera.into_connection(client_identity.did())?
     } else {
         gents_store::local::document_acp::VeraConnection::Solo
     };
@@ -742,13 +745,76 @@ fn validate_vera_init_args_preflight(
     Ok(())
 }
 
-async fn resolve_vera_connection(
+enum PreparedVeraConnection {
+    Solo,
+    Host {
+        port: std::num::NonZeroU16,
+    },
+    Follower {
+        port: std::num::NonZeroU16,
+        anchor: gents_store::local::document_acp::VeraDeploymentAnchor,
+        device_registration: Option<Value>,
+    },
+    ExternalHost {
+        rpc_urls: Vec<String>,
+        trust: gents_store::local::document_acp::VeraClusterTrust,
+    },
+    ExternalFollower {
+        rpc_urls: Vec<String>,
+        anchor: gents_store::local::document_acp::VeraDeploymentAnchor,
+        device_registration: Option<Value>,
+    },
+}
+
+impl PreparedVeraConnection {
+    fn into_connection(
+        self,
+        client_did: &str,
+    ) -> Result<gents_store::local::document_acp::VeraConnection> {
+        use gents_store::local::document_acp::VeraConnection;
+        Ok(match self {
+            Self::Solo => VeraConnection::Solo,
+            Self::Host { port } => VeraConnection::Host {
+                port,
+                account: identity::Did::new(client_did)?,
+            },
+            Self::Follower {
+                port,
+                anchor,
+                device_registration,
+            } => VeraConnection::Follower {
+                port,
+                anchor,
+                device_registration,
+            },
+            Self::ExternalHost { rpc_urls, trust } => VeraConnection::ExternalHost {
+                rpc_urls,
+                account: identity::Did::new(client_did)?,
+                deployment: trust.chain_id,
+                consensus_key: trust.consensus_key,
+            },
+            Self::ExternalFollower {
+                rpc_urls,
+                anchor,
+                device_registration,
+            } => VeraConnection::ExternalFollower {
+                rpc_urls,
+                anchor,
+                device_registration,
+            },
+        })
+    }
+}
+
+async fn prepare_vera_connection(
     args: &InitArgs,
-    client_did: &str,
-) -> Result<gents_store::local::document_acp::VeraConnection> {
+    requested_acp: gents_store::local::document_acp::DocumentAcp,
+) -> Result<PreparedVeraConnection> {
     use gents_store::local::document_acp::{
-        normalize_rpc_urls, VeraClusterTrust, VeraConnection, VeraDeploymentAnchor,
+        normalize_rpc_urls, VeraClusterTrust, VeraDeploymentAnchor,
     };
+
+    validate_vera_init_args_preflight(args, requested_acp)?;
 
     if let Some(path) = &args.vera_anchor {
         let bytes = tokio::fs::read(path)
@@ -778,14 +844,14 @@ async fn resolve_vera_connection(
             None
         };
         if !args.vera_rpc_urls.is_empty() {
-            return Ok(VeraConnection::ExternalFollower {
+            return Ok(PreparedVeraConnection::ExternalFollower {
                 rpc_urls: normalize_rpc_urls(&args.vera_rpc_urls)?,
                 anchor,
                 device_registration,
             });
         }
         if let Some(port) = args.vera_rpc_port {
-            return Ok(VeraConnection::Follower {
+            return Ok(PreparedVeraConnection::Follower {
                 port,
                 anchor,
                 device_registration,
@@ -793,7 +859,7 @@ async fn resolve_vera_connection(
         }
         if !anchor.rpc_urls.is_empty() {
             let rpc_urls = normalize_rpc_urls(&anchor.rpc_urls)?;
-            return Ok(VeraConnection::ExternalFollower {
+            return Ok(PreparedVeraConnection::ExternalFollower {
                 rpc_urls,
                 anchor,
                 device_registration,
@@ -818,22 +884,24 @@ async fn resolve_vera_connection(
         let trust = trust
             .into_validated()
             .with_context(|| format!("invalid Vera cluster trust at {}", path.display()))?;
-        return Ok(VeraConnection::ExternalHost {
-            rpc_urls,
-            account: identity::Did::new(client_did)?,
-            deployment: trust.chain_id,
-            consensus_key: trust.consensus_key,
-        });
+        return Ok(PreparedVeraConnection::ExternalHost { rpc_urls, trust });
     }
 
     if let Some(port) = args.vera_rpc_port {
-        return Ok(VeraConnection::Host {
-            port,
-            account: identity::Did::new(client_did)?,
-        });
+        return Ok(PreparedVeraConnection::Host { port });
     }
 
-    Ok(VeraConnection::Solo)
+    Ok(PreparedVeraConnection::Solo)
+}
+
+#[cfg(test)]
+async fn resolve_vera_connection(
+    args: &InitArgs,
+    client_did: &str,
+) -> Result<gents_store::local::document_acp::VeraConnection> {
+    prepare_vera_connection(args, gents_store::local::document_acp::DocumentAcp::Vera)
+        .await?
+        .into_connection(client_did)
 }
 
 /// A consumed marker is never removed by ordinary initialization; an
@@ -3823,6 +3891,29 @@ mod tests {
             .await
             .unwrap_err();
         assert!(err.to_string().contains("--vera-rpc-port"), "{err:#}");
+    }
+
+    #[tokio::test]
+    async fn dangerously_overwrite_preserves_existing_home_when_external_vera_input_is_invalid() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path().join("home");
+        fs::create_dir_all(&home).unwrap();
+        fs::write(home.join("retained"), "keep").unwrap();
+
+        let mut args = init_args();
+        args.home = Some(home.clone());
+        args.dangerously_overwrite = true;
+        args.document_acp = Some(DocumentAcpArg::Vera);
+        args.vera_rpc_urls = vec!["http://minisforum-1:9845".to_owned()];
+        args.vera_cluster_trust = Some(temp.path().join("missing-trust.json"));
+
+        let err = init_home(args).await.unwrap_err();
+        assert!(
+            format!("{err:#}").contains("reading Vera cluster trust")
+                || format!("{err:#}").contains("cannot open"),
+            "{err:#}"
+        );
+        assert_eq!(fs::read_to_string(home.join("retained")).unwrap(), "keep");
     }
 
     fn init_args() -> InitArgs {

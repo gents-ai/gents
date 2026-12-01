@@ -1,3 +1,4 @@
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -6,7 +7,7 @@ use serde_json::{json, Value};
 
 use super::{
     normalize_rpc_urls, parse_rpc_url, select_healthy_rpc_url_with_timeout, validate_chain_id,
-    validate_consensus_key, VeraNodeStatus, CONSENSUS_KEY_BYTES,
+    validate_consensus_key, VeraNodeStatus, CONSENSUS_KEY_BYTES, MAX_NODE_STATUS_RESPONSE_BYTES,
 };
 use crate::local::document_acp::{
     accepts_deployment, policy_ids_for_connection, record, recorded_connection,
@@ -94,11 +95,15 @@ fn rpc_url_validation_accepts_http_and_https_and_rejects_invalid_inputs() {
         "http://minisforum-1:9845"
     );
     assert_eq!(
-        parse_rpc_url("https://vera.tailnet.ts.net:9845/rpc").unwrap(),
+        parse_rpc_url("HTTP://MINISFORUM-1:9845/").unwrap(),
+        "http://minisforum-1:9845"
+    );
+    assert_eq!(
+        parse_rpc_url("HTTPS://VERA.Tailnet.ts.net:9845/rpc").unwrap(),
         "https://vera.tailnet.ts.net:9845/rpc"
     );
     assert_eq!(
-        parse_rpc_url("http://100.64.0.1:9845").unwrap(),
+        parse_rpc_url("http://100.64.0.1:9845/").unwrap(),
         "http://100.64.0.1:9845"
     );
 
@@ -110,6 +115,8 @@ fn rpc_url_validation_accepts_http_and_https_and_rejects_invalid_inputs() {
         "ftp://minisforum-1:9845",
         "http://",
         "http://user:pass@minisforum-1:9845",
+        "http://minisforum-1:9845?token=secret",
+        "http://minisforum-1:9845/rpc?key=val",
         "http://minisforum-1:9845#section",
     ] {
         let error = parse_rpc_url(bad).expect_err(&format!("expected {bad:?} to be rejected"));
@@ -123,9 +130,10 @@ fn rpc_url_validation_accepts_http_and_https_and_rejects_invalid_inputs() {
 #[test]
 fn normalize_rpc_urls_deduplicates_preserving_order_and_rejects_empty() {
     let normalized = normalize_rpc_urls([
-        "http://minisforum-1:9845",
+        "HTTP://MINISFORUM-1:9845/",
         " http://minisforum-2:9845 ",
         "http://minisforum-1:9845",
+        "http://MINISFORUM-1:9845/",
         "http://workstation-1:9845",
         "http://workstation-2:9845",
     ])
@@ -475,6 +483,132 @@ async fn failover_rejects_wrong_chain_id_and_reports_all_failures() {
     h_right.abort();
 }
 
+#[tokio::test]
+async fn failover_rejects_redirect_without_following() {
+    let hits = Arc::new(AtomicUsize::new(0));
+    let target_hits = Arc::clone(&hits);
+    let (healthy_target, h_target) = spawn_mock_rpc(move |_| {
+        target_hits.fetch_add(1, Ordering::SeqCst);
+        status_ok(42, Some(100), Some(100), false)
+    })
+    .await;
+
+    let location = healthy_target.clone();
+    let redirect_app = Router::new().route(
+        "/",
+        post(move || {
+            let location = location.clone();
+            async move {
+                axum::response::Response::builder()
+                    .status(axum::http::StatusCode::TEMPORARY_REDIRECT)
+                    .header(axum::http::header::LOCATION, location)
+                    .body(axum::body::Body::empty())
+                    .unwrap()
+            }
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let redirect_url = format!("http://{}", listener.local_addr().unwrap());
+    let h_redirect = tokio::spawn(async move {
+        let _ = axum::serve(listener, redirect_app).await;
+    });
+
+    let err = select_healthy_rpc_url_with_timeout(
+        std::slice::from_ref(&redirect_url),
+        42,
+        Duration::from_secs(2),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        matches!(err, DocumentAcpError::ExternalEndpointUnavailable { .. }),
+        "unexpected error: {err}"
+    );
+    assert!(err.to_string().contains("307"), "{err}");
+    assert_eq!(
+        hits.load(Ordering::SeqCst),
+        0,
+        "health probe must not follow HTTP redirects"
+    );
+
+    let selected = select_healthy_rpc_url_with_timeout(
+        &[redirect_url, healthy_target.clone()],
+        42,
+        Duration::from_secs(2),
+    )
+    .await
+    .unwrap();
+    assert_eq!(selected.url, healthy_target);
+    assert_eq!(hits.load(Ordering::SeqCst), 1);
+
+    h_redirect.abort();
+    h_target.abort();
+}
+
+#[tokio::test]
+async fn failover_rejects_oversized_node_status_response() {
+    let padding = "x".repeat(MAX_NODE_STATUS_RESPONSE_BYTES + 1024);
+
+    // Fixed-length oversized response (triggers Content-Length fast path).
+    let fixed_padding = padding.clone();
+    let (fixed_oversized, h_fixed) = spawn_mock_rpc(move |_| {
+        (
+            axum::http::StatusCode::OK,
+            json!({
+                "jsonrpc": "2.0",
+                "id": 1,
+                "result": { "chainId": 42, "padding": fixed_padding }
+            }),
+        )
+    })
+    .await;
+
+    // Chunked streaming oversized response without Content-Length (triggers chunk cap).
+    let stream_app = Router::new().route(
+        "/",
+        post(move || {
+            let chunks = (0..6).map(|_| Ok::<_, std::io::Error>(vec![b'a'; 16 * 1024]));
+            async move {
+                axum::response::Response::builder()
+                    .status(axum::http::StatusCode::OK)
+                    .body(axum::body::Body::from_stream(futures::stream::iter(chunks)))
+                    .unwrap()
+            }
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let chunked_oversized = format!("http://{}", listener.local_addr().unwrap());
+    let h_chunked = tokio::spawn(async move {
+        let _ = axum::serve(listener, stream_app).await;
+    });
+
+    let err = select_healthy_rpc_url_with_timeout(
+        &[fixed_oversized.clone(), chunked_oversized.clone()],
+        42,
+        Duration::from_secs(2),
+    )
+    .await
+    .unwrap_err();
+    let msg = err.to_string();
+    assert!(msg.contains("exceeds"), "{msg}");
+    assert!(msg.contains(&fixed_oversized), "{msg}");
+    assert!(msg.contains(&chunked_oversized), "{msg}");
+
+    let (healthy, h_ok) = spawn_mock_rpc(|_| status_ok(42, Some(77), Some(77), false)).await;
+    let selected = select_healthy_rpc_url_with_timeout(
+        &[fixed_oversized, chunked_oversized, healthy.clone()],
+        42,
+        Duration::from_secs(2),
+    )
+    .await
+    .unwrap();
+    assert_eq!(selected.url, healthy);
+
+    h_fixed.abort();
+    h_chunked.abort();
+    h_ok.abort();
+}
+
 #[cfg(feature = "vera")]
 #[tokio::test]
 async fn external_configure_never_creates_embedded_node_dir_and_reopens_with_failover() {
@@ -502,13 +636,20 @@ async fn external_configure_never_creates_embedded_node_dir_and_reopens_with_fai
     std::fs::create_dir_all(&data).unwrap();
 
     // Fresh configure succeeds via failover to healthy endpoint without creating embedded vera/node.
+    // Also exercises canonicalization of an uppercase 0X-prefixed consensus_key.
+    let uncanonical = VeraConnection::ExternalHost {
+        rpc_urls: vec![dead.clone(), healthy.clone()],
+        account: sample_did(),
+        deployment: 42,
+        consensus_key: format!(" 0X{} ", VALID_CONSENSUS_KEY.to_uppercase()),
+    };
     configure_fresh(
         defra_node::Node::builder(),
         &data,
         &store_key,
         DocumentAcp::Vera,
         &node_key,
-        &connection,
+        &uncanonical,
     )
     .await
     .unwrap();
