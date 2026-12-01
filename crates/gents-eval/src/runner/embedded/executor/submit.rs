@@ -119,7 +119,10 @@ pub(super) async fn await_session_goal_observation_ready(
     }
     let mut changes =
         gents_store::subscription_source::subscribe_collections(&home.node, ["GoalObservation"])?;
-    let timeout_at = tokio::time::Instant::now() + deadline.unwrap_or(RUNTIME_READY_TIMEOUT);
+    let wait_bound = deadline.map_or(RUNTIME_READY_TIMEOUT, |limit| {
+        limit.min(RUNTIME_READY_TIMEOUT)
+    });
+    let timeout_at = tokio::time::Instant::now() + wait_bound;
     loop {
         if runtime.handle.is_finished() {
             return Ok(());
@@ -127,9 +130,13 @@ pub(super) async fn await_session_goal_observation_ready(
         if !matches!(read().await?, SessionGoalObservationState::Unknown(_)) {
             return Ok(());
         }
-        match tokio::time::timeout_at(timeout_at, changes.recv()).await {
-            Ok(Some(_)) => {}
-            Ok(None) | Err(_) => return Ok(()),
+        tokio::select! {
+            biased;
+            () = super::stage::runtime_exited(runtime) => return Ok(()),
+            received = tokio::time::timeout_at(timeout_at, changes.recv()) => match received {
+                Ok(Some(_)) => {}
+                Ok(None) | Err(_) => return Ok(()),
+            }
         }
     }
 }

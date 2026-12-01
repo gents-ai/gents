@@ -561,7 +561,7 @@ async fn the_working_agent_cannot_loosen_its_goal_policy() {
     runtime.shutdown().await;
 }
 
-async fn wait_for_observed_goal_root(actors: &RequestActors, session: &str) -> String {
+async fn wait_for_observed_goal_root(actors: &RequestActors, session: &str) {
     let mut changes = actors
         .fixture
         .access
@@ -579,12 +579,13 @@ async fn wait_for_observed_goal_root(actors: &RequestActors, session: &str) -> S
         .await
         .unwrap();
         if let gents_automation::goal::SessionGoalObservationState::Observed(observation) = &state {
-            if let Some(root) = observation
+            if observation
                 .goal
                 .as_ref()
                 .and_then(|goal| goal.assignment_root_request_doc_id.as_ref())
+                .is_some()
             {
-                return root.clone();
+                return;
             }
         }
         let rendered = format!("{state:?}");
@@ -603,13 +604,6 @@ async fn wait_for_observed_goal_root(actors: &RequestActors, session: &str) -> S
     }
 }
 
-/// Reproduces the `stateful-goals.onboarding-december-starter-kits` deadlock:
-/// Request #1 creates a Goal, marks it `blocked`, and files an open required
-/// `mailbox ask` question. An untagged follow-up without `goal_assignment` must
-/// not flip the bound Goal to `active`, while the user's real `request::send`
-/// reply carries `goal_assignment` (from the synchronously projected
-/// `GoalObservation`), resumes the Goal `blocked -> active`, and completes it
-/// in the same turn without deadlocking.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn blocked_goal_with_mailbox_question_resumes_only_for_bound_user_message_and_completes_without_deadlock(
 ) {
@@ -787,7 +781,6 @@ async fn blocked_goal_with_mailbox_question_resumes_only_for_bound_user_message_
         .unwrap();
     let session = "goal-resume-mailbox-session";
 
-    // Request #1 creates the Goal, blocks it, and files a required mailbox question.
     let opening = gents::operations::request::send(
         &actors.fixture.access,
         &actors.fixture.user,
@@ -821,7 +814,6 @@ async fn blocked_goal_with_mailbox_question_resumes_only_for_bound_user_message_
         Some(opening.request_doc_id.as_str())
     );
 
-    // Synchronous GoalObservation projection after `goal create` already carries the bound Goal.
     let observed = gents_automation::goal::load_client_session_goal_observation_state(
         &actors.fixture.access,
         &actors.fixture.user,
@@ -862,7 +854,6 @@ async fn blocked_goal_with_mailbox_question_resumes_only_for_bound_user_message_
         opening.request_id
     );
 
-    // An untagged user message without `goal_assignment` must NOT flip the bound blocked Goal to active.
     submit_user_request(
         actors.node_did(),
         &actors.fixture,
@@ -882,8 +873,6 @@ async fn blocked_goal_with_mailbox_question_resumes_only_for_bound_user_message_
         "an untagged message must not resume a bound blocked Goal"
     );
 
-    // A real `request::send` follow-up binds `goal_assignment`, resumes `blocked -> active`,
-    // sees a writable Goal via `goal get`, and marks it `complete` in the same turn.
     let answer = gents::operations::request::send(
         &actors.fixture.access,
         &actors.fixture.user,

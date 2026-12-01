@@ -646,21 +646,28 @@ async fn continue_until_done(
             break;
         }
         let request_id = uuid::Uuid::new_v4().to_string();
-        if let Err(error) = await_session_goal_observation_ready(
-            home,
-            &spec.evaluator_did,
-            locator,
-            runtime,
-            remaining,
-        )
-        .await
-        {
+        let observed = tokio::select! {
+            biased;
+            () = cancel.cancelled() => break,
+            observed = await_session_goal_observation_ready(
+                home,
+                &spec.evaluator_did,
+                locator,
+                runtime,
+                remaining,
+            ) => observed,
+        };
+        if let Err(error) = observed {
             tracing::warn!(
                 error = %format!("{error:#}"),
                 trial_id = %spec.trial_id,
                 "eval continuation could not observe session goal state"
             );
             return (prods, true);
+        }
+        let remaining = remaining_of(deadline, started);
+        if remaining.is_some_and(|remaining| remaining.is_zero()) {
+            break;
         }
         if let Err(error) = submit_stage(
             home,
@@ -696,7 +703,7 @@ async fn continue_until_done(
     (prods, false)
 }
 
-async fn runtime_exited(runtime: &RunningRuntime) {
+pub(super) async fn runtime_exited(runtime: &RunningRuntime) {
     while !runtime.handle.is_finished() {
         tokio::time::sleep(POLL).await;
     }
