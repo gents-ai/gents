@@ -1028,7 +1028,7 @@ async fn application_documents_replicate_only_after_each_node_opts_in() {
     assert_eq!(applied["outcome"]["unchanged"], false);
     assert_eq!(
         applied["next_call"]["argv"],
-        json!(["pairings", "get", peer_b])
+        json!(["p2p", "pairings", "get", peer_b])
     );
     wait_for_status(&db_a, &tool_a, &peer_b, None).await;
     wait_for_change(&db_b.node, "before-opt-in").await;

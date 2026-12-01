@@ -272,7 +272,7 @@ async fn guessed_verbs_resolve_or_name_the_working_form() {
         json!({"argv":["schema","apply","install"],"options":{"sdl":"type A { a: String }"}}),
     )
     .await;
-    assert!(schema.contains("schema tool"), "{schema}");
+    assert!(schema.contains("db tool"), "{schema}");
     let automation = refused(&tools, json!({"argv":["automation","apply","task"]})).await;
     assert!(
         automation.contains(r#"automation has no apply verb; use the previewed call with its target_id, options and set, removing \"preview\" from argv and putting \"edit\" in its place when no create or edit follows it"#),
