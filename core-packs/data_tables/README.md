@@ -4,8 +4,7 @@ SQL over the data files people actually have: CSV, TSV, JSON (an array of record
 Parquet, and XLSX and ODS spreadsheets, a folder of them, or rows another tool produced. Results keep exact
 types, page deterministically and come with a Markdown table the model can read. The pack ships the
 `data_tables` plugin (a WebAssembly module running Apache DataFusion, so it behaves the same on every
-operating system gents runs on), which also saves a result as a file, and a ready-made **Data analyst** agent
-that uses it.
+operating system gents runs on), which also saves a result as a file.
 
 | Input | Notes |
 | --- | --- |
@@ -22,33 +21,17 @@ that uses it.
 | `query` | runs one SELECT; a page of rows with exact types, `markdown`, `next.cursor` and `warnings` |
 | `query` with `output` | writes the whole result as CSV or Parquet into the bound folder instead of returning rows |
 
-## Use it from the desktop
-
-No configuration.
-
-1. Install `gents/data_tables` from the Packs panel.
-2. Pick **Data analyst** as the agent for a chat.
-3. Ask about a file: "Which region sold the most in `reports/sales.csv`?" or "Compare the two sheets of
-   `budget.xlsx`".
-
-Files in the working folder of the chat are readable at once; a file elsewhere raises "Allow data_tables to
-read `<path>`?". The tool sees only the file or folder the question names. Only a call that saves a result
-(one with `output`) asks to allow writing to that folder; every other call reads.
-
-From a terminal:
-
-```sh
-gents config pack install gents/data_tables --inference-slot data_analyst=<profile>
-gents -p "Which region sold the most in reports/sales.csv?" --agent <agent-did>
-```
-
-The install prints the DID it gave the `data-analyst` agent under `apply.agents`; pass it as `<agent-did>`.
-
 ## Use it as a model tool
 
-The `data-analyst` agent's Tools document grants the plugin as a model tool
-(`integrations.plugins: [{"plugin": "gents/data_tables"}]`). To give it to another agent, add the same entry
-to that agent's Tools. The model calls
+Install the pack and wire `gents/data_tables` onto an agent's Tools document:
+
+```sh
+gents config pack install gents/data_tables
+gents config pack wire gents/data_tables --agent <agent-did>
+```
+
+Or add `integrations.plugins: [{"plugin": "gents/data_tables"}]` directly to an
+agent's Tools. The model calls
 
 ```json
 {"path": "reports", "sql": "SELECT region, sum(units) AS units FROM sales GROUP BY region"}
@@ -60,40 +43,9 @@ small core the model reads with every
 request; the detail is in help topics (`plugins/data_tables/help/`) that the model reads on demand with
 `{"help": "<topic>"}`.
 
-## Use it as a callback node
-
-Installing the pack also installs one plugin node, `data-run`, wired as a plain callback, so no model is needed: create a `DataJob` document and the records below appear.
-
-```sh
-gents config pack plugin dirs add /data/reports --home <home>   # a callback call reads only allowed folders
-gents runtime server --home <home> --http-port 8080 &
-gql() { curl -fsS http://127.0.0.1:8080/api/v0/graphql -H 'content-type: application/json' -d "$(jq -cn --arg q "$1" '{query: $q}')"; }
-gql 'mutation { create_DataJob(input: {run_id: "r1", path: "/data/reports", sql: "SELECT region, sum(units) AS units FROM sales GROUP BY region"}) { _docID } }'
-gql '{ DataRow(filter: {run_id: {_eq: "r1"}}) { row values } }'
-```
-
-`path` is the absolute path of a folder or one file inside an allowed folder (`gents config pack plugin dirs add <folder>`):
-a callback call has no working folder and nobody to ask, so a relative path, or one outside the allowed folders,
-fails the job with a sentence. A request is recognized as a node's by the `run_id`
-every such document carries. The node never writes: a `DataJob` has no `output`, so every node call reads.
-
-| `DataJob` field | Meaning |
-| --- | --- |
-| `run_id` | the run; every record below carries it |
-| `mode` | `tables`, `describe` or `query` (default `query` with `sql`, else `tables`) |
-| `path`, `files`, `table`, `columns` | the data and what to look at, as for the tool |
-| `tables` | inline tables as JSON text, so a previous node's `columns` and rows can be queried |
-| `sql`, `max_rows`, `cursor` | the query, the page size (at most 5000 rows) and the cursor of the previous page |
-| `delimiter`, `header`, `sample_rows`, `max_bytes`, `markdown_rows` | options as for the tool |
-
-| Record | Fields (every record also has `run_id`) |
-| --- | --- |
-| `DataResult` (one) | `mode`, `complete`, `cursor` (when not complete), `columns` (JSON text of `[{name, type}]`), `row_count`, `offset`, `order`, `markdown`, `warnings`, `error` (the sentence a failed job ends with; the run goes on) |
-| `DataRow` (query) | `row` (0-based over the whole result), `values` (JSON text of the row's cell list) |
-| `DataTable` (tables, describe) | `table`, `source`, `format`, `sheet`, `row_count`, `columns` (JSON text), `profile` (describe: JSON text of the statistics and sample), `error` |
-
-`DataResult.columns` and the rows' `values` are exactly the `columns` and `rows` the plugin returns, so a node
-that wants a chart passes them on unchanged (see "Combine it" below). The collections' schemas are in `schemas/`.
+Files in the working folder of the chat are readable at once; a file elsewhere raises "Allow data_tables to
+read `<path>`?". The tool sees only the file or folder the question names. Only a call that saves a result
+(one with `output`) asks to allow writing to that folder; every other call reads.
 
 ## Use it from the CLI
 
@@ -126,7 +78,7 @@ To write a result, add `output`: `gents config pack plugin run gents/data_tables
   files exactly. Use ocr to read a scanned or office document, then query the tables it exposes (export them to
   CSV, or pass the rows inline).
 - **charts**: a `data_tables` result (`{"response": {"columns": [...], "rows": [[...]]}}`) is accepted unchanged as
-  `charts` `data`, or pass `DataResult.columns` and `DataRow.values` in a callback chain.
+  `charts` `data`.
 - **itself**: `tables` accepts a `data_tables` result unchanged (or bare `columns` and `rows`), so a query can read a
   previous query's output without a file.
 
@@ -190,8 +142,8 @@ refused.
 ## Installation
 
 ```sh
-gents config pack install ./packs/gents/data_tables --home <home> --inference-slot data_analyst=<profile>
-gents config pack install gents/data_tables --home <home> --inference-slot data_analyst=<profile>   # once published
+gents config pack install ./core-packs/data_tables --home <home>
+gents config pack install gents/data_tables --home <home>   # once published
 ```
 
 Building from a source checkout compiles the plugin to `wasm32-wasip1` with the compiler `rust-toolchain.toml`
@@ -218,7 +170,7 @@ build.
 
 ## Tests
 
-`scripts/test-pack.sh packs/gents/data_tables` builds the pack, runs `gents config pack test` (every case in
-`plugins/data_tables/tests/`, byte-exact, through the real WebAssembly host), the plugin's own `cargo test`, the
-install case and the callback cases. The fixtures under `plugins/data_tables/tests/fixtures` are written by
+`core-packs/test-pack.sh core-packs/data_tables` builds the pack, runs `gents config pack test` (every case in
+`plugins/data_tables/tests/`, byte-exact, through the real WebAssembly host), the plugin's own `cargo test`, and the
+install and content cases. The fixtures under `plugins/data_tables/tests/fixtures` are written by
 `cargo run --example gen_fixtures` and are identical when it runs again.

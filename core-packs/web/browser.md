@@ -61,7 +61,7 @@ uv run --locked --project worker python worker/browser_worker.py setup \
 uv run --locked --project worker python worker/browser_worker.py doctor \
   --state ~/.local/share/gents-browser
 gents config pack build .
-gents config pack install . --grant-authority --inference-slot web_researcher=PROFILE_ID
+gents config pack install . --grant-authority
 ```
 
 Registry users install `gents/web --grant-authority` and run setup from

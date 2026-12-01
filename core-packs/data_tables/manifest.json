@@ -1,17 +1,10 @@
 {
   "assets": [
     "README.md",
-    "agent_behaviors/data_analyst/system_prompt.md",
     "notice.md",
     "pack_config.json",
     "plugins/data_tables.afb",
     "plugins/data_tables/TOOL.md",
-    "schemas/data_job.graphql",
-    "schemas/data_result.graphql",
-    "schemas/data_row.graphql",
-    "schemas/data_table.graphql",
-    "tests/graph_query.json",
-    "tests/graph_tables.json",
     "tests/install.json",
     "tests/pack_content.json"
   ],
@@ -20,16 +13,7 @@
   ],
   "config": "pack_config.json",
   "dependencies": [],
-  "description": "Runs SQL over CSV, TSV, JSON, NDJSON, Parquet, XLSX and ODS files, a folder of them, or rows sent inline, with exact types, and saves a result as CSV or Parquet, as a Data analyst agent and one plugin.",
-  "inference_slots": [
-    {
-      "agents": [
-        "data-analyst"
-      ],
-      "description": "Explores the data files the user names with the data_tables tool and answers from SQL results. Any capable profile.",
-      "name": "data_analyst"
-    }
-  ],
+  "description": "Runs SQL over CSV, TSV, JSON, NDJSON, Parquet, XLSX and ODS files, a folder of them, or rows sent inline, with exact types, and saves a result as CSV or Parquet.",
   "kind": "documents",
   "manifest_version": 1,
   "name": "data_tables",
@@ -183,12 +167,6 @@
       "name": "data_tables",
       "source": "plugins/data_tables"
     }
-  ],
-  "schemas": [
-    "schemas/data_job.graphql",
-    "schemas/data_row.graphql",
-    "schemas/data_result.graphql",
-    "schemas/data_table.graphql"
   ],
   "tags": [
     "data",

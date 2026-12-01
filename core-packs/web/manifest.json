@@ -1,7 +1,6 @@
 {
   "assets": [
     "README.md",
-    "agent_behaviors/web_researcher/system_prompt.md",
     "browser.md",
     "evals/README.md",
     "evals/cases/error_recovery.json",
@@ -104,15 +103,6 @@
   "config": "pack_config.json",
   "dependencies": [],
   "description": "Web research and browser interaction: Rust search, extraction and crawl, with managed or user-connected Chrome sessions.",
-  "inference_slots": [
-    {
-      "agents": [
-        "web-researcher"
-      ],
-      "description": "Researches web sources with the pack's search, fetch, and bounded crawl tools, then answers with linked evidence.",
-      "name": "web_researcher"
-    }
-  ],
   "kind": "documents",
   "manifest_version": 1,
   "name": "web",

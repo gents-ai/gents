@@ -1883,4 +1883,207 @@ pub(crate) mod tests {
             case.check(*reason);
         }
     }
+
+    #[test]
+    fn core_packs_in_repo_ship_no_default_specialist_agents() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../core-packs");
+        let load = |pack: &str, file: &str| -> Value {
+            let path = root.join(pack).join(file);
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap()
+        };
+        for pack in ["pack_builder", "web", "charts", "data_tables", "script"] {
+            let manifest = load(pack, "manifest.json");
+            let config = load(pack, "pack_config.json");
+            assert!(
+                config["agents"].as_array().is_none_or(Vec::is_empty),
+                "{pack} must ship no default agents: {config}"
+            );
+            assert!(
+                manifest["inference_slots"]
+                    .as_array()
+                    .is_none_or(Vec::is_empty),
+                "{pack} must declare no inference slots: {manifest}"
+            );
+        }
+        let web_manifest = load("web", "manifest.json");
+        let web_plugins: Vec<&str> = web_manifest["plugins"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|plugin| plugin["name"].as_str().unwrap())
+            .collect();
+        assert_eq!(
+            web_plugins,
+            ["web_search", "web_fetch", "web_crawl", "browser_exec"]
+        );
+        assert_eq!(
+            load("charts", "manifest.json")["plugins"][0]["name"],
+            "charts"
+        );
+        assert_eq!(
+            load("data_tables", "manifest.json")["plugins"][0]["name"],
+            "data_tables"
+        );
+        assert_eq!(
+            load("dynamic_workflows", "pack_config.json")["agents"][0]["agent_slot"],
+            "wf-read-only"
+        );
+    }
+
+    /// A fresh `gents init --engineer` installs every core pack without
+    /// creating `web-researcher`, `chart-maker`, or `data-analyst`, wires the
+    /// `"engineer"` self-`AgentTarget` into `Tools.agents`, and lets the
+    /// Engineer admit a self-delegated subagent session (`sameAgentBinding`).
+    #[tokio::test]
+    async fn fresh_init_wires_engineer_self_subagent_and_admits_same_agent_session() {
+        let archives = fixture_archives().await;
+        let archives = borrowed(&archives);
+        let home = tempfile::tempdir().unwrap();
+        let initialized = crate::commands::init::init_home_with_core_packs(
+            init_args(home.path(), &[]),
+            &archives,
+            InitEntryPoint::Cli,
+        )
+        .await
+        .unwrap();
+        let report = &initialized["default_packs"];
+        assert_eq!(report["not_installed"], json!([]), "{report}");
+        assert_eq!(
+            report["installed"].as_array().unwrap().len(),
+            CorePack::ALL.len(),
+            "{report}"
+        );
+        let engineer = initialized["default_agent_did"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+
+        let (explained, _, tools) = explained_engineer(home.path()).await;
+        let agent_tools = tools
+            .agents
+            .as_ref()
+            .expect("the Engineer's Tools wire AgentTools");
+        assert_eq!(agent_tools.enabled, Some(true));
+        assert_eq!(agent_tools.target_ids, vec!["engineer".to_owned()]);
+        assert!(
+            explained.tool_names.iter().any(|name| name == "agent"),
+            "{:?}",
+            explained.tool_names
+        );
+
+        let (access, owner) = command::resolve_scope_owner(&scope(home.path()))
+            .await
+            .unwrap();
+        let agents = access
+            .read_view(&gents_documents::views::agents::AgentList::new(&owner))
+            .await
+            .unwrap();
+        let names: Vec<Option<&str>> = agents
+            .iter()
+            .map(|row| row.agent.display_name.as_deref())
+            .collect();
+        for pruned in ["Web researcher", "Chart maker", "Data analyst"] {
+            assert!(!names.contains(&Some(pruned)), "{names:?}");
+        }
+        let enabled_agents: Vec<&str> = agents
+            .iter()
+            .filter(|row| row.agent.enabled)
+            .map(|row| row.agent.agent_did.as_str())
+            .collect();
+        assert_eq!(
+            enabled_agents,
+            vec![engineer.as_str()],
+            "only the Engineer is enabled on a fresh home: {agents:?}"
+        );
+
+        let targets = access
+            .read_view(&gents_documents::views::config::AgentTargetList::new(
+                &owner,
+            ))
+            .await
+            .unwrap();
+        let own_target = targets
+            .iter()
+            .find(|row| row.document.target_id == "engineer")
+            .expect("the fresh home carries the engineer AgentTarget");
+        assert_eq!(own_target.document.name, "engineer");
+        assert_eq!(own_target.document.agent_did, engineer);
+        assert_eq!(own_target.document.target_node_did, owner);
+        assert_eq!(
+            own_target.document.description.as_deref(),
+            Some("Spawn an Engineer subagent in its own session for a focused standalone subtask (research, plugin, page, verification) and return its result.")
+        );
+
+        let node = access.local_node().unwrap().clone();
+        let stored = gents_service::home_state::read_init_config(home.path())
+            .unwrap()
+            .unwrap();
+        let runtime =
+            gents_service::home_state::load_initialized_home_identity(home.path(), &stored)
+                .unwrap();
+        let binding = gents::core_packs::agent_identity_binding(&access, &owner, &engineer)
+            .await
+            .unwrap();
+        let engineer_identity =
+            gents_store::identity::resolve_agent_identity(runtime.as_ref(), &binding).unwrap();
+        let as_engineer = gents_store::config_client::ConfigAccess::local_managed_agent(
+            node.clone(),
+            identity::Did::new(&engineer).unwrap(),
+            engineer_identity.as_ref(),
+        )
+        .unwrap();
+        let spec = gents_session::request::lifecycle::RequestSpec::new(
+            gents_protocol::request_admission::RequestPurpose::Normal,
+            gents_session::request::lifecycle::RequestIdentity {
+                request_id: "engineer-self-subagent-request".into(),
+                node_did: owner.clone(),
+                requester_did: Some(engineer.clone()),
+                agent_did: engineer.clone(),
+                session_id: "engineer-self-subagent-session".into(),
+                content: "Verify the page layout and report back.".into(),
+                execution_origin: gents_session::request::lifecycle::ExecutionOrigin::Interactive,
+                created_at: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+            },
+            gents_protocol::request_admission::AgentRequestAdmissionRecord::client(&engineer),
+        );
+        let create = gents_session::request::lifecycle::build_signed_client_request(
+            &as_engineer,
+            spec,
+            gents_session::request::lifecycle::RequestSigner::Identity(engineer_identity.as_ref()),
+        )
+        .await
+        .expect("the Engineer can build a self-delegated subagent request");
+        gents_session::request::lifecycle::submit_client_request(&as_engineer, &create)
+            .await
+            .expect("the Engineer can submit a self-delegated subagent session");
+        let rows = as_engineer
+            .read_view(
+                &gents_session::views::requests::RequestRows::new(
+                    gents_session::views::transcript::Scope::Node(owner.clone()),
+                )
+                .request_ids(vec!["engineer-self-subagent-request".into()])
+                .limit(1),
+            )
+            .await
+            .unwrap();
+        let request = gents_protocol::row::AgentRequest::try_from(rows[0].clone()).unwrap();
+        let (_authority_owner, authority) =
+            gents_p2p::p2p_reconcile::enrollment_authority_channel();
+        let verifier = gents_session::request::admission::AgentRequestAdmissionVerifier::new(
+            node, runtime, authority,
+        );
+        let (admitted, claim_admission) = verifier
+            .verify_fresh_for_claim_with_identity(&request, engineer_identity.as_ref())
+            .await
+            .expect("sameAgentBinding self-delegated request is admitted");
+        assert_eq!(admitted.agent_did, engineer);
+        assert_eq!(admitted.requester_did.as_deref(), Some(engineer.as_str()));
+        assert!(
+            claim_admission.is_some(),
+            "same-agent request uses client admission"
+        );
+        drop(verifier);
+        drop(as_engineer);
+        release(access).await;
+    }
 }

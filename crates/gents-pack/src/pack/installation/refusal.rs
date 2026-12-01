@@ -184,7 +184,7 @@ mod tests {
     fn the_local_text_names_every_local_step() {
         let edited = document_change_message(
             "gents/web",
-            &["Tools/web-researcher-tools".into()],
+            &["Tools/web-tools".into()],
             0,
             true,
             PackChangeSurface::Local,
@@ -192,7 +192,7 @@ mod tests {
         assert_eq!(
             edited,
             "1 of gents/web's documents were edited since it was installed: \
-             Tools/web-researcher-tools. Overwrite replaces them with the pack's versions (a \
+             Tools/web-tools. Overwrite replaces them with the pack's versions (a \
              removal deletes them); keep leaves them as edited. Decide with --overwrite or --keep \
              on `gents config pack install`, `gents config pack update` or `gents config pack \
              remove`, or options.edited on the agent pack command"
