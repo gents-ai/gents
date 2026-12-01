@@ -40,11 +40,7 @@ members = [
     "crates/gents-shell",
     "crates/gents-workspace-hack",
 ]
-# Patched noq 1.4.0 (gents#634) is pulled only via [patch.crates-io].
-# Keep it out of the workspace so `cargo fmt --all` / workspace tests don't own
-# upstream style; each crate has a local empty [workspace] for standalone tests.
 exclude = [
-    "third_party/noq",
     "core-packs",
 ]
 default-members = [
@@ -251,10 +247,6 @@ opt-level = 1
 # Cargo patches the dependency's original crates.io source, not a git source
 # introduced by another patch entry.
 rig-core = { git = "https://github.com/jackzampolin/rig", rev = "b12a51c9c544e1b0f5b3961e0293cf8868868730" }
-# Keep the two endpoint Drop paths from
-# aborting the process when an earlier driver panic poisons their mutex.
-# See third_party/README.md, defradb.rs#1090, and gents#634.
-noq = { path = "third_party/noq" }
 # Temporary: the Vera crates DefraDB's embedded node is built from, at the
 # revision its vera-node is pinned to, until Vera publishes them.
 vera-client = { git = "https://github.com/sourcenetwork/vera.rs", rev = "f51f4de9c459982c704bf0b95640121dbbca5cba" }
