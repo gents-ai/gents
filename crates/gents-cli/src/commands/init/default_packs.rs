@@ -1966,7 +1966,7 @@ pub(crate) mod tests {
         assert_eq!(agent_tools.enabled, Some(true));
         assert_eq!(agent_tools.target_ids, vec!["engineer".to_owned()]);
         assert!(
-            explained.tool_names.iter().any(|name| name == "agent_new"),
+            explained.tool_names.iter().any(|name| name == "agent"),
             "{:?}",
             explained.tool_names
         );
