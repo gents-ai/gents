@@ -5,6 +5,7 @@ use serde_json::Value;
 
 use super::{send_request, Request};
 
+#[derive(Clone, Copy)]
 #[cfg_attr(test, derive(serde::Deserialize))]
 #[cfg_attr(test, serde(rename_all = "snake_case"))]
 pub(super) enum Event {
