@@ -454,8 +454,8 @@ pub struct BuiltInTools {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "typescript", ts(optional = nullable))]
     pub enable_session_history_tool: Option<bool>,
-    /// The `memory` tool and its automatic context injection. Unset is
-    /// disabled.
+    /// The `memory` tool and its automatic context injection. Unset is enabled
+    /// (hidden behind `script` by default); set to `false` to disable.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "typescript", ts(optional = nullable))]
     pub enable_memory_tool: Option<bool>,
