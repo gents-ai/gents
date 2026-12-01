@@ -74,10 +74,24 @@ pub struct EventSourceRow {
     pub event_source: crate::EventSource,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TaskInventoryScope<'a> {
+    OwnNode,
+    CallingAgent,
+    SelectedAgent(&'a str),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum TaskAgentScope {
+    OwnNode,
+    CallingAgent,
+    SelectedAgent(String),
+}
+
 pub struct TaskList {
     node_did: String,
     doc_ids: Option<Vec<String>>,
-    calling_agent: bool,
+    agent_scope: TaskAgentScope,
     task_id: Option<String>,
 }
 
@@ -86,7 +100,7 @@ impl TaskList {
         Self {
             node_did: node_did.into(),
             doc_ids: None,
-            calling_agent: false,
+            agent_scope: TaskAgentScope::OwnNode,
             task_id: None,
         }
     }
@@ -97,7 +111,23 @@ impl TaskList {
     }
 
     pub fn calling_agent(mut self) -> Self {
-        self.calling_agent = true;
+        self.agent_scope = TaskAgentScope::CallingAgent;
+        self
+    }
+
+    pub fn agent_did(mut self, agent_did: impl Into<String>) -> Self {
+        self.agent_scope = TaskAgentScope::SelectedAgent(agent_did.into());
+        self
+    }
+
+    pub fn scope(mut self, scope: TaskInventoryScope<'_>) -> Self {
+        self.agent_scope = match scope {
+            TaskInventoryScope::OwnNode => TaskAgentScope::OwnNode,
+            TaskInventoryScope::CallingAgent => TaskAgentScope::CallingAgent,
+            TaskInventoryScope::SelectedAgent(agent_did) => {
+                TaskAgentScope::SelectedAgent(agent_did.to_owned())
+            }
+        };
         self
     }
 
@@ -135,8 +165,14 @@ impl View for TaskList {
         )
         .filter(Filter::eq(f::NODE_DID, &self.node_did))
         .order_by(f::TASK_ID, Direction::Asc);
-        if self.calling_agent {
-            query = query.filter(Filter::eq(f::AGENT_DID, reader_did));
+        match &self.agent_scope {
+            TaskAgentScope::OwnNode => {}
+            TaskAgentScope::CallingAgent => {
+                query = query.filter(Filter::eq(f::AGENT_DID, reader_did));
+            }
+            TaskAgentScope::SelectedAgent(agent_did) => {
+                query = query.filter(Filter::eq(f::AGENT_DID, agent_did));
+            }
         }
         if let Some(doc_ids) = &self.doc_ids {
             query = query.filter(Filter::any_of(f::DOC_ID, doc_ids));
@@ -351,25 +387,23 @@ pub struct Inventory {
 pub async fn inventory(
     txn: &ConfigApplyTxn<'_>,
     node_did: &str,
-    calling_agent: bool,
+    scope: TaskInventoryScope<'_>,
     task_id: Option<&str>,
 ) -> Result<Inventory, ViewError> {
-    let mut tasks = TaskList::new(node_did);
-    if calling_agent {
-        tasks = tasks.calling_agent();
-    }
+    let agent_scoped = !matches!(scope, TaskInventoryScope::OwnNode);
+    let mut tasks = TaskList::new(node_did).scope(scope);
     if let Some(task_id) = task_id {
         tasks = tasks.task_id(task_id);
     }
     let tasks = txn.read_view(&tasks).await?;
     let mut triggers = TriggerList::new(node_did);
-    if calling_agent || task_id.is_some() {
+    if agent_scoped || task_id.is_some() {
         triggers = triggers.task_ids(tasks.iter().map(|row| row.task.task_id.clone()).collect());
     }
     let triggers = txn.read_view(&triggers).await?;
     let mut schedules = ScheduleList::new(node_did);
     let mut event_sources = EventSourceList::new(node_did);
-    if calling_agent || task_id.is_some() {
+    if agent_scoped || task_id.is_some() {
         schedules = schedules.schedule_ids(
             triggers
                 .iter()
@@ -394,9 +428,15 @@ pub async fn inventory(
     let schedules = txn.read_view(&schedules).await?;
     let event_sources = txn.read_view(&event_sources).await?;
     let mut agents = AgentList::new(node_did);
-    if calling_agent {
-        if let Some(reader) = txn.actor_did() {
-            agents = agents.agent_did(reader);
+    match scope {
+        TaskInventoryScope::OwnNode => {}
+        TaskInventoryScope::CallingAgent => {
+            if let Some(reader) = txn.actor_did() {
+                agents = agents.agent_did(reader);
+            }
+        }
+        TaskInventoryScope::SelectedAgent(agent_did) => {
+            agents = agents.agent_did(agent_did);
         }
     }
     let agents = txn.read_view(&agents).await?;

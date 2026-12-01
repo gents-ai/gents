@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 enum Scope {
     OwnNode,
     CallingAgent,
+    SelectedAgent,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize)]
@@ -94,7 +95,7 @@ async fn shared_view_runner_preserves_actor_and_scope_on_served_node() -> anyhow
     let anonymous_http = ConfigAccess::graphql(db.graphql_endpoint());
     let anonymous_embedded = ConfigAccess::local(db.node.clone());
     let cases = gents_lean_vocab::families::read_views_runner::cases::<Scope>();
-    assert_eq!(cases.len(), 32);
+    assert_eq!(cases.len(), 48);
     for case in &cases {
         let input = &case.input;
         let id = task_id(input.same_node, input.same_agent, input.readable);
@@ -102,6 +103,7 @@ async fn shared_view_runner_preserves_actor_and_scope_on_served_node() -> anyhow
         let view = match input.scope {
             Scope::OwnNode => view,
             Scope::CallingAgent => view.calling_agent(),
+            Scope::SelectedAgent => view.agent_did("other-reader"),
         };
         let other_case = cases
             .iter()
@@ -121,6 +123,7 @@ async fn shared_view_runner_preserves_actor_and_scope_on_served_node() -> anyhow
         let other_view = match input.scope {
             Scope::OwnNode => other_view,
             Scope::CallingAgent => other_view.calling_agent(),
+            Scope::SelectedAgent => other_view.agent_did("other-reader"),
         };
         for (access, anonymous) in [(&http, &anonymous_http), (&embedded, &anonymous_embedded)] {
             let access = if input.actor_present {
@@ -221,7 +224,7 @@ async fn shared_view_runner_preserves_actor_and_scope_on_served_node() -> anyhow
     }
     let count_cases =
         gents_lean_vocab::families::read_views_counted::cases::<DocumentSelection, Scope>();
-    assert_eq!(count_cases.len(), 128);
+    assert_eq!(count_cases.len(), 192);
     for case in count_cases {
         let input = &case.input;
         let id = task_id(input.same_node, input.same_agent, input.readable);
@@ -250,6 +253,7 @@ async fn shared_view_runner_preserves_actor_and_scope_on_served_node() -> anyhow
             let view = match input.scope {
                 Scope::OwnNode => view,
                 Scope::CallingAgent => view.calling_agent(),
+                Scope::SelectedAgent => view.agent_did("other-reader"),
             };
             let view = TaskCount {
                 view,

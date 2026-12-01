@@ -2,6 +2,15 @@ use gents_documents::views::tasks::TaskList;
 use gents_protocol::document_query::{fields::task, Create, Input};
 use gents_store::config_client::{ConfigAccess, GraphqlEndpoint};
 use gents_store::identity::{GrantSet, NodeIdentity};
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum Scope {
+    OwnNode,
+    CallingAgent,
+    SelectedAgent,
+}
 
 #[tokio::test]
 async fn task_view_selection_matches_lean_on_served_node() -> anyhow::Result<()> {
@@ -54,8 +63,8 @@ async fn task_view_selection_matches_lean_on_served_node() -> anyhow::Result<()>
                 .await?;
         }
     }
-    let cases = gents_lean_vocab::families::task_inventory_selection::cases();
-    assert!(!cases.is_empty());
+    let cases = gents_lean_vocab::families::task_inventory_selection::cases::<Scope>();
+    assert_eq!(cases.len(), 48);
     for case in cases {
         let i = &case.input;
         let access = if i.reader_allowed {
@@ -68,10 +77,11 @@ async fn task_view_selection_matches_lean_on_served_node() -> anyhow::Result<()>
             (false, true) => "node-other-agent",
             (false, false) => "node-agent",
         };
-        let mut view = TaskList::new(node);
-        if i.calling_agent {
-            view = view.calling_agent();
-        }
+        let mut view = match i.scope {
+            Scope::OwnNode => TaskList::new(node),
+            Scope::CallingAgent => TaskList::new(node).calling_agent(),
+            Scope::SelectedAgent => TaskList::new(node).agent_did(outsider.did()),
+        };
         if i.filter_task {
             view = view.task_id("zeta");
         }
