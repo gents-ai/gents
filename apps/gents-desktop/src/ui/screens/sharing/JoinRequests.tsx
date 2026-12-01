@@ -1,4 +1,4 @@
-import { FieldRow, FieldRows } from "@gents/ui/components/field";
+import { FieldLegend, FieldRow, FieldRows, FieldSet } from "@gents/ui/components/field";
 import { Skeleton } from "@gents/ui/components/skeleton";
 import type { SharingState } from "../../../hooks/sharing";
 import type { NodeView } from "../../../hooks/fleetStore";
@@ -12,6 +12,23 @@ import { missingText, SharingTabs } from "./SharingTabs";
 export function JoinRequests({ deployment }: { deployment: NodeView }) {
   const name = deployment.node.displayName ?? deployment.label;
   const view = useSharing(deployment.nodeDid);
+  return (
+    <FieldSet aria-label="Invitations">
+      <FieldLegend variant="eyebrow">Invitations</FieldLegend>
+      <JoinRequestsBody name={name} nodeDid={deployment.nodeDid} view={view} />
+    </FieldSet>
+  );
+}
+
+function JoinRequestsBody({
+  name,
+  nodeDid,
+  view,
+}: {
+  name: string;
+  nodeDid: string;
+  view: ReturnType<typeof useSharing>;
+}) {
   return view.status === "loading" ? (
     <SharingLoading />
   ) : view.status === "error" ? (
@@ -23,7 +40,7 @@ export function JoinRequests({ deployment }: { deployment: NodeView }) {
       {`Sharing isn't available for ${name} from this desktop. Requests to join are decided on the node they ask for.`}
     </Quiet>
   ) : (
-    <Shared nodeDid={deployment.nodeDid} name={name} state={view.state} />
+    <Shared nodeDid={nodeDid} name={name} state={view.state} />
   );
 }
 
@@ -50,8 +67,8 @@ function Shared({
           <Nothing
             line={
               available.members
-                ? "Nothing is shared yet."
-                : `Nobody is waiting to join ${name}.`
+                ? "No one has joined through an invitation yet."
+                : `Nobody is waiting to join ${name} through an invitation.`
             }
           />
           {note && <div className="mt-3">{note}</div>}

@@ -50,6 +50,8 @@ export function SharingPanel({ deployment }: { deployment: NodeView }) {
 
 type Decide = (decisions: DeviceDecision[]) => Promise<void>;
 
+export const DEVICE_ACCESS_REFRESH_MS = 15_000;
+
 function Devices({ nodeDid, name }: { nodeDid: string; name: string }) {
   const { actions } = useApp();
   const [rows, setRows] = useState<ClientAccessRequestView[] | null>(null);
@@ -71,8 +73,12 @@ function Devices({ nodeDid, name }: { nodeDid: string; name: string }) {
       if (live.current) setReadError(errorMessage(cause));
     }
   }, [actions, nodeDid]);
+  /* the node announces no new requests, so an open page reads them again
+     this often, as requests to join do */
   useEffect(() => {
     void load();
+    const timer = window.setInterval(() => void load(), DEVICE_ACCESS_REFRESH_MS);
+    return () => window.clearInterval(timer);
   }, [load]);
 
   /* read again even when a decision fails part way, and only then settle, so

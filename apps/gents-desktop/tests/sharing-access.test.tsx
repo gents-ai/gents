@@ -201,7 +201,7 @@ describe("nothing shared yet", () => {
   it("shows one empty state in place of the tabs", async () => {
     show("sharing-empty");
     const empty = await screen.findByTestId("sharing-empty");
-    expect(empty.textContent).toContain("Nothing is shared yet.");
+    expect(empty.textContent).toContain("No one has joined through an invitation yet.");
     expect(screen.queryByRole("tablist")).toBeNull();
     expect(screen.queryByRole("region", { name: "Requests to join" })).toBeNull();
     expect(within(empty).queryByRole("button")).toBeNull();

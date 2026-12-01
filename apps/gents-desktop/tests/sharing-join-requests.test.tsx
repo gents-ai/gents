@@ -282,7 +282,9 @@ describe("requests to join on the Sharing page", () => {
       requestId: "request-laptop",
       decision: { kind: "deny" },
     });
-    expect(await screen.findByText("Nothing is shared yet.")).toBeTruthy();
+    expect(
+      await screen.findByText("No one has joined through an invitation yet."),
+    ).toBeTruthy();
   });
 
   it("shows an admission that could not grant access in the request's row", async () => {
@@ -326,7 +328,7 @@ describe("requests to join on the Sharing page", () => {
   it("says so in one place when nothing is shared", async () => {
     show({ requests: [] });
     const empty = await screen.findByTestId("sharing-empty");
-    expect(empty.textContent).toContain("Nothing is shared yet.");
+    expect(empty.textContent).toContain("No one has joined through an invitation yet.");
     expect(within(empty).queryByRole("button")).toBeNull();
     expect(screen.queryByRole("region", { name: "Requests to join" })).toBeNull();
     expect(screen.queryByRole("tablist")).toBeNull();
@@ -335,7 +337,9 @@ describe("requests to join on the Sharing page", () => {
   it("says only that nobody is waiting where the runtime can't say who has access", async () => {
     show({ requests: [], olderRuntime: true });
     const empty = await screen.findByTestId("sharing-empty");
-    expect(empty.textContent).toContain("Nobody is waiting to join Local Agent.");
+    expect(empty.textContent).toContain(
+      "Nobody is waiting to join Local Agent through an invitation.",
+    );
     expect(screen.queryByRole("tablist")).toBeNull();
   });
 

@@ -1,4 +1,4 @@
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type {
@@ -7,6 +7,7 @@ import type {
 } from "@source-inc/gents-desktop-client";
 
 import { AgentScreen } from "../src/ui/screens/agent/AgentScreen";
+import { DEVICE_ACCESS_REFRESH_MS } from "../src/ui/screens/agent/SharingPanel";
 import { node, renderIn, testApp } from "./app-fixture";
 import { bootstrap, deployment } from "./config-panel-wiring/fixtures";
 
@@ -168,6 +169,24 @@ describe("the Sharing page", () => {
     await userEvent.click(within(row).getByRole("button", { name: "Revoke" }));
     await userEvent.click(within(row).getByRole("button", { name: "Revoke access" }));
     expect((await within(row).findByRole("alert")).textContent).toContain("refused");
+  });
+
+  it("reads the node again while open, so a new request shows by itself", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const api = show([request("r1", PHONE, "approved")]);
+      await list("Devices with access");
+      api.listRuntimeAccess.mockResolvedValue([
+        request("r1", PHONE, "approved"),
+        request("r2", LAPTOP, "pending"),
+      ]);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(DEVICE_ACCESS_REFRESH_MS);
+      });
+      expect(within(await list("Devices waiting")).getByTitle(LAPTOP)).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("says who can see it where this app doesn't administer the node", async () => {
