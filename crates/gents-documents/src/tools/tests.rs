@@ -207,6 +207,43 @@ fn wiring_script_hides_default_hidden_builtins_and_web_crawl_and_keeps_operator_
 }
 
 #[test]
+fn non_plugin_default_hidden_tools_cover_write_and_memory_and_conform_to_default_hidden() {
+    for name in Tools::NON_PLUGIN_DEFAULT_HIDDEN_TOOLS {
+        assert!(
+            gents_loop::tool_policy::presentation::default_hidden(name),
+            "{name} in NON_PLUGIN_DEFAULT_HIDDEN_TOOLS must satisfy default_hidden"
+        );
+    }
+    let before = document(json!({
+        "built_ins": {"enable_memory_tool": true, "enable_session_history_tool": false},
+        "datastore": {"write_collections": ["Notes"]}
+    }));
+    let mut after = document(json!({
+        "built_ins": {"enable_memory_tool": true, "enable_session_history_tool": false},
+        "datastore": {"write_collections": ["Notes"]},
+        "integrations": {"plugins": [{"plugin": "gents/script", "tool_calls": true}]}
+    }));
+    after.list_hidden_after_wiring(&before);
+    assert_eq!(after.hidden_tool_names, vec!["write", "memory"]);
+
+    let before_empty = document(json!({
+        "built_ins": {"enable_memory_tool": false, "enable_session_history_tool": false},
+        "datastore": {"write_collections": []}
+    }));
+    let mut after_empty = document(json!({
+        "built_ins": {"enable_memory_tool": false, "enable_session_history_tool": false},
+        "datastore": {"write_collections": []},
+        "integrations": {"plugins": [{"plugin": "gents/script", "tool_calls": true}]}
+    }));
+    after_empty.list_hidden_after_wiring(&before_empty);
+    assert!(
+        after_empty.hidden_tool_names.is_empty(),
+        "{:?}",
+        after_empty.hidden_tool_names
+    );
+}
+
+#[test]
 fn hidden_names_are_exact_and_round_trip_but_bind_only_writes() {
     let tools = hiding(&["schema"], true);
     let value = serde_json::to_value(&tools).unwrap();
