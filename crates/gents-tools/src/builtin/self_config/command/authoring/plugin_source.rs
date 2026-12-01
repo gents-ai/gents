@@ -236,6 +236,7 @@ impl ConfigCommandTool {
         let receipt: Value =
             serde_json::from_str(&receipt).context("reading the install receipt")?;
         let digest = receipt["plugins"][0]["digest"].clone();
+        let (next_call, guidance) = plugin_build_next_step(&coordinate, !followed.is_empty());
         ordered! {
             "installed": true,
             "plugin": coordinate,
@@ -246,10 +247,8 @@ impl ConfigCommandTool {
             "sandbox": build.sandbox,
             "selection": json!({"plugin": coordinate, "digest": digest}),
             "selections_moved": (!followed.is_empty()).then_some(&followed),
-            "next_call": json!({"argv":["pack","preview","wire",coordinate]}),
-            "guidance": format!(
-                "Installed is not selected: pack wire {coordinate} selects this plugin on your Tools in one call (or try it once first with [\"plugin\",\"run\",{coordinate:?}]). The source and cases are the PluginSource document; build again after editing it. A rebuild moves the pins of Tools that already select it; selections_moved lists them."
-            ),
+            "next_call": next_call,
+            "guidance": guidance,
         }
         .pretty()
     }
@@ -401,9 +400,52 @@ pub struct RebuildTestPause {
 pub static REBUILD_TEST_PAUSE: std::sync::Mutex<Option<Arc<RebuildTestPause>>> =
     std::sync::Mutex::new(None);
 
+fn plugin_build_next_step(coordinate: &str, selections_moved: bool) -> (Value, String) {
+    if selections_moved {
+        return (
+            json!({"argv": ["plugin", "run", coordinate], "options": {"input": {}}}),
+            format!(
+                "Rebuilt {coordinate} and moved the pinned digest on every Tools document that already selected it (listed in selections_moved). Try it once with next_call or call it in your next turn. The source and cases are the PluginSource document; build again after editing it."
+            ),
+        );
+    }
+    (
+        json!({"argv": ["pack", "preview", "wire", coordinate]}),
+        format!(
+            "Installed is not selected: pack wire {coordinate} selects this plugin on your Tools in one call (or try it once first with [\"plugin\",\"run\",{coordinate:?}]). The source and cases are the PluginSource document; build again after editing it. A rebuild moves the pins of Tools that already select it; selections_moved lists them."
+        ),
+    )
+}
+
 #[cfg(test)]
 mod tests {
-    use super::format_case_failure_message;
+    use super::{format_case_failure_message, plugin_build_next_step};
+    use serde_json::json;
+
+    #[test]
+    fn plugin_build_next_step_distinguishes_fresh_build_from_rebuild_with_moved_pins() {
+        let (fresh_call, fresh_guidance) = plugin_build_next_step("node/demo", false);
+        assert_eq!(
+            fresh_call,
+            json!({"argv": ["pack", "preview", "wire", "node/demo"]})
+        );
+        assert!(
+            fresh_guidance.contains("Installed is not selected: pack wire node/demo"),
+            "{fresh_guidance}"
+        );
+
+        let (rebuild_call, rebuild_guidance) = plugin_build_next_step("node/demo", true);
+        assert_eq!(
+            rebuild_call,
+            json!({"argv": ["plugin", "run", "node/demo"], "options": {"input": {}}})
+        );
+        assert!(
+            rebuild_guidance.contains("selections_moved")
+                && !rebuild_guidance.contains("Installed is not selected")
+                && !rebuild_guidance.contains("pack wire"),
+            "{rebuild_guidance}"
+        );
+    }
 
     #[test]
     fn case_failure_appends_single_round_hint_when_data_calls_returned() {
