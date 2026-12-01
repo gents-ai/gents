@@ -2,7 +2,7 @@ use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
 
 use clap::ValueEnum;
-use gents_service::args::{P2pDiscoveryArg, P2pRelayModeArg, ToolCeilingArg};
+use gents_service::args::ToolCeilingArg;
 
 fn parse_network_id(value: &str) -> Result<String, String> {
     let value = value.trim();
@@ -228,17 +228,11 @@ pub struct ServeArgs {
     )]
     pub block_cache_mb: Option<u64>,
     #[arg(
-        long,
-        value_enum,
-        help = "P2P relay mode. Defaults to the home's network.json, else disabled"
+        long = "p2p-hub",
+        value_name = "PEER_ID@IP:PORT",
+        help = "P2P hub that carries this node's topic messages and relays its sessions to peers it cannot reach directly; repeat for up to four. Defaults to the home's network.json, else none"
     )]
-    pub p2p_relay_mode: Option<P2pRelayModeArg>,
-    #[arg(
-        long,
-        value_enum,
-        help = "P2P discovery. Defaults to the home's network.json, else disabled"
-    )]
-    pub p2p_discovery: Option<P2pDiscoveryArg>,
+    pub p2p_hubs: Vec<String>,
     #[arg(
         long,
         env = "DEFRA_P2P_MAX_PENDING_DAGS",
@@ -335,7 +329,8 @@ impl ServeArgs {
         self.http_port = self.http_port.or(settings.http_port);
         self.p2p_bind_addr = self.p2p_bind_addr.or(settings.p2p_bind_addr);
         self.p2p_port = self.p2p_port.or(settings.p2p_port);
-        self.p2p_relay_mode = self.p2p_relay_mode.or(settings.p2p_relay_mode);
-        self.p2p_discovery = self.p2p_discovery.or(settings.p2p_discovery);
+        if self.p2p_hubs.is_empty() {
+            self.p2p_hubs.clone_from(&settings.p2p_hubs);
+        }
     }
 }

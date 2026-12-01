@@ -70,8 +70,7 @@ fn terminal_home(home: &Path, desktop: &Path) {
         http_port: Some(free_port()),
         p2p_bind_addr: Some(IpAddr::V4(Ipv4Addr::LOCALHOST)),
         p2p_port: Some(free_port()),
-        p2p_relay_mode: Some(gents_service::args::P2pRelayModeArg::Disabled),
-        p2p_discovery: Some(gents_service::args::P2pDiscoveryArg::Disabled),
+        p2p_hubs: Vec::new(),
     }
     .persist(home)
     .unwrap();

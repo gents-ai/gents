@@ -25,10 +25,10 @@ private def away : String := "7fe391e1c69d66de633034ca40cda6d39ca1a3c94792f2f510
 
 private def dialable (peer : String) (port : Nat) : Address :=
   let dial := s!"127.0.0.1:{port}"
-  { text := s!"{dial}/p2p/{peer}", peer := some peer, dial := some dial }
+  { text := s!"{peer}@{dial}", peer := some peer, dial := some dial }
 
 private def identity (peer : String) : Address :=
-  { text := s!"iroh://{peer}", peer := some peer, dial := none }
+  { text := s!"pinc://{peer}", peer := some peer, dial := none }
 
 private def plain (text : String) : Address :=
   { text := text, peer := none, dial := none }

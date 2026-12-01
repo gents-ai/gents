@@ -28,18 +28,10 @@ async fn p2p_node_with_options(
     let tempdir = tempfile::tempdir().expect("tempdir");
     let mut builder = EmbeddedNode::builder()
         .data_path(tempdir.path())
-        .with_p2p(P2PConfig {
-            port: Some(0),
-            bind_addr: Some(IpAddr::V4(Ipv4Addr::LOCALHOST)),
-            relay_mode: IrohRelayModeConfig::Disabled,
-            discovery: IrohDiscoveryConfig::Disabled,
-            allowlist: p2p::iroh::IrohAllowlistConfig::AcceptAll,
-            max_concurrent_multipath_paths: None,
-            secret_key_path: None,
+        .with_pinc(PincConfig {
+            bind: SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0),
             load_persisted_collections: false,
-            sync: Default::default(),
-            peer_key: Default::default(),
-            rebroadcast_on_merge: false,
+            ..Default::default()
         });
     if let Some(did) = node_identity_did {
         builder = builder.with_node_identity_did(did);

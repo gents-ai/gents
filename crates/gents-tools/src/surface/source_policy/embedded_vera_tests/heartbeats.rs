@@ -38,7 +38,7 @@ async fn start_with_transport(
             &home.key,
             home.node.clone(),
             move |builder: defra_node::NodeBuilder| {
-                builder.with_p2p(gents_p2p::test_support::transport::test_p2p_config(
+                builder.with_pinc(gents_p2p::test_support::transport::test_p2p_config(
                     &gents_p2p::test_support::transport::TestP2pAdmission::default(),
                     &transport,
                 ))

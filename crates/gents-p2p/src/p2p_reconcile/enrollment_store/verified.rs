@@ -2,13 +2,13 @@ use std::collections::BTreeMap;
 
 use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
+use defra_node::defra_pinc::parse_public_peer_addr;
 use gents_protocol::enrollment::{
     decode_offer, enrollment_schema_fingerprint, AuthorizationRevisionKind as WireRevisionKind,
     AuthorizationRevisionRecord, EnrollmentDecisionKind as WireDecisionKind,
     EnrollmentDecisionRecord, EnrollmentRequestRecord, EnrollmentRouteReceiptRecord,
 };
 use gents_protocol::network_token::NetworkRecord;
-use p2p::iroh::parse_public_peer_addr;
 use serde_json::Value;
 
 use super::super::enrollment::{

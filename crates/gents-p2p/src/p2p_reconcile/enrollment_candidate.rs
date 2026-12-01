@@ -7,13 +7,13 @@ use std::time::Duration;
 
 use anyhow::{Context, Result};
 use chrono::{DateTime, SecondsFormat, Utc};
+use defra_node::defra_pinc::parse_public_peer_addr;
 use defra_node::Node as EmbeddedNode;
 use defra_p2p_adapter::{P2POperations, P2pDocumentRequest, ReplicationFilter, TransportPeerId};
 use gents_protocol::enrollment::{
     decode_offer, derive_enrollment_id, enrollment_schema_fingerprint, EnrollmentOfferRecord,
     EnrollmentRequestRecord, ENROLLMENT_PROTOCOL_VERSION,
 };
-use p2p::iroh::parse_public_peer_addr;
 use serde::Deserialize;
 use serde_json::{json, Map};
 use tokio::time::timeout;
@@ -212,7 +212,7 @@ pub async fn verify_enrollment_offer(
     anyhow::ensure!(offer.profile == "client", "unsupported enrollment profile");
     validate_fresh_window(&offer.issued_at, &offer.expires_at)?;
     let (ticket_peer, _) = parse_public_peer_addr(&offer.server_ticket)
-        .context("server enrollment offer contains an invalid Iroh ticket")?;
+        .context("server enrollment offer contains an invalid P2P ticket")?;
     anyhow::ensure!(
         ticket_peer.to_string() == offer.server_peer,
         "server enrollment ticket does not match its signed peer ID"
@@ -310,7 +310,7 @@ pub async fn local_enrollment_ticket(
         .map_err(anyhow::Error::msg)?
         .context("enrollment candidate has no shareable P2P address")?;
     let (ticket_peer, _) = parse_public_peer_addr(&ticket)
-        .context("enrollment candidate produced an invalid shareable Iroh ticket")?;
+        .context("enrollment candidate produced an invalid shareable P2P ticket")?;
     anyhow::ensure!(
         ticket_peer.to_string() == candidate_peer,
         "enrollment candidate shareable ticket does not match its local peer ID"

@@ -10,7 +10,7 @@ use tempfile::TempDir;
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
-use crate::defra_node::{Node as EmbeddedNode, P2PConfig, QueryResponse};
+use crate::defra_node::{Node as EmbeddedNode, PincConfig, QueryResponse};
 use crate::{DocumentRuntimeOptions, Gents};
 use gents_store::local::home::{
     HomeServing, NodeConfigure, NodeProjection, ServedHome, ServedNode,
@@ -26,7 +26,7 @@ pub const RUNTIME_READY_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// Builds a home's P2P configuration from its data directory, so a reopen
 /// restores the same persisted key and collections.
-pub type P2PConfigForPath = Arc<dyn Fn(&Path) -> P2PConfig + Send + Sync>;
+pub type PincConfigForPath = Arc<dyn Fn(&Path) -> PincConfig + Send + Sync>;
 
 /// Trial homes are harness scratch. Their file-custodied store key and data
 /// live together; the key binds the fresh-store provenance, not host secrecy.
@@ -60,7 +60,7 @@ impl EmbeddedHome {
         Self::in_tempdir(tempdir, None).await
     }
 
-    pub async fn in_tempdir(tempdir: TempDir, p2p: Option<P2PConfigForPath>) -> Result<Self> {
+    pub async fn in_tempdir(tempdir: TempDir, p2p: Option<PincConfigForPath>) -> Result<Self> {
         let mut home = Self::open_at(tempdir.path().to_path_buf(), p2p).await?;
         home.home.hold_tempdir(tempdir);
         Ok(home)
@@ -72,7 +72,7 @@ impl EmbeddedHome {
 
     pub async fn create_retained_with_p2p(
         dir: &Path,
-        p2p: Option<P2PConfigForPath>,
+        p2p: Option<PincConfigForPath>,
     ) -> Result<Self> {
         ensure!(!dir.exists(), "trial home {} already exists", dir.display());
         std::fs::create_dir_all(dir).with_context(|| format!("create {}", dir.display()))?;
@@ -88,7 +88,7 @@ impl EmbeddedHome {
         Self::open_at(dir.to_path_buf(), None).await
     }
 
-    async fn open_at(path: PathBuf, p2p: Option<P2PConfigForPath>) -> Result<Self> {
+    async fn open_at(path: PathBuf, p2p: Option<PincConfigForPath>) -> Result<Self> {
         let (projection, _plugins) = trial_projection(&path).await?;
         let home = ServedHome::open_at(path, trial_serving(p2p), projection).await?;
         ensure_runtime_schemas(&home.node)
@@ -226,7 +226,7 @@ async fn trial_projection(
 
 /// A trial endpoint serves the runtime's client routes beside the home's
 /// own: goal control, inference settings and client access.
-fn trial_serving(p2p: Option<P2PConfigForPath>) -> HomeServing {
+fn trial_serving(p2p: Option<PincConfigForPath>) -> HomeServing {
     HomeServing {
         routes: Some(Arc::new(|served: ServedNode| {
             goal_control_routes(served.clone())
@@ -236,7 +236,7 @@ fn trial_serving(p2p: Option<P2PConfigForPath>) -> HomeServing {
         configure: p2p.map(|p2p| -> NodeConfigure {
             Arc::new(
                 move |path: &Path, builder: crate::defra_node::NodeBuilder| {
-                    builder.with_p2p(p2p(path))
+                    builder.with_pinc(p2p(path))
                 },
             )
         }),

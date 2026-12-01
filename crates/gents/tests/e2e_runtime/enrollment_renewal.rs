@@ -380,7 +380,7 @@ async fn renewal_from_restarted_member(
             std::fs::copy(&key, data_path.join("p2p.key")).unwrap();
             let mut config =
                 gents_p2p::test_support::transport::test_p2p_config(&Default::default(), data_path);
-            config.port = Some(port);
+            config.bind.set_port(port);
             config
         })),
     )

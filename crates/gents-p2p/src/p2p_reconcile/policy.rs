@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use anyhow::{bail, Context, Result};
-use p2p::iroh::parse_public_peer_addr;
+use defra_node::defra_pinc::parse_public_peer_addr;
 
 use super::templates::{
     equality_filter, scope_filter, PairingFilters, Scope, ScopeTemplate, CLIENT_COLLECTIONS,
@@ -71,10 +71,10 @@ impl TransportEndpoint {
         let address = address.into();
         let address = address.trim().to_string();
         let (peer_id, dial_addresses) = parse_public_peer_addr(&address)
-            .context("pairing address is not a dialable Iroh endpoint")?;
+            .context("pairing address is not a dialable P2P address")?;
         let peer_id = peer_id.to_string();
         if peer_id.len() != 64 || !peer_id.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-            bail!("pairing address does not contain a valid Iroh transport peer id");
+            bail!("pairing address does not contain a valid P2P peer id");
         }
         let dial_addresses = dial_addresses
             .into_iter()
@@ -82,7 +82,7 @@ impl TransportEndpoint {
             .filter(|address| !address.is_empty())
             .collect::<BTreeSet<_>>();
         if dial_addresses.is_empty() {
-            bail!("pairing address has no dialable Iroh transport address");
+            bail!("pairing address has no dialable P2P address");
         }
         Ok(Self {
             peer_id,

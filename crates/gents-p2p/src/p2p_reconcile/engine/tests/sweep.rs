@@ -304,9 +304,9 @@ async fn sweep_deduplicates_snapshot_active_peers_and_list_replicators_in_steady
     let peer_id_1 = "6fe391e1c69d66de633034ca40cda6d39ca1a3c94792f2f510add7d1421ea7b1";
     let peer_id_2 = "6fe391e1c69d66de633034ca40cda6d39ca1a3c94792f2f510add7d1421ea7b2";
     let peer_id_3 = "6fe391e1c69d66de633034ca40cda6d39ca1a3c94792f2f510add7d1421ea7b3";
-    let addr_1 = format!("127.0.0.1:56101/p2p/{peer_id_1}");
-    let addr_2 = format!("127.0.0.1:56102/p2p/{peer_id_2}");
-    let addr_3 = format!("127.0.0.1:56103/p2p/{peer_id_3}");
+    let addr_1 = format!("{peer_id_1}@127.0.0.1:56101");
+    let addr_2 = format!("{peer_id_2}@127.0.0.1:56102");
+    let addr_3 = format!("{peer_id_3}@127.0.0.1:56103");
 
     let desired_for = |addr: &str| PairingDesired {
         replicator_addresses: set(&[addr]),
@@ -424,8 +424,8 @@ async fn sweep_deduplicates_snapshot_active_peers_and_list_replicators_in_steady
 async fn pairing_batch_scoping_reconciles_changed_peer_preserves_dropped_and_falls_back() {
     let peer_a_transport = "6fe391e1c69d66de633034ca40cda6d39ca1a3c94792f2f510add7d1421ea7a1";
     let peer_b_transport = "6fe391e1c69d66de633034ca40cda6d39ca1a3c94792f2f510add7d1421ea7b2";
-    let addr_a = format!("127.0.0.1:56201/p2p/{peer_a_transport}");
-    let addr_b = format!("127.0.0.1:56202/p2p/{peer_b_transport}");
+    let addr_a = format!("{peer_a_transport}@127.0.0.1:56201");
+    let addr_b = format!("{peer_b_transport}@127.0.0.1:56202");
     let filter_a = one_filter("AgentRequest", "requester_did", "did:key:peer-a");
     let filter_b = one_filter("AgentRequest", "requester_did", "did:key:peer-b");
 

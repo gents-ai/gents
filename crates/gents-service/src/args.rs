@@ -20,21 +20,6 @@ pub enum ToolPackageArg {
     Yolo,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum P2pRelayModeArg {
-    Default,
-    Disabled,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum P2pDiscoveryArg {
-    #[value(name = "n0")]
-    N0,
-    Disabled,
-}
-
 #[derive(clap::Args)]
 pub struct ServiceUpdateArgs {
     #[arg(long)]
@@ -76,10 +61,12 @@ pub struct ServiceNetworkArgs {
     pub p2p_bind_addr: Option<IpAddr>,
     #[arg(long, help = "P2P listen port; 0 picks a random port at each start")]
     pub p2p_port: Option<u16>,
-    #[arg(long, value_enum)]
-    pub p2p_relay_mode: Option<P2pRelayModeArg>,
-    #[arg(long, value_enum)]
-    pub p2p_discovery: Option<P2pDiscoveryArg>,
+    #[arg(
+        long = "p2p-hub",
+        value_name = "PEER_ID@IP:PORT",
+        help = "P2P hub that carries this node's topic messages and relays its sessions to peers it cannot reach directly; repeat for up to four. Replaces the persisted hubs"
+    )]
+    pub p2p_hubs: Vec<String>,
     #[arg(
         long,
         help = "Clear the persisted network settings before applying the other network flags"

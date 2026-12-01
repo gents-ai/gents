@@ -271,16 +271,7 @@ async fn diagnose_with_explicit_graphql_does_not_reuse_unrelated_local_p2p_state
     let (_serve, readiness) = spawn_server_with_ready_json(
         &home_dir,
         port,
-        &[
-            "--p2p-bind-addr",
-            "127.0.0.1",
-            "--p2p-port",
-            "0",
-            "--p2p-relay-mode",
-            "disabled",
-            "--p2p-discovery",
-            "disabled",
-        ],
+        &["--p2p-bind-addr", "127.0.0.1", "--p2p-port", "0"],
         &[],
     )?;
     assert!(

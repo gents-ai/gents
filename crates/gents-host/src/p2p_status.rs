@@ -238,7 +238,7 @@ pub fn persisted_p2p_status(runtime_state: Option<&StoredRuntimeState>) -> Value
 }
 
 fn peer_id_from_public_addr(value: &str) -> Option<String> {
-    use p2p::iroh::parse_public_peer_addr;
+    use defra_node::defra_pinc::parse_public_peer_addr;
     let value = normalize_optional_string(Some(value))?;
     parse_public_peer_addr(&value)
         .ok()
