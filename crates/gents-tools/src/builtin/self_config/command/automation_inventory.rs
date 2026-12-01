@@ -8,7 +8,7 @@ impl ConfigCommandTool {
         limit: usize,
         cursor: Option<&str>,
     ) -> Result<String> {
-        let rows = self.automation_rows(target, true, None).await?;
+        let rows = self.automation_rows(target, false, None).await?;
         let total = rows.len();
         let mut selected = rows
             .iter()
@@ -41,7 +41,7 @@ impl ConfigCommandTool {
                 "truncated": truncated,
                 "next_cursor": next_cursor,
             }),
-            "note": "Inventory is read-only and scoped to the calling agent.",
+            "note": "Inventory is read-only and does not rebind any agent.",
             "scope_note": super::inventory::empty_acp_scope_note(total),
         }
         .pretty()
